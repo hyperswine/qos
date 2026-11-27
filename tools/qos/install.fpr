@@ -1,6 +1,11 @@
 # install.fpr -- installed Main disk/profile policy above disk.fpr's durable
-# block format (tools/desktop_install.py): qos disk create, qos install,
-# qos run DISK.
+# block format: qos disk create, qos disk add, qos install, qos run DISK.
+#
+# Since 2026-11-27 the SDK bundles no desktop apps (docs/2026-11-27-APPS-AS-
+# FILES.md). A new disk holds only its profile record; each app is added as
+# an ordinary file, /apps/<Name>.qa, in the file actors' format: the URL's
+# record holds the bytes and sys/files gains "+URL". Disks made earlier keep
+# their apps/index catalogue and apps/<id>.qa records, still validated.
 unsafe base.
 
 C = use "common".
@@ -20,7 +25,7 @@ compatibleSdk sdk launchingMain = C.readFile (C.join sdk "sdk.json") |>? (fn raw
     Err e -> Err "sdk.json: {e}"
   | Ok meta ->
       C.check (C.textIs "architecture" meta "aarch64") "installed desktop disk workflow currently supports AArch64 only" |>? (fn u1 ->
-      C.check ((case C.intField "diskLockContract" meta of O.Some 1 -> True | _ -> False) and nonEmpty (C.listField "profileApps" meta))
+      C.check (case C.intField "diskLockContract" meta of O.Some 1 -> True | _ -> False)
         "SDK has no matching lock-capable Main profile; install the complete SDK" |>? (fn u2 ->
       C.check (C.textIs "os" meta (H.system Unit)) "SDK targets a different host OS" |>? (fn u3 ->
       files = C.textMap (O.withDefault (M.empty S.compare) (C.objectField "profileFiles" meta));
@@ -33,7 +38,6 @@ compatibleSdk sdk launchingMain = C.readFile (C.join sdk "sdk.json") |>? (fn raw
           | False -> Err "profile {name} changed; reinstall matching SDK")) files |>? (fn u4 ->
       C.check (L.any (fn kv -> case kv of (n, _) -> n == "main.qa") files) "SDK has no verified Main entry archive" |>? (fn u5 ->
       Ok meta)))))).
-nonEmpty o = case o of O.Some (_ :: _) -> True | _ -> False.
 
 hashMatches r expected = case r of Ok h -> h == expected | Err _ -> False.
 
@@ -75,11 +79,26 @@ asciiOnly t i = False.
 
 catalogue ids = S.concat (L.map (fn i -> strcat i "\n") ids).
 
+filesIndex = "sys/files".
+
+# /apps/<Name>.qa: a file name, no nested directory
+appFile key = S.startsWith "/apps/" key and S.endsWith ".qa" key and strlen key > 9
+  and not (S.contains "/" (substr key 6 (strlen key - 6))).
+
 openProfile fd meta = D.metadata fd |>? (fn current ->
   D.scan fd current |>? (fn latest ->
-  C.check (M.member profileKey latest and M.member "apps/index" latest) "disk lacks Main profile metadata; use qos disk create" |>? (fn u ->
+  C.check (M.member profileKey latest) "disk lacks Main profile metadata; use qos disk create" |>? (fn u ->
   read fd latest profileKey |>? (fn marker ->
   C.check (sameJson marker (profileText meta)) "disk/profile compatibility mismatch; rebuild installed apps for the matching SDK before migrating this disk" |>? (fn u2 ->
+  # every app file is checked before launching or updating, like any external app
+  C.each (fn key -> read fd latest key |>? (fn raw -> parse raw meta False True |>? (fn app -> Ok Unit)))
+    (L.filter appFile (M.keys latest)) |>? (fn u3 ->
+  case M.member "apps/index" latest of
+    False -> Ok (current, latest, Nil)
+  | True -> legacyCatalogue fd meta current latest)))))).
+
+# a disk made before 2026-11-27: its catalogue and the archives it names
+legacyCatalogue fd meta current latest =
   read fd latest "apps/index" |>? (fn raw ->
   index raw |>? (fn ids ->
   # every discovered native archive is verified before launching or updating
@@ -96,7 +115,7 @@ openProfile fd meta = D.metadata fd |>? (fn current ->
       bundled = expected != "" and digest == expected;
       if M.getOr "" digest staged == aid then Ok Unit else
         parse raw2 meta bundled True |>? (fn app -> C.check (app.id == aid) "catalogue/manifest ID mismatch")))) ids |>? (fn u4 ->
-  Ok (current, latest, ids))))))))).
+  Ok (current, latest, ids)))).
 
 read fd latest key = case M.get key latest of
     O.Some entry -> D.valueOf fd entry
@@ -120,30 +139,50 @@ bundledApp sdk meta staged name = readBundled sdk meta name |>? (fn pair -> case
       O.Some aid -> Ok { id = aid, raw = raw }
     | O.None -> parse raw meta True True |>? (fn app -> Ok { id = app.id, raw = raw })).
 
+# A new disk: the profile record and nothing else. Apps are added as files.
 create sdk destination size = compatibleSdk sdk False |>? (fn meta ->
-  names = L.filterMap (fn v -> case v of J.Text t -> O.Some t | _ -> O.None) (O.withDefault Nil (C.listField "profileApps" meta));
-  staged = stagedPlugins meta;
-  C.mapR (bundledApp sdk meta staged) names |>? (fn apps ->
-  ids = L.map (fn a -> a.id) apps;
-  C.check (L.length (L.unique ids) == L.length ids) "duplicate bundled app ID" |>? (fn u ->
-  items = L.append (L.map (fn a -> ("apps/{a.id}.qa", a.raw)) apps)
-                   (("apps/index", catalogue ids) :: (profileKey, profileText meta) :: Nil);
-  D.create (C.absolute destination) size items |>? (fn u2 ->
-  _ = C.say "Created Main disk {destination} ({L.length ids} apps)";
-  Ok Unit)))).
+  D.create (C.absolute destination) size ((profileKey, profileText meta) :: Nil) |>? (fn u ->
+  _ = C.say "Created Main disk {destination} (no apps; add each with qos disk add {destination} APP.qa)";
+  Ok Unit)).
 
-install sdk archive destination = compatibleSdk sdk False |>? (fn meta ->
+# qos disk add DISK APP.qa [URL]: the app becomes the file URL (default
+# /apps/<file name>). An app already at URL is replaced: its records are
+# tombstoned in the same commit, so the file is the new bytes alone.
+add sdk destination archive url = compatibleSdk sdk False |>? (fn meta ->
+  C.check (appFile url) "an app file is /apps/<Name>.qa (got {url})" |>? (fn u0 ->
   C.readFile archive |>? (fn raw ->
   parse raw meta False True |>? (fn app ->
   D.locked destination |>? (fn held -> case held of (path, fd) ->
     result = openProfile fd meta |>? (fn opened -> case opened of (current, latest, ids) ->
-      changed = L.member app.id ids;
-      ids2 = (case changed of True -> ids | False -> L.append ids (app.id :: Nil));
-      D.append fd current (("apps/{app.id}.qa", app.raw) :: ("apps/index", catalogue ids2) :: Nil) |>? (fn updated ->
-      _ = C.say "{(case changed of True -> "Updated" | False -> "Installed")} {app.id} {app.version} in {destination} (generation {updated.generation})";
+      replacing = M.member url latest;
+      items = (url, raw) :: (case replacing of True -> Nil | False -> (filesIndex, "+{url}\n") :: Nil);
+      D.appendAfter fd current (case replacing of True -> url :: Nil | False -> Nil) items |>? (fn updated ->
+      _ = C.say "{(case replacing of True -> "Replaced" | False -> "Added")} {url} ({app.id} {app.version}) in {destination} (generation {updated.generation})";
       Ok Unit));
     _ = OS.close fd;
-    result)))).
+    result))))).
+defaultUrl archive = "/apps/{C.baseName archive}".
+
+# qos install APP.qa DISK: the older spelling. A disk with the apps/index
+# catalogue is updated as before; any other disk gets the app as a file.
+install sdk archive destination = compatibleSdk sdk False |>? (fn meta ->
+  C.readFile archive |>? (fn raw ->
+  parse raw meta False True |>? (fn app ->
+  D.locked destination |>? (fn held -> case held of (path, fd) ->
+    legacy = D.metadata fd |>? (fn current -> D.scan fd current |>? (fn latest -> Ok (M.member "apps/index" latest)));
+    case legacy of
+      Ok False ->
+        _ = OS.close fd;
+        add sdk destination archive "/apps/{app.id}.qa"
+    | other ->
+        result = openProfile fd meta |>? (fn opened -> case opened of (current, latest, ids) ->
+          changed = L.member app.id ids;
+          ids2 = (case changed of True -> ids | False -> L.append ids (app.id :: Nil));
+          D.append fd current (("apps/{app.id}.qa", app.raw) :: ("apps/index", catalogue ids2) :: Nil) |>? (fn updated ->
+          _ = C.say "{(case changed of True -> "Updated" | False -> "Installed")} {app.id} {app.version} in {destination} (generation {updated.generation})";
+          Ok Unit));
+        _ = OS.close fd;
+        result)))).
 
 # The proof lives in the CLI binary. The host independently matches the
 # archive it actually reads to this digest before interpreting it.

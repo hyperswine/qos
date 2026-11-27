@@ -8,8 +8,10 @@
 # (tools/qos/), compiled here by the SDK's own compiler and runtime, so the
 # SDK ships no Python. It needs Clang on PATH, and lld unless --lld gives the
 # static ld.lld the SDK ships (sol tools/build-sdk-lld.sol). --profile supplies the
-# matching prebuilt Main and apps; the hosts come from this tree's qos/qosp
-# and qos/qosp-gl, built beforehand.
+# matching prebuilt Main (main.qa); the hosts come from this tree's qos/qosp
+# and qos/qosp-gl, built beforehand. The SDK ships no desktop app archives:
+# apps are built on their own and added to a disk as /apps/<Name>.qa files
+# (tools/desktop-apps.sol, docs/2026-11-27-APPS-AS-FILES.md).
 K = use "sdk/sdk".
 J = use "sol/lib/json".
 CLI = use "sol/lib/cli".
@@ -71,10 +73,10 @@ buildCommand root compiler fprisc destination extra =
 systemOnly path = List.all (fn l -> Str.startsWith "/usr/lib/" (Str.trim l) or Str.startsWith "/System/" (Str.trim l))
   (List.drop 1 (K.lines (K.command ["/usr/bin/otool", "-L", path]))).
 
-# the profile archives, each checked by the staged `qos inspect` as the
-# packager and installer read them; -> (apps, files)
+# the profile archive (Main alone), checked by the staged `qos inspect` as
+# the packager and installer read it; -> (apps, files), apps always empty
 profile : unsafe String -> String -> (List String, List (String, String, String)) .
-profile sdk abi = case List.filter (fn n -> K.suffix n == ".qa") (K.files "{sdk}/profile") of
+profile sdk abi = case List.filter (fn n -> n == "main.qa") (K.files "{sdk}/profile") of
   names ->
     checked = List.map (fn name ->
         main = if name == "main.qa" then ["--main"] else [];
@@ -102,8 +104,7 @@ host root sdk abi name =
 
 withProfile : unsafe String -> String -> String -> String -> String -> String -> J.Json -> J.Json .
 withProfile root compiler fprisc sdk profileDir abi meta0 =
-  _ = List.fold (fn u name -> K.copy "{profileDir}/{name}" "{sdk}/profile/{name}") Unit
-        (List.filter (fn n -> K.suffix n == ".qa" and Str.contains "/" n == False) (K.files profileDir));
+  _ = K.copy "{profileDir}/main.qa" "{sdk}/profile/main.qa";
   (apps, files) = profile sdk abi;
   digest = case List.filter (fn row -> (n, _, _) = row; n == "main.qa") files of
       [(_, _, h)] -> h

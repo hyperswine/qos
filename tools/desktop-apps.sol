@@ -39,7 +39,7 @@ build root output =
       toml = "{root}/desktop/{name}/app.toml";
       entry = field toml "entry";
       _ = K.check "{toml}: the entry's file name is the app id" (K.baseName entry == "{field toml "id"}.fpr");
-      execute root env [runner,"{root}/tools/build-checkout-app.sol","plugin","{root}/desktop/{name}/{entry}","{out}/{name}.qa","{out}/build-{name}"]) names;
+      execute root env [runner,"{root}/tools/build-checkout-app.sol","desktop","{root}/desktop/{name}/{entry}","{out}/{name}.qa","{out}/build-{name}",field toml "name"]) names;
   print "desktop-apps: built {List.len names} apps in {out}: {Str.join ", " (List.map (fn n -> "{n}.qa") names)}".
 
 disk : unsafe String -> String -> String -> String -> Unit .

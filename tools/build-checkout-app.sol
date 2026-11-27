@@ -165,7 +165,12 @@ buildApp source archive buildDir harts manifestArgs =
   _ = invoke env (runner + ["{root}/tools/qa-pack.sol", "process", genToml, baseElf, movedElf, "268435456", archive]);
   Unit.
 
-buildPlugin source archive buildDir =
+buildPlugin source archive buildDir = buildNamedPlugin source archive buildDir "".
+# the Main desktop contract strings, as the SDK's qos command states them
+contractOf root key = case List.filter (fn l -> Str.startsWith "{key} = \"" l) (Str.lines (K.readText "{root}/tools/qos/common.fpr")) of
+    [line] -> substr line (Str.len key + 4) (Str.len line - Str.len key - 6)
+  | _ -> error "tools/qos/common.fpr needs one {key} line".
+buildNamedPlugin source archive buildDir name =
   root = resolveRoot;
   fprisc = resolveFprisc root;
   fprc = "{fprisc}/fpr";
@@ -190,8 +195,10 @@ buildPlugin source archive buildDir =
   _ = invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0", asm] + units + [impS, "-o", baseElf]);
   _ = invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0x10000000", asm] + units + [impS, "-o", movedElf]);
   genToml = "{prefix}-gen.toml";
-  _ = invoke env (runner + ["{root}/tools/app-manifest.sol", "plugin", "{root}/qos/appside/qos_abi.h",
-                            "{asm}.abirev", genToml, pid]);
+  # a desktop app (a name given) declares the Main contract it was built against
+  _ = invoke env (runner + (if name == "" then ["{root}/tools/app-manifest.sol", "plugin", "{root}/qos/appside/qos_abi.h", "{asm}.abirev", genToml, pid]
+    else ["{root}/tools/app-manifest.sol", "desktop", "{root}/qos/appside/qos_abi.h", "{asm}.abirev", genToml, pid, name,
+          contractOf root "session", contractOf root "api"]));
   _ = invoke env (runner + ["{root}/tools/qa-pack.sol", "plugin", genToml, baseElf, movedElf, "268435456", archive]);
   Unit.
 
@@ -212,6 +219,8 @@ plugins directory pairs = case pairs of
              (solCmd fprisc + [diskTool, image, size] + archives)
   | ["plugin", source, archive, directory] ->
       buildPlugin source archive directory
+  | ["desktop", source, archive, directory, name] ->
+      buildNamedPlugin source archive directory name
   | "app" :: source :: archive :: directory :: harts :: manifest ->
       buildApp source archive directory harts manifest
   | _ -> error "expected app|plugin|plugins arguments".

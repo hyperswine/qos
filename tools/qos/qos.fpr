@@ -25,7 +25,8 @@ helpText = S.concat (usage :: "\nInstalled QOS Portable SDK: scaffold, desktop p
   "commands:\n" ::
   "  new DEST                         a desktop app project\n" ::
   "  build [PROJECT] [-v]             build build/ID.qa (kind = \"desktop\" or \"app\")\n" ::
-  "  disk create DEST [--size MIB]    a Main disk with the SDK's bundled apps\n" ::
+  "  disk create DEST [--size MIB]    a new, empty Main disk\n" ::
+  "  disk add DISK APP.qa [URL]       add or replace an app file (default /apps/<APP>.qa)\n" ::
   "  install APP.qa DISK              install or update a desktop app on a Main disk\n" ::
   "  run [PROJECT|DISK] [--disk D] [--trace]\n" ::
   "                                   run a kind = \"app\" project (default: this directory), or Main on DISK\n" ::
@@ -182,7 +183,12 @@ command sdk args = case args of
               Ok n -> I.create sdk dest n
             | Err _ -> usageError "argument --size: invalid int value: '{O.withDefault "" size}'"))
       | _ -> usageError "the following arguments are required: destination")
-  | "disk" :: _ -> usageError "argument disk_command: invalid choice (choose from 'create')"
+  | "disk" :: "add" :: rest -> withArgs rest Nil Nil 3 (fn a ->
+      case a.positional of
+        dest :: archive :: Nil -> I.add sdk dest archive (I.defaultUrl archive)
+      | dest :: archive :: url :: Nil -> I.add sdk dest archive url
+      | _ -> usageError "usage: qos disk add DISK APP.qa [URL]")
+  | "disk" :: _ -> usageError "argument disk_command: invalid choice (choose from 'create', 'add')"
   | "install" :: rest -> withArgs rest ("--prefix" :: Nil) Nil 2 (fn a ->
       case value a "--prefix" of
         O.Some _ -> Err "toolchain installation moved to qos toolchain install --prefix (contributor CLI)"

@@ -177,9 +177,15 @@ locked path = case H.realpath path of
 
 writePages fd at record = H.pwrite fd at record.
 
-append fd meta items = case bulkRecord items of
+append fd meta items = appendAfter fd meta Nil items.
+# deletes: keys tombstoned (QDEL) just before the bulk record, in the same
+# write and under the same superblock commit: a replaced file's replay is
+# then its new bytes alone
+tombstone key = pad "QDEL 0 0 {key} h{orOne (checksum "" 7)}\n" page.
+appendAfter fd meta deletes items = case bulkRecord items of
     Err e -> Err e
-  | Ok record ->
+  | Ok bulk ->
+      record = strcat (strJoin "" (L.map tombstone deletes)) bulk;
       end = meta.head + strlen record / page;
       (case end <= meta.dataEnd of
         False -> Err "disk DATA partition full; compact in QOS or create a larger disk"
