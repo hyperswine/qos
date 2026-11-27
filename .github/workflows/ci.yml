@@ -70,7 +70,7 @@ jobs:
               exit 1
             fi
           }
-          for app in apps/browser.fpr apps/clock.fpr apps/disk.fpr apps/editor.fpr apps/hello_proc.fpr apps/logs.fpr apps/terminal.fpr; do
+          for app in desktop/*/*.fpr apps/hello_proc.fpr; do
             check_file "$app"
           done
           tmp=$(mktemp -d)

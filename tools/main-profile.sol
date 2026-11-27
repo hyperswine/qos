@@ -1,4 +1,5 @@
-# Build Main and its onboard plugins. Existing user disks are preserved.
+# Build Main and every desktop app; add each app to the disk as /apps/<Name>.qa.
+# An existing disk keeps its user files; its apps are replaced.
 K = use "sdk/sdk".
 J = use "sol/lib/json".
 CLI = use "sol/lib/cli".
@@ -25,21 +26,15 @@ profileBuild argv =
   lines = List.filter (fn line -> line != "" and not (Str.startsWith "#" line)) (List.map Str.trim (Str.lines (K.readText "{root}/profiles/Main.toml")));
   source = K.need (J.parse (field lines "entry") |>? J.text);
   _ = K.check "Main source is missing; run git submodule update --init" (K.isFile "{root}/{source}");
-  profile = Str.join "\n" lines;
-  begin = Str.find 91 profile; end = Str.find 93 profile;
-  _ = K.check "profile needs an apps array" (begin >= 0 and end > begin);
-  apps = List.map (fn value -> K.need (J.text value)) (K.need (J.parse (substr profile begin (end - begin+1)) |>? J.items));
   runner = setting "SOL" "sol";
   buildEnv = (if arch == "" then [] else [("APP_HOST",arch)]) + (if cc == "" then [] else [("QOS_RV64_CC",cc)]) + env;
   _ = execute root env ["make","-s","fpr"];
-  archives = List.map (fn app ->
-    stem = K.baseName app; name = substr stem 0 (Str.len stem - 4); archive = "{out}/{name}.qa";
-    _ = execute root buildEnv [runner,"{root}/tools/build-checkout-app.sol","plugin",app,archive,"{out}/plugin-{name}"];
-    archive) apps;
+  # every desktop app on its own (desktop/<Name>), then each added to the
+  # disk as the file /apps/<Name>.qa (docs/2026-11-27-APPS-AS-FILES.md)
+  _ = execute root buildEnv [runner,"{root}/tools/desktop-apps.sol","build","{out}/apps"];
   _ = execute root buildEnv [runner,"{root}/tools/build-checkout-app.sol","app",source,"{out}/main.qa","{out}/shell-build",""];
   disk = "{out}/Main.disk";
-  preserve = if K.exists disk then ["--preserve"] else [];
-  _ = execute root env ([runner,"{root}/tools/mkdisk.sol"]+preserve+[disk,"32"]+archives);
+  _ = execute root env [runner,"{root}/tools/desktop-apps.sol","disk",disk,"{out}/apps","32"];
   _ = K.writeText "{out}/.target" "{if arch == "" then "host" else arch}:{cc}\n";
   _ = print "Main Profile: {out}/main.qa";
   if CLI.flag "run" parsed then
