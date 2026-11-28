@@ -46,14 +46,12 @@ writable tree = _ = command ["/bin/chmod", "-R", "u+w", tree]; Unit.
 
 parent p = case Str.split 47 p of
     [] -> "."
-  | parts -> (case List.len parts <= 1 of
-      True -> "."
-    | False -> Str.join "/" (List.take (List.len parts - 1) parts)).
+  | parts -> if List.len parts <= 1 then "." else Str.join "/" (List.take (List.len parts - 1) parts).
 baseName p = case List.rev (Str.split 47 p) of x :: _ -> x | [] -> p.
 suffix p =
   b = baseName p;
   case List.rev (Str.split 46 b) of
-    x :: _ :: _ -> (case Str.startsWith "." b and List.len (Str.split 46 b) == 2 of True -> "" | False -> ".{x}")
+    x :: _ :: _ -> if Str.startsWith "." b and List.len (Str.split 46 b) == 2 then "" else ".{x}"
   | _ -> "".
 
 # the regular files under dir, relative and sorted (links are not followed)

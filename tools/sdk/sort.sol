@@ -10,8 +10,6 @@ merge : unsafe (a -> String) -> List a -> List a -> List a .
 merge key a b = case (a, b) of
     ([], _) -> b
   | (_, []) -> a
-  | (x :: xs, y :: ys) -> (case strCmp (key x) (key y) <= 0 of
-      True -> x :: merge key xs b
-    | False -> y :: merge key a ys).
+  | (x :: xs, y :: ys) -> if strCmp (key x) (key y) <= 0 then x :: merge key xs b else y :: merge key a ys.
 sortText : unsafe List String -> List String .
 sortText xs = sortBy (fn x -> x) xs.
