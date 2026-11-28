@@ -26,9 +26,10 @@
 # walks and the 2D layer over it. A frame capture asked for by a transition is
 # taken of the frame that transition renders.
 #
-# A task (Game.attempt) is performed when its transition's effects are, in
-# order, and its result is delivered to update before the next event is taken.
-# The Files calls are synchronous here, so a slow disk is a slow frame; what an
+# A task (Game.attempt) is dispatched in effect order to a background storage
+# worker when storage is enabled, and its result returns asynchronously via
+# MV.SPort as a message to update (so disk I/O does not block frames). When
+# storage is disabled, tasks answer Err "no storage" immediately. What an
 # append guarantees is the Files service's contract (std/fs).
 #
 # One tick period is honoured: every Game.tick of a model must name the same
