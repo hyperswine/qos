@@ -37,24 +37,28 @@ ask me svc op =
   _ = drop m;
   v .
 
-arcLoop0 : unsafe Int -> r42 .
-arcLoop0 me = arcLoop me 0 .
-arcLoop : unsafe Int -> Int -> m42 .
-arcLoop me base =
+# one request a turn under Sys.loop; the state is the audit baseline
+arcLoop0 : Int -> Unit .
+arcLoop0 me =
+  _ = Sys.loop 0 (arcTurn me);
+  Unit .
+arcTurn : Int -> Int -> (Bool, Int) .
+arcTurn me base =
   m = receive me;
   (replyTo, op, z) = m;
   _ = drop m;
-  arcStep me base replyTo op .
+  (True, arcStep me base replyTo op) .
 
-arcStep : unsafe Int -> Int -> Int -> Int -> n42 .
-arcStep me base replyTo 1 = send replyTo (arcLive 0, 0) >> arcLoop me base .
+# the baseline after one request
+arcStep : Int -> Int -> Int -> Int -> Int .
+arcStep me base replyTo 1 = send replyTo (arcLive 0, 0) >> base .
 arcStep me base replyTo 2 =
   lv = arcLive 0;
   _ = send replyTo (lv, 0);
-  arcLoop me lv .
-arcStep me base replyTo 3 = send replyTo (arcLive 0 - base, 0) >> arcLoop me base .
+  lv .
+arcStep me base replyTo 3 = send replyTo (arcLive 0 - base, 0) >> base .
 # an op this service does not know.  Without this clause the value fell
 # through to a runtime "no matching clause" that takes the whole service
 # with it -- a dispatcher over Int codes can never be complete, so the
 # refusal has to be part of the protocol.
-arcStep me base replyTo op = send replyTo (0, 1) >> arcLoop me base .
+arcStep me base replyTo op = send replyTo (0, 1) >> base .

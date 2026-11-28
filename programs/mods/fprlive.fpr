@@ -322,37 +322,10 @@ Rs = Type (Rs cfg app model sess nev ns).                  # the register
 As = Type (As reg port cfg app map k ltt mt tickMs).        # the acceptor
 Cs = Type (Cs reg port cfg app cid mode buf sid ls ld model). # one connection
 
-# THE FRAME BOUNDARY (docs/MEMORY.md): an actor's pool is reclaimed only
-# by a reset, so a loop that ran for a day in one pool would keep every
-# string it ever made.  Each turn sends its whole state to itself, resets
-# the pool -- every temporary of the turn dies -- and reads the state
-# back into the fresh pool (keep: a service reply's receive would
-# otherwise free the message under a borrow).  A few KB per turn.
-# (one copy per state type: a top-level function is typed once)
-boundaryR : unsafe Int -> Rs -> Rs .
-boundaryR me st =
-  _ = send me st;
-  _ = Sys.poolReset 0;
-  m = receiveFrom me me;
-  st2 = keep m;
-  _ = drop m;
-  st2.
-boundaryA : unsafe Int -> As -> As .
-boundaryA me st =
-  _ = send me st;
-  _ = Sys.poolReset 0;
-  m = receiveFrom me me;
-  st2 = keep m;
-  _ = drop m;
-  st2.
-boundaryC : unsafe Int -> Cs -> Cs .
-boundaryC me st =
-  _ = send me st;
-  _ = Sys.poolReset 0;
-  m = receiveFrom me me;
-  st2 = keep m;
-  _ = drop m;
-  st2.
+# THE TURN BOUNDARY: each actor below runs under Sys.loop, one message (the
+# acceptor: one poll) a turn.  The turn's temporaries die with the turn's
+# arena and only the next state is kept, so a loop that runs for a day
+# holds its state, not every string it ever made.
 
 # ---- the register: the model's single writer (the main actor) ----------------------------
 
@@ -363,36 +336,36 @@ serve cfg app =
   m0 = ini cfg.env;
   port = spawn MV.port;                        # connection actors queue their close here
   acc = spawnAcc me port cfg app (tickMsOf (sbs m0));
-  regLoop me (Rs cfg app m0 Nil 0 0).
+  final = Sys.loop (Rs cfg app m0 Nil 0 0) (regTurn me);
+  regBye final.
 
 spawnAcc reg port cfg app tickMs = case Sys.harts Unit > 1 of
     True -> AC.spawnWithOn 1 (AC.Dynamic 64) (acceptor reg port cfg app tickMs)
   | False -> AC.spawnWith (AC.Dynamic 64) (acceptor reg port cfg app tickMs).
 
-regLoop : unsafe Int -> Rs -> String .
-regLoop me st =
-  st2 = boundaryR me st;
-  regMsg me st2 (receive me).
-regMsg : unsafe Int -> Rs -> Msg -> String .
-regMsg me st m =
-  _ = drop m;                                  # parked until the next receive: the arms borrow
+regTurn : unsafe Int -> Rs -> (Bool, Rs) .
+regTurn me st = regMsg me st (receive me).
+regMsg : unsafe Int -> Rs -> Msg -> (Bool, Rs) .
+regMsg me st borrowed =
+  m = keep borrowed;
+  _ = drop borrowed;
   case m of
     Ask a -> regAsk me st a
   | Join a -> regJoin me st a
   | Ev sid msg arg -> regEv me st (EMsg sid msg arg)
   | Gone sid -> regEv me (regForget st sid) (EGone sid)
   | Tick -> regEv me st ETick
-  | o -> regLoop me st.
+  | o -> (True, st).
 # a page fetch wants the model once, without becoming a session
 regAsk me st a =
   Rs cfg app model sess nev ns = st;
   _ = send a (Hello 0 model);
-  regLoop me st.
+  (True, st).
 # a websocket: a fresh sid, never reused, and every broadcast from now on
 regJoin me st a =
   Rs cfg app model sess nev ns = st;
   _ = send a (Hello (ns + 1) model);
-  regLoop me (Rs cfg app model ((ns + 1, a) :: sess) nev (ns + 1)).
+  (True, Rs cfg app model ((ns + 1, a) :: sess) nev (ns + 1)).
 regForget st sid =
   Rs cfg app model sess nev ns = st;
   Rs cfg app model (sDel sess sid) nev ns.
@@ -407,16 +380,16 @@ sLen : unsafe List (Int, Int) -> Int .
 sLen Nil = 0.
 sLen (e :: r) = 1 + sLen r.
 # one event through update, then the new model to EVERY session actor
-regEv : unsafe Int -> Rs -> Ev -> String .
+regEv : unsafe Int -> Rs -> Ev -> (Bool, Rs) .
 regEv me st ev =
   Rs cfg app model sess nev ns = st;
   App ini upd vw sbs = app;
   (m2, cs) = upd cfg.env ev model;
   _ = broadcast sess (Model m2);
   regAfter me (Rs cfg app m2 sess (nev + 1) ns) (quitOf cs 0).
-regAfter : unsafe Int -> Rs -> Int -> String .
-regAfter me st 1 = regBye st.
-regAfter me st q = regLoop me st.
+regAfter : unsafe Int -> Rs -> Int -> (Bool, Rs) .
+regAfter me st 1 = (False, st).
+regAfter me st q = (True, st).
 # shutdown: every session actor is told, and each says Gone once its
 # close frame is written; the acceptor then closes the sockets while the
 # register waits a moment -- returning earlier would end the process
@@ -444,14 +417,15 @@ broadcast ((sid, a) :: r) m = _ = send a m; broadcast r m.
 acceptor reg port cfg app tickMs me =
   clint = device "clint";
   mt = reg32 clint 49144;
-  accLoop me (As reg port cfg app Nil 0 (read mt) mt tickMs).
+  _ = Sys.loop (As reg port cfg app Nil 0 (read mt) mt tickMs) (accTurn me);
+  0.
 
-accLoop : unsafe Int -> As -> Int .
-accLoop me st =
+accTurn : unsafe Int -> As -> (Bool, As) .
+accTurn me st =
   As reg port cfg app map k ltt mt tickMs = st;
   map2 = closeAll map (drainPort me port);
   accPoll me (As reg port cfg app map2 k ltt mt tickMs) (N.poll 0).
-accPoll : unsafe Int -> As -> Int -> Int .
+accPoll : unsafe Int -> As -> Int -> (Bool, As) .
 accPoll me st 0 = accIdle me st.
 accPoll me st cid =
   As reg port cfg app map k ltt mt tickMs = st;
@@ -461,7 +435,7 @@ accPoll me st cid =
   map3 = case strlen bytes == 0 of True -> mDel map2 cid | False -> map2;   # EOF: the slot is free
   accNext me (As reg port cfg app map3 (k + 1) ltt mt tickMs).
 # idle: a due tick for the register, else give the hart away for a moment
-accIdle : unsafe Int -> As -> Int .
+accIdle : unsafe Int -> As -> (Bool, As) .
 accIdle me st =
   As reg port cfg app map k ltt mt tickMs = st;
   now = read mt;
@@ -471,12 +445,11 @@ accIdle me st =
   _ = yield me;
   _ = Sys.sleepUs 100;
   accNext me (As reg port cfg app map (k + 1) ltt2 mt tickMs).
-accNext : unsafe Int -> As -> Int .
+# k counts polls since the last wrap (it spreads new peers over the harts)
+accNext : unsafe Int -> As -> (Bool, As) .
 accNext me st =
   As reg port cfg app map k ltt mt tickMs = st;
-  case k >= 64 of
-    True -> accLoop me (boundaryA me (As reg port cfg app map 0 ltt mt tickMs))
-  | False -> accLoop me st.
+  if k >= 64 then (True, As reg port cfg app map 0 ltt mt tickMs) else (True, st).
 
 # a connection's actor, spawned on first bytes; peers are spread over the
 # harts above 0 (the register is actor 0, on hart 0)
@@ -510,13 +483,14 @@ closeAll map (cid :: r) = _ = N.close cid; closeAll (mDel map cid) r.
 
 # ---- a connection's actor ------------------------------------------------------------------
 
-conn reg port cfg app cid me = connLoop me (Cs reg port cfg app cid 0 "" 0 Nil Nil 0).
+conn reg port cfg app cid me =
+  _ = Sys.loop (Cs reg port cfg app cid 0 "" 0 Nil Nil 0) (connTurn me);
+  0.
 
-connLoop : unsafe Int -> Cs -> Int .
-connLoop me st =
-  st2 = boundaryC me st;
-  connMsg me st2 (receive me).
-connMsg : unsafe Int -> Cs -> Msg -> Int .
+# one message a turn; (False, _) when the connection is over
+connTurn : unsafe Int -> Cs -> (Bool, Cs) .
+connTurn me st = connMsg me st (receive me).
+connMsg : unsafe Int -> Cs -> Msg -> (Bool, Cs) .
 connMsg me st borrowed =
   m = keep borrowed;
   _ = drop borrowed;
@@ -524,38 +498,36 @@ connMsg me st borrowed =
     Data b -> connData me st b
   | Model m2 -> connModel me st m2
   | Bye -> connBye me st
-  | o -> connLoop me st.
+  | o -> (True, st).
 
 # bytes: append, then act by mode; an EMPTY read is the socket tier's
 # notice that the peer has gone (its slot is already free)
-connData : unsafe Int -> Cs -> String -> Int .
+connData : unsafe Int -> Cs -> String -> (Bool, Cs) .
 connData me st b | strlen b == 0 = connGone me st.
 connData me st b =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   connBytes me (Cs reg port cfg app cid mode (strcat buf b) sid ls ld model) mode.
-connBytes : unsafe Int -> Cs -> Int -> Int .
+connBytes : unsafe Int -> Cs -> Int -> (Bool, Cs) .
 connBytes me st 1 = connFrames me st.
 connBytes me st m =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   connHttp me st buf (headEnd buf).
 connGone me st =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
-  case mode == 1 of
-    True -> _ = send reg (Gone sid); 0
-  | False -> 0.
+  if mode == 1 then _ = send reg (Gone sid); (False, st) else (False, st).
 # done with the socket: the acceptor closes it and forgets the cid
 connDone me st =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   _ = send port cid;
-  0.
+  (False, st).
 
 # ---- HTTP: the page, the upgrade, or 404 ------------------------------------------------
 
-connHttp : unsafe Int -> Cs -> String -> Int -> Int .
+connHttp : unsafe Int -> Cs -> String -> Int -> (Bool, Cs) .
 connHttp me st req 0 | strlen req > 8000 = connHttpBad me st "431 Request Header Fields Too Large".
-connHttp me st req 0 = connLoop me st.                       # head still partial
+connHttp me st req 0 = (True, st).                           # head still partial
 connHttp me st req he = connRoute me st req (method req) (path req).
-connRoute : unsafe Int -> Cs -> String -> String -> String -> Int .
+connRoute : unsafe Int -> Cs -> String -> String -> String -> (Bool, Cs) .
 connRoute me st req mth pth | and2 (G.strEq mth "GET") (G.strEq pth "/") = connPage me st.
 connRoute me st req mth pth | and2 (G.strEq mth "GET") (G.strEq pth "/ws") = connUpgrade me st (header req "Sec-WebSocket-Key") (bodyOf req (headEnd req)).
 connRoute me st req mth pth = connHttpBad me st "404 Not Found".
@@ -591,12 +563,11 @@ connUpgrade me st key rest =
 
 # ---- the model moved: render this session, ship a delta or a full render ----------------
 
-connModel : unsafe Int -> Cs -> _ -> Int .
+connModel : unsafe Int -> Cs -> _ -> (Bool, Cs) .
 connModel me st m2 =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
-  case mode == 1 of
-    True -> connLoop me (pushOne (Cs reg port cfg app cid mode buf sid ls ld m2))
-  | False -> connLoop me (Cs reg port cfg app cid mode buf sid ls ld m2).
+  if mode == 1 then (True, pushOne (Cs reg port cfg app cid mode buf sid ls ld m2))
+  else (True, Cs reg port cfg app cid mode buf sid ls ld m2).
 pushOne st =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   App ini upd vw sbs = app;
@@ -610,12 +581,12 @@ pushDelta cid dj = _ = N.write cid (wsFrame 1 "\{\"d\":{dj}}"); 0.
 
 # ---- websocket: drain every complete frame in the buffer --------------------------------
 
-connFrames : unsafe Int -> Cs -> Int .
+connFrames : unsafe Int -> Cs -> (Bool, Cs) .
 connFrames me st =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   (fst, op, payload, used) = frame buf;
   connFrame me st fst op payload used.
-connFrame : unsafe Int -> Cs -> Int -> Int -> String -> Int -> Int .
+connFrame : unsafe Int -> Cs -> Int -> Int -> String -> Int -> (Bool, Cs) .
 connFrame me st 0 op payload used = connFrameWait me st.
 connFrame me st 2 op payload used = connClose me st 1002 "protocol error".
 connFrame me st 3 op payload used = connClose me st 1009 "frame too big".
@@ -624,13 +595,11 @@ connFrame me st status op payload used = connClose me st 1002 "invalid frame sta
 # an incomplete frame: keep the bytes unless the buffer is already absurd
 connFrameWait me st =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
-  case strlen buf > maxFrame + 16 of
-    True -> connClose me st 1009 "frame too big"
-  | False -> connLoop me st.
+  if strlen buf > maxFrame + 16 then connClose me st 1009 "frame too big" else (True, st).
 consume st used =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   Cs reg port cfg app cid mode (substr buf used (strlen buf - used)) sid ls ld model.
-connOp : unsafe Int -> Cs -> Int -> String -> Int .
+connOp : unsafe Int -> Cs -> Int -> String -> (Bool, Cs) .
 connOp me st 1 payload = connEvent me st (jStr payload "msg") (jStr payload "arg").
 connOp me st 9 payload = _ = N.write (cidOf st) (wsFrame 10 payload); connFrames me st.
 connOp me st 10 payload = connFrames me st.
@@ -638,7 +607,7 @@ connOp me st 8 payload = connClose me st 1000 "bye".
 connOp me st op payload = connClose me st 1003 "text frames only".
 cidOf (Cs reg port cfg app cid mode buf sid ls ld model) = cid.
 # an event goes to the register; the push comes back as a Model broadcast
-connEvent : unsafe Int -> Cs -> String -> String -> Int .
+connEvent : unsafe Int -> Cs -> String -> String -> (Bool, Cs) .
 connEvent me st msg arg | G.strEq msg "" = connFrames me st.
 connEvent me st msg arg =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
