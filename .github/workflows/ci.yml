@@ -128,11 +128,23 @@ jobs:
           make fpr
       - name: Stage Portable SDK
         env:
+          # Same roots as sol-native: the stager lives in this tree (sdk/sdk)
+          # and loads Sol libs from the pinned compiler (sol/lib/json, sol/lib/cli).
+          # The stager itself then builds tools/qos with FPR_HOME set to the
+          # fprisc tree, unsetting FPR_PATH. That build needs std/toml,
+          # std/semver, std/cli and std/parse in the pin. As of 29 Nov 2026
+          # those files are not in fprisc (qos d831041 removed the local
+          # tools/qos copies), so this step will stay red until they land
+          # or the qos tools are retargeted.
           FPRISC_ROOT: ${{ github.workspace }}/fprisc
+          FPR_HOME: ${{ github.workspace }}
+          FPR_PATH: ${{ github.workspace }}/programs:${{ github.workspace }}/fprisc
         run: |
-          export FPR_HOME="$FPRISC_ROOT"
           export PATH="$(brew --prefix lld)/bin:$PATH"
-          "$FPRISC_ROOT/fpr" sol tools/stage-portable-sdk.sol             --fprisc "$FPRISC_ROOT"             --compiler "$FPRISC_ROOT/fpr"             --output "$RUNNER_TEMP/qos-portable-prefix"
+          "$FPRISC_ROOT/fpr" sol tools/stage-portable-sdk.sol \
+            --fprisc "$FPRISC_ROOT" \
+            --compiler "$FPRISC_ROOT/fpr" \
+            --output "$RUNNER_TEMP/qos-portable-prefix"
       - name: Smoke qos new and qos build
         run: |
           export PATH="$RUNNER_TEMP/qos-portable-prefix/bin:$(brew --prefix lld)/bin:$PATH"
