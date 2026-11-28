@@ -19,9 +19,9 @@ csHigh pinW cs = pinW cs 1.
 # keeps every arity within the 8-arg ABI
 xferByte bus b = xbGo bus b 7 0.
 xbGo bus b i acc =
-  case i < 0 of
-    True -> acc
-  | False -> xbBit bus b i acc.
+  if i < 0
+    then acc
+    else xbBit bus b i acc.
 xbBit bus b i acc =
   Bus pinW pinR sck mosi miso = bus;
   _ = pinW mosi (bitOf b i);       # data valid while clock low
@@ -31,12 +31,12 @@ xbBit bus b i acc =
   xbGo bus b (i - 1) (acc * 2 + r).
 bitOf b i = (b / pow2 i) - ((b / pow2 i) / 2) * 2.
 pow2 : unsafe Int -> Int .
-pow2 i = case i <= 0 of True -> 1 | False -> 2 * pow2 (i - 1).
+pow2 i = if i <= 0 then 1 else 2 * pow2 (i - 1).
 
 # transfer a whole string; returns the echoed string
 xfer bus s = xfGo bus s 0 (strlen s) "".
 xfGo bus s i n acc =
-  case i >= n of
-    True -> acc
-  | False -> xfGo bus s (i + 1) n
+  if i >= n
+    then acc
+    else xfGo bus s (i + 1) n
       (strcat acc (chr (xferByte bus (charAt s i)))).

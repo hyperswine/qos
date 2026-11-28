@@ -45,9 +45,9 @@ imageShow r = case r of
 run path wantCaps =
   case M.parseQa (fileRead path) of
     Err e -> _ = Sys.stderr "qainfo: {path}: {e}\n"; Sys.exit 1
-  | Ok man -> case wantCaps of
-      True -> print (M.capsBlob (M.id man) (append (M.req man) (M.opt man)))
-    | False -> _ = report man; image (fileRead path).
+  | Ok man -> if wantCaps
+      then print (M.capsBlob (M.id man) (append (M.req man) (M.opt man)))
+      else _ = report man; image (fileRead path).
 
 main = case Sys.args Unit of
     path :: Nil -> run path False

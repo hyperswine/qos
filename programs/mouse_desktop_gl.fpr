@@ -64,10 +64,10 @@ pollDecoded (Input keys buttons yaw pitch) n 4 code value =
 pollDecoded (Input keys buttons yaw pitch) n 3 buttonsNow value =
   pollInput (Input keys buttonsNow yaw pitch) (n - 1).
 pollDecoded (Input keys buttons yaw pitch) n 2 dx dy =
-  case hasKey buttons 1 of
-    True -> pollInput (Input keys buttons (wrapAngle (yaw - dx * 5))
+  if hasKey buttons 1
+    then pollInput (Input keys buttons (wrapAngle (yaw - dx * 5))
                         (clamp 100 1450 (pitch + dy * 5))) (n - 1)
-  | False -> pollInput (Input keys buttons yaw pitch) (n - 1).
+    else pollInput (Input keys buttons yaw pitch) (n - 1).
 pollDecoded state n kind code value = pollInput state (n - 1).
 
 wrapAngle x = ((x % 6283) + 6283) % 6283.
@@ -75,9 +75,9 @@ wrapAngle x = ((x % 6283) + 6283) % 6283.
 sinHalf r = 16 * r * (3142 - r) * 1000 / (5 * 3142 * 3142 - 4 * r * (3142 - r)).
 sinM x =
   r = wrapAngle x;
-  case r > 3142 of
-    True -> 0 - sinHalf (r - 3142)
-  | False -> sinHalf r.
+  if r > 3142
+    then 0 - sinHalf (r - 3142)
+    else sinHalf r.
 cosM x = sinM (x + 1571).
 
 clamp lo hi value | value < lo = lo.

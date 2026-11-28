@@ -228,7 +228,7 @@ tileEnts m x y es | y >= m.h = es.
 tileEnts m x y es | x >= m.w = tileEnts m 0 (y + 1) es.
 tileEnts m x y es | hasKind (atOf m.obs x y) Wall = tileEnts m (x + 1) y (wallEnt m x y es).
 tileEnts m x y es =
-  c = case (x + y) % 2 == 0 of True -> floorCol | False -> floorAlt;
+  c = if (x + y) % 2 == 0 then floorCol else floorAlt;
   tileEnts m (x + 1) y
     (Ent "cube" (wx m x, 0, wz m y) 0 (cell - 40, 60, cell - 40) c :: es).
 wallEnt m x y es =
@@ -242,7 +242,7 @@ obEnt m Boulder x y es =
   Ent "sphere" (wx m x, 330, wz m y) 0 (760, 760, 760) boulderCol :: es.
 obEnt m Switch x y es =
   on = hasKind (atOf m.obs x y) Boulder;
-  c = case on of True -> switchOn | False -> switchOff;
+  c = if on then switchOn else switchOff;
   Ent "disc" (wx m x, 70, wz m y) 0 (620, 40, 620) c :: es.
 obEnt m (Door i) x y es =
   Ent "cube" (wx m x, 340, wz m y) 0 (cell - 120, 720, 260) (tintOf doorCol i) ::
@@ -275,8 +275,8 @@ bob m o = sinM ((m.ms + o) / 3 % 6284) * 60 / 1000.
 
 enemyEnts m Nil es = es.
 enemyEnts m (En i x y hp :: r) es =
-  k = case hp > 2 of True -> 1 | False -> 0;
-  c = case k == 1 of True -> enemyCol | False -> (590, 275, 275);
+  k = if hp > 2 then 1 else 0;
+  c = if k == 1 then enemyCol else (590, 275, 275);
   enemyEnts m r
     (Ent "cube" (wx m x, 300, wz m y) 0 (520, 620, 520) c ::
      Ent "sphere" (wx m x, 700, wz m y) 0 (400, 400, 400) c ::
@@ -307,9 +307,9 @@ ringEnts m x z es = es.
 # terra2 uses -- there is no float in this program at all
 sinM x =
   r = ((x % 6283) + 6283) % 6283;
-  case r > 3142 of
-    True -> 0 - sinM (r - 3142)
-  | False -> 16 * r * (3142 - r) * 1000 / (5 * 3142 * 3142 - 4 * r * (3142 - r)).
+  if r > 3142
+    then 0 - sinM (r - 3142)
+    else 16 * r * (3142 - r) * 1000 / (5 * 3142 * 3142 - 4 * r * (3142 - r)).
 cosM x = sinM (x + 1571).
 
 # ---- the 2D layer ------------------------------------------------------------------------
@@ -370,7 +370,7 @@ playTree m =
 
 statusBar m =
   Box (Row :: H 46 :: Pad 10 :: Gap 16 :: Mid :: Round 10 :: Bga panel :: Nil)
-      (t "HP {m.hp}/5" (case m.hp > 2 of True -> ink | False -> enemyCol) 20 ::
+      (t "HP {m.hp}/5" (if m.hp > 2 then ink else enemyCol) 20 ::
        t "{stanceName m}" (stanceCol m) 18 ::
        t "turn {m.turn}" dim 17 ::
        t "treasure {m.took}" goldCol 17 ::
@@ -388,7 +388,7 @@ goalBox m =
       (t "GOALS" ink 16 :: goalRows m (goalLines m goal0)).
 goalRows m Nil = Nil.
 goalRows m ((d, s, txt) :: r) =
-  c = case Core.strEq s "[x]" of True -> exitCol | False -> dim;
+  c = if Core.strEq s "[x]" then exitCol else dim;
   t "{indent d}{s} {txt}" c 14 :: goalRows m r.
 indent 0 = "".
 indent n = "  {indent (n - 1)}".

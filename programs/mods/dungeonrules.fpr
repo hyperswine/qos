@@ -96,16 +96,16 @@ cellsOf r i y acc = cellsOf r (i + 1) y (cellOf (charAt r i) i y acc).
 # acc = (obs, enemies, px, py, nextEnemyId)
 cellOf c x y acc =
   (obs, ens, px, py, nid) = acc;
-  case c == 35 of                                  # '#'
-    True -> (Ob Wall x y :: obs, ens, px, py, nid)
-  | False -> cellOf2 c x y acc.
+  if c == 35                                  # '#'
+    then (Ob Wall x y :: obs, ens, px, py, nid)
+    else cellOf2 c x y acc.
 cellOf2 c x y acc =
   (obs, ens, px, py, nid) = acc;
-  case c == 64 of                                  # '@'
-    True -> (obs, ens, x, y, nid)
-  | False -> (case c == 77 of                      # 'M'
-        True -> (obs, En nid x y 4 :: ens, px, py, nid + 1)
-      | False -> (thingOf c x y obs, ens, px, py, nid)).
+  if c == 64                                  # '@'
+    then (obs, ens, x, y, nid)
+    else (if c == 77                      # 'M'
+        then (obs, En nid x y 4 :: ens, px, py, nid + 1)
+        else (thingOf c x y obs, ens, px, py, nid)).
 thingOf c x y obs = case kindOf c of
     Nil -> obs
   | k :: _ -> Ob k x y :: obs.
@@ -148,7 +148,7 @@ atOf (Ob k ox oy :: r) x y | ox == x and oy == y = k :: atOf r x y.
 atOf (Ob k ox oy :: r) x y = atOf r x y.
 
 hasKind Nil k = False.
-hasKind (a :: r) k = case sameKind a k of True -> True | False -> hasKind r k.
+hasKind (a :: r) k = if sameKind a k then True else hasKind r k.
 
 # structural equality on the parts we branch on (ids included)
 sameKind Wall Wall = True.
@@ -210,21 +210,21 @@ goalMet m GBoulders = allSwitchesOn m m.obs.
 goalMet m (GAll gs) = allMet m gs.
 goalMet m (GAny gs) = anyMet m gs.
 allMet m Nil = True.
-allMet m (g :: r) = case goalMet m g of True -> allMet m r | False -> False.
+allMet m (g :: r) = if goalMet m g then allMet m r else False.
 anyMet m Nil = False.
-anyMet m (g :: r) = case goalMet m g of True -> True | False -> anyMet m r.
+anyMet m (g :: r) = if goalMet m g then True else anyMet m r.
 
 # every switch carries a boulder
 allSwitchesOn m Nil = True.
 allSwitchesOn m (Ob Switch x y :: r) =
-  case hasKind (atOf m.obs x y) Boulder of
-    True -> allSwitchesOn m r
-  | False -> False.
+  if hasKind (atOf m.obs x y) Boulder
+    then allSwitchesOn m r
+    else False.
 allSwitchesOn m (o :: r) = allSwitchesOn m r.
 
 countKind Nil k = 0.
 countKind (Ob a x y :: r) k =
-  case sameKind a k of True -> 1 + countKind r k | False -> countKind r k.
+  if sameKind a k then 1 + countKind r k else countKind r k.
 
 lenOf Nil = 0.
 lenOf (x :: r) = 1 + lenOf r.
@@ -240,7 +240,7 @@ goalGo m g d = case g of
   | GTreasure -> line d (mark m g) "all treasure ({m.took}/{m.took + countKind m.obs Treasure})" :: Nil.
 goalKids m Nil d = Nil.
 goalKids m (g :: r) d = goalGo m g d + goalKids m r d.
-mark m g = case goalMet m g of True -> "[x]" | False -> "[ ]".
+mark m g = if goalMet m g then "[x]" else "[ ]".
 line d s t = (d, s, t).
 
 # ---- the turn ----------------------------------------------------------------------------
@@ -261,9 +261,9 @@ walk m d =
   m1 = { m | dir = d };
   case enemyAt m1.ens nx ny of
     En i ex ey hp :: _ -> endTurn (hitEnemy m1 i nx ny)
-  | Nil -> (case blocked m1 nx ny of
-        True -> endTurn (say m1 "blocked")
-      | False -> endTurn (arrive { m1 | px = nx, py = ny })).
+  | Nil -> (if blocked m1 nx ny
+        then endTurn (say m1 "blocked")
+        else endTurn (arrive { m1 | px = nx, py = ny })).
 
 # stepping onto a tile: portals move you on, floor items are picked up
 arrive m =
@@ -320,9 +320,9 @@ push m x y =
   (dx, dy) = dxOf m.dir;
   nx = x + dx;
   ny = y + dy;
-  case blocked m nx ny or lenOf (enemyAt m.ens nx ny) > 0 of
-    True -> say m "the boulder will not budge"
-  | False -> say { m | obs = moveOb m.obs Boulder x y nx ny } "you heave the boulder".
+  if blocked m nx ny or lenOf (enemyAt m.ens nx ny) > 0
+    then say m "the boulder will not budge"
+    else say { m | obs = moveOb m.obs Boulder x y nx ny } "you heave the boulder".
 moveOb Nil k x y nx ny = Nil.
 moveOb (Ob a ox oy :: r) k x y nx ny | ox == x and oy == y and sameKind a k =
   Ob a nx ny :: moveOb r k x y nx ny.
@@ -330,9 +330,9 @@ moveOb (Ob a ox oy :: r) k x y nx ny = Ob a ox oy :: moveOb r k x y nx ny.
 
 # a door opens only to the key with its id; the key stays in the bag,
 # exactly as the Java version kept it
-unlock m i x y = case hasKind m.inv (Key i) of
-    True -> say { m | obs = without m.obs (Door i) x y } "key {i} turns the lock"
-  | False -> say m "locked -- you need key {i}".
+unlock m i x y = if hasKind m.inv (Key i)
+    then say { m | obs = without m.obs (Door i) x y } "key {i} turns the lock"
+    else say m "locked -- you need key {i}".
 
 # ---- using an inventory slot -------------------------------------------------------------
 useSlot m n =
@@ -372,9 +372,9 @@ hitEnemy m i x y =
   ens2 = damage m1.ens i dmg;
   gone = lenOf ens2 < lenOf m1.ens;
   m2 = { m1 | ens = ens2 };
-  case gone of
-    True -> say m2 "the enemy falls"
-  | False -> say m2 "you hit for {dmg}".
+  if gone
+    then say m2 "the enemy falls"
+    else say m2 "you hit for {dmg}".
 damage Nil i dmg = Nil.
 damage (En j x y hp :: r) i dmg | j == i and hp <= dmg = damage r i dmg.
 damage (En j x y hp :: r) i dmg | j == i = En j x y (hp - dmg) :: damage r i dmg.
@@ -434,9 +434,9 @@ revEn (x :: r) acc = revEn r (x :: acc).
 
 moveOne m (En i x y hp) dist flee =
   (nx, ny) = bestStep m dist x y flee;
-  case nx == m.px and ny == m.py of
-    True -> (bite m, En i x y hp)                # walked into you
-  | False -> (m, En i nx ny hp).
+  if nx == m.px and ny == m.py
+    then (bite m, En i x y hp)                # walked into you
+    else (m, En i nx ny hp).
 
 # the neighbour that improves the distance most (or least, when fleeing)
 bestStep m dist x y flee =
@@ -454,10 +454,10 @@ pick m dist best bs (cx, cy) flee | blocked m cx cy = best.
 pick m dist best bs (cx, cy) flee | lenOf (enemyAt m.ens cx cy) > 0 = best.
 pick m dist best bs (cx, cy) flee =
   cs = distAt m dist cx cy;
-  better = case flee of
-      True -> cs > bs and cs < 9999
-    | False -> cs < bs;
-  case better of True -> (cx, cy) | False -> best.
+  better = if flee
+      then cs > bs and cs < 9999
+      else cs < bs;
+  if better then (cx, cy) else best.
 
 # an enemy reaching you: the potion kills it, otherwise it bites
 bite m = case stanceOf m of
@@ -466,9 +466,9 @@ bite m = case stanceOf m of
 died m = { m | hp = 0, screen = scLost, msg = "you died" }.
 hurt m n =
   hp = m.hp - n;
-  case hp <= 0 of
-    True -> died m
-  | False -> say { m | hp = hp } "it bites you for {n}".
+  if hp <= 0
+    then died m
+    else say { m | hp = hp } "it bites you for {n}".
 
 # ---- ending a turn -----------------------------------------------------------------------
 endTurn m =
@@ -479,9 +479,9 @@ endTurn m =
 down n | n > 0 = n - 1.
 down n = 0.
 win m | m.screen != scPlay = m.
-win m = case goalMet m goal0 of
-    True -> won m
-  | False -> { m | over = 0 }.
+win m = if goalMet m goal0
+    then won m
+    else { m | over = 0 }.
 won m = { m | screen = scWon, msg = "the dungeon is yours" }.
 
 # pure: the message is recorded, never printed.  The shell prints when

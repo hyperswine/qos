@@ -108,26 +108,26 @@ epMsg me st ret from q = case q of
 epOpen : unsafe Int -> Gs -> (Int, Int) -> Int -> String -> a .
 epOpen me st ret from tag =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
-  case EP.strEq tag "focus" of
-    True -> AC.reply ret (Opened next) >> loop me (Gs w h be ses focus (next + 1) inited (next :: ctl) meshes notes tidy)
-  | False -> admit me st ret from tag.
+  if EP.strEq tag "focus"
+    then AC.reply ret (Opened next) >> loop me (Gs w h be ses focus (next + 1) inited (next :: ctl) meshes notes tidy)
+    else admit me st ret from tag.
 # a new session; the first one is focused
 admit : unsafe Int -> Gs -> (Int, Int) -> Int -> String -> a .
 admit me st ret from tag =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
-  t = case strlen tag == 0 of True -> "app{next}" | False -> strcat tag "";
-  f2 = case focus == 0 of True -> next | False -> focus;
+  t = if strlen tag == 0 then "app{next}" else strcat tag "";
+  f2 = if focus == 0 then next else focus;
   _ = AC.reply ret (Opened next);
   loop me (Gs w h be (Ses (Sys.pidOf from) next t 0 from :: ses) f2 (next + 1) inited ctl meshes (liveNotes notes) tidy).
 
 epRead : unsafe Gs -> Int -> Result EP.IoV String .
 epRead st h =
   Gs w hh be ses focus next inited ctl meshes notes tidy = st;
-  case isCtl ctl h of
-    True -> Ok (IStr (listing ses focus ""))
-  | False -> (case hasH ses h of
-      True -> Ok (IStr "{w}x{hh}")
-    | False -> Err "no such handle").
+  if isCtl ctl h
+    then Ok (IStr (listing ses focus ""))
+    else (if hasH ses h
+      then Ok (IStr "{w}x{hh}")
+      else Err "no such handle").
 
 listing : unsafe List Ses -> Int -> String -> String .
 listing ses focus acc = case ses of
@@ -136,16 +136,16 @@ listing ses focus acc = case ses of
 liStep : unsafe List Ses -> Int -> String -> Ses -> String .
 liStep r focus acc s = case s of Ses pd h t sn ow ->
   line = "{h} {t}{case h == focus of True -> " *" | False -> ""}";
-  listing r focus (case strlen acc == 0 of True -> line | False -> "{line}\n{acc}").
+  listing r focus (if strlen acc == 0 then line else "{line}\n{acc}").
 
 epWrite : unsafe Int -> Gs -> (Int, Int) -> Int -> EP.IoV -> a .
 epWrite me st ret h v =
   Gs w hh be ses focus next inited ctl meshes notes tidy = st;
-  case isCtl ctl h of
-    True -> ctlWrite me st ret v
-  | False -> (case hasH ses h of
-      True -> meshWrite me st ret v
-    | False -> AC.reply ret (Err "no such handle") >> loop me st).
+  if isCtl ctl h
+    then ctlWrite me st ret v
+    else (if hasH ses h
+      then meshWrite me st ret v
+      else AC.reply ret (Err "no such handle") >> loop me st).
 # the control handle: focus by tag
 ctlWrite : unsafe Int -> Gs -> (Int, Int) -> EP.IoV -> a .
 ctlWrite me st ret v =
@@ -166,17 +166,17 @@ meshAdd : unsafe Int -> Gs -> (Int, Int) -> (String, String) -> a .
 meshAdd me st ret nt =
   Gs w hh be ses focus next inited ctl meshes notes tidy = st;
   (name, text) = nt;
-  case inited == 0 of
-    True -> AC.reply ret (Ok (IInt 0)) >> loop me (Gs w hh be ses focus next inited ctl ((strcat name "", strcat text "") :: meshes) notes tidy)
-  | False -> AC.reply ret (Ok (IInt (be.mesh name text))) >> loop me st.
+  if inited == 0
+    then AC.reply ret (Ok (IInt 0)) >> loop me (Gs w hh be ses focus next inited ctl ((strcat name "", strcat text "") :: meshes) notes tidy)
+    else AC.reply ret (Ok (IInt (be.mesh name text))) >> loop me st.
 splitName : unsafe String -> (String, String) .
 splitName s = snGo s 0.
 snGo : unsafe String -> Int -> (String, String) .
-snGo s i = case i >= strlen s of
-    True -> (s, "")
-  | False -> (case charAt s i == 10 of
-      True -> (substr s 0 i, substr s (i + 1) (strlen s - i - 1))
-    | False -> snGo s (i + 1)).
+snGo s i = if i >= strlen s
+    then (s, "")
+    else (if charAt s i == 10
+      then (substr s 0 i, substr s (i + 1) (strlen s - i - 1))
+      else snGo s (i + 1)).
 
 epClose : unsafe Int -> Gs -> (Int, Int) -> Int -> a .
 epClose me st ret h =
@@ -199,11 +199,11 @@ rvMsg me st rv =
 admitted : unsafe Gs -> Int -> Gs .
 admitted st c =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
-  case hByClient ses c == 0 of
-    False -> st
-  | True ->
+  if hByClient ses c == 0
+    then
       (t, ses2) = takeTag ses next;
-      Gs w h be (Ses (Sys.pidOf c) next t 0 c :: ses2) (case focus == 0 of True -> next | False -> focus) (next + 1) inited ctl meshes (liveNotes notes) tidy.
+      Gs w h be (Ses (Sys.pidOf c) next t 0 c :: ses2) (if focus == 0 then next else focus) (next + 1) inited ctl meshes (liveNotes notes) tidy
+    else st.
 # a waiting tag (a placeholder session with client 0) names the admitted
 # program; otherwise it is "app<h>"
 takeTag : unsafe List Ses -> Int -> (String, List Ses) .
@@ -212,9 +212,9 @@ takeTag ses h = case ses of
   | s :: r -> ttStep r h s.
 ttStep : unsafe List Ses -> Int -> Ses -> (String, List Ses) .
 ttStep r h s = case s of Ses pd hh t sn ow ->
-  case pd == 0 - 1 of
-    True -> (t, r)
-  | False ->
+  if pd == 0 - 1
+    then (t, r)
+    else
       (t2, r2) = takeTag r h;
       (t2, s :: r2).
 # a focused program that has died holds nothing: the next frame from
@@ -223,10 +223,10 @@ aliveFocus : unsafe Gs -> Int -> Gs .
 aliveFocus st c =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
   fc = ownerOf ses focus;
-  case or2 (fc == 0) (Sys.alive fc) of
-    True -> st
-  | False -> nextFocus (dropH st focus).
-or2 a b = case a of True -> True | False -> b.
+  if or2 (fc == 0) (Sys.alive fc)
+    then st
+    else nextFocus (dropH st focus).
+or2 a b = if a then True else b.
 
 dims : unsafe Int -> Gs -> Int -> a .
 dims me st replyTo =
@@ -236,9 +236,9 @@ dims me st replyTo =
 ensure : unsafe Gs -> Gs .
 ensure st =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
-  case inited == 1 of
-    True -> st
-  | False ->
+  if inited == 1
+    then st
+    else
       (w2, h2) = be.init w h;
       _ = regMeshes be meshes;
       Gs w2 h2 be ses focus next 1 ctl Nil notes tidy.
@@ -256,9 +256,9 @@ frame : unsafe Int -> Gs -> Int -> _ -> a .
 frame me st replyTo vs =
   st2 = ensure st;
   Gs w h be ses focus next inited ctl meshes notes tidy = st2;
-  case hByClient ses replyTo == focus of
-    False -> answer me st2 replyTo (0, 0)
-  | True -> draw me st2 replyTo vs.
+  if hByClient ses replyTo == focus
+    then draw me st2 replyTo vs
+    else answer me st2 replyTo (0, 0).
 draw : unsafe Int -> Gs -> Int -> _ -> a .
 draw me st replyTo vs =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
@@ -271,9 +271,9 @@ draw me st replyTo vs =
 shot : unsafe Gs -> Int -> Int -> Gs .
 shot st h snap =
   Gs w hh be ses focus next inited ctl meshes notes tidy = st;
-  case or2 (snap == 0) (snap == snapOf ses h) of
-    True -> st
-  | False ->
+  if or2 (snap == 0) (snap == snapOf ses h)
+    then st
+    else
       tag = tagOf ses h;
       rc = be.snap "/tmp/{tag}-{snap}.ppm";
       _ = Sys.logAt 0 "[{tag}] snapshot {snap} -> /tmp/{tag}-{snap}.ppm rc={rc}";
@@ -294,12 +294,12 @@ poll me st replyTo =
 pollFocused : unsafe Int -> Gs -> Int -> (Int, Int, Int) -> a .
 pollFocused me st replyTo ev =
   (kind, a, b) = ev;
-  case and2 (kind == 4) (a == focusKey) of
-    True -> answer3 me (if b == 1 then nextFocus st else st) replyTo (0, 0, 0)
-  | False -> case kind == 5 and a > 0 and b > 0 and a <= 8192 and b <= 8192 of
-      True -> Gs w h be ses focus next inited ctl meshes notes tidy = st;
+  if and2 (kind == 4) (a == focusKey)
+    then answer3 me (if b == 1 then nextFocus st else st) replyTo (0, 0, 0)
+    else if kind == 5 and a > 0 and b > 0 and a <= 8192 and b <= 8192
+      then Gs w h be ses focus next inited ctl meshes notes tidy = st;
         answer3 me (Gs a b be ses focus next inited ctl meshes notes tidy) replyTo ev
-    | False -> answer3 me st replyTo ev.
+      else answer3 me st replyTo ev.
 # Each polling capability learns loss/gain once, even when it is unfocused.
 noteOf Nil caller = 0 - 1.
 noteOf ((owner, value) :: rest) caller = if owner == caller then value else noteOf rest caller.
@@ -309,7 +309,7 @@ setNote ((owner, previous) :: rest) caller value =
 liveNotes Nil = Nil.
 liveNotes ((owner, value) :: rest) = if Sys.alive owner then (owner, value) :: liveNotes rest else liveNotes rest.
 
-and2 a b = case a of True -> b | False -> False.
+and2 a b = if a then b else False.
 
 # a reply to a program; one that has ended is dropped from the sessions
 # (two by arity: the service's recursive group keeps each monomorphic)
@@ -331,7 +331,7 @@ hByPid ses p = case ses of
     Nil -> 0
   | s :: r -> hcStep r p s.
 hcStep : unsafe List Ses -> Int -> Ses -> Int .
-hcStep r p s = case s of Ses pd h t sn ow -> case pd == p of True -> h | False -> hByPid r p.
+hcStep r p s = case s of Ses pd h t sn ow -> if pd == p then h else hByPid r p.
 hByClientSt st c =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
   hByClient ses c.
@@ -340,59 +340,59 @@ hByTag ses tag = case ses of
     Nil -> 0
   | s :: r -> htStep r tag s.
 htStep : unsafe List Ses -> String -> Ses -> Int .
-htStep r tag s = case s of Ses pd h t sn ow -> case EP.strEq t tag of True -> h | False -> hByTag r tag.
+htStep r tag s = case s of Ses pd h t sn ow -> if EP.strEq t tag then h else hByTag r tag.
 ownerOf : unsafe List Ses -> Int -> Int .
 ownerOf ses h = case ses of
     Nil -> 0
   | s :: r -> coStep r h s.
 coStep : unsafe List Ses -> Int -> Ses -> Int .
-coStep r h s = case s of Ses pd hh t sn ow -> case hh == h of True -> ow | False -> ownerOf r h.
+coStep r h s = case s of Ses pd hh t sn ow -> if hh == h then ow else ownerOf r h.
 tagOf : unsafe List Ses -> Int -> String .
 tagOf ses h = case ses of
     Nil -> "none"
   | s :: r -> toStep r h s.
 toStep : unsafe List Ses -> Int -> Ses -> String .
-toStep r h s = case s of Ses pd hh t sn ow -> case hh == h of True -> t | False -> tagOf r h.
+toStep r h s = case s of Ses pd hh t sn ow -> if hh == h then t else tagOf r h.
 snapOf : unsafe List Ses -> Int -> Int .
 snapOf ses h = case ses of
     Nil -> 0
   | s :: r -> soStep r h s.
 soStep : unsafe List Ses -> Int -> Ses -> Int .
-soStep r h s = case s of Ses pd hh t sn ow -> case hh == h of True -> sn | False -> snapOf r h.
+soStep r h s = case s of Ses pd hh t sn ow -> if hh == h then sn else snapOf r h.
 setSnap : unsafe List Ses -> Int -> Int -> List Ses .
 setSnap ses h snap = case ses of
     Nil -> Nil
   | s :: r -> ssStep r h snap s.
 ssStep : unsafe List Ses -> Int -> Int -> Ses -> List Ses .
 ssStep r h snap s = case s of Ses pd hh t sn ow ->
-  case hh == h of
-    True -> Ses pd hh t snap ow :: r
-  | False -> s :: setSnap r h snap.
+  if hh == h
+    then Ses pd hh t snap ow :: r
+    else s :: setSnap r h snap.
 hasH : unsafe List Ses -> Int -> Bool .
 hasH ses h = tagOf ses h != "none".
 isCtl : unsafe List Int -> Int -> Bool .
 isCtl ctl h = case ctl of
     Nil -> False
-  | c :: r -> case c == h of True -> True | False -> isCtl r h.
+  | c :: r -> if c == h then True else isCtl r h.
 
 # remove a handle (a session or a control); the focus moves on if it was it
 dropH : unsafe Gs -> Int -> Gs .
 dropH st h =
   Gs w hh be ses focus next inited ctl meshes notes tidy = st;
   st2 = Gs w hh be (without ses h) focus next inited (withoutI ctl h) meshes (liveNotes notes) tidy;
-  case h == focus of
-    True -> nextFocus st2
-  | False -> st2.
+  if h == focus
+    then nextFocus st2
+    else st2.
 without : unsafe List Ses -> Int -> List Ses .
 without ses h = case ses of
     Nil -> Nil
   | s :: r -> woStep r h s.
 woStep : unsafe List Ses -> Int -> Ses -> List Ses .
-woStep r h s = case s of Ses pd hh t sn ow -> case hh == h of True -> without r h | False -> s :: without r h.
+woStep r h s = case s of Ses pd hh t sn ow -> if hh == h then without r h else s :: without r h.
 withoutI : unsafe List Int -> Int -> List Int .
 withoutI l h = case l of
     Nil -> Nil
-  | c :: r -> case c == h of True -> withoutI r h | False -> c :: withoutI r h.
+  | c :: r -> if c == h then withoutI r h else c :: withoutI r h.
 # the session after the focused one in opening order (the list is newest
 # first, so: the next older, wrapping to the newest); none -> 0
 nextFocus : unsafe Gs -> Gs .
@@ -405,9 +405,9 @@ after ses focus = case ses of
   | s :: r -> afStep ses r focus s.
 afStep : unsafe List Ses -> List Ses -> Int -> Ses -> Int .
 afStep all r focus s = case s of Ses pd h t sn ow ->
-  case h == focus of
-    True -> (case r of Nil -> firstH all | n :: rr -> hOf n)
-  | False -> (case r of Nil -> firstH all | n :: rr -> afStep all rr focus n).
+  if h == focus
+    then (case r of Nil -> firstH all | n :: rr -> hOf n)
+    else (case r of Nil -> firstH all | n :: rr -> afStep all rr focus n).
 firstH : unsafe List Ses -> Int .
 firstH ses = case ses of Nil -> 0 | s :: r -> hOf s.
 hOf s = case s of Ses pd h t sn ow -> h.

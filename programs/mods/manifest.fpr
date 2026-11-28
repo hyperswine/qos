@@ -19,38 +19,38 @@
 
 QAR = use "qar".
 
-and2 a b = case a of True -> b | False -> False.
-or2 a b = case a of True -> True | False -> b.
+and2 a b = if a then b else False.
+or2 a b = if a then True else b.
 
 # ---- strings ----------------------------------------------------------------
 # every cut is `substr` (O(1), the runtime prim): nothing here builds a
 # string a byte at a time
 # s[i..j] inclusive, 0-based; byteAt is 0 out of range
 slice s i j = substr s i (j - i + 1).
-byteAt s i = case or2 (i < 0) (i >= strlen s) of True -> 0 | False -> charAt s i.
+byteAt s i = if or2 (i < 0) (i >= strlen s) then 0 else charAt s i.
 # space, tab, and CR -- so a CRLF manifest reads the same as an LF one
 isSpace c = or2 (c == 32) (or2 (c == 9) (c == 13)).
 
 findByte : unsafe String -> Int -> Int -> Int .
 findByte s b i =
-  case i >= strlen s of
-    True -> 0 - 1
-  | False -> case charAt s i == b of
-      True -> i
-    | False -> findByte s b (i + 1).
+  if i >= strlen s
+    then 0 - 1
+    else if charAt s i == b
+      then i
+      else findByte s b (i + 1).
 
 ltrim : unsafe String -> Int -> Int .
-ltrim s i = case and2 (i < strlen s) (isSpace (byteAt s i)) of True -> ltrim s (i + 1) | False -> i.
+ltrim s i = if and2 (i < strlen s) (isSpace (byteAt s i)) then ltrim s (i + 1) else i.
 rtrim : unsafe String -> Int -> Int .
-rtrim s j = case and2 (j >= 0) (isSpace (byteAt s j)) of True -> rtrim s (j - 1) | False -> j.
+rtrim s j = if and2 (j >= 0) (isSpace (byteAt s j)) then rtrim s (j - 1) else j.
 trim : unsafe String -> String .
 trim s = slice s (ltrim s 0) (rtrim s (strlen s - 1)).
 
 unquote s =
   n = strlen s;
-  case and2 (n >= 2) (and2 (byteAt s 0 == 34) (byteAt s (n - 1) == 34)) of
-    True -> slice s 1 (n - 2)
-  | False -> s.
+  if and2 (n >= 2) (and2 (byteAt s 0 == 34) (byteAt s (n - 1) == 34))
+    then slice s 1 (n - 2)
+    else s.
 
 revGo : unsafe List (String, String) -> List (String, String) -> List (String, String) .
 revGo xs acc = case xs of Nil -> acc | x :: r -> revGo r (x :: acc).
@@ -59,37 +59,37 @@ revGo xs acc = case xs of Nil -> acc | x :: r -> revGo r (x :: acc).
 # [header] -> Ok its text
 asHeader : unsafe String -> Result String String .
 asHeader t =
-  case and2 (strlen t >= 2) (and2 (byteAt t 0 == 91) (byteAt t (strlen t - 1) == 93)) of
-    True -> Ok (slice t 1 (strlen t - 2))
-  | False -> Err "not header".
+  if and2 (strlen t >= 2) (and2 (byteAt t 0 == 91) (byteAt t (strlen t - 1) == 93))
+    then Ok (slice t 1 (strlen t - 2))
+    else Err "not header".
 
 # key = value -> Ok (key, value), each trimmed and unquoted
 asKV : unsafe String -> Result (String, String) String .
 asKV ln =
   eq = findByte ln 61 0;
-  case eq < 0 of
-    True -> Err "no ="
-  | False -> Ok (unquote (trim (slice ln 0 (eq - 1))), unquote (trim (slice ln (eq + 1) (strlen ln - 1)))).
+  if eq < 0
+    then Err "no ="
+    else Ok (unquote (trim (slice ln 0 (eq - 1))), unquote (trim (slice ln (eq + 1) (strlen ln - 1)))).
 
 isBlankOrComment t =
-  case strlen t == 0 of
-    True -> True
-  | False -> charAt t 0 == 35.
+  if strlen t == 0
+    then True
+    else charAt t 0 == 35.
 
 # 0 = top level, 1 = [permissions.required], 2 = [permissions.optional],
 # 3 = some other table, whose keys are not ours to read
 headerState : unsafe String -> Int .
 headerState h =
-  case QAR.strEq h "permissions.required" of
-    True -> 1
-  | False -> case QAR.strEq h "permissions.optional" of True -> 2 | False -> 3.
+  if QAR.strEq h "permissions.required"
+    then 1
+    else if QAR.strEq h "permissions.optional" then 2 else 3.
 
 # ---- the fold ---------------------------------------------------------------
 # the top-level keys, then the two permission lists in manifest order
 Man = Type (Man name id entry version mode abi shell req opt).
 Top = Type (Top name id entry version mode abi shell).
 
-pick cur want k v = case QAR.strEq k want of True -> v | False -> cur.
+pick cur want k v = if QAR.strEq k want then v else cur.
 topSet : unsafe Top -> String -> String -> Top .
 topSet t k v =
   Top name id entry version mode abi shell = t;
@@ -100,22 +100,22 @@ topSet t k v =
 # walk the text line by line: i is the first byte of the line (0-based), n the length
 go : unsafe String -> Int -> Int -> Int -> Top -> List (String, String) -> List (String, String) -> Man .
 go s i n st top req opt =
-  case i >= n of
-    True -> finish top req opt
-  | False -> goLine s i n st top req opt (lineStop s i n).
+  if i >= n
+    then finish top req opt
+    else goLine s i n st top req opt (lineStop s i n).
 
 # the index of the newline ending the line at i, or n
 lineStop : unsafe String -> Int -> Int -> Int .
-lineStop s i n = case i >= n of True -> n | False -> case charAt s i == 10 of True -> i | False -> lineStop s (i + 1) n.
+lineStop s i n = if i >= n then n else if charAt s i == 10 then i else lineStop s (i + 1) n.
 
 goLine : unsafe String -> Int -> Int -> Int -> Top -> List (String, String) -> List (String, String) -> Int -> Man .
 goLine s i n st top req opt e = goTrimmed s (e + 1) n st top req opt (trim (slice s i (e - 1))).
 
 goTrimmed : unsafe String -> Int -> Int -> Int -> Top -> List (String, String) -> List (String, String) -> String -> Man .
 goTrimmed s nx n st top req opt t =
-  case isBlankOrComment t of
-    True -> go s nx n st top req opt
-  | False -> goHeader s nx n st top req opt t (asHeader t).
+  if isBlankOrComment t
+    then go s nx n st top req opt
+    else goHeader s nx n st top req opt t (asHeader t).
 
 goHeader : unsafe String -> Int -> Int -> Int -> Top -> List (String, String) -> List (String, String) -> String -> Result String String -> Man .
 goHeader s nx n st top req opt t h =
@@ -170,22 +170,22 @@ idByte c = or2 (and2 (c >= 65) (c <= 90)) (or2 (and2 (c >= 97) (c <= 122))
 # the index of the first byte that may not be in an id (or starts ".."), or -1
 idBad : unsafe String -> Int -> Int .
 idBad s i =
-  case i >= strlen s of
-    True -> 0 - 1
-  | False -> case and2 (idByte (charAt s i)) (or2 (charAt s i != 46) (byteAt s (i + 1) != 46)) of
-      True -> idBad s (i + 1)
-    | False -> i.
+  if i >= strlen s
+    then 0 - 1
+    else if and2 (idByte (charAt s i)) (or2 (charAt s i != 46) (byteAt s (i + 1) != 46))
+      then idBad s (i + 1)
+      else i.
 validId : unsafe String -> Result String String .
 validId s =
-  case strlen s == 0 of
-    True -> Err "manifest: the app id is missing"
-  | False -> case strlen s > idMax of
-      True -> Err "manifest: the app id is longer than 64 bytes"
-    | False -> case or2 (charAt s 0 == 46) (charAt s 0 == 45) of
-        True -> Err "manifest: app id \"{s}\" may not start with '.' or '-'"
-      | False -> case idBad s 0 >= 0 of
-          True -> Err "manifest: app id \"{s}\" may use only A-Z a-z 0-9 _ - . and no \"..\""
-        | False -> Ok s.
+  if strlen s == 0
+    then Err "manifest: the app id is missing"
+    else if strlen s > idMax
+      then Err "manifest: the app id is longer than 64 bytes"
+      else if or2 (charAt s 0 == 46) (charAt s 0 == 45)
+        then Err "manifest: app id \"{s}\" may not start with '.' or '-'"
+        else if idBad s 0 >= 0
+          then Err "manifest: app id \"{s}\" may use only A-Z a-z 0-9 _ - . and no \"..\""
+          else Ok s.
 
 name (Man a _ _ _ _ _ _ _ _) = a.
 id (Man _ a _ _ _ _ _ _ _) = a.

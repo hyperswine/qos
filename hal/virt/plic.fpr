@@ -53,9 +53,9 @@ irqOpen src =
 # claim AND mask (see the essay); 0 = nothing pending
 irqClaim : Unit -> Word .
 irqClaim u = claimed (ctx Unit) (Ctx.claim (ctx Unit)).
-claimed c src = case Word.eq src (w 0) of
-    True -> src
-  | False -> masked c src.
+claimed c src = if Word.eq src (w 0)
+    then src
+    else masked c src.
 # complete now; the mask holds the source off until the actor re-arms it
 masked c src = _ = disable src; _ = Ctx.setClaim c src; src.
 

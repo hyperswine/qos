@@ -69,9 +69,9 @@ clLs self env pre =
   ls.
 clPaths Nil pre = Nil.
 clPaths ((p, k) :: r) pre =
-  case clStarts p pre of
-    True -> "{clKind k} {p}" :: clPaths r pre
-  | False -> clPaths r pre.
+  if clStarts p pre
+    then "{clKind k} {p}" :: clPaths r pre
+    else clPaths r pre.
 clKind k = "url".
 clStarts p pre | strlen pre == 0 = True.
 clStarts p pre | strlen p < strlen pre = False.

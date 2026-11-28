@@ -7,29 +7,29 @@ w n = Word.fromInt n.
 # than truncating an unsigned clock/elapsed value into a signed tagged Int.
 high x = Word.toInt (Word.shr x 62).
 low x = Word.toInt (Word.and x (Word.not (Word.shl (w 3) 62))).
-ge a b = case high a == high b of True -> low a >= low b | False -> high a > high b.
+ge a b = if high a == high b then low a >= low b else high a > high b.
 expired : Word -> Word -> Word -> Word -> Word -> Int .
-expired since now ticks parks parkLimit = case Word.eq since (w 0) of
-    True -> yes (ge parks parkLimit)
-  | False -> yes (ge (case Word.eq now (w 0) of True -> w 0 | False -> Word.sub now since) ticks).
-yes b = case b of True -> 1 | False -> 0.
+expired since now ticks parks parkLimit = if Word.eq since (w 0)
+    then yes (ge parks parkLimit)
+    else yes (ge (if Word.eq now (w 0) then w 0 else Word.sub now since) ticks).
+yes b = if b then 1 else 0.
 
 # Recovery commands interpreted by the driver under its atomic ownership
 # protocol. State: 0 idle, 1 held, 2 orphan, 3 reclaiming, 4 resetting,
 # 5 offline. Completed DMA wins over timeout; a recovering owner cannot be
 # replaced. Command: 0 park, 1 reclaim, 2 reset, 3 refuse wait.
 waiting : Int -> Bool -> Bool -> Bool -> Int .
-waiting 2 completed resetDue waitDue = case completed of
-    True -> 1
-  | False -> case resetDue of True -> 2 | False -> 0.
-waiting other completed resetDue waitDue = case waitDue of True -> 3 | False -> 0.
+waiting 2 completed resetDue waitDue = if completed
+    then 1
+    else if resetDue then 2 else 0.
+waiting other completed resetDue waitDue = if waitDue then 3 else 0.
 
 # 0 park, 1 confirmed reset, 2 reset budget exhausted. A zero probe budget
 # cannot confirm anything; a ready device on the last allowed probe can.
 resetStep : Word -> Int -> Int -> Int .
-resetStep status attempt limit = case attempt >= limit of
-    True -> 2
-  | False -> case Word.eq status (w 0) of True -> 1 | False -> 0.
+resetStep status attempt limit = if attempt >= limit
+    then 2
+    else if Word.eq status (w 0) then 1 else 0.
 
 # Admission bounds: finite request (<=60s), reset probes (<=10s at 100us),
 # and a waiter multiplier. Mechanism C retains the same RV32 guards.
@@ -62,5 +62,5 @@ ownership state event = if state >= 0 and state <= 5 then state else 5.
 # 0 return to orphan, 1 acknowledge completion, 2 perform reset.
 claimStep : Int -> Bool -> Bool -> Int .
 claimStep 3 completed resetDue = if completed then 1 else 0.
-claimStep 4 completed resetDue = case completed of True -> 0 | False -> if resetDue then 2 else 0.
+claimStep 4 completed resetDue = if completed then 0 else if resetDue then 2 else 0.
 claimStep state completed resetDue = 0.

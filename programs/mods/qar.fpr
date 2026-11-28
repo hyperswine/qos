@@ -91,4 +91,4 @@ manifestOf qa = sectionBytes qa "MANIFEST".
 optionalExtent : unsafe String -> String -> Result (Int, Int) String .
 optionalExtent qa name = case extent qa name of
     Ok r -> Ok r
-  | Err e -> case e == "no such section" of True -> Ok (0, 0) | False -> Err e.
+  | Err e -> if e == "no such section" then Ok (0, 0) else Err e.
