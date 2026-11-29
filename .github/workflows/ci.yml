@@ -41,11 +41,15 @@ jobs:
           make fpr
       - name: Sol policy, host and bundle smoke
         env:
-          FPRISC_ROOT: ${{ github.workspace }}/fprisc
-          FPR_HOME: ${{ github.workspace }}
-          FPR_PATH: ${{ github.workspace }}/programs:${{ github.workspace }}/fprisc
           SOL: /usr/local/bin/sol
         run: |
+          # ${{ github.workspace }} is the runner host's path. This container
+          # sees the checkout at $GITHUB_WORKSPACE (/__w/...), same as the
+          # type-check step: FPR_PATH built from the host path misses
+          # sol/lib and std under fprisc.
+          export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
+          export FPR_HOME="$GITHUB_WORKSPACE"
+          export FPR_PATH="$GITHUB_WORKSPACE/programs:$GITHUB_WORKSPACE/fprisc"
           ln -s "$FPRISC_ROOT/fpr" /usr/local/bin/sol
           # the workspace belongs to the runner's user and this container runs as root
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -84,6 +88,8 @@ jobs:
           # Every release.toml module must `fpr commit` without a refusal
           # (in a throwaway copy; tools/release-modules.sol check).
           export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
+          export FPR_HOME="$GITHUB_WORKSPACE"
+          export FPR_PATH="$GITHUB_WORKSPACE/programs:$GITHUB_WORKSPACE/fprisc"
           sol tools/release-modules.sol check
 
   # Stage a Portable SDK on GitHub's macos-15 (Apple Silicon) and smoke
