@@ -286,7 +286,7 @@ static void mesh_corner(rawmesh_t *m) {
 typedef struct { float model[16]; float color[4]; float clip[4]; } inst_t; /* rgb + alpha; clip x0 y0 x1 y1 (world) */
 typedef struct titem titem_t;
 
-#define MAX_MESHES 32
+#define MAX_MESHES 128
 #define MAX_TEXT 4096 /* glyphs per frame, all text entities together */
 #define TVF 13        /* floats per text vertex: pos3 uv2 rgba clip4 */
 #define CLIP_FAR 1.0e9f
