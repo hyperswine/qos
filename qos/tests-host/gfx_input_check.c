@@ -10,6 +10,11 @@ void fpr_cpanic(const char *message) { fprintf(stderr, "%s\n", message); abort()
 int main(void) {
   unsetenv("FPR_EVDEV"); unsetenv("FPR_GFX_SIZE");
   gfx_init(640, 480);
+  /* A mesh drawn opaque in the scene may be absent from the HUD pass. */
+  mesh_t empty_pass = {.nstage = 0, .nopaque = 1};
+  int64_t bytes = 0;
+  assert(draw_opaque_dyn(&empty_pass, &bytes) == 0);
+  assert(empty_pass.nopaque == 0 && bytes == 0);
   int64_t k, a, b;
   for (int i = 0; i < 30; i++) gfx_input_poll(&k, &a, &b);
   glfwSetWindowSize(G.window, 1280, 720);
