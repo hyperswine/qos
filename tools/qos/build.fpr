@@ -100,8 +100,59 @@ compatible meta arch =
     and C.intField "format" meta == O.Some 1;
   C.check ok "incompatible SDK: install a matching native QOS Portable SDK".
 
-build : unsafe String -> String -> O.Option String -> Bool -> Result String String .
-build sdk where compiler verbose =
+# Walk project root for source/config files that affect the build, skipping
+# output, runtime data, test, and hidden/VCS/cache directories.
+ignoredDir name =
+  name == "build" or name == "data" or name == "evidence" or name == "tests"
+    or S.startsWith "." name.
+
+isBuildInput name =
+  name == "qos.toml"
+    or S.endsWith ".fpr" name
+    or S.endsWith ".c" name
+    or S.endsWith ".h" name
+    or S.endsWith ".S" name
+    or S.endsWith ".ld" name.
+
+projectFiles : unsafe String -> List String .
+projectFiles root = projectFilesGo root "" |> L.sortWith S.compare.
+
+projectFilesGo : unsafe String -> String -> List String .
+projectFilesGo root rel =
+  here = if rel == "" then root else C.join root rel;
+  case OS.listDir here of
+      Err _ -> Nil
+    | Ok names -> names |> L.concatMap (fn n ->
+        r = if rel == "" then n else C.join rel n;
+        p = C.join root r;
+        case H.kind p of
+            0 -> if isBuildInput n then [r] else Nil
+          | 1 -> if ignoredDir n then Nil else projectFilesGo root r
+          | _ -> Nil).
+
+# Content-addressed build fingerprint over SDK identity + project sources.
+buildStamp : unsafe J.Value -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> (String, String, String, String) -> Result String String .
+buildStamp meta p (arch, target, _, _) =
+  header = S.concat [
+    "kind=", P.appText "kind" p, "\n",
+    "arch=", arch, "\ntarget=", target, "\n",
+    "abi=", C.textOr "" "abi" meta, "\n",
+    "compiler=", C.textOr "" "compilerSha256" meta, "\n",
+    "platform=", C.textOr "" "platformSha256" meta, "\n",
+    "release=", C.textOr "" "release" meta, "\n"];
+  C.mapR (fn rel ->
+    C.digest (C.join p.root rel) |> R.map (fn h -> "{h}  {rel}\n")) (projectFiles p.root)
+  |> R.map (fn rows -> H.sha256 (strcat header (S.concat rows))).
+
+isFresh : unsafe String -> String -> Bool .
+isFresh dest stamp =
+  if not (H.isFile dest) then False
+  else case C.readFile (strcat dest ".stamp") of
+      Ok saved -> S.trim saved == stamp
+    | Err _ -> False.
+
+build : unsafe String -> String -> O.Option String -> Bool -> Bool -> Result String String .
+build sdk where compiler verbose force =
   native Unit |> R.andThen (fn nat ->
     (arch, _, _, _) = nat;
     sdkMeta sdk |> R.andThen (fn meta ->
@@ -114,9 +165,14 @@ build sdk where compiler verbose =
           |> R.andThen (fn u -> P.load where)
           |> R.andThen (fn p ->
               P.checkSdkVersion p.sdk meta
-              |> R.andThen (fn u ->
-                  if P.appText "kind" p == "app" then buildApp sdk meta fpr p verbose nat
-                  else buildDesktop sdk meta fpr p verbose nat))))).
+              |> R.andThen (fn u -> buildStamp meta p nat)
+              |> R.andThen (fn stamp ->
+                  dest = C.join (C.join p.root "build") "{P.appText "id" p}.qa";
+                  if not force and isFresh dest stamp then
+                    _ = C.say "Up to date {dest}";
+                    Ok dest
+                  else if P.appText "kind" p == "app" then buildApp sdk meta fpr p verbose nat stamp
+                  else buildDesktop sdk meta fpr p verbose nat stamp))))).
 
 sameCompiler : unsafe O.Option String -> String -> Result Unit String .
 sameCompiler O.None _ = Ok Unit.
@@ -163,8 +219,8 @@ abiOf meta asm =
 
 manifestLine (k, v) = "{k} = {v}\n".
 
-buildDesktop : unsafe String -> J.Value -> String -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> Bool -> (String, String, String, String) -> Result String String .
-buildDesktop sdk meta fpr p verbose (arch, target, importsArch, triple) =
+buildDesktop : unsafe String -> J.Value -> String -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> Bool -> (String, String, String, String) -> String -> Result String String .
+buildDesktop sdk meta fpr p verbose (arch, target, importsArch, triple) stamp =
   C.check (not (L.any (fn c -> strIndexOf c p.entry >= 0) ["\"", "\\", "\n", "\r"])) "project path cannot contain quotes, backslashes or newlines"
   |> R.andThen (fn u -> outDir p)
   |> R.andThen (fn out ->
@@ -204,7 +260,7 @@ buildDesktop sdk meta fpr p verbose (arch, target, importsArch, triple) =
                     ("loadMode", C.jsonStr "plugin"), ("abi", C.jsonStr abi), ("architecture", C.jsonStr arch),
                     ("desktopSession", C.jsonStr C.session), ("desktopApi", C.jsonStr C.api)];
                   archive sdk work log (fields |> L.map manifestLine |> S.concat) image moved True)
-              |> R.andThen (fn qa -> publish qa out p))))).
+              |> R.andThen (fn qa -> publish qa out p stamp))))).
 
 archive : unsafe String -> String -> { fd : Int, path : String, verbose : Bool } -> String -> String -> String -> Bool -> Result String String .
 archive _ work log manifest image moved imports =
@@ -218,11 +274,14 @@ archive _ work log manifest image moved imports =
             _ = C.logWrite log "mkqa: wrote {qa}: {strlen bytes}B total\n";
             C.writeFile qa bytes |> R.map (fn u -> qa))).
 
-publish qa out p =
+publish qa out p stamp =
   destination = C.join out "{P.appText "id" p}.qa";
   OS.rename qa destination
   |> R.mapError (fn e -> "{destination}: {e}")
-  |> R.map (fn u -> _ = C.say "Built {destination}"; destination).
+  |> R.map (fn u ->
+      _ = C.writeFile (strcat destination ".stamp") (strcat stamp "\n");
+      _ = C.say "Built {destination}";
+      destination).
 
 # ---- kind = "app" ------------------------------------------------------------------------
 platformDigest : unsafe List (String, String) -> String .
@@ -343,8 +402,8 @@ announce overrides added =
   C.each (fn o -> (name, value, source) = o; C.digest source |> R.map (fn h -> _ = C.say "qos: platform override: {name} replaced by {value} (sha256 {short h})"; Unit)) overrides
   |> R.andThen (fn u -> C.each (fn a -> (value, source) = a; C.digest source |> R.map (fn h -> _ = C.say "qos: platform source added: {value} (sha256 {short h})"; Unit)) added).
 
-buildApp : unsafe String -> J.Value -> String -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> Bool -> (String, String, String, String) -> Result String String .
-buildApp sdk meta fpr p verbose (arch, target, _, triple) =
+buildApp : unsafe String -> J.Value -> String -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> Bool -> (String, String, String, String) -> String -> Result String String .
+buildApp sdk meta fpr p verbose (arch, target, _, triple) stamp =
   C.check (arch == "aarch64") "kind = \"app\" needs an AArch64 host; this SDK's platform files are AArch64"
   |> R.andThen (fn u -> platformInputs sdk meta)
   |> R.andThen (P.platformChoices p.root p.platform)
@@ -402,4 +461,4 @@ buildApp sdk meta fpr p verbose (arch, target, _, triple) =
                                 case C.textField "release" meta of O.Some r -> [("sdkRelease", C.jsonStr r)] | O.None -> Nil,
                                 if P.memoryMb p > 0 then [("compilerMemoryMb", str (P.memoryMb p))] else Nil];
                               archive sdk work log (strcat (fields |> L.map manifestLine |> S.concat) tables) image moved False)
-                          |> R.andThen (fn qa -> publish qa out p))))))))).
+                          |> R.andThen (fn qa -> publish qa out p stamp))))))))).

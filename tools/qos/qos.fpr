@@ -28,7 +28,7 @@ helpText = S.concat [
   usage, "\nInstalled QOS Portable SDK: scaffold, desktop plugin and standalone app builder.\n\n",
   "commands:\n",
   "  new DEST                         a desktop app project\n",
-  "  build [PROJECT] [-v]             build build/ID.qa (kind = \"desktop\" or \"app\")\n",
+  "  build [PROJECT] [-v] [-f]        build build/ID.qa (skip if up to date; -f forces rebuild)\n",
   "  disk create DEST [--size MIB]    a new, empty Main disk\n",
   "  disk add DISK APP.qa [URL]       add or replace an app file (default /apps/<APP>.qa)\n",
   "  install APP.qa DISK              install or update a desktop app on a Main disk\n",
@@ -162,8 +162,8 @@ command sdk ("new" :: rest) =
         [dest] -> scaffold sdk dest
       | _ -> usageError "the following arguments are required: destination").
 command sdk ("build" :: rest) =
-  withArgs rest ["--compiler"] ["-v", "--verbose"] 1 (fn a ->
-    B.build sdk (argOr a 0 ".") (value a "--compiler") (flag a ["-v", "--verbose"]) |> R.map (fn d -> Unit)).
+  withArgs rest ["--compiler"] ["-v", "--verbose", "-f", "--force"] 1 (fn a ->
+    B.build sdk (argOr a 0 ".") (value a "--compiler") (flag a ["-v", "--verbose"]) (flag a ["-f", "--force"]) |> R.map (fn d -> Unit)).
 command sdk ("disk" :: "create" :: rest) =
   withArgs rest ["--profile", "--size"] Nil 1 (fn a ->
     case (a.positional, value a "--profile", value a "--size") of
