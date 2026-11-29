@@ -52,16 +52,16 @@ watchVersion name known = packageReply (Sys.compile "watch:{name}:{known}" "").
 
 packageReply result = case result of Err why -> Err why | Ok bytes -> packageBytes bytes.
 
-packageBytes bytes = case bytes == "same\n" of
-    True -> Ok Same
-  | False -> packageHeader bytes (strIndexOf "\n" bytes).
+packageBytes bytes = if bytes == "same\n"
+    then Ok Same
+    else packageHeader bytes (strIndexOf "\n" bytes).
 
-packageHeader bytes at = case at < 0 of
-    True -> Err "compile publication: missing package header"
-  | False -> packageFields (substr bytes (at + 1) (strlen bytes - at - 1)) (S.split "\t" (substr bytes 0 at)).
+packageHeader bytes at = if at < 0
+    then Err "compile publication: missing package header"
+    else packageFields (substr bytes (at + 1) (strlen bytes - at - 1)) (S.split "\t" (substr bytes 0 at)).
 
 packageFields qa fields = case fields of
-    name :: version :: hash :: Nil -> (case strlen name > 0 and strlen version > 0 and strlen hash == 16 and strlen qa > 0 of
-      True -> Ok (Built {name = name, version = version, hash = hash, qa = qa})
-    | False -> Err "compile publication: invalid package fields")
+    name :: version :: hash :: Nil -> (if strlen name > 0 and strlen version > 0 and strlen hash == 16 and strlen qa > 0
+      then Ok (Built {name = name, version = version, hash = hash, qa = qa})
+      else Err "compile publication: invalid package fields")
   | _ -> Err "compile publication: invalid package header".

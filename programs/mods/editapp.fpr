@@ -853,15 +853,15 @@ step me state =
         (kept, commands) = keepSession True model;
         _ = AS.issue me ctx commands;
         (AS.close me ctx ret session, state)
-    | AW.Event session sequence event -> case AS.valid ctx session sequence of
-        False -> _ = AC.reply ret (AW.Refused "stale session or sequence"); (True, state)
-      | True ->
+    | AW.Event session sequence event -> if AS.valid ctx session sequence
+        then
           next = AS.advance (AS.resized ctx event) sequence;
           (fresh2, commands) = update event model;
           _ = AS.issue me next commands;
           (tree, vals) = view (next.w, next.h) fresh2;
           _ = AC.reply ret (AW.Frame next.session next.revision tree vals (AW.status fresh2.phase));
-          (True, (next, fresh2, adapter)).
+          (True, (next, fresh2, adapter))
+        else _ = AC.reply ret (AW.Refused "stale session or sequence"); (True, state).
 
 # Preferences belong to the model; endpoint writes serialize with app events.
 preferenceText m = "{Prefs.encode m.preferenceRevision m.preferences}\npersistence={m.preferencePersistence}\nundoUsed={E.count m.undo} redoUsed={E.count m.redo} outputUsed={E.count m.out}\nrecoveryBusy={recoveryBusy m}\n".

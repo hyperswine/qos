@@ -42,24 +42,24 @@ publisherNext pair me = (fs, text) = pair; publisher fs text me.
 # Reject delimiter injection, empty identities, stale publishers and collisions.
 validField s = strlen s > 0 and not (S.contains "\t" s) and not (S.contains "\n" s) and not (S.contains "\r" s).
 validName s = validField s and not (S.contains "/" s) and not (S.contains " " s) and s != "." and s != "..".
-publishOne me fs text info bytes = case validName info.name and validName info.to and validField info.version and strlen bytes > 0 of
-    False -> Err "publication: invalid identity, version or image"
-  | True -> case ready bytes of
+publishOne me fs text info bytes = if validName info.name and validName info.to and validField info.version and strlen bytes > 0
+    then case ready bytes of
       Err why -> Err "publication image: {why}"
     | Ok u -> case C.parse text info.name 0 of
         Err why -> Err why
-      | Ok parsed -> publishChecked me fs text info bytes parsed.
+      | Ok parsed -> publishChecked me fs text info bytes parsed
+    else Err "publication: invalid identity, version or image".
 publishChecked me fs text info bytes parsed =
   (cursor, candidates) = parsed;
   last = latest candidates "";
-  case last == info.to or last == info.from of
-    False -> Err "publication: stale predecessor"
-  | True -> case Storage.request me (Storage.Owner fs) (SP.ReadLatest (imageKey info)) of
+  if last == info.to or last == info.from
+    then case Storage.request me (Storage.Owner fs) (SP.ReadLatest (imageKey info)) of
       Ok existing -> if existing != bytes then Err "publication: immutable image collision" else
         if last == info.to then Ok text else advertise me fs text info
     | Err why -> if not (SP.missing why) then Err "publication image read: {SP.message why}" else
         if last == info.to then writeMissing me fs info bytes text else
-          publishPair me fs text info bytes.
+          publishPair me fs text info bytes
+    else Err "publication: stale predecessor".
 # One publication owns both keys. Older Files owners and per-key namespace
 # adapters explicitly refuse this operation before writing either key.
 publishPair me fs text info bytes =
@@ -119,7 +119,7 @@ imageFor me fs name hash = case poll me fs name 0 of
 findImage : unsafe String -> List C.Candidate -> Result String String .
 findImage hash candidates = case candidates of
     Nil -> Err "publication: image not published"
-  | c :: rest -> info = C.identity c; case info.to == hash of True -> Ok (C.image c) | False -> findImage hash rest.
+  | c :: rest -> info = C.identity c; if info.to == hash then Ok (C.image c) else findImage hash rest.
 
 # Pure archive checks do not attach code or mutate the runtime registry.
 # Cryptographic IMAGE/RELOC checks and root identity remain loader gates.
@@ -128,7 +128,7 @@ readyLoad qa r = case r of Err why -> Err why | Ok load -> readyImage qa load (Q
 readyImage qa load r = case r of Err why -> Err why | Ok image -> readyLayout qa (QI.load load image).
 readyLayout qa r = case r of
     Err why -> Err why
-  | Ok layout -> case strlen (QI.sha layout) == 64 and strlen (QI.relsha layout) == 64 of
-      False -> Err "publication: missing image or relocation digest"
-    | True -> readyRel qa (QAR.sectionBytes qa "RELOC").
+  | Ok layout -> if strlen (QI.sha layout) == 64 and strlen (QI.relsha layout) == 64
+      then readyRel qa (QAR.sectionBytes qa "RELOC")
+      else Err "publication: missing image or relocation digest".
 readyRel qa r = case r of Err why -> Err why | Ok reloc -> case QAR.sectionBytes qa "IMPORT" of Err why -> Err why | Ok imports -> Ok Unit.

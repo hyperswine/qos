@@ -163,50 +163,50 @@ propH e = (Fm.line * e) / 1000.
 propCap cap e = (cap * 620 * e) / 1000.
 textSize a n t =
   e = fsOf a;
-  (w, h) = case e > 0 of
-    True -> (propW t e, propH e)
-  | False -> (textW n (scOf a), textH (scOf a));
+  (w, h) = if e > 0
+    then (propW t e, propH e)
+    else (textW n (scOf a), textH (scOf a));
   cap = ellipOf a;
-  case cap > 0 and w > cap of True -> (cap, h) | False -> (w, h).
+  if cap > 0 and w > cap then (cap, h) else (w, h).
 
 # the text that fits a capped label: the longest prefix plus ".."
 fitText a t =
   cap = ellipOf a;
   e = fsOf a;
-  case cap == 0 of
-    True -> t
-  | False -> (case e > 0 of
-      True -> fitP t e cap
-    | False -> fitB t (scOf a) cap).
+  if cap == 0
+    then t
+    else (if e > 0
+      then fitP t e cap
+      else fitB t (scOf a) cap).
 fitP t e cap | propW t e <= cap = t.
 fitP t e cap = fpGo t 0 (strlen t) (cap * 1000 / e - Fm.width "..") 0.
 fpGo t i n lim acc | i >= n = t + "..".
 fpGo t i n lim acc =
   a = acc + Fm.adv (charAt t i);
-  case a > lim of True -> substr t 0 i + ".." | False -> fpGo t (i + 1) n lim a.
+  if a > lim then substr t 0 i + ".." else fpGo t (i + 1) n lim a.
 fitB t sc cap =
   most = (cap + sc) / (6 * sc);
-  case strlen t <= most of
-    True -> t
-  | False -> substr t 0 (imax 0 (most - 2)) + "..".
+  if strlen t <= most
+    then t
+    else substr t 0 (imax 0 (most - 2)) + "..".
 
 # override natural size with W/H when given
 sized a (nw, nh) =
   w = wOf a; h = hOf a;
-  ((case w < 0 of True -> nw | False -> w),
-   (case h < 0 of True -> nh | False -> h)).
+  ((if w < 0 then nw else w),
+   (if h < 0 then nh else h)).
 
 measure (Lbl a t) = sized a (textSize a (strlen t) t).
 measure (Slot a i cap) =
   e = fsOf a;
-  sized a (case e > 0 of True -> (propCap cap e, propH e) | False -> (textW cap (scOf a), textH (scOf a))).
+  sized a (if e > 0 then (propCap cap e, propH e) else (textW cap (scOf a), textH (scOf a))).
 measure (Box a kids) =
   p = padOf a; g = gapOf a;
   (mw, mh, n) = msum (isRow a) kids;
-  gaps = case n > 1 of True -> g * (n - 1) | False -> 0;
-  inner = case isRow a of
-    True -> (mw + gaps, mh)
-  | False -> (mw, mh + gaps);
+  gaps = if n > 1 then g * (n - 1) else 0;
+  inner = if isRow a
+    then (mw + gaps, mh)
+    else (mw, mh + gaps);
   (iw, ih) = inner;
   sized a (iw + 2 * p, ih + 2 * p).
 
@@ -215,9 +215,9 @@ msum row Nil = (0, 0, 0).
 msum row (k :: r) =
   (kw, kh) = measure k;
   (sw, sh, n) = msum row r;
-  case row of
-    True -> (kw + sw, imax kh sh, n + 1)
-  | False -> (imax kw sw, kh + sh, n + 1).
+  if row
+    then (kw + sw, imax kh sh, n + 1)
+    else (imax kw sw, kh + sh, n + 1).
 
 imax a b | a > b = a.
 imax a b = b.
@@ -264,20 +264,20 @@ node c n x y d =
 body c (Lbl a t0) x y w h d =
   e = fsOf a;
   t = fitText a t0;
-  case e > 0 of
-    True -> addEnt c (textEnt (vpOf c) t x y e (fgCol a) (d + 3))
-  | False -> emitText c t x y (scOf a) (fgCol a) (d + 3).
+  if e > 0
+    then addEnt c (textEnt (vpOf c) t x y e (fgCol a) (d + 3))
+    else emitText c t x y (scOf a) (fgCol a) (d + 3).
 body c (Slot a i cap) x y w h d = addSlot c (Sl i x y (scOf a) (fgCol a) cap (vpOf c) (fsOf a)).
 body c (Box a kids) x y w h d =
   p = padOf a;
   slack = grownSlack (isRow a) a kids w h p;
-  cross = case isRow a of True -> h - 2 * p | False -> w - 2 * p;
-  lead = case centers a of True -> leadSlack (isRow a) a kids w h p | False -> 0;
-  (lx, ly) = case isRow a of True -> (lead, 0) | False -> (0, lead);
+  cross = if isRow a then h - 2 * p else w - 2 * p;
+  lead = if centers a then leadSlack (isRow a) a kids w h p else 0;
+  (lx, ly) = if isRow a then (lead, 0) else (0, lead);
   (sx, sy) = scrollOf a;
-  c1 = case clips a of True -> addEnt c (clipEnt (vpOf c) x y w h) | False -> c;
+  c1 = if clips a then addEnt c (clipEnt (vpOf c) x y w h) else c;
   c2 = kidsGo c1 (isRow a, mids a) kids (x + p + lx - sx) (y + p + ly - sy) (gapOf a, slack, cross) (d + 3);
-  case clips a of True -> addEnt c2 clipOff | False -> c2.
+  if clips a then addEnt c2 clipOff else c2.
 
 # the walker's clip entity: everything after it in the list is cut to
 # the rect until the zero-sized one lifts it
@@ -290,14 +290,14 @@ clipOff = Ent "clip" (0, 0, 0) 0 (0, 0, 0) (0, 0, 0, 0).
 leadSlack row a kids w h p =
   (mw, mh, n) = msum row kids;
   g = gapOf a;
-  gaps = case n > 1 of True -> g * (n - 1) | False -> 0;
-  avail = case row of True -> w - 2 * p | False -> h - 2 * p;
-  used = case row of True -> mw + gaps | False -> mh + gaps;
-  case countGrow kids > 0 of
-    True -> 0
-  | False -> idiv (avail - used) 2.
+  gaps = if n > 1 then g * (n - 1) else 0;
+  avail = if row then w - 2 * p else h - 2 * p;
+  used = if row then mw + gaps else mh + gaps;
+  if countGrow kids > 0
+    then 0
+    else idiv (avail - used) 2.
 
-fgCol a = (has, col) = fgOf a; case has of True -> col | False -> (900, 910, 930).
+fgCol a = (has, col) = fgOf a; if has then col else (900, 910, 930).
 
 addSlot (C2 es sl vp) s = C2 es (s :: sl) vp.
 
@@ -305,18 +305,18 @@ addSlot (C2 es sl vp) s = C2 es (s :: sl) vp.
 grownSlack row a kids w h p =
   (mw, mh, n) = msum row kids;
   g = gapOf a;
-  gaps = case n > 1 of True -> g * (n - 1) | False -> 0;
-  avail = case row of True -> w - 2 * p | False -> h - 2 * p;
-  used = case row of True -> mw + gaps | False -> mh + gaps;
+  gaps = if n > 1 then g * (n - 1) else 0;
+  avail = if row then w - 2 * p else h - 2 * p;
+  used = if row then mw + gaps else mh + gaps;
   ng = countGrow kids;
-  case ng > 0 of
-    True -> idiv (avail - used) ng
-  | False -> 0.
+  if ng > 0
+    then idiv (avail - used) ng
+    else 0.
 
 countGrow Nil = 0.
 countGrow (k :: r) =
   n = countGrow r;
-  case grows (attrsOf k) of True -> n + 1 | False -> n.
+  if grows (attrsOf k) then n + 1 else n.
 
 idiv a b | b == 0 = 0.
 idiv a b | a < 0 = 0.
@@ -331,17 +331,17 @@ kidsGo c rm (k :: r) x y p3 d =
   (row, mid) = rm;
   (g, slack, cross) = p3;
   (kw, kh) = measure k;
-  extra = case grows (attrsOf k) of True -> slack | False -> 0;
-  c1 = case row of
-    True -> (case mid of
-      True -> node c (widen k extra 0) x (y + idiv (cross - kh) 2) d
-    | False -> node c (widen k extra (stretchD (hOf (attrsOf k)) kh cross)) x y d)
-  | False -> (case mid of
-      True -> node c (widen k 0 extra) (x + idiv (cross - kw) 2) y d
-    | False -> node c (widen k (stretchD (wOf (attrsOf k)) kw cross) extra) x y d);
-  case row of
-    True -> kidsGo c1 rm r (x + kw + extra + g) y p3 d
-  | False -> kidsGo c1 rm r x (y + kh + extra + g) p3 d.
+  extra = if grows (attrsOf k) then slack else 0;
+  c1 = if row
+    then (if mid
+      then node c (widen k extra 0) x (y + idiv (cross - kh) 2) d
+      else node c (widen k extra (stretchD (hOf (attrsOf k)) kh cross)) x y d)
+    else (if mid
+      then node c (widen k 0 extra) (x + idiv (cross - kw) 2) y d
+      else node c (widen k (stretchD (wOf (attrsOf k)) kw cross) extra) x y d);
+  if row
+    then kidsGo c1 rm r (x + kw + extra + g) y p3 d
+    else kidsGo c1 rm r x (y + kh + extra + g) p3 d.
 
 # stretch delta: only when the child did not fix the dimension, and
 # only outward (never shrink a child below its natural size)
@@ -426,20 +426,20 @@ boxBg c a x y w h d =
   (has, col) = bgOf a;
   (hasA, colA) = bgaOf a;
   (hasB, colB) = bordOf a;
-  i = case hasB of True -> 1 | False -> 0;
+  i = if hasB then 1 else 0;
   r = roundOf a;
-  ri = case r > 0 of True -> r - i | False -> 0;
-  case has of
-    True -> rrect c (x + i) (y + i) (w - 2 * i) (h - 2 * i) ri d (opaque col)
-  | False -> case hasA of
-      True -> rrect c (x + i) (y + i) (w - 2 * i) (h - 2 * i) ri d colA
-    | False -> c.
+  ri = if r > 0 then r - i else 0;
+  if has
+    then rrect c (x + i) (y + i) (w - 2 * i) (h - 2 * i) ri d (opaque col)
+    else if hasA
+      then rrect c (x + i) (y + i) (w - 2 * i) (h - 2 * i) ri d colA
+      else c.
 
 # the shadow: a darker, translucent copy three px lower and one px wider
 boxShadow c a x y w h d =
-  case shadows a of
-    True -> rrect c (x - 1) (y + 3) (w + 2) (h + 2) (roundOf a + 1) d (0, 0, 0, 380)
-  | False -> c.
+  if shadows a
+    then rrect c (x - 1) (y + 3) (w + 2) (h + 2) (roundOf a + 1) d (0, 0, 0, 380)
+    else c.
 
 addEnt (C2 es sl vp) e = C2 (e :: es) sl vp.
 vpOf (C2 es sl vp) = vp.
@@ -450,11 +450,11 @@ vpOf (C2 es sl vp) = vp.
 boxBord c a x y w h d =
   (has, col) = bordOf a;
   r = roundOf a;
-  case has of
-    True -> (case r > 0 of
-      True -> ring c x y w h (imin r (imin (w / 2) (h / 2))) d (opaque col)
-    | False -> strips c x y w h d (opaque col))
-  | False -> c.
+  if has
+    then (if r > 0
+      then ring c x y w h (imin r (imin (w / 2) (h / 2))) d (opaque col)
+      else strips c x y w h d (opaque col))
+    else c.
 ring c x y w h r d col =
   vp = vpOf c;
   c1 = addEnt c (exent vp (x + r) y (w - 2 * r) 1 d col);
@@ -490,9 +490,9 @@ glyph c bits x y sc col d = glCell c bits 0 x y sc col d.
 glCell c bits b x y sc col d | b == 40 = c.
 glCell c 0 b x y sc col d = c.
 glCell c bits b x y sc col d =
-  c1 = case band bits 1 == 1 of
-    True -> addEnt c (exent (vpOf c) (x + imod b 5 * sc) (y + b / 5 * sc) sc sc d (opaque col))
-  | False -> c;
+  c1 = if band bits 1 == 1
+    then addEnt c (exent (vpOf c) (x + imod b 5 * sc) (y + b / 5 * sc) sc sc d (opaque col))
+    else c;
   glCell c1 (bits / 2) (b + 1) x y sc col d.
 
 imod a b = a - (a / b) * b.
@@ -503,9 +503,9 @@ dynGo (C2 es sl vp) Nil vals = rev Nil es.
 dynGo c (Sl i x y sc col cap vp fs :: r) vals =
   s = clip (nth vals i) cap;
   c2 = setVp c vp;
-  case fs > 0 of
-    True -> dynGo (addEnt c2 (textEnt vp s x y fs col 9)) r vals
-  | False -> dynGo (emitText c2 s x y sc col 9) r vals.
+  if fs > 0
+    then dynGo (addEnt c2 (textEnt vp s x y fs col 9)) r vals
+    else dynGo (emitText c2 s x y sc col 9) r vals.
 dynGo c (other :: r) vals = error "scene2d.dyns: expected Sl in dynamic slots".
 setVp (C2 es sl old) vp = C2 es sl vp.
 
@@ -689,9 +689,9 @@ giCell fb 0 b pos vp st n = (fb, n).
 giCell fb bits b pos vp st n =
   (sc, col, d) = st;
   (x, y) = pos;
-  (fb2, n2) = case band bits 1 == 1 of
-    True -> (cellInto fb (x + imod b 5 * sc) (y + b / 5 * sc) sc col d vp n, n + 1)
-  | False -> (fb, n);
+  (fb2, n2) = if band bits 1 == 1
+    then (cellInto fb (x + imod b 5 * sc) (y + b / 5 * sc) sc col d vp n, n + 1)
+    else (fb, n);
   giCell fb2 (bits / 2) (b + 1) pos vp st n2.
 
 # one cube instance at virtual-pixel rect (x, y, sc, sc), depth d

@@ -82,7 +82,7 @@ words s = wGo s 0 (strlen s) Nil.
 wGo s i n acc | i >= n = rev acc Nil.
 wGo s i n acc =
   (w, j) = Core.wordAt s i n;
-  case strlen w == 0 of True -> wGo s j n acc | False -> wGo s j n (w :: acc).
+  if strlen w == 0 then wGo s j n acc else wGo s j n (w :: acc).
 unwords ws = Core.joinWith " " ws.
 # "a|b" -> (a, b) at the first bar; no bar: (s, "")
 splitBar s = sbGo s 0 (strlen s).
@@ -107,7 +107,7 @@ wdGo s i n | i >= n = True.
 wdGo s i n =
   c = charAt s i;
   ok = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122);
-  case ok of True -> wdGo s (i + 1) n | False -> False.
+  if ok then wdGo s (i + 1) n else False.
 pad2 n | n < 10 = "0{n}".
 pad2 n = "{n}".
 money c | c < 0 = "-" + money (0 - c).
@@ -142,7 +142,7 @@ civil z0 =
   doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
   mp = (5 * doy + 2) / 153;
   d = doy - (153 * mp + 2) / 5 + 1;
-  mo = case mp < 10 of True -> mp + 3 | False -> mp - 9;
+  mo = if mp < 10 then mp + 3 else mp - 9;
   y = yoe + era * 400 + bi (mo <= 2);
   (y, mo, d).
 dayOf t = t / 86400.
@@ -222,12 +222,12 @@ lineOf m it = case splitEq it of
 
 applyVoid m n who at =
   s = findSale m.sales n;
-  case s.n == n and s.voided == 0 of
-    False -> m
-  | True ->
+  if s.n == n and s.voided == 0
+    then
     { m | sales = m.sales |> List.map (fn x -> markVoid x n who at),
           revenue = m.revenue - s.total,
-          cat = s.lines |> List.fold (fn l c -> giveLine c l) m.cat }.
+          cat = s.lines |> List.fold (fn l c -> giveLine c l) m.cat }
+    else m.
 markVoid x n who at | x.n == n = { x | voided = 1, voidBy = who, voidAt = at }.
 markVoid x n who at = x.
 noSale = { n = 0, cashier = "", at = 0, pay = 0, tendered = 0, total = 0, tax = 0, lines = Nil, voided = 0, voidBy = "", voidAt = 0 }.
@@ -250,9 +250,9 @@ boot m me fs =
   r = FS.replay me fs logUrl;
   m2 = replayed m r;
   _ = drop r;
-  m3 = case pCount m2.cat == 0 of
-    True -> seed |> List.fold (fn l mm -> commit mm l) m2
-  | False -> m2;
+  m3 = if pCount m2.cat == 0
+    then seed |> List.fold (fn l mm -> commit mm l) m2
+    else m2;
   _ = print "[pos1] log: {m3.events} lines, {pCount m3.cat} products, {List.len m3.sales} sales, revenue {money m3.revenue}";
   flush (me, fs) { m3 | fsOn = 1 }.
 replayed m (Ok s) = Core.lines s |> List.fold (fn l mm -> apply { mm | events = mm.events + 1 } l) m.
@@ -281,9 +281,9 @@ rebuildWith me fs m =
   m2 = replayed initModel r;
   _ = drop r;
   diffs = m.cat |> List.fold (fn p acc -> acc + bi (stockOf m2.cat p.sku != p.stock)) 0;
-  case diffs == 0 of
-    True -> (m, "stock matches the log ({List.len m2.sales} sales folded)")
-  | False -> ({ m | cat = m2.cat, revenue = m2.revenue, sales = m2.sales }, "rebuilt from the log: {diffs} products corrected").
+  if diffs == 0
+    then (m, "stock matches the log ({List.len m2.sales} sales folded)")
+    else ({ m | cat = m2.cat, revenue = m2.revenue, sales = m2.sales }, "rebuilt from the log: {diffs} products corrected").
 
 # ---- sessions ----------------------------------------------------------------------------
 
@@ -322,9 +322,9 @@ pMsg env sid msg arg m = withUser env sid msg arg m (sGet m.sess sid).
 
 login m sid arg =
   (name, pin) = splitBar arg;
-  case wordy name and wordy pin and pinOk m.staff name pin of
-    True -> sPut m { noSess | sid = sid, cashier = name }
-  | False -> refuse m sid "unknown cashier or PIN".
+  if wordy name and wordy pin and pinOk m.staff name pin
+    then sPut m { noSess | sid = sid, cashier = name }
+    else refuse m sid "unknown cashier or PIN".
 pinOk Nil name pin = False.
 pinOk ((nm, pn) :: r) name pin | strEq nm name = strEq pn pin.
 pinOk (e :: r) name pin = pinOk r name pin.
@@ -363,26 +363,26 @@ setLine l sku n = l.
 addLine m sid s sku d =
   p = findP m.cat sku;
   have = qtyOf s.cart sku;
-  case strlen p.sku == 0 or p.retired == 1 of
-    True -> refuse m sid "no such product"
-  | False -> (case have == 0 and List.len s.cart >= 40 of
-      True -> refuse m sid "the cart is full (40 lines)"
-    | False -> (case have + d > p.stock of
-        True -> refuse m sid (case p.stock == 0 of True -> "{p.name}: sold out" | False -> "{p.name}: only {p.stock} left")
-      | False -> say (withCart m sid (putQty s.cart sku (have + d))) sid "")).
+  if strlen p.sku == 0 or p.retired == 1
+    then refuse m sid "no such product"
+    else (if have == 0 and List.len s.cart >= 40
+      then refuse m sid "the cart is full (40 lines)"
+      else (if have + d > p.stock
+        then refuse m sid (if p.stock == 0 then "{p.name}: sold out" else "{p.name}: only {p.stock} left")
+        else say (withCart m sid (putQty s.cart sku (have + d))) sid "")).
 
 # an absolute quantity, clamped to [0, stock] -- and it says so
 setQty m sid s (sku, ns) =
   p = findP m.cat sku;
   n = num ns;
-  case strlen p.sku == 0 of
-    True -> refuse m sid "no such product"
-  | False ->
+  if strlen p.sku == 0
+    then refuse m sid "no such product"
+    else
     c = imin n (imin 999 p.stock);
     m2 = withCart m sid (putQty s.cart sku c);
-    case c < n of
-      True -> refuse m2 sid "{p.name}: only {p.stock} left, set to {c}"
-    | False -> say m2 sid "".
+    if c < n
+      then refuse m2 sid "{p.name}: only {p.stock} left, set to {c}"
+      else say m2 sid "".
 
 subtotal m cart = cart |> List.fold (fn l acc -> acc + lineTotal m l) 0.
 lineTotal m (k, q) = q * priceOf m.cat k.
@@ -401,11 +401,11 @@ checkout m sid s pay tendered =
   sub = subtotal m s.cart;
   tax = taxOn m sub;
   total = sub + tax;
-  case strlen short > 0 of
-    True -> refuse m sid short
-  | False -> (case pay == 0 and tendered < total of
-      True -> refuse m sid "cash short by {money (total - tendered)}"
-    | False -> sell m sid s pay tendered total tax).
+  if strlen short > 0
+    then refuse m sid short
+    else (if pay == 0 and tendered < total
+      then refuse m sid "cash short by {money (total - tendered)}"
+      else sell m sid s pay tendered total tax).
 sell m sid s pay tendered total tax =
   n = m.nsale + 1;
   at = timeNow 0;
@@ -413,30 +413,30 @@ sell m sid s pay tendered total tax =
   items = s.cart |> List.map (fn l -> itemWord m l);
   line = "sale {n} {s.cashier} {at} {pay} {case pay == 0 of True -> tendered | False -> total} {total} {tax} " + unwords items;
   m2 = withCart (commit m line) sid Nil;
-  change = case pay == 0 of True -> "   change {money (tendered - total)}" | False -> "";
-  toast m2 sid (case first of True -> "celebrate" | False -> "ok")
-        (case first of True -> "first sale of the day: receipt #{n} for {money total}{change}" | False -> "receipt #{n} for {money total}{change}").
+  change = if pay == 0 then "   change {money (tendered - total)}" else "";
+  toast m2 sid (if first then "celebrate" else "ok")
+        (if first then "first sale of the day: receipt #{n} for {money total}{change}" else "receipt #{n} for {money total}{change}").
 
 itemWord m (k, q) = "{k}={q}={priceOf m.cat k}".
 
 voidSale m sid s n =
   x = findSale m.sales n;
-  case x.n == n of
-    False -> refuse m sid "no receipt #{n}"
-  | True -> (case x.voided == 1 of
-      True -> refuse m sid "receipt #{n} is already void"
-    | False -> say (commit m "void {n} {s.cashier} {timeNow 0}") sid "receipt #{n} void: stock returned").
+  if x.n == n
+    then (if x.voided == 1
+      then refuse m sid "receipt #{n} is already void"
+      else say (commit m "void {n} {s.cashier} {timeNow 0}") sid "receipt #{n} void: stock returned")
+    else refuse m sid "no receipt #{n}".
 
 restock m sid s (sku, ds) =
   p = findP m.cat sku;
   d = num ds;
-  case strlen p.sku == 0 of
-    True -> refuse m sid "no such product"
-  | False -> (case d < 1 or d > 999 of
-      True -> refuse m sid "restock by 1 to 999"
-    | False -> (case p.stock + d > 9999 of
-        True -> refuse m sid "{p.name}: the shelf holds 9999"
-      | False -> say (commit m "restock {sku} {d} {s.cashier} {timeNow 0}") sid "{p.name}: +{d}, now {p.stock + d}")).
+  if strlen p.sku == 0
+    then refuse m sid "no such product"
+    else (if d < 1 or d > 999
+      then refuse m sid "restock by 1 to 999"
+      else (if p.stock + d > 9999
+        then refuse m sid "{p.name}: the shelf holds 9999"
+        else say (commit m "restock {sku} {d} {s.cashier} {timeNow 0}") sid "{p.name}: +{d}, now {p.stock + d}")).
 
 # ---- the admin console: the data model, live ---------------------------------------------------
 
@@ -484,10 +484,10 @@ subs m = Nil.
 
 view sid m =
   s = sGet m.sess sid;
-  root = case m.theme == 1 of True -> "col gap-4 p-4 page" | False -> "col gap-4 p-4 page day";
-  case strEq s.cashier "" of
-    True -> El "div" [Cls root, G.Local "name" "", G.Local "pin" ""] [loginView s]
-  | False -> El "div" [Cls root, G.Local "tab" "1", G.Local "open" "0", G.Local "tender" "", G.Local "delta" "10", G.Local "rsku" "", G.Local "cmd" ""]
+  root = if m.theme == 1 then "col gap-4 p-4 page" else "col gap-4 p-4 page day";
+  if strEq s.cashier ""
+    then El "div" [Cls root, G.Local "name" "", G.Local "pin" ""] [loginView s]
+    else El "div" [Cls root, G.Local "tab" "1", G.Local "open" "0", G.Local "tender" "", G.Local "delta" "10", G.Local "rsku" "", G.Local "cmd" ""]
                (nav m s :: toasts s :: body m s).
 
 # The stylesheet is a function of the tree -- and the page is served
@@ -517,10 +517,10 @@ nav m s =
         [ El "div" [Cls "bold"] [Txt "POS"], El "div" [Cls "dim text-xs"] [Txt "v1"]
         , tab "1" "Register", tab "2" "Receipts", tab "3" "Inventory", tab "4" "Admin" ]
     , El "div" [Cls "row gap-2 center dim text-sm"]
-        [ El "span" [Cls (case m.fsOn == 1 of True -> "badge ok" | False -> "badge warn")] [Txt (case m.fsOn == 1 of True -> "disk" | False -> "no disk")]
+        [ El "span" [Cls (if m.fsOn == 1 then "badge ok" else "badge warn")] [Txt (if m.fsOn == 1 then "disk" else "no disk")]
         , El "span" [Att "id" "lv-link", Cls "badge"] [Txt "live"]
         , Txt "cashier ", El "b" [Cls "ink"] [Dyn s.cashier]
-        , El "button" [Cls "btn pill px-3 py-2", G.OnSend "theme" ""] [Txt (case m.theme == 1 of True -> "day" | False -> "night")]
+        , El "button" [Cls "btn pill px-3 py-2", G.OnSend "theme" ""] [Txt (if m.theme == 1 then "day" else "night")]
         , El "button" [Cls "btn pill px-3 py-2", G.OnClick "logout" ""] [Txt "sign out"] ] ].
 tab n label = El "button" [Cls "btn pill px-3 py-2", G.OnSet "tab" n, Att "data-on" "tab:{n}"] [Txt label].
 
@@ -608,8 +608,8 @@ receiptRow x =
         , El "div" [Cls "grow text-sm"] [Txt (summary x.lines)]
         , El "div" [Cls "tabular w-24 right"] [Txt "$", Txt (money x.total)]
         , El "div" [Cls "dim text-xs"] [Txt (fmtTime x.at)]
-        , El "span" [Cls "badge"] [Txt (case x.pay == 0 of True -> "cash" | False -> "card")]
-        , El "span" [Cls (case x.voided == 1 of True -> "badge bad" | False -> "badge ok")] [Txt (case x.voided == 1 of True -> "void" | False -> "paid")]
+        , El "span" [Cls "badge"] [Txt (if x.pay == 0 then "cash" else "card")]
+        , El "span" [Cls (if x.voided == 1 then "badge bad" else "badge ok")] [Txt (if x.voided == 1 then "void" else "paid")]
         , El "button" [Cls "btn pill px-3 py-2", G.OnSet "open" "{x.n}", Att "data-on" "open:{x.n}"] [Txt "lines"]
         , voidButton x ]
     , El "div" [G.ShowIf "open:{x.n}", Cls "col text-sm dim p-2"] (x.lines |> List.map (fn l -> lineRow l) |> withVoid x) ].

@@ -45,9 +45,9 @@ pnLoad self env =
   ls.
 pnSplit s i st acc | i >= strlen s = acc.
 pnSplit s i st acc | charAt s i == 10 =
-  case i > st of
-    True -> pnSplit s (i + 1) (i + 1) (substr s st (i - st) :: acc)
-  | False -> pnSplit s (i + 1) (i + 1) acc.
+  if i > st
+    then pnSplit s (i + 1) (i + 1) (substr s st (i - st) :: acc)
+    else pnSplit s (i + 1) (i + 1) acc.
 pnSplit s i st acc = pnSplit s (i + 1) st acc.
 
 # ---- view ------------------------------------------------------------------

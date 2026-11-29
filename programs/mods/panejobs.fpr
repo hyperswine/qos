@@ -16,22 +16,22 @@ step ns port budget me state =
         PN.Cancel -> (True, cancel state)
       | PN.Fetch gen source ->
           idle = cancel state;
-          worker = case idle.worker == 0 of True -> spawn (readWorker ns me budget) | False -> idle.worker;
+          worker = if idle.worker == 0 then spawn (readWorker ns me budget) else idle.worker;
           next = {worker = worker, busy = True, generation = gen, source = source};
           (case send worker (gen, source) of
               Ok u -> (True, next)
             | Err why -> _ = publish port gen source (Err why); _ = cancelJob worker; (True, {next | worker = 0, busy = False})))
   | Completed gen source result ->
       valid = state.busy and from == state.worker and gen == state.generation and source == state.source;
-      _ = case valid of True -> publish port gen source result | False -> Unit;
-      (True, (case valid of True -> {state | busy = False} | False -> state))
+      _ = if valid then publish port gen source result else Unit;
+      (True, (if valid then {state | busy = False} else state))
   | Inspect -> _ = AC.reply (from, id) state; (True, state)
   | Stop -> _ = cancelJob state.worker; _ = AC.reply (from, id) Unit; (False, {state | worker = 0, busy = False}).
 # Reuse after completed reads/errors. Only an in-flight cancellation replaces
 # a worker, since it may be blocked in a service conversation.
-cancel state = case state.busy of
-    False -> state
-  | True -> _ = cancelJob state.worker; {state | worker = 0, busy = False}.
+cancel state = if state.busy
+    then _ = cancelJob state.worker; {state | worker = 0, busy = False}
+    else state.
 readWorker ns owner budget me =
   _ = Sys.loop 0 (readStep ns owner budget me);
   Unit.
@@ -43,9 +43,9 @@ readStep ns owner budget me state = case receiveFromRes me owner of
       readRequest ns owner budget me state request.
 readRequest ns owner budget me state request =
   (gen, source) = request;
-  result = case source == 1 of
-      True -> EP.flat (AC.callWithin budget me ns (EP.NsList "/"))
-    | False -> Ok (join (Sys.logSnap 0));
+  result = if source == 1
+      then EP.flat (AC.callWithin budget me ns (EP.NsList "/"))
+      else Ok (join (Sys.logSnap 0));
   case send owner (me, 0, Completed gen source result) of
       Ok u -> (True, state)
     | Err why -> (False, state).
@@ -66,27 +66,27 @@ stop me worker = AC.callWithin 1000 me worker Stop.
 
 # Only canonical positive decimal generation/source headers are accepted.
 decode tag text =
-  case tag == "pane-ready" or tag == "pane-failed" of
-    False -> Err "not a pane message"
-  | True -> header tag text (findLf text 0).
+  if tag == "pane-ready" or tag == "pane-failed"
+    then header tag text (findLf text 0)
+    else Err "not a pane message".
 findLf s i | i >= strlen s or i > 20 = 0 - 1.
 findLf s i | charAt s i == 10 = i.
 findLf s i = findLf s (i + 1).
-header tag text end = case end < 0 of
-    True -> Err "invalid pane reply"
-  | False ->
+header tag text end = if end < 0
+    then Err "invalid pane reply"
+    else
       line = substr text 0 end;
       split = findSpace line 0;
-      gen = substr line 0 (case split < 0 of True -> 0 | False -> split);
+      gen = substr line 0 (if split < 0 then 0 else split);
       src = substr line (split + 1) (strlen line - split - 1);
       valid = split > 0 and split <= 18 and digits gen 0 and (src == "1" or src == "2");
-      g = case valid of True -> EP.parseNum gen | False -> 0;
-      s = case src == "1" of True -> 1 | False -> 2;
-      case valid and g > 0 and line == "{g} {s}" of
-        False -> Err "invalid pane reply"
-      | True ->
+      g = if valid then EP.parseNum gen else 0;
+      s = if src == "1" then 1 else 2;
+      if valid and g > 0 and line == "{g} {s}"
+        then
           body = substr text (end + 1) (strlen text - end - 1);
-          Ok (PN.Complete g s (case tag == "pane-ready" of True -> Ok body | False -> Err body)).
+          Ok (PN.Complete g s (if tag == "pane-ready" then Ok body else Err body))
+        else Err "invalid pane reply".
 
 findSpace s i | i >= strlen s = 0 - 1.
 findSpace s i | charAt s i == 32 = i.
@@ -94,4 +94,4 @@ findSpace s i = findSpace s (i + 1).
 digits s i | i >= strlen s = True.
 digits s i = charAt s i >= 48 and charAt s i <= 57 and digits s (i + 1).
 
-cancelJob job = case job == 0 of True -> Unit | False -> kill job.
+cancelJob job = if job == 0 then Unit else kill job.

@@ -81,7 +81,7 @@ digits s i acc = digCh s i acc (charAt s i).
 digCh : unsafe String -> Int -> Int -> Int -> Int .
 digCh s i acc c | and2 (c >= 48) (c <= 57) = digits s (i + 1) (acc * 10 + (c - 48)).
 digCh s i acc c = acc.
-and2 a b = case a of True -> b | False -> False.
+and2 a b = if a then b else False.
 
 # characters until the delimiter, from i
 until : unsafe String -> Int -> Int -> String -> String .
@@ -114,9 +114,9 @@ cDone req 0 = 0.
 cDone req he | G.strEq (method req) "POST" = cBody req he.
 cDone req he = 1.
 cBody : unsafe String -> Int -> Int .
-cBody req he = case strlen req - he >= contentLen req of
-    True -> 1
-  | False -> 0.
+cBody req he = if strlen req - he >= contentLen req
+    then 1
+    else 0.
 
 bodyOf : unsafe String -> String .
 bodyOf req = bAt req (headEnd req).
@@ -222,9 +222,9 @@ serve cfg app =
 srvLoop : unsafe Int -> _ -> App -> Sv -> String .
 srvLoop mt cfg app sv = srvPoll mt cfg app sv (N.poll 0).
 srvPoll : unsafe Int -> _ -> App -> Sv -> Int -> String .
-srvPoll mt cfg app sv cid = case cid == 0 of
-    True -> srvIdle mt cfg app sv
-  | False -> srvData mt cfg app sv cid.
+srvPoll mt cfg app sv cid = if cid == 0
+    then srvIdle mt cfg app sv
+    else srvData mt cfg app sv cid.
 
 # idle: run a due server-side tick, else sleep a beat off the socket
 srvIdle : unsafe Int -> _ -> App -> Sv -> String .
@@ -235,9 +235,9 @@ srvIdle mt cfg app sv =
 srvTick : unsafe Int -> _ -> App -> Sv -> Int -> Int -> String .
 srvTick mt cfg app sv tickMs now =
   Sv model sess nsid ltt bufs = sv;
-  case and2 (tickMs > 0) (now - ltt >= tickMs * 10000) of
-    True -> srvTickUp mt cfg app sv now
-  | False -> srvNap mt cfg app sv.
+  if and2 (tickMs > 0) (now - ltt >= tickMs * 10000)
+    then srvTickUp mt cfg app sv now
+    else srvNap mt cfg app sv.
 srvNap : unsafe Int -> _ -> App -> Sv -> String .
 srvNap mt cfg app sv =
   _ = Sys.sleepUs 2000;
@@ -283,8 +283,8 @@ srvPage mt cfg app sv cid req =
   App ini upd sbs vw = app;
   Sv model sess nsid ltt bufs = sv;
   sid0 = cookieSid req;
-  sid = case sid0 > 0 of True -> sid0 | False -> nsid;
-  nsid2 = case sid0 > 0 of True -> nsid | False -> nsid + 1;
+  sid = if sid0 > 0 then sid0 else nsid;
+  nsid2 = if sid0 > 0 then nsid else nsid + 1;
   tree = vw model;
   (s, d) = G.render tree;
   html = page cfg.css tree s d (tickMsOf (sbs model));
@@ -311,11 +311,11 @@ srvReply mt cfg app sv cid sid quit =
   (s2, d2) = G.render (vw model);
   (found, ls, ld) = sessGet sess sid;
   sv2 = Sv model (sessPut sess sid s2 d2) nsid ltt bufs;
-  case found == 1 of
-    False -> srvFull mt cfg app sv2 cid s2 d2 quit
-  | True -> (case G.sameStatics ls s2 of
-      True -> srvSend mt cfg app sv2 cid (httpResp "200 OK" "application/json" "\{\"d\":{G.deltaJson ld d2}}") quit
-    | False -> srvFull mt cfg app sv2 cid s2 d2 quit).
+  if found == 1
+    then (if G.sameStatics ls s2
+      then srvSend mt cfg app sv2 cid (httpResp "200 OK" "application/json" "\{\"d\":{G.deltaJson ld d2}}") quit
+      else srvFull mt cfg app sv2 cid s2 d2 quit)
+    else srvFull mt cfg app sv2 cid s2 d2 quit.
 srvFull : unsafe Int -> _ -> App -> Sv -> Int -> List String -> List String -> Int -> String .
 srvFull mt cfg app sv2 cid s2 d2 quit =
   srvSend mt cfg app sv2 cid (httpResp "200 OK" "application/json" "\{\"s\":{G.jarr s2},\"d\":{G.jarr d2}}") quit.

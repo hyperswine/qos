@@ -105,22 +105,22 @@ EWheel = MV.EWheel.
 nth : (l : List a | measure l) -> Int -> a -> a .
 nth l i d = case l of
     Nil -> d
-  | x :: r -> case i == 0 of True -> x | False -> nth r (i - 1) d.
+  | x :: r -> if i == 0 then x else nth r (i - 1) d.
 setAt : (l : List a | measure l) -> Int -> a -> List a .
 setAt l i v = case l of
     Nil -> Nil
-  | x :: r -> case i == 0 of True -> v :: r | False -> x :: setAt r (i - 1) v.
+  | x :: r -> if i == 0 then v :: r else x :: setAt r (i - 1) v.
 delAt : (l : List a | measure l) -> Int -> List a .
 delAt l i = case l of
     Nil -> Nil
-  | x :: r -> case i == 0 of True -> r | False -> x :: delAt r (i - 1).
+  | x :: r -> if i == 0 then r else x :: delAt r (i - 1).
 rev l acc = l |> List.fold (fn x xs -> x :: xs) acc.
 takeAt : (l : List a | measure l) -> Int -> (a, List a) .
 takeAt l k = case l of
     Nil -> error "takeAt: index outside list"
-  | x :: r -> case k == 0 of
-      True -> (x, r)
-    | False -> (y, rest) = takeAt r (k - 1); (y, x :: rest).
+  | x :: r -> if k == 0
+      then (x, r)
+      else (y, rest) = takeAt r (k - 1); (y, x :: rest).
 bi True = 1.
 bi False = 0.
 rnd s = (s * 1103515245 + 12345) % 2147483648.
@@ -229,12 +229,12 @@ setSide m 0 p = { m | me = p }.
 setSide m s p = { m | en = p }.
 
 # supply rate: HQ 2 (1 at ENV 7+) + GEN of face-up rear support - DRAIN of everything
-genRow row = row |> List.fold (fn u total -> case alive u and u.down == 0 and uKind u == 1 of
-    True -> cGen (uCard u) + total
-  | False -> total) 0.
-drainRow row = row |> List.fold (fn u total -> case alive u of
-    True -> cDrain (uCard u) + total
-  | False -> total) 0.
+genRow row = row |> List.fold (fn u total -> if alive u and u.down == 0 and uKind u == 1
+    then cGen (uCard u) + total
+    else total) 0.
+drainRow row = row |> List.fold (fn u total -> if alive u
+    then cDrain (uCard u) + total
+    else total) 0.
 rate m p = hqGen m + genRow p.rear - drainRow p.fwd - drainRow p.rear.
 hqGen m | m.env >= 7 = 1.
 hqGen m = 2.
@@ -370,18 +370,18 @@ profEmpty = { played = 0, won = 0, lost = 0, gone = 0, rounds = 0, best = 0, cal
 profFold p line =
   n = strlen line;
   (w, i) = Core.wordAt line 0 n;
-  case Core.strEq w "start" of
-    True -> { p | played = p.played + 1, gone = p.gone + 1 }
-  | False -> (case Core.strEq w "end" of
-      True -> profEnd p line i n
-    | False -> p).
+  if Core.strEq w "start"
+    then { p | played = p.played + 1, gone = p.gone + 1 }
+    else (if Core.strEq w "end"
+      then profEnd p line i n
+      else p).
 profEnd p line i n =
   (sd, i2) = Core.wordAt line i n;
   (res, i3) = Core.wordAt line i2 n;
   ws = intsFrom line i3 n;
   won = Core.strEq res "win";
   rounds = nth ws 0 0;
-  best2 = case won and (p.best == 0 or rounds < p.best) of True -> rounds | False -> p.best;
+  best2 = if won and (p.best == 0 or rounds < p.best) then rounds else p.best;
   { p | gone = Int.max 0 (p.gone - 1), won = p.won + bi won, lost = p.lost + bi (not won),
         rounds = p.rounds + rounds, best = best2,
         calls = p.calls + nth ws 3 0, losses = p.losses + nth ws 4 0,
@@ -389,15 +389,15 @@ profEnd p line i n =
 intsFrom line i n | i >= n = Nil.
 intsFrom line i n =
   (w, j) = Core.wordAt line i n;
-  case strlen w == 0 of
-    True -> intsFrom line j n
-  | False -> Core.parseDigits w :: intsFrom line j n.
+  if strlen w == 0
+    then intsFrom line j n
+    else Core.parseDigits w :: intsFrom line j n.
 
 # a line for the disk: folded now, written by update's flush
 rec m line = { m | prof = profFold m.prof line, recs = (profUrl, line) :: m.recs }.
 startRec m = rec m "start {m.seed}".
 endRec m won =
-  w = case won of True -> "win" | False -> "loss";
+  w = if won then "win" else "loss";
   m2 = rec m "end {m.seed} {w} {m.tno} {Int.max 0 m.me.hq} {Int.max 0 m.en.hq} {m.called} {m.lostU} {m.kills} {m.dmg}";
   { m2 | recs = (gameUrl, "none") :: m2.recs, dirty = 0 }.
 
@@ -422,9 +422,9 @@ units (u :: r) =
 
 loadGame m s =
   ls = Core.lines s;
-  case List.len ls == 12 of
-    False -> m
-  | True -> loadGame2 m ls.
+  if List.len ls == 12
+    then loadGame2 m ls
+    else m.
 loadGame2 m ls =
   g = lineInts (nth ls 1 "");
   p0 = sideOfLines (nth ls 2 "") (nth ls 3 "") (nth ls 4 "") (nth ls 5 "") (nth ls 6 "");
@@ -485,9 +485,9 @@ profOf (Ok s) = Core.lines s |> List.fold (fn line p -> profFold p line) profEmp
 profOf (Err e) = profEmpty.
 
 flush env m =
-  m1 = case m.dirty == 1 and idleNow m of
-    True -> saveGame m
-  | False -> m;
+  m1 = if m.dirty == 1 and idleNow m
+    then saveGame m
+    else m;
   case m1.recs of
     Nil -> m1
   | rs ->
@@ -545,9 +545,9 @@ split (x :: r) n acc = split r (n - 1) (x :: acc).
 # a forward unit at column c on side s may hit (tz, tc) on the other side
 targetOk m s c tz tc =
   o = sideOf m (1 - s);
-  case Int.abs (c - tc) <= 1 of
-    False -> False
-  | True -> targetOk2 o tz tc.
+  if Int.abs (c - tc) <= 1
+    then targetOk2 o tz tc
+    else False.
 targetOk2 o 1 tc = occ o 1 tc.
 targetOk2 o 2 tc = occ o 2 tc and not (occ o 1 tc).       # cover
 targetOk2 o 3 tc = lane o (tc - 1) or lane o tc or lane o (tc + 1).
@@ -557,9 +557,9 @@ lane o c = not (occ o 1 c) and not (occ o 2 c).
 # artillery ignores cover, columns and lanes: any rear unit, or the HQ
 fireOk m s tz tc =
   o = sideOf m (1 - s);
-  case tz == 3 of
-    True -> True
-  | False -> tz == 2 and occ o 2 tc.
+  if tz == 3
+    then True
+    else tz == 2 and occ o 2 tc.
 
 canAct u = alive u and u.ready == 1 and u.down == 0.
 
@@ -570,33 +570,33 @@ damageUnit m s z c dmg =
   u = slotOf p z c;
   hp2 = u.hp - dmg;
   u2 = { u | hp = hp2, flash = 250 };
-  m1 = { m | dmg = m.dmg + (case s == 1 of True -> dmg | False -> 0) };
+  m1 = { m | dmg = m.dmg + (if s == 1 then dmg else 0) };
   m2 = cue (number (note (setSide m1 s (setSlot p z c u2)) "{cName (uCard u)} takes {dmg}") (posOf s z c) "-{dmg}") Sfx.hit;
-  case alive u and hp2 <= 0 of
-    True -> slay m2 s z c
-  | False -> m2.
+  if alive u and hp2 <= 0
+    then slay m2 s z c
+    else m2.
 slay m s z c =
   p = sideOf m s;
   u = slotOf p z c;
   m2 = setSide m s (setSlot p z c { u | dead = 1, dt = 0, hp = 0 });
   (mx, my, mz) = posOf s z c;
-  cue (note { m2 | env = Int.min 10 (m2.env + (case uSoft u == 1 of True -> 1 | False -> 2)),
+  cue (note { m2 | env = Int.min 10 (m2.env + (if uSoft u == 1 then 1 else 2)),
                    fx = sparks m2.fx (posOf s z c) 6, shake = 160, marks = (mx, mz, 0) :: m2.marks,
                    lostU = m2.lostU + bi (s == 0), kills = m2.kills + bi (s == 1) } "{cName (uCard u)} destroyed") Sfx.kill.
 damageHq m s dmg =
   p = sideOf m s;
   hq2 = p.hq - dmg;
-  m2 = setSide { m | dmg = m.dmg + (case s == 1 of True -> dmg | False -> 0) } s { p | hq = hq2 };
+  m2 = setSide { m | dmg = m.dmg + (if s == 1 then dmg else 0) } s { p | hq = hq2 };
   (hx, hy, hz) = hqPos s;
   m3 = cue (number (note { m2 | fx = sparks m2.fx (hqPos s) 8, shake = 320,
                                marks = (hx + (p.hq * 1237) % 2400 - 1200, hz - dirOf s * ((p.hq * 811) % 900 + 300), 0) :: m2.marks }
                         "HQ hit for {dmg}: {hq2} left") (hqPos s) "-{dmg}") Sfx.hqHit;
-  case hq2 <= 0 of
-    True -> cue (note (endRec { m3 | over = 1 + (1 - s), screen = scrOver, banner = (case s == 1 of True -> "VICTORY" | False -> "DEFEAT"), bt = 100000, queue = Nil,
+  if hq2 <= 0
+    then cue (note (endRec { m3 | over = 1 + (1 - s), screen = scrOver, banner = (if s == 1 then "VICTORY" else "DEFEAT"), bt = 100000, queue = Nil,
                                      msg = "ENTER  new game      S  stats      Q  quit" } (s == 1))
-                      (case s == 1 of True -> "VICTORY" | False -> "DEFEAT"))
-                (case s == 1 of True -> Sfx.victory | False -> Sfx.defeat)
-  | False -> m3.
+                      (if s == 1 then "VICTORY" else "DEFEAT"))
+                (if s == 1 then Sfx.victory else Sfx.defeat)
+    else m3.
 sparks fx pos n | n == 0 = fx.
 sparks fx pos n =
   (x, y, z) = pos;
@@ -608,9 +608,9 @@ resolveAttack m s c tz tc =
   m1 = intercept m s c tc;
   m2 = ambush m1 s c tz tc;
   a = slotOf (sideOf m2 s) 1 c;
-  case alive a of
-    False -> note m2 "the attacker fell before striking"
-  | True -> landBlow (spend m2 s 1 c) s c tz tc a.atk.
+  if alive a
+    then landBlow (spend m2 s 1 c) s c tz tc a.atk
+    else note m2 "the attacker fell before striking".
 landBlow m s c 3 tc dmg = damageHq m (1 - s) dmg.
 landBlow m s c tz tc dmg = damageUnit m (1 - s) tz tc dmg.
 spend m s z c =
@@ -623,9 +623,9 @@ intGo m s c tc k hi | k > hi = m.
 intGo m s c tc k hi =
   o = sideOf m (1 - s);
   u = slotOf o 1 k;
-  case alive u and u.mode == 1 and u.ow == 0 of
-    True -> interceptBy (setSide m (1 - s) (setSlot o 1 k { u | ow = 1 })) s c k (u.atk / 2)
-  | False -> intGo m s c tc (k + 1) hi.
+  if alive u and u.mode == 1 and u.ow == 0
+    then interceptBy (setSide m (1 - s) (setSlot o 1 k { u | ow = 1 })) s c k (u.atk / 2)
+    else intGo m s c tc (k + 1) hi.
 interceptBy m s c k dmg =
   m2 = damageUnit m s 1 c dmg;
   cue (note { m2 | fx = sparks m2.fx (posOf s 1 c) 4 } "overwatch intercepts for {dmg}") Sfx.intercept.
@@ -637,9 +637,9 @@ ambush m s c tz tc | tz == 3 = m.
 ambush m s c tz tc =
   o = sideOf m (1 - s);
   u = slotOf o 2 tc;
-  case alive u and u.down == 1 and u.rdy == 1 of
-    True -> reveal m s c tc u
-  | False -> m.
+  if alive u and u.down == 1 and u.rdy == 1
+    then reveal m s c tc u
+    else m.
 reveal m s c tc u =
   o = sideOf m (1 - s);
   m2 = setSide m (1 - s) (setSlot o 2 tc { u | down = 0, born = 0 });
@@ -651,7 +651,7 @@ reveal m s c tc u =
 readyRow row = row |> List.map rdyOne.
 rdyOne u | alive u =
   age2 = u.age + 1;
-  vet2 = case age2 % 3 == 0 and uKind u != 1 of True -> 1 | False -> 0;
+  vet2 = if age2 % 3 == 0 and uKind u != 1 then 1 else 0;
   { u | ready = 1, ow = 0, age = age2, vet = u.vet + vet2, atk = u.atk + vet2, hp = u.hp + vet2,
         rdy = u.down }.
 rdyOne u = u.
@@ -671,15 +671,15 @@ startTurn m s =
   p2 = { p1 | stock = stock2 };
   (p3, m2) = draw (setSide m1 s p2) s p2;
   m3 = cue (note { m2 | turn = s, tno = m2.tno + bi (s == 0),
-              banner = (case s == 0 of True -> "YOUR TURN" | False -> "ENEMY TURN"), bt = 900,
+              banner = (if s == 0 then "YOUR TURN" else "ENEMY TURN"), bt = 900,
               sel = SNone } "turn {m2.tno + bi (s == 0)} side {s}: supply {stock2} (rate {r})")
-           (case s == 0 of True -> Sfx.yourTurn | False -> Sfx.enemyTurn);
-  case s == 1 of
-    True -> { m3 | queue = aiPlan m3 + (AEnd 1 :: Nil) }
-  | False -> m3.
+           (if s == 0 then Sfx.yourTurn else Sfx.enemyTurn);
+  if s == 1
+    then { m3 | queue = aiPlan m3 + (AEnd 1 :: Nil) }
+    else m3.
 draw m s p = case p.deck of
     Nil -> (p, damageHq { m | msg = "deck out: HQ takes 2" } s 2)
-  | k :: r -> drawn (case s == 0 of True -> { m | dealt = 0 } | False -> m) s { p | deck = r, hand = p.hand + (k :: Nil) }.
+  | k :: r -> drawn (if s == 0 then { m | dealt = 0 } else m) s { p | deck = r, hand = p.hand + (k :: Nil) }.
 drawn m s p = (p, setSide m s p).
 
 endTurn m s =
@@ -692,19 +692,19 @@ endTurn m s =
 envRow row env | env >= 10 = envAll row.
 envRow row env | env >= 4 = envSoft row.
 envRow row env = row.
-envSoft row = row |> List.map (fn u -> case alive u and uSoft u == 1 of
-    True -> { u | hp = u.hp - 1, flash = 250 }
-  | False -> u).
-envAll row = row |> List.map (fn u -> case alive u of
-    True -> { u | hp = u.hp - 1, flash = 250 }
-  | False -> u).
+envSoft row = row |> List.map (fn u -> if alive u and uSoft u == 1
+    then { u | hp = u.hp - 1, flash = 250 }
+    else u).
+envAll row = row |> List.map (fn u -> if alive u
+    then { u | hp = u.hp - 1, flash = 250 }
+    else u).
 # units the ENV took to 0
 collect m s z c | c > 4 = m.
 collect m s z c =
   u = slotOf (sideOf m s) z c;
-  case alive u and u.hp <= 0 of
-    True -> collect (slay m s z c) s z (c + 1)
-  | False -> collect m s z (c + 1).
+  if alive u and u.hp <= 0
+    then collect (slay m s z c) s z (c + 1)
+    else collect m s z (c + 1).
 trim l n | List.len l <= n = l.
 trim l n = trim (delAt l (List.len l - 1)) n.
 
@@ -716,12 +716,12 @@ callCard m s i z c =
   cd = cardOf k;
   down = bi (z == 2 and cKind cd != 1);
   cost = cCost cd - down;
-  case k >= 0 and p.stock >= cost and not (occ p z c) and (z == 1 or z == 2) of
-    False -> oops m "cannot call {cName cd} there"
-  | True -> called m s p i z c cd (mkU cd down) cost.
+  if k >= 0 and p.stock >= cost and not (occ p z c) and (z == 1 or z == 2)
+    then called m s p i z c cd (mkU cd down) cost
+    else oops m "cannot call {cName cd} there".
 called m s p i z c cd u cost =
   p2 = setSlot { p | stock = p.stock - cost, hand = delAt p.hand i } z c { u | born = 0 - 380 };
-  m2 = case s == 0 of True -> setSide { m | gone = (i, 0), called = m.called + 1 } s p2 | False -> setSide m s p2;
+  m2 = if s == 0 then setSide { m | gone = (i, 0), called = m.called + 1 } s p2 else setSide m s p2;
   cue (note m2 "{sideName s}: {cName cd} called to {zoneName z} {c + 1}") Sfx.call.
 sideName 0 = "you".
 sideName s = "enemy".
@@ -745,24 +745,24 @@ beats (a :: r) = a :: ABeat :: beats r.
 aiCalls m p i acc n | n == 0 = (rev acc Nil, p).
 aiCalls m p i acc n =
   k = bestCard p.hand p.stock 0 (0 - 1) (0 - 1);
-  case k < 0 of
-    True -> (rev acc Nil, p)
-  | False -> aiCall m p acc n k (cardOf (nth p.hand k 0)).
+  if k < 0
+    then (rev acc Nil, p)
+    else aiCall m p acc n k (cardOf (nth p.hand k 0)).
 aiCall m p acc n k cd =
-  z = case cKind cd == 1 of True -> 2 | False -> 1;
+  z = if cKind cd == 1 then 2 else 1;
   c = freeCol p z;
-  case c < 0 of
-    True -> (rev acc Nil, p)
-  | False -> aiCalls m (setSlot { p | stock = p.stock - cCost cd, hand = delAt p.hand k } z c (mkU cd 0))
+  if c < 0
+    then (rev acc Nil, p)
+    else aiCalls m (setSlot { p | stock = p.stock - cCost cd, hand = delAt p.hand k } z c (mkU cd 0))
                      0 (ACall 1 k z c :: acc) (n - 1).
 # index of the dearest affordable card (support preferred when nothing is in the rear)
 bestCard Nil stock i best bcost = best.
 bestCard (k :: r) stock i best bcost =
   co = cCost (cardOf k);
   worth = co + 2 * cGen (cardOf k);
-  case co <= stock and worth > bcost of
-    True -> bestCard r stock (i + 1) i worth
-  | False -> bestCard r stock (i + 1) best bcost.
+  if co <= stock and worth > bcost
+    then bestCard r stock (i + 1) i worth
+    else bestCard r stock (i + 1) best bcost.
 # a free column for zone z: forward slots in front of a rear unit first,
 # rear slots behind a forward unit first, centre outward
 freeCol p z = fcGo p z (2 :: 1 :: 3 :: 0 :: 4 :: Nil) (0 - 1).
@@ -776,18 +776,18 @@ aiActs m p c acc | c > 4 = rev acc Nil.
 aiActs m p c acc =
   u = slotOf p 1 c;
   ru = slotOf p 2 c;
-  acc2 = case canAct ru and uKind ru != 1 and not (occ p 1 c) of
-    True -> AAdvance 1 c :: acc
-  | False -> acc;
-  case canAct u and u.mode == 0 of
-    True -> aiActs m p (c + 1) (aiUnit m p c u :: acc2)
-  | False -> aiActs m p (c + 1) acc2.
+  acc2 = if canAct ru and uKind ru != 1 and not (occ p 1 c)
+    then AAdvance 1 c :: acc
+    else acc;
+  if canAct u and u.mode == 0
+    then aiActs m p (c + 1) (aiUnit m p c u :: acc2)
+    else aiActs m p (c + 1) acc2.
 aiUnit m p c u | uKind u == 2 = aiArt m c u.
 aiUnit m p c u =
   o = m.me;
-  case targetOk m 1 c 3 c of
-    True -> AAttack 1 1 c 3 c
-  | False -> aiPick m c (bestIn m c 2) (bestIn m c 1).
+  if targetOk m 1 c 3 c
+    then AAttack 1 1 c 3 c
+    else aiPick m c (bestIn m c 2) (bestIn m c 1).
 aiPick m c rc fc | rc >= 0 = AAttack 1 1 c 2 rc.
 aiPick m c rc fc | fc >= 0 = AAttack 1 1 c 1 fc.
 aiPick m c rc fc = AOver 1 c.
@@ -796,15 +796,15 @@ bestIn m c tz = biGo m c tz (Int.max 0 (c - 1)) (Int.min 4 (c + 1)) (0 - 1) 999.
 biGo m c tz k hi best bhp | k > hi = best.
 biGo m c tz k hi best bhp =
   u = slotOf m.me tz k;
-  case targetOk m 1 c tz k and u.hp < bhp of
-    True -> biGo m c tz (k + 1) hi k u.hp
-  | False -> biGo m c tz (k + 1) hi best bhp.
+  if targetOk m 1 c tz k and u.hp < bhp
+    then biGo m c tz (k + 1) hi k u.hp
+    else biGo m c tz (k + 1) hi best bhp.
 aiArt m c u | u.chg == 0 = ACharge 1 c.
 aiArt m c u =
   rc = richest m.me.rear 0 (0 - 1) (0 - 1);
-  case rc < 0 of
-    True -> AFire 1 c 3 0
-  | False -> AFire 1 c 2 rc.
+  if rc < 0
+    then AFire 1 c 3 0
+    else AFire 1 c 2 rc.
 richest Nil i best bg = best.
 richest (u :: r) i best bg | alive u and cGen (uCard u) > bg = richest r (i + 1) i (cGen (uCard u)).
 richest (u :: r) i best bg = richest r (i + 1) best bg.
@@ -835,31 +835,31 @@ flyCard m2 m s i z c = { m2 | anim = An 5 s i 0 z c 0 1 }.
 overwatch m s c =
   p = sideOf m s;
   u = slotOf p 1 c;
-  case canAct u and uKind u != 2 of
-    False -> oops m "that unit cannot change mode now"
-  | True -> setSide (cue { m | msg = (case u.mode == 0 of True -> "overwatch" | False -> "back to attack mode") } Sfx.toggle)
-                    s (setSlot p 1 c { u | mode = 1 - u.mode, ready = 0 }).
+  if canAct u and uKind u != 2
+    then setSide (cue { m | msg = (if u.mode == 0 then "overwatch" else "back to attack mode") } Sfx.toggle)
+                    s (setSlot p 1 c { u | mode = 1 - u.mode, ready = 0 })
+    else oops m "that unit cannot change mode now".
 charge m s c =
   p = sideOf m s;
   u = slotOf p 1 c;
-  case canAct u and uKind u == 2 of
-    False -> oops m "only ready artillery charges"
-  | True -> setSide (cue { m | msg = "charging" } Sfx.charge) s (setSlot p 1 c { u | chg = 1, ready = 0 }).
+  if canAct u and uKind u == 2
+    then setSide (cue { m | msg = "charging" } Sfx.charge) s (setSlot p 1 c { u | chg = 1, ready = 0 })
+    else oops m "only ready artillery charges".
 slide m s fz fc tz tc =
   p = sideOf m s;
   u = slotOf p fz fc;
   ok = canAct u and uKind u != 1 and not (occ p tz tc);
-  case ok of
-    False -> oops m "cannot move that unit"
-  | True -> cue { m | anim = An 3 s fz fc tz tc 0 0, msg = (case tz == 2 of True -> "retreat" | False -> "advance") } Sfx.move.
+  if ok
+    then cue { m | anim = An 3 s fz fc tz tc 0 0, msg = (if tz == 2 then "retreat" else "advance") } Sfx.move
+    else oops m "cannot move that unit".
 attack m s c tz tc =
   u = slotOf (sideOf m s) 1 c;
   ok = canAct u and u.mode == 0 and uKind u != 2 and targetOk m s c tz tc;
-  case ok of
-    False -> oops m "no valid attack there"
-  | True -> cue (note { m | anim = An 1 s 1 c tz tc 0 0, puffs = smoke m.puffs (muzzle m s c (aimYaw m s c tz tc)) (case uSoft u == 1 of True -> 3 | False -> 6) (case uSoft u == 1 of True -> 0 | False -> 60) }
+  if ok
+    then cue (note { m | anim = An 1 s 1 c tz tc 0 0, puffs = smoke m.puffs (muzzle m s c (aimYaw m s c tz tc)) (if uSoft u == 1 then 3 else 6) (if uSoft u == 1 then 0 else 60) }
                       "{sideName s}: {cName (uCard u)} attacks {tgtName tz (tc + 1)}")
-                (case uSoft u == 1 of True -> Sfx.rifle | False -> Sfx.cannon).
+                (if uSoft u == 1 then Sfx.rifle else Sfx.cannon)
+    else oops m "no valid attack there".
 # muzzle smoke: n puffs around a point, held (negative age) until the shot
 smoke ps pos n delay | n == 0 = ps.
 smoke ps pos n delay =
@@ -870,9 +870,9 @@ tgtName z c = "{zoneName z} {c}".
 fire m s c tz tc =
   u = slotOf (sideOf m s) 1 c;
   ok = canAct u and u.chg == 1 and uKind u == 2 and fireOk m s tz tc;
-  case ok of
-    False -> oops m "artillery must be charged, and aimed at the rear or the HQ"
-  | True -> cue (note { m | anim = An 2 s 1 c tz tc 0 0 } "{sideName s}: artillery fires at {tgtName tz (tc + 1)}") Sfx.shot.
+  if ok
+    then cue (note { m | anim = An 2 s 1 c tz tc 0 0 } "{sideName s}: artillery fires at {tgtName tz (tc + 1)}") Sfx.shot
+    else oops m "artillery must be charged, and aimed at the rear or the HQ".
 
 # the animation clock: midpoint applies the rule, the end clears it
 durOf 1 = 520.
@@ -883,12 +883,12 @@ durOf k = 0.
 advance m dt =
   An kind s fz fc tz tc t done = m.anim;
   t2 = t + dt;
-  m1 = case done == 0 and t2 >= durOf kind / 2 of
-    True -> { (midpoint m kind s fz fc tz tc) | anim = An kind s fz fc tz tc t2 1, snap = m.snap + m.auto * bi (kind < 4) }
-  | False -> { m | anim = An kind s fz fc tz tc t2 done };
-  case t2 >= (case kind == 4 of True -> 0 | False -> durOf kind) of
-    True -> finishAn m1 kind s fz fc tz tc
-  | False -> m1.
+  m1 = if done == 0 and t2 >= durOf kind / 2
+    then { (midpoint m kind s fz fc tz tc) | anim = An kind s fz fc tz tc t2 1, snap = m.snap + m.auto * bi (kind < 4) }
+    else { m | anim = An kind s fz fc tz tc t2 done };
+  if t2 >= (if kind == 4 then 0 else durOf kind)
+    then finishAn m1 kind s fz fc tz tc
+    else m1.
 midpoint m 1 s fz fc tz tc = resolveAttack m s fc tz tc.
 midpoint m 2 s fz fc tz tc =
   m2 = spend m s 1 fc;
@@ -916,9 +916,9 @@ tick m | frozen m =
 tick m =
   m1 = ageAll { m | ms = m.ms + tickMs, log = Nil, sfx = Nil } tickMs;
   An kind s fz fc tz tc t done = m1.anim;
-  (m2, cs) = case kind != 0 of
-    True -> (advance m1 tickMs, Nil)
-  | False -> idle m1;
+  (m2, cs) = if kind != 0
+    then (advance m1 tickMs, Nil)
+    else idle m1;
   _ = say (rev m2.log Nil);
   _ = Sfx.playAllVar m2.ms (rev m2.sfx Nil);
   (m2, cs).
@@ -936,7 +936,7 @@ takeKey m = case m.keys of
 ageAll m dt =
   m1 = chase m dt;
   { m1 | me = ageSide m.me dt, en = ageSide m.en dt, bt = Int.max 0 (m.bt - dt), fx = ageFx m.fx dt Nil,
-         marks = ageMarks m.marks dt Nil, vt = (case m.turn == 1 of True -> Int.min 400 (m.vt + dt) | False -> Int.max 0 (m.vt - dt)),
+         marks = ageMarks m.marks dt Nil, vt = (if m.turn == 1 then Int.min 400 (m.vt + dt) else Int.max 0 (m.vt - dt)),
          gone = ageGone m.gone dt, dealt = Int.min 1000 (m.dealt + dt),
         nums = ageNums m.nums dt Nil, shake = Int.max 0 (m.shake - dt), puffs = agePuffs m.puffs dt Nil }.
 agePuffs Nil dt acc = acc.
@@ -951,15 +951,15 @@ chase m dt =
   hov2 = (m.zone, m.cur);
   same = hov2 == m.hov;
   (sv, st) = m.supV;
-  sv2 = case sv < m.me.stock of True -> sv + 1 | False -> (case sv > m.me.stock of True -> sv - 1 | False -> sv);
-  m2 = { m | ring = ring2, hov = hov2, hovT = (case same of True -> Int.min 2000 (m.hovT + dt) | False -> 0),
-             supV = (sv2, case sv2 == m.me.stock of True -> Int.min 1000 (st + dt) | False -> 0) };
-  case same of True -> { m2 | hs = clampTo m2.hs (hsMax m2) } | False -> followCard m2.
+  sv2 = if sv < m.me.stock then sv + 1 else (if sv > m.me.stock then sv - 1 else sv);
+  m2 = { m | ring = ring2, hov = hov2, hovT = (if same then Int.min 2000 (m.hovT + dt) else 0),
+             supV = (sv2, if sv2 == m.me.stock then Int.min 1000 (st + dt) else 0) };
+  if same then { m2 | hs = clampTo m2.hs (hsMax m2) } else followCard m2.
 ringTarget m = case m.sel of
-    STarget az ac -> (case m.zone == 3 of
-        True -> (0, zOf 1 3 + 700)
-      | False -> (colX m.cur, zOf 1 m.zone))
-  | s -> (case m.zone == 0 of True -> m.ring | False -> (colX m.cur, zOf 0 m.zone)).
+    STarget az ac -> (if m.zone == 3
+        then (0, zOf 1 3 + 700)
+        else (colX m.cur, zOf 1 m.zone))
+  | s -> (if m.zone == 0 then m.ring else (colX m.cur, zOf 0 m.zone)).
 ageGone (i, t) dt = (i, Int.min 1000 (t + dt)).
 ageMarks Nil dt acc = acc.
 ageMarks ((x, z, t) :: r) dt acc | t + dt > 20000 = ageMarks r dt acc.
@@ -997,13 +997,13 @@ key m 59 = ({ m | snap = m.snap + 1 }, Nil).
 key m 50 =
   on = 1 - m.music;
   _ = sndMusic musicFile (on * volNow { m | music = on });
-  ({ m | music = on, msg = (case on == 1 of True -> "music on" | False -> "music off") }, Nil).
+  ({ m | music = on, msg = (if on == 1 then "music on" else "music off") }, Nil).
 # the Keys and Stats screens: esc, enter, K or S return
 key m k | m.screen == scrCards = cardsKey m k.
 key m k | m.screen == scrKeys or m.screen == scrStats =
-  case k == 1 or k == 28 or k == 37 or k == 31 of
-    True -> (cue (goBack m) Sfx.cancel, Nil)
-  | False -> (m, Nil).
+  if k == 1 or k == 28 or k == 37 or k == 31
+    then (cue (goBack m) Sfx.cancel, Nil)
+    else (m, Nil).
 # K, S and C from the title, the pause menu and game over
 key m 37 | m.screen != scrPlay = (cue (show m scrKeys) Sfx.pick, Nil).
 key m 31 | m.screen != scrPlay = (cue (show m scrStats) Sfx.pick, Nil).
@@ -1111,9 +1111,9 @@ termKey m 28 = (runTerm m, Nil).
 termKey m 14 = ({ m | tin = dropLast m.tin }, Nil).
 termKey m k =
   ch = keyChar k;
-  case strlen ch == 0 or strlen m.tin >= 60 of
-    True -> (m, Nil)
-  | False -> ({ m | tin = m.tin + ch }, Nil).
+  if strlen ch == 0 or strlen m.tin >= 60
+    then (m, Nil)
+    else ({ m | tin = m.tin + ch }, Nil).
 dropLast s | strlen s == 0 = s.
 dropLast s = substr s 0 (strlen s - 1).
 keyChar k | k >= 2 and k <= 10 = chr (k + 47).
@@ -1138,7 +1138,7 @@ twords s = twGo s 0 (strlen s) Nil.
 twGo s i n acc | i >= n = rev acc Nil.
 twGo s i n acc =
   (w, j) = Core.wordAt s i n;
-  case strlen w == 0 of True -> twGo s j n acc | False -> twGo s j n (w :: acc).
+  if strlen w == 0 then twGo s j n acc else twGo s j n (w :: acc).
 eq a b = Core.strEq a b.
 tnum s = Core.parseDigits s.
 
@@ -1214,9 +1214,9 @@ setP m (a :: b :: c :: f :: Nil) v | (eq a "me" or eq a "en") and (eq b "fwd" or
   col = tnum c - 1;
   p = sideOf m s;
   u = slotOf p z col;
-  case alive u of
-    False -> (m, "no unit at {a}.{b}.{c}" :: Nil)
-  | True -> (setSide m s (setSlot p z col (setUnitField u f v)), "{a}.{b}.{c}.{f} = {v}" :: Nil).
+  if alive u
+    then (setSide m s (setSlot p z col (setUnitField u f v)), "{a}.{b}.{c}.{f} = {v}" :: Nil)
+    else (m, "no unit at {a}.{b}.{c}" :: Nil).
 setP m p v = (m, "cannot set that (ls lists the paths)" :: Nil).
 unitField u f | eq f "hp" = u.hp.
 unitField u f | eq f "atk" = u.atk.
@@ -1241,9 +1241,9 @@ handText m s =
   Core.joinWith " " (p.hand |> List.map (fn k -> "{k}:{cName (cardOf k)}")).
 rowText m s z =
   p = sideOf m s;
-  who = case s == 0 of True -> "me" | False -> "en";
-  who + "." + (case z == 1 of True -> "fwd" | False -> "rear") + ": " +
-  Core.joinWith "  " (rowOf p z |> List.map (fn u -> case alive u of True -> "{cName (uCard u)} {u.atk}/{u.hp}" | False -> "-")).
+  who = if s == 0 then "me" else "en";
+  who + "." + (if z == 1 then "fwd" else "rear") + ": " +
+  Core.joinWith "  " (rowOf p z |> List.map (fn u -> if alive u then "{cName (uCard u)} {u.atk}/{u.hp}" else "-")).
 dealCmd m s id | strlen (cName (cardOf id)) == 1 = (m, "no card {id}" :: Nil).
 dealCmd m s id =
   p = sideOf m s;
@@ -1267,7 +1267,7 @@ cancel m = case m.sel of
   | s -> { m | sel = SNone, msg = "" }.
 
 curMax m = case m.sel of
-    SNone -> (case m.zone == 0 of True -> List.len m.me.hand - 1 | False -> 4)
+    SNone -> (if m.zone == 0 then List.len m.me.hand - 1 else 4)
   | SCard i -> List.len m.me.hand - 1
   | s -> 4.
 moveCur m c = { m | cur = Int.max 0 (Int.min (curMax m) c) }.
@@ -1285,10 +1285,10 @@ zoneStep 2 d | d < 0 = 0.
 zoneStep z d = z.
 placeZone m i z d =
   cd = cardOf (nth m.me.hand i 0);
-  z2 = case d > 0 of True -> 1 | False -> 2;
-  case z2 == 1 and cKind cd == 1 of
-    True -> oops m "support units serve in the rear"
-  | False -> { m | sel = SPlace i z2, zone = z2 }.
+  z2 = if d > 0 then 1 else 2;
+  if z2 == 1 and cKind cd == 1
+    then oops m "support units serve in the rear"
+    else { m | sel = SPlace i z2, zone = z2 }.
 
 confirm m = case m.sel of
     SNone -> cue (pick m) Sfx.pick
@@ -1298,16 +1298,16 @@ confirm m = case m.sel of
   | STarget z c -> aim m z c.
 pick m | m.zone == 0 =
   k = nth m.me.hand (Int.min m.cur (List.len m.me.hand - 1)) (0 - 1);
-  case k < 0 of
-    True -> oops m "no card there"
-  | False -> { m | sel = SPlace m.cur (case cKind (cardOf k) == 1 of True -> 2 | False -> 1),
-                   zone = (case cKind (cardOf k) == 1 of True -> 2 | False -> 1), cur = 2,
+  if k < 0
+    then oops m "no card there"
+    else { m | sel = SPlace m.cur (if cKind (cardOf k) == 1 then 2 else 1),
+                   zone = (if cKind (cardOf k) == 1 then 2 else 1), cur = 2,
                    msg = "place {cName (cardOf k)}: arrows, enter (up/down: forward or rear)" }.
 pick m =
   u = slotOf m.me m.zone m.cur;
-  case alive u of
-    False -> oops m "empty slot"
-  | True -> { m | sel = SUnit m.zone m.cur, msg = unitHelp m.zone u }.
+  if alive u
+    then { m | sel = SUnit m.zone m.cur, msg = unitHelp m.zone u }
+    else oops m "empty slot".
 unitHelp 2 u = "rear: V advance to the front".
 unitHelp z u | uKind u == 2 = "artillery: C charge, F fire, R retreat".
 unitHelp z u = "A attack  O overwatch  R retreat".
@@ -1324,9 +1324,9 @@ unitAct m 2 c 47 = { m | queue = AAdvance 0 c :: Nil, sel = SNone }.
 unitAct m z c k = oops m "not that, here".
 aim m 1 c =
   u = slotOf m.me 1 c;
-  case uKind u == 2 of
-    True -> { m | queue = AFire 0 c m.zone m.cur :: Nil, sel = SNone, zone = 1, cur = c }
-  | False -> { m | queue = AAttack 0 1 c m.zone m.cur :: Nil, sel = SNone, zone = 1, cur = c }.
+  if uKind u == 2
+    then { m | queue = AFire 0 c m.zone m.cur :: Nil, sel = SNone, zone = 1, cur = c }
+    else { m | queue = AAttack 0 1 c m.zone m.cur :: Nil, sel = SNone, zone = 1, cur = c }.
 aim m z c = { m | sel = SNone }.
 
 # ---- the view: the whole board as a Scene, every frame ------------------------------------
@@ -1397,9 +1397,9 @@ targetRings m es = case m.sel of
 ringsGo m ac z c es | c > 4 = es.
 ringsGo m ac z c es =
   (x, y, zz) = posOf 1 z c;
-  es2 = case aimOk m ac z c and not (m.zone == z and m.cur == c) of
-    True -> ring es x zz 2000 2400 (breathe m danger (600, 300, 280)) 84
-  | False -> es;
+  es2 = if aimOk m ac z c and not (m.zone == z and m.cur == c)
+    then ring es x zz 2000 2400 (breathe m danger (600, 300, 280)) 84
+    else es;
   ringsGo m ac z (c + 1) es2.
 hqRing m ac es | aimOk m ac 3 0 and m.zone != 3 =
   (x, y, z) = hqPos 1;
@@ -1414,7 +1414,7 @@ cursorRingAt m es =
   (x, z) = m.ring;
   side = case m.sel of STarget az ac -> 1 | s -> 0;
   pulse = 700 + (tri 900 m.ms + 1000) * 3 / 20;
-  col = case side == 1 of True -> (1000, pulse * 4 / 10, 300) | False -> (1000, pulse * 86 / 100, 300);
+  col = if side == 1 then (1000, pulse * 4 / 10, 300) else (1000, pulse * 86 / 100, 300);
   h = 95;
   Ent "cube" (x, h, z - 1250) 0 (2140, 70, 60) col ::
   Ent "cube" (x, h, z + 1250) 0 (2140, 70, 60) col ::
@@ -1462,23 +1462,23 @@ hqEnts es m s =
   p = sideOf m s;
   (x, y, z) = hqPos s;
   col = hqCol s;
-  hl = case s == 1 and m.zone == 3 and isTargetHq m of True -> breathe m (1000, 520, 420) col | False -> col;
+  hl = if s == 1 and m.zone == 3 and isTargetHq m then breathe m (1000, 520, 420) col else col;
   d = dirOf s;
-  hy = case s == 0 of True -> 0 | False -> 3142;
+  hy = if s == 0 then 0 else 3142;
   es1 = Ent "hq" (x, y, z) hy (1000, 1000, 1000) hl ::
         Ent "hq_fence" (x, y, z) hy (1000, 1000, 1000) (620, 660, 720) ::
         Ent "hq_dish" (x + 1350 * d, 1080, z - 700 * d) (m.ms / 60 % 6284) (1000, 1000, 1000) (950, 950, 950) :: es;
-  case s == 1 of
-    True -> txtC es1 "HQ {p.hq}" x 3400 (z + 750) 95 white
-  | False -> es1.
+  if s == 1
+    then txtC es1 "HQ {p.hq}" x 3400 (z + 750) 95 white
+    else es1.
 isTargetHq m = case m.sel of STarget az ac -> True | s -> False.
 
 rowEnts es m s z c | c > 4 = es.
 rowEnts es m s z c =
   u = slotOf (sideOf m s) z c;
-  es2 = case u.id >= 0 of
-    True -> unitEnts es m s z c u
-  | False -> es;
+  es2 = if u.id >= 0
+    then unitEnts es m s z c u
+    else es;
   rowEnts es2 m s z (c + 1).
 
 # where a unit is drawn: its slot, plus the animation's offset if it is
@@ -1486,22 +1486,22 @@ rowEnts es m s z c =
 unitPos m s z c =
   An kind as fz fc tz tc t done = m.anim;
   (x, y, zz) = posOf s z c;
-  case as == s and fz == z and fc == c and kind == 3 of
-    True -> lunge kind t (x, y, zz) (tgtPos (1 - s) tz tc s)
-  | False -> case as == s and fz == z and fc == c and kind == 1 of
-      True -> recoil s t (x, y, zz)
-    | False -> (x, y, zz).
+  if as == s and fz == z and fc == c and kind == 3
+    then lunge kind t (x, y, zz) (tgtPos (1 - s) tz tc s)
+    else if as == s and fz == z and fc == c and kind == 1
+      then recoil s t (x, y, zz)
+      else (x, y, zz).
 # an attacker fires from where it stands; a tank rocks back 90 milli from
 # the shot at 60 ms and settles by 300
 recoil s t (x, y, zz) =
-  k = case t < 60 of True -> 0 | False -> easeOut (clampK ((300 - t) * 1000 / 240)) * 90 / 1000;
+  k = if t < 60 then 0 else easeOut (clampK ((300 - t) * 1000 / 240)) * 90 / 1000;
   (x, y, zz - dirOf s * k).
 tgtPos s 3 c me = hqPos s.
 tgtPos s z c me = posOf s z c.
 # kind 1: out to 70% of the way at the midpoint and back; kind 3: all the way
 lunge 1 t from to =
   d = durOf 1;
-  k = case t * 2 < d of True -> t * 2000 / d | False -> Int.max 0 ((d - t) * 2000 / d);
+  k = if t * 2 < d then t * 2000 / d else Int.max 0 ((d - t) * 2000 / d);
   lerp from to (easeOut (clampK k) * 7 / 10).
 lunge k t from to = lerp from to (easeInOut (clampK (t * 1000 / durOf 3))).
 lerp (ax, ay, az) (bx, by, bz) k = (ax + (bx - ax) * k / 1000, ay + (by - ay) * k / 1000, az + (bz - az) * k / 1000).
@@ -1510,20 +1510,20 @@ lerp (ax, ay, az) (bx, by, bz) k = (ax + (bx - ax) * k / 1000, ay + (by - ay) * 
 unitEnts es m s z c u | u.born < 0 = es.
 unitEnts es m s z c u =
   (x, y, zz) = unitPos m s z c;
-  k = case u.dead == 1 of True -> Int.max 50 (1000 - easeIn (u.dt * 1000 / 420)) | False -> 150 + backOut (Int.min 1000 (u.born * 1000 / 340)) * 850 / 1000;
-  bob = case s == 0 and (isCursor m z c or isSelected m z c) of True -> 120 - Int.abs ((m.ms % 800) - 400) * 3 / 10 | False -> 0;
-  lift = (case u.born < 340 of True -> (1000 - easeOut (u.born * 1000 / 340)) * 12 / 10 | False -> 0) + bob;
-  col = case u.flash > 0 of True -> fade white 1000 | False -> (case u.dead == 1 of True -> fade (unitCol s u) (1000 - easeIn (clampK (u.dt * 1000 / 420))) | False -> fade (unitCol s u) 1000);
+  k = if u.dead == 1 then Int.max 50 (1000 - easeIn (u.dt * 1000 / 420)) else 150 + backOut (Int.min 1000 (u.born * 1000 / 340)) * 850 / 1000;
+  bob = if s == 0 and (isCursor m z c or isSelected m z c) then 120 - Int.abs ((m.ms % 800) - 400) * 3 / 10 else 0;
+  lift = (if u.born < 340 then (1000 - easeOut (u.born * 1000 / 340)) * 12 / 10 else 0) + bob;
+  col = if u.flash > 0 then fade white 1000 else (if u.dead == 1 then fade (unitCol s u) (1000 - easeIn (clampK (u.dt * 1000 / 420))) else fade (unitCol s u) 1000);
   d = dirOf s;
-  es1 = case u.down == 1 of
-    True -> Ent "cube" (x, 80, zz) 0 (1700, 120, 2200) (150, 150, 180) ::
+  es1 = if u.down == 1
+    then Ent "cube" (x, 80, zz) 0 (1700, 120, 2200) (150, 150, 180) ::
             txtC es "?" x 700 (zz + 600) 90 (600, 600, 700)
-  | False -> solids es (uKind u) (uSoft u) x (y + lift) zz d k col (accent s u) (turretYaw m s z c x zz) m.ms (phaseOf s z c);
+    else solids es (uKind u) (uSoft u) x (y + lift) zz d k col (accent s u) (turretYaw m s z c x zz) m.ms (phaseOf s z c);
   es2 = Ent "sphere" (x, 60, zz) 0 (1500 * k / 1000, 30, 1500 * k / 1000) shadow :: es1;
   hot = s == 0 and (isCursor m z c or isSelected m z c);
-  case u.down == 1 of
-    True -> es2
-  | False -> labelEnts es2 u x zz hot.
+  if u.down == 1
+    then es2
+    else labelEnts es2 u x zz hot.
 unitCol s u | uKind u == 1 = supCol s.
 unitCol s u = sideCol s.
 accent s u | uSoft u == 0 and uKind u == 0 = lighter (sideCol s).
@@ -1546,22 +1546,22 @@ clampK k = Int.max 0 (Int.min 1000 k).
 # ---- integer trig (milli-radians): Bhaskara's sine; atanM is below ------
 sinM x =
   r = ((x % 6283) + 6283) % 6283;
-  case r > 3142 of
-    True -> 0 - sinM (r - 3142)
-  | False -> 16 * r * (3142 - r) * 1000 / (5 * 3142 * 3142 - 4 * r * (3142 - r)).
+  if r > 3142
+    then 0 - sinM (r - 3142)
+    else 16 * r * (3142 - r) * 1000 / (5 * 3142 * 3142 - 4 * r * (3142 - r)).
 cosM x = sinM (x + 1571).
 # the direction a yaw faces, milli: yaw 0 is -z (the player's front)
 facing yaw = (0 - sinM yaw, 0 - cosM yaw).
 # the yaw a unit at column c on side s turns to hit (tz, tc)
-aimYaw m s c tz tc = aimAt (case s == 0 of True -> 0 | False -> 3142) s (posOf s 1 c) (tgtPos (1 - s) tz tc s).
+aimYaw m s c tz tc = aimAt (if s == 0 then 0 else 3142) s (posOf s 1 c) (tgtPos (1 - s) tz tc s).
 # where the shot leaves: the rifle's tip for a soldier, the barrel's for a tank
 muzzle m s c yaw =
   u = slotOf (sideOf m s) 1 c;
   (x, y, z) = posOf s 1 c;
   (fx, fz) = facing yaw;
-  case uSoft u == 1 of
-    True -> (x + fx * 720 / 1000, 860, z + fz * 720 / 1000)
-  | False -> (x + fx * 2200 / 1000, 1090, z + fz * 2200 / 1000).
+  if uSoft u == 1
+    then (x + fx * 720 / 1000, 860, z + fz * 720 / 1000)
+    else (x + fx * 2200 / 1000, 1090, z + fz * 2200 / 1000).
 
 # ---- idle motion: waves of the clock, each unit on its own phase ----------
 # tri p t: a triangle wave of period p ms, -1000..1000.  sweep p t: the
@@ -1573,13 +1573,13 @@ tri p t =
   1000 - Int.abs (x - 1000).
 sweep p t =
   x = ((t % p) + p) % p * 1000 / p;
-  case x < 350 of
-    True -> 0 - 1000
-  | False -> case x < 500 of
-      True -> (x - 425) * 1000 / 75
-    | False -> case x < 850 of
-        True -> 1000
-      | False -> (925 - x) * 1000 / 75.
+  if x < 350
+    then 0 - 1000
+    else if x < 500
+      then (x - 425) * 1000 / 75
+      else if x < 850
+        then 1000
+        else (925 - x) * 1000 / 75.
 phaseOf s z c = (s * 7 + z * 3 + c * 11) * 397.
 
 # the turret's one degree of freedom: forward at rest (yaw 0 faces -z, the
@@ -1588,26 +1588,26 @@ phaseOf s z c = (s * 7 + z * 3 + c * 11) * 397.
 # scans, two sweeps of different periods summed so it never quite repeats
 turretYaw m s z c x zz =
   An kind as fz fc tz tc t done = m.anim;
-  base = case s == 0 of True -> 0 | False -> 3142;
+  base = if s == 0 then 0 else 3142;
   ph = phaseOf s z c;
   idle = sweep 4700 (m.ms + ph) * 260 / 1000 + tri 3100 (m.ms + ph * 2) * 90 / 1000;
-  case as == s and fz == z and fc == c and (kind == 1 or kind == 2) of
-    False -> base + idle
-  | True -> aimAt base s (posOf s z c) (tgtPos (1 - s) tz tc s).
+  if as == s and fz == z and fc == c and (kind == 1 or kind == 2)
+    then aimAt base s (posOf s z c) (tgtPos (1 - s) tz tc s)
+    else base + idle.
 aimAt base s (x, y, z) (tx, ty, tz) =
   base + dirOf s * atanM (tx - x) (Int.abs (tz - z)).
 # atan(dx/dz) in milli-radians, signed like dx; |r| <= 1 by the polynomial
 # r(pi/4 + 0.273(1 - |r|)), beyond it by pi/2 - atan(dz/dx)
-atanM dx dz | dz == 0 = case dx > 0 of True -> 1571 | False -> (case dx < 0 of True -> 0 - 1571 | False -> 0).
-atanM dx dz | Int.abs dx > dz = case dx > 0 of True -> 1571 - atanM dz (Int.abs dx) | False -> 0 - 1571 + atanM dz (Int.abs dx).
+atanM dx dz | dz == 0 = if dx > 0 then 1571 else (if dx < 0 then 0 - 1571 else 0).
+atanM dx dz | Int.abs dx > dz = if dx > 0 then 1571 - atanM dz (Int.abs dx) else 0 - 1571 + atanM dz (Int.abs dx).
 atanM dx dz =
   r = Int.abs dx * 1000 / dz;
   a = r * (785 + 273 * (1000 - r) / 1000) / 1000;
-  case dx < 0 of True -> 0 - a | False -> a.
+  if dx < 0 then 0 - a else a.
 
 # each kind: a few primitives placed relative to the slot, scaled by k/1000
 solids es 1 soft x y z d k col acc ty ms ph =
-  hy = case d < 0 of True -> 0 | False -> 3142;
+  hy = if d < 0 then 0 else 3142;
   bob = (tri 140 (ms + ph) + 1000) * 8 / 2000;
   Ent "truck" (x, y + bob, z) hy (k, k, k) col ::
   Ent "truck_kit" (x, y, z) hy (k, k, k) dark ::
@@ -1616,7 +1616,7 @@ solids es 2 soft x y z d k col acc ty ms ph =
   Ent "cube" (x, y + 300 * k / 1000, z) 0 (1300 * k / 1000, 550 * k / 1000, 900 * k / 1000) col ::
   Ent "cube" (x, y + 800 * k / 1000, z + d * 500 * k / 1000) 0 (240 * k / 1000, 240 * k / 1000, 1700 * k / 1000) acc :: es.
 solids es kind 1 x y z d k col acc ty ms ph =
-  hy = case d < 0 of True -> 0 | False -> 3142;
+  hy = if d < 0 then 0 else 3142;
   sc = k * 13 / 10;
   sway = tri 3400 (ms + ph);                      # weight, side to side
   turn = sweep 6100 (ms + ph * 3);                # squaring up, now and then
@@ -1629,38 +1629,38 @@ solids es kind 1 x y z d k col acc ty ms ph =
   Ent "infantry_rifle" (bx, y + (draw + 1000) * 30 / 2000, rz) (by + draw * 160 / 1000) (sc, sc, sc) dark :: es.
 # heavy: the CoScad tank (models/tank), hull + turret, 1 model unit = 1000
 solids es kind soft x y z d k col acc ty ms ph =
-  hy = case d < 0 of True -> 0 | False -> 3142;
+  hy = if d < 0 then 0 else 3142;
   sc = k * 115 / 100;
   Ent "tank_hull" (x, y, z) hy (sc, sc, sc) col ::
   Ent "tank_turret" (x, y + 750 * sc / 1000, z) ty (sc, sc, sc) acc :: es.
 
 labelEnts es u x z hot | u.dead == 1 = es.
 labelEnts es u x z hot =
-  s = case uKind u == 1 of True -> "+{cGen (uCard u)} {u.hp}" | False -> "{u.atk}/{u.hp}";
-  tag = case u.mode == 1 of True -> " OW" | False -> (case u.chg == 1 of True -> " CHG" | False -> "");
-  vet = case u.vet > 0 of True -> " *{u.vet}" | False -> "";
-  col = case hot of True -> white | False -> (case u.ready == 1 of True -> yellow | False -> (800, 800, 800));
-  txtC es "{s}{tag}{vet}" x 2750 (z - 300) (case hot of True -> 80 | False -> 70) col.
+  s = if uKind u == 1 then "+{cGen (uCard u)} {u.hp}" else "{u.atk}/{u.hp}";
+  tag = if u.mode == 1 then " OW" else (if u.chg == 1 then " CHG" else "");
+  vet = if u.vet > 0 then " *{u.vet}" else "";
+  col = if hot then white else (if u.ready == 1 then yellow else (800, 800, 800));
+  txtC es "{s}{tag}{vet}" x 2750 (z - 300) (if hot then 80 else 70) col.
 
 # an artillery or ambush shell in flight (kind 2), or the summon's card (kind 5)
 shotEnts m es =
   An kind s fz fc tz tc t done = m.anim;
-  case kind == 2 of
-    True -> shell es (posOf s 1 fc) (tgtPos (1 - s) tz tc s) t
-  | False -> case kind == 5 of
-      True -> cardFlight es m s fz tz tc t
-    | False -> es.
+  if kind == 2
+    then shell es (posOf s 1 fc) (tgtPos (1 - s) tz tc s) t
+    else if kind == 5
+      then cardFlight es m s fz tz tc t
+      else es.
 cardFlight es m s i z c t =
   k = easeInOut (clampK (t * 1000 / 380));
   side = sideOf m s;
   n = List.len side.hand + 1;
-  from = case s == 0 of
-    True -> ((i * 2 - (n - 1)) * 950, 900, 11500)
-  | False -> (0, 2600, 0 - 12500);
+  from = if s == 0
+    then ((i * 2 - (n - 1)) * 950, 900, 11500)
+    else (0, 2600, 0 - 12500);
   (x, y, zz) = lerp from (posOf s z c) k;
   arc = 1800 * k * (1000 - k) / 1000000;
   sc = 1000 - k * 55 / 100;
-  yaw = case s == 0 of True -> 0 | False -> 3142;
+  yaw = if s == 0 then 0 else 3142;
   Ent "cube" (x, y + arc, zz) (yaw + k * 3 / 10) (1750 * sc / 1000, 60, 2300 * sc / 1000) (sideLight s) ::
   Ent "cube" (x, y + arc + 40, zz) (yaw + k * 3 / 10) (1500 * sc / 1000, 40, 2000 * sc / 1000) (paperLit) :: es.
 shell es from to t =
@@ -1672,26 +1672,26 @@ shell es from to t =
 # shell from the barrel, with a muzzle flash; both land at the midpoint
 projEnts m es =
   An kind s fz fc tz tc t done = m.anim;
-  case kind == 1 of
-    False -> es
-  | True -> projOf m es s fc tz tc t.
+  if kind == 1
+    then projOf m es s fc tz tc t
+    else es.
 projOf m es s c tz tc t =
   u = slotOf (sideOf m s) 1 c;
   yaw = aimYaw m s c tz tc;
   from = muzzle m s c yaw;
   to = tgtPos (1 - s) tz tc s;
-  case uSoft u == 1 of
-    True -> flash (tracers es from to yaw t 0) from t 90 260
-  | False -> flash (shell2 es from to t) from t 80 420.
+  if uSoft u == 1
+    then flash (tracers es from to yaw t 0) from t 90 260
+    else flash (shell2 es from to t) from t 80 420.
 flash es (x, y, z) t upto size | t < upto = Ent "sphere" (x, y, z) 0 (size, size, size) (1000, 950, 600) :: es.
 flash es p t upto size = es.
 # four rounds 55 ms apart, each crossing in 230 ms; elongated along the aim
 tracers es from to yaw t i | i == 4 = es.
 tracers es from to yaw t i =
   ti = t - i * 55;
-  es2 = case ti > 0 and ti < 230 of
-    True -> tracer es from to yaw (ti * 1000 / 230)
-  | False -> es;
+  es2 = if ti > 0 and ti < 230
+    then tracer es from to yaw (ti * 1000 / 230)
+    else es;
   tracers es2 from to yaw t (i + 1).
 tracer es from to yaw k =
   (x, y, z) = lerp from to k;
@@ -1729,7 +1729,7 @@ uiW = 960.
 uiH = 600.
 ui m =
   (ents, slots) = S2.buildW (uiW, uiH) (uiTree m);
-  all = case m.screen == scrPause of True -> ents + pauseEnts m | False -> ents;
+  all = if m.screen == scrPause then ents + pauseEnts m else ents;
   (all, S2.camAt uiH).
 
 grow = Box (Grow :: Nil) Nil.
@@ -1762,12 +1762,12 @@ uiTree m =
       (topBar m :: msgLine m :: middle m :: handBar m :: Nil).
 # the title: a glass card over the drifting board, the prompt blinking
 titleTree m =
-  blink = case tri 1200 m.ms > 0 of True -> ink | False -> inkDim;
+  blink = if tri 1200 m.ms > 0 then ink else inkDim;
   logo = Box (Col :: Pad 30 :: Gap 10 :: Round 18 :: Shadow :: Bga glass :: Bord yellow :: Nil)
              (centred (t 64 yellow "TERRA II") ::
               centred (t 14 inkDim "a positional card game  |  Republic VI against the Southern Empire") ::
               spacer 10 ::
-              centred (t 20 blink (case m.cont == 1 of True -> "ENTER  continue turn {m.tno}      N  new game" | False -> "press ENTER")) ::
+              centred (t 20 blink (if m.cont == 1 then "ENTER  continue turn {m.tno}      N  new game" else "press ENTER")) ::
               spacer 4 ::
               centred (t 12 inkDim "C  cards      K  keys      S  stats      M  music      Q  quit") :: Nil);
   Box (Col :: W uiW :: H uiH :: Nil)
@@ -1778,11 +1778,11 @@ pauseEnts m =
   (es, sl) = S2.buildAt (uiW, uiH) (pauseTree m) 40;
   es.
 pauseTree m =
-  card = case m.confirm == 1 of
-    True -> menuCard "RESTART?"
+  card = if m.confirm == 1
+    then menuCard "RESTART?"
               (centred (t 14 ink "Abandon this game and deal a new one?") :: spacer 6 ::
                centred (t 12 inkDim "enter  yes      esc  no") :: Nil)
-  | False -> menuCard "PAUSED"
+    else menuCard "PAUSED"
               (menuItems m 0 ("Resume" :: "Restart" :: "Cards" :: "Stats" :: "Keys" :: "Quit" :: Nil) +
                (spacer 4 :: centred (t 12 inkDim "arrows  enter      esc  resume") :: Nil));
   Box (Col :: W uiW :: H uiH :: Center :: Mid :: Bga (0, 0, 0, 520) :: Nil) (card :: Nil).
@@ -1801,9 +1801,9 @@ cardsTree m =
   card = Box (Col :: W 920 :: Pad 18 :: Gap 8 :: Round 18 :: Shadow :: Bga glass :: Bord yellow :: Nil)
              (Box (Row :: Mid :: Nil) (t 30 yellow "CARDS" :: grow :: t 12 inkDim "arrows  browse      esc  back" :: Nil) ::
               t 11 blueLight "REPUBLIC VI" ::
-              gridOf (facIds 0) (case fac == 0 of True -> i | False -> 0 - 1) ::
+              gridOf (facIds 0) (if fac == 0 then i else 0 - 1) ::
               t 11 redLight "SOUTHERN EMPIRE" ::
-              gridOf (facIds 1) (case fac == 1 of True -> i | False -> 0 - 1) ::
+              gridOf (facIds 1) (if fac == 1 then i else 0 - 1) ::
               Box (Row :: Pad 8 :: Round 8 :: Bg chip :: Mid :: Gap 16 :: Nil) (detailOf cd) :: Nil);
   Box (Col :: W uiW :: H uiH :: Center :: Mid :: Nil) (card :: Nil).
 gridOf ids seli =
@@ -1813,8 +1813,8 @@ gridOf ids seli =
 minis Nil i seli = Nil.
 minis (k :: r) i seli = mini (cardOf k) (i == seli) :: minis r (i + 1) seli.
 mini cd sel =
-  face = case sel of True -> paperLit | False -> paper;
-  rim = case sel of True -> yellow | False -> edge;
+  face = if sel then paperLit else paper;
+  rim = if sel then yellow else edge;
   Box (Col :: W 104 :: H 80 :: Pad 4 :: Gap 3 :: Round 8 :: Bg face :: Bord rim :: Nil)
       (Box (Row :: H 26 :: Pad 4 :: Round 6 :: Bg (bandOf cd) :: Mid :: Gap 3 :: Nil)
            (tE 11 white 62 (cName cd) :: grow :: costBadge True (cCost cd) :: Nil) ::
@@ -1834,7 +1834,7 @@ kindText cd = "hard: shrugs off ENV, drains supply".
 
 # the terminal: the transcript of the session so far, the line being typed
 termTree m =
-  caret = case tri 500 m.ms > 0 of True -> "_" | False -> " ";
+  caret = if tri 500 m.ms > 0 then "_" else " ";
   card = Box (Col :: W 760 :: Pad 20 :: Gap 10 :: Round 16 :: Shadow :: Bga glass :: Bord yellow :: Nil)
              (Box (Row :: Mid :: Nil) (t 26 yellow "TERMINAL" :: grow :: t 12 inkDim "the model, live -- help lists the commands, esc closes" :: Nil) ::
               Box (Col :: Gap 3 :: H 300 :: Clip :: Nil) (rev m.tout Nil |> List.map (fn l -> tE 13 ink 720 l)) ::
@@ -1859,9 +1859,9 @@ ofGroup g (e :: r) = ofGroup g r.
 statsTree m =
   p = m.prof;
   fin = p.won + p.lost;
-  rate = case fin > 0 of True -> p.won * 100 / fin | False -> 0;
-  avg = case fin > 0 of True -> p.rounds / fin | False -> 0;
-  saved = case m.fsOn == 1 of True -> "kept on the disk" | False -> "no disk: this session is not kept";
+  rate = if fin > 0 then p.won * 100 / fin else 0;
+  avg = if fin > 0 then p.rounds / fin else 0;
+  saved = if m.fsOn == 1 then "kept on the disk" else "no disk: this session is not kept";
   card = Box (Col :: W 760 :: Pad 24 :: Gap 12 :: Round 18 :: Shadow :: Bga glass :: Bord yellow :: Nil)
              (Box (Row :: Mid :: Nil) (t 30 yellow "STATS" :: grow :: t 12 inkDim saved :: Nil) ::
               Box (Row :: Gap 10 :: Nil)
@@ -1883,8 +1883,8 @@ recentRows Nil i = Nil.
 recentRows r i | i == 50 = Nil.
 recentRows (g :: r) i =
   (won, rounds, hqMe, hqEn, cl, lo, ki, dm) = g;
-  res = case won == 1 of True -> "WIN" | False -> "LOSS";
-  col = case won == 1 of True -> yellow | False -> danger;
+  res = if won == 1 then "WIN" else "LOSS";
+  col = if won == 1 then yellow else danger;
   Box (Row :: Gap 16 :: Mid :: Pad 5 :: H 26 :: Round 6 :: Bg chip :: Nil)
       (Box (Row :: W 48 :: Nil) (t 13 col res :: Nil) ::
        Box (Row :: W 90 :: Nil) (t 13 ink "{rounds} rounds" :: Nil) ::
@@ -1903,7 +1903,7 @@ topBar m =
        stat "HQ" ink "{m.en.hq}" ::
        stat "SUPPLY" ink "{m.en.stock}" ::
        tag redDark redLight "ENEMY" ::
-       tag (case m.env >= 4 of True -> yellow | False -> chip) (case m.env >= 4 of True -> paper | False -> ink) "ENV {m.env}" :: Nil).
+       tag (if m.env >= 4 then yellow else chip) (if m.env >= 4 then paper else ink) "ENV {m.env}" :: Nil).
 
 # the supply figure: counts up or down one a tick, amber while it moves
 supplyShown m =
@@ -1911,7 +1911,7 @@ supplyShown m =
   sv.
 supplyCol m =
   (sv, st) = m.supV;
-  case st < 400 of True -> yellow | False -> ink.
+  if st < 400 then yellow else ink.
 msgLine m =
   Box (Row :: H 30 :: Pad 4 :: Center :: Mid :: Nil) (tE 14 (960, 930, 720) 760 m.msg :: Nil).
 
@@ -1919,8 +1919,8 @@ middle m =
   Box (Row :: Grow :: Pad 10 :: Nil)
       (Box (Col :: Grow :: Nil) (grow :: bannerBox m :: grow :: Nil) :: panel m :: Nil).
 bannerBox m | m.bt > 0 =
-  age = case m.title == 1 of True -> 1000 | False -> clampK ((900 - m.bt) * 1000 / 260);
-  em = case m.title == 1 of True -> 44 | False -> 16 + backOut age * 28 / 1000;
+  age = if m.title == 1 then 1000 else clampK ((900 - m.bt) * 1000 / 260);
+  em = if m.title == 1 then 44 else 16 + backOut age * 28 / 1000;
   centred (Box (Row :: Pad 14 :: Round 14 :: Bga glass :: Nil) (t em yellow m.banner :: Nil)).
 bannerBox m = spacer 1.
 
@@ -1932,20 +1932,20 @@ panelUnit m = case m.sel of
     SUnit z c -> (0, z, c)
   | STarget z c -> panelTarget m z c
   | SPlace i z -> (0 - 1, 0, 0)
-  | s -> case m.zone == 0 of
-      True -> (0 - 1, 0, 0)
-    | False -> case alive (slotOf m.me m.zone m.cur) of True -> (0, m.zone, m.cur) | False -> (0 - 1, 0, 0).
-panelTarget m az ac = case m.zone == 3 of
-    True -> (0, 1, ac)
-  | False -> case alive (slotOf m.en m.zone m.cur) of True -> (1, m.zone, m.cur) | False -> (0, 1, ac).
+  | s -> if m.zone == 0
+      then (0 - 1, 0, 0)
+      else if alive (slotOf m.me m.zone m.cur) then (0, m.zone, m.cur) else (0 - 1, 0, 0).
+panelTarget m az ac = if m.zone == 3
+    then (0, 1, ac)
+    else if alive (slotOf m.en m.zone m.cur) then (1, m.zone, m.cur) else (0, 1, ac).
 panelFor m s z c u =
   cd = uCard u;
-  who = case s == 0 of True -> "YOURS" | False -> "ENEMY";
-  mode = case u.down == 1 of
-    True -> "face down"
-  | False -> case u.mode == 1 of True -> "OVERWATCH" | False -> (case u.chg == 1 of True -> "CHARGED" | False -> "attack mode");
+  who = if s == 0 then "YOURS" else "ENEMY";
+  mode = if u.down == 1
+    then "face down"
+    else if u.mode == 1 then "OVERWATCH" else (if u.chg == 1 then "CHARGED" else "attack mode");
   k = easeOut (clampK (m.hovT * 1000 / 220));
-  rim = case s == 0 of True -> blueLight | False -> redLight;
+  rim = if s == 0 then blueLight else redLight;
   Box (Col :: W 250 :: Pad 6 :: Gap 8 :: Round 12 :: Shadow :: Bga (mixA glass glassLit (1000 - k)) :: Bord rim :: Nil)
       (Box (Row :: Pad 8 :: Gap 8 :: Round 8 :: Bg (bandOf cd) :: Mid :: Nil)
            (tE 17 white 150 (cName cd) :: grow :: t 11 (mixC white (bandOf cd) 300) who :: Nil) ::
@@ -1989,9 +1989,9 @@ cards m Nil i = ghost m i Nil.
 cards m (k :: r) i = ghost m i (card m (cardOf k) i (dealtW m i) :: cards m r (i + 1)).
 ghost m i rest =
   (gi, gt) = m.gone;
-  case gi == i and gt < 200 of
-    True -> stub (Int.max 1 (cardW - easeOut (gt * 1000 / 200) * cardW / 1000)) :: rest
-  | False -> rest.
+  if gi == i and gt < 200
+    then stub (Int.max 1 (cardW - easeOut (gt * 1000 / 200) * cardW / 1000)) :: rest
+    else rest.
 dealtW m i | i == List.len m.me.hand - 1 and m.dealt < 200 = Int.max 1 (easeOut (m.dealt * 1000 / 200) * cardW / 1000).
 dealtW m i = cardW.
 stub w =
@@ -2001,9 +2001,9 @@ card m cd i w | w < cardW = stub w.
 card m cd i w =
   sel = case m.sel of SNone -> m.zone == 0 and m.cur == i | SPlace j z -> j == i | s -> False;
   afford = m.me.stock >= cCost cd;
-  k = case sel of True -> easeOut (clampK (m.hovT * 1000 / 140)) | False -> 0;
+  k = if sel then easeOut (clampK (m.hovT * 1000 / 140)) else 0;
   face = mixC paper paperLit k;
-  rim = case sel of True -> mixC edge yellow k | False -> edge;
+  rim = if sel then mixC edge yellow k else edge;
   body = Box (Col :: W cardW :: H cardH :: Pad 5 :: Gap 6 :: Round 10 :: Shadow :: Bg face :: Bord rim :: Nil)
              (Box (Row :: H 32 :: Pad 6 :: Round 7 :: Bg (bandOf cd) :: Mid :: Gap 4 :: Nil)
                   (tE 13 white 76 (cName cd) :: grow :: costBadge afford (cCost cd) :: Nil) ::
@@ -2013,7 +2013,7 @@ card m cd i w =
   lift = 14 - k * 14 / 1000;
   Box (Col :: W cardW :: H (cardH + 14) :: Nil) (spacer lift :: body :: Nil).
 costBadge afford cost =
-  Box (Row :: W 22 :: H 22 :: Round 11 :: Bg (case afford of True -> yellow | False -> danger) :: Center :: Mid :: Nil)
+  Box (Row :: W 22 :: H 22 :: Round 11 :: Bg (if afford then yellow else danger) :: Center :: Mid :: Nil)
       (t 12 paper "{cost}" :: Nil).
 bigStats cd | cKind cd == 1 = figure "+{cGen cd}" "GEN" yellow :: grow :: figure "{cDef cd}" "DEF" ink :: Nil.
 bigStats cd = figure "{cAtk cd}" "ATK" ink :: grow :: figure "{cDef cd}" "DEF" ink :: Nil.
@@ -2055,8 +2055,8 @@ ssMax m = Int.max 0 (Int.min 50 (List.len m.prof.recent) * 30 - 236).
 followCard m | m.zone != 0 = m.
 followCard m =
   cx = m.cur * (cardW + 10);
-  hs1 = case cx < m.hs of True -> cx | False -> m.hs;
-  hs2 = case cx + cardW > hs1 + handInner of True -> cx + cardW - handInner | False -> hs1;
+  hs1 = if cx < m.hs then cx else m.hs;
+  hs2 = if cx + cardW > hs1 + handInner then cx + cardW - handInner else hs1;
   { m | hs = clampTo hs2 (hsMax m) }.
 # buffered; a live window also sends kind-1 chars (negative codes): ignored
 keyIn m k | k < 0 = (m, Nil).

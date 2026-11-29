@@ -37,9 +37,9 @@ GX = use "graphics".
 # the backend: the walker's primitives, in the shape graphics.fpr draws with
 glBackend = { init = glInit, mesh = glMesh, render = glRenderWith, poll = glPoll, snap = glSavePpm }.
 glRenderWith : unsafe _ -> _ -> Int -> (Int, Int) .
-glRenderWith scene ents dist = case dist == 0 of
-    True -> glRender scene
-  | False -> glRenderUi scene ents dist.
+glRenderWith scene ents dist = if dist == 0
+    then glRender scene
+    else glRenderUi scene ents dist.
 glPoll u = inputPoll 0.
 
 # serve w h tag meshes: a private service, this program its one session

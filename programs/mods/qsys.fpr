@@ -86,7 +86,7 @@ strEq : unsafe String -> String -> Bool .
 strEq a b = Core.strEq a b.
 
 okOr r alt = case r of Ok s -> s | Err e -> alt.
-emptyAs s alt = case strlen s == 0 of True -> alt | False -> s.
+emptyAs s alt = if strlen s == 0 then alt else s.
 
 # one request, one reply -- std/actor's correlated protocol, which every
 # service actor here answers: the request is (me, id, q), the reply
@@ -131,31 +131,31 @@ spawnD f = AC.spawnWith (AC.Dynamic 64) f.
 mfField : unsafe String -> String -> String .
 mfField man key = mfGo man (strcat key " = ") 0 (strlen man).
 mfGo : unsafe String -> String -> Int -> Int -> String .
-mfGo man pre i n = case i >= n of
-    True -> ""
-  | False -> mfTry man pre i n.
+mfGo man pre i n = if i >= n
+    then ""
+    else mfTry man pre i n.
 mfTry : unsafe String -> String -> Int -> Int -> String .
 mfTry man pre i n =
   pl = strlen pre;
-  case i + pl >= n of
-    True -> ""
-  | False -> case strEq (substr man i pl) pre of
-      True -> mfVal man (i + pl) n
-    | False -> mfSkip man pre i n.
+  if i + pl >= n
+    then ""
+    else if strEq (substr man i pl) pre
+      then mfVal man (i + pl) n
+      else mfSkip man pre i n.
 mfSkip : unsafe String -> String -> Int -> Int -> String .
-mfSkip man pre i n = case charAt man i == 10 of
-    True -> mfGo man pre (i + 1) n
-  | False -> mfSkip man pre (i + 1) n.
+mfSkip man pre i n = if charAt man i == 10
+    then mfGo man pre (i + 1) n
+    else mfSkip man pre (i + 1) n.
 mfVal : unsafe String -> Int -> Int -> String .
-mfVal man i n = case charAt man i == 34 of
-    True -> mfQ man (i + 1) n ""
-  | False -> "".
+mfVal man i n = if charAt man i == 34
+    then mfQ man (i + 1) n ""
+    else "".
 mfQ : unsafe String -> Int -> Int -> String -> String .
-mfQ man i n acc = case i >= n of
-    True -> acc
-  | False -> case charAt man i == 34 of
-      True -> acc
-    | False -> mfQ man (i + 1) n (strcat acc (chr (charAt man i))).
+mfQ man i n acc = if i >= n
+    then acc
+    else if charAt man i == 34
+      then acc
+      else mfQ man (i + 1) n (strcat acc (chr (charAt man i))).
 
 # (id, name) from the .qa bytes; ("", "") when unreadable
 qaManifest bytes =
@@ -166,9 +166,9 @@ qaMan2 man = (mfField man "id", mfField man "name").
 
 # ---- the log: LogAdd/LogSnap for app capabilities; /logs as an endpoint ------
 sevOfPath : unsafe String -> Int .
-sevOfPath p = case strEq p "/logs/warns" of
-    True -> 1
-  | False -> case strEq p "/logs/errors" of True -> 2 | False -> 0.
+sevOfPath p = if strEq p "/logs/warns"
+    then 1
+    else if strEq p "/logs/errors" then 2 else 0.
 joinNl : unsafe List String -> String .
 joinNl l = case l of Nil -> "(empty)" | x :: r -> joinGo x r.
 joinGo : unsafe String -> List String -> String .
@@ -208,9 +208,9 @@ stW st me client url v = case v of
 stOn : unsafe Int -> Int -> String -> (String -> SP.StorageOp) -> Result EP.IoV String .
 stOn st me url make =
   rec = EP.segAfter url 18;
-  case strlen rec == 0 of
-    True -> Err "name a record: /services/storage/<url>"
-  | False -> (case storage me st (make (substr url 18 (strlen url - 18))) of
+  if strlen rec == 0
+    then Err "name a record: /services/storage/<url>"
+    else (case storage me st (make (substr url 18 (strlen url - 18))) of
       Ok s -> Ok (IStr s)
     | Err e -> Err e).
 
@@ -624,18 +624,18 @@ filesHand ctx me act ret from url mode a =
 # ---- apps: /apps/<id> names a loaded table, /apps/<id>.qa is its image -------
 # the image bytes are the disk's record; without a disk there are none
 qaFetch : unsafe Int -> Int -> String -> Result String String .
-qaFetch st me id = case st == 0 of
-    True -> Err "storage offline"
-  | False -> storage me st (SP.ReadLatest "apps/{id}.qa").
+qaFetch st me id = if st == 0
+    then Err "storage offline"
+    else storage me st (SP.ReadLatest "apps/{id}.qa").
 appsText : unsafe List App -> String -> String .
 appsText apps path = case apps of
-    Nil -> (case strEq path "/apps" of True -> "the loaded apps: /apps/<id>" | False -> "no such app")
+    Nil -> (if strEq path "/apps" then "the loaded apps: /apps/<id>" else "no such app")
   | a :: r -> appsHit r path a.
 appsHit : unsafe List App -> String -> App -> String .
 appsHit r path a = case a of App aid anm ati ->
-  case strEq path "/apps/{aid}" of
-    True -> "{anm} ({aid}): module table #{ati}, loaded from apps/{aid}.qa"
-  | False -> appsText r path.
+  if strEq path "/apps/{aid}"
+    then "{anm} ({aid}): module table #{ati}, loaded from apps/{aid}.qa"
+    else appsText r path.
 
 # ---- disk enumeration: apps/index -> attach each ------------------------------
 # Installing an app = appending its records (mkdisk.py or, later, a
@@ -706,11 +706,11 @@ bootManagedSized me w h =
   ctx = case Lifecycle.start me of Ok value -> value | Err why -> error why;
   block = Lifecycle.block ctx;
   st = Lifecycle.files ctx;
-  _ = case st == 0 of True -> Sys.logAt 1 "system: storage and apps offline" | False -> Unit;
-  apps = case st == 0 of True -> Nil | False -> attachAll me st;
+  _ = if st == 0 then Sys.logAt 1 "system: storage and apps offline" else Unit;
+  apps = if st == 0 then Nil else attachAll me st;
   (bootWireSizedBlock w h me st apps block, ctx).
 stop me ctx = Lifecycle.stop me ctx.
-ready ctx = case Lifecycle.files ctx == 0 of True -> Unit | False -> Sys.ready Unit.
+ready ctx = if Lifecycle.files ctx == 0 then Unit else Sys.ready Unit.
 bootNoDisk me =
   _ = Sys.logAt 1 "system: no disk -- storage and apps offline";
   bootWire me 0 Nil.
@@ -724,7 +724,7 @@ bootWireSizedBlock : unsafe Int -> Int -> Int -> Int -> List App -> Int -> Qsys 
 bootWireSizedBlock w h me st apps block =
   ns = spawnD Endpoint.namespace;
   _ = claim me ns "/" (spawnD (Endpoint.lister ns));
-  _ = case block == 0 of True -> Unit | False -> claim me ns "/services/block" (spawnD (BlockEP.serve block));
+  _ = if block == 0 then Unit else claim me ns "/services/block" (spawnD (BlockEP.serve block));
   _ = claim me ns "/services/storage-schema" (spawnD (Endpoint.simple storageSchema EP.noWrite));
   logA = spawnD logActor;
   logs = spawnD (Endpoint.simple logR logW);
@@ -736,13 +736,13 @@ bootWireSizedBlock w h me st apps block =
   # open sessions at /services/graphics/<tag> (mods/graphics.fpr)
   # EGL contexts stay current on the creating OS thread. Pin the owner
   # to hart 0 so waking it on another worker cannot strand that binding.
-  _ = case glHas 0 == 1 of
-      True -> claim me ns "/services/graphics" (AC.spawnWithOn 0 (AC.Dynamic 64) (GX.service w h GL.glBackend Nil))
-    | False -> Unit;
+  _ = if glHas 0 == 1
+      then claim me ns "/services/graphics" (AC.spawnWithOn 0 (AC.Dynamic 64) (GX.service w h GL.glBackend Nil))
+      else Unit;
   _ = claimApps me ns appsA apps;
-  _ = case st == 0 of
-      True -> Unit
-    | False -> bootDiskUrls me ns st;
+  _ = if st == 0
+      then Unit
+      else bootDiskUrls me ns st;
   Qsys ns st ns logA apps.
 claimApps : unsafe Int -> Int -> Int -> List App -> Unit .
 claimApps me ns appsA apps = case apps of

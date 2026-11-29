@@ -8,7 +8,7 @@ init = {source = 0, generation = 0, phase = Idle, rows = Nil, raw = "", metrics 
 loading m = case m.phase of Loading -> True | other -> False.
 update msg m = case msg of
     Open source -> begin source {m | raw = "", rows = Nil, scroll = 0}
-  | Refresh -> (case m.source == 0 or loading m of True -> (m, Nil) | False -> begin m.source m)
+  | Refresh -> (if m.source == 0 or loading m then (m, Nil) else begin m.source m)
   | Complete generation source result -> complete generation source result m
   | Tick -> tick m
   | Scroll delta -> ({m | scroll = ST.offsetWith m.metrics (ST.count m.rows) (m.scroll + delta)}, Nil)
@@ -23,13 +23,13 @@ begin source m =
   gen = m.generation + 1;
   ({m | source = source, generation = gen, phase = Loading, ticks = 0}, [Fetch gen source]).
 complete generation source result m =
-  case generation == m.generation and source == m.source and loading m of
-    False -> (m, Nil)
-  | True -> case result of
+  if generation == m.generation and source == m.source and loading m
+    then case result of
       Err why -> ({m | phase = Failed why}, Nil)
     | Ok text ->
         rows = ST.wrapWith m.metrics text;
-        ({m | phase = Ready, raw = text, rows = rows, scroll = ST.offsetWith m.metrics (ST.count rows) m.scroll}, Nil).
+        ({m | phase = Ready, raw = text, rows = rows, scroll = ST.offsetWith m.metrics (ST.count rows) m.scroll}, Nil)
+    else (m, Nil).
 status m = case m.phase of
     Idle -> ""
   | Loading -> "Loading...   ESC Home"
@@ -44,11 +44,11 @@ tick m = case m.phase of
     Loading -> loadingTick m
   | Ready -> readyTick m
   | other -> (m, Nil).
-loadingTick m = case m.ticks >= loadingTicks - 1 of
-    True -> ({m | phase = Failed "read did not complete"}, [Cancel])
-  | False -> ({m | ticks = m.ticks + 1}, Nil).
-readyTick m = case m.source == 2 of
-    False -> (m, Nil)
-  | True -> case m.ticks >= logRefreshTicks - 1 of
-      True -> begin 2 m
-    | False -> ({m | ticks = m.ticks + 1}, Nil).
+loadingTick m = if m.ticks >= loadingTicks - 1
+    then ({m | phase = Failed "read did not complete"}, [Cancel])
+    else ({m | ticks = m.ticks + 1}, Nil).
+readyTick m = if m.source == 2
+    then if m.ticks >= logRefreshTicks - 1
+      then begin 2 m
+      else ({m | ticks = m.ticks + 1}, Nil)
+    else (m, Nil).

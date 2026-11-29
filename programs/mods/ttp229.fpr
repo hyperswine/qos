@@ -12,9 +12,9 @@ init pinM scl sdo =
 # hold SCL high between reads (idle); >=2ms between reads on silicon
 readMap pinW pinR scl sdo = rmGo pinW pinR scl sdo 0 0.
 rmGo pinW pinR scl sdo i acc =
-  case i >= 16 of
-    True -> acc
-  | False -> rmBit pinW pinR scl sdo i acc.
+  if i >= 16
+    then acc
+    else rmBit pinW pinR scl sdo i acc.
 rmBit pinW pinR scl sdo i acc =
   _ = pinW scl 0;                  # falling edge: chip shifts next bit
   b = pinR sdo;
@@ -23,12 +23,12 @@ rmBit pinW pinR scl sdo i acc =
 # first pressed key (1..16) at active level `act`, else 0
 key pinW pinR scl sdo act = kFind (readMap pinW pinR scl sdo) act 1.
 kFind m act k =
-  case k > 16 of
-    True -> 0
-  | False -> kBit m act k.
+  if k > 16
+    then 0
+    else kBit m act k.
 kBit m act k =
-  case bitAt m (16 - k) == act of
-    True -> k
-  | False -> kFind m act (k + 1).
+  if bitAt m (16 - k) == act
+    then k
+    else kFind m act (k + 1).
 bitAt m i = (m / pow2 i) - ((m / pow2 i) / 2) * 2.
-pow2 i = case i <= 0 of True -> 1 | False -> 2 * pow2 (i - 1).
+pow2 i = if i <= 0 then 1 else 2 * pow2 (i - 1).

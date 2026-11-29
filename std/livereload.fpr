@@ -102,15 +102,15 @@ loadAttach before b =
 loadGate : unsafe Int -> Result Int String .
 loadGate before =
   after = Mod.plugs 0;
-  case before == 0 of
-    True -> Ok (after - 1)          # first version: nothing to gate against
-  | False -> loadGate2 before after.
+  if before == 0
+    then Ok (after - 1)          # first version: nothing to gate against
+    else loadGate2 before after.
 loadGate2 : unsafe Int -> Int -> Result Int String .
 loadGate2 before after =
   (ok, why) = Mod.compatAt (before - 1) (after - 1);
-  case ok == 1 of
-    True -> Ok (after - 1)
-  | False -> loadRefuse why.
+  if ok == 1
+    then Ok (after - 1)
+    else loadRefuse why.
 loadRefuse : unsafe String -> Result Int String .
 loadRefuse why =
   # DETACH the just-attached table: a refused swap must leave every
@@ -133,6 +133,6 @@ broadcast workers url = case workers of
 bind : String -> _ .
 bind name =
   (ok, f) = Mod.find name;
-  case ok == 1 of
-    True -> f
-  | False -> error "livereload: no attached module exports {name}".
+  if ok == 1
+    then f
+    else error "livereload: no attached module exports {name}".
