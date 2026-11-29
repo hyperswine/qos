@@ -23,7 +23,7 @@ filesIndex = "sys/files".
 
 create image mib =
   _ = K.check "disk size must be positive" (mib > 0);
-  _ = K.check "{image} exists; create makes a new disk" (K.exists image == False);
+  _ = K.check "{image} exists; create makes a new disk" (K.pathExists image == False);
   pages = mib * 256; limit = pages - pages / 8;
   scratch = tempDir "desktop-disk"; disk = "{scratch}/disk";
   _ = K.command ["dd","if=/dev/zero","of={disk}","bs=4096","count=0","seek={pages}"];
@@ -45,7 +45,7 @@ Slot = Type (Valid Int Int (List String) | Invalid).
 slot3 words = case words of
     ["QLOG", head, "v3", w, c, d, s, m, g, j, x] ->
       prefix = "QLOG {head} v3 {w} {c} {d} {s} {m} {g} {j}";
-      if x == "x{checksum prefix}" then Valid (P.number (K.drop 1 g)) (P.number head) [w, c, d, s, m, j] else Invalid
+      if x == "x{checksum prefix}" then Valid (P.number (K.dropChars 1 g)) (P.number head) [w, c, d, s, m, j] else Invalid
   | _ -> Invalid.
 
 # (head, data end, seal): seal NEWHEAD is the (page, text) that commits it.
@@ -56,7 +56,7 @@ slot3 words = case words of
 superblock image = case P.header image 0 of
     "QLOG" :: head :: "v2" :: w :: c :: d :: rest ->
       tail = Str.join " " ([w, c, d] + rest);
-      (P.number head, P.number (K.drop 1 d), fn h -> (0, "QLOG {h} v2 {tail}\n"))
+      (P.number head, P.number (K.dropChars 1 d), fn h -> (0, "QLOG {h} v2 {tail}\n"))
   | first ->
       pages = pagesOf image;
       chosen = case (slot3 first, slot3 (P.header image (pages - 1))) of
@@ -70,7 +70,7 @@ superblock image = case P.header image 0 of
       seal = fn h -> next = g + 1;
         prefix = "QLOG {h} v3 {w} {c} {d} {s} {m} g{next} {j}";
         (if next % 2 == 0 then 0 else pages - 1, "{prefix} x{checksum prefix}\n");
-      (head, P.number (K.drop 1 d), seal).
+      (head, P.number (K.dropChars 1 d), seal).
 
 # the URLs with a live record: a later QDEL forgets the URL
 liveKeys : unsafe String -> Int -> Int -> List String -> List String .
@@ -123,4 +123,4 @@ main argv = case argv of
   | ["add", image, file] -> add image file (defaultUrl file)
   | ["add", image, file, url] -> add image file url
   | _ -> error usage.
-> main (args Unit).
+>! main (args Unit).

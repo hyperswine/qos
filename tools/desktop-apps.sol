@@ -47,7 +47,7 @@ disk root image output size =
   runner = setting "SOL" "sol";
   archives = List.filter (fn n -> K.suffix n == ".qa" and Str.contains "/" n == False) (K.files output);
   _ = K.check "no .qa apps in {output}; run desktop-apps.sol build first" (archives != []);
-  _ = (if K.exists image then Unit else execute root [] [runner,"{root}/tools/desktop-disk.sol","create",image,size]);
+  _ = (if K.pathExists image then Unit else execute root [] [runner,"{root}/tools/desktop-disk.sol","create",image,size]);
   _ = List.map (fn name -> execute root [] [runner,"{root}/tools/desktop-disk.sol","add",image,"{output}/{name}"]) archives;
   print "desktop-apps: {image} holds {List.len archives} apps under /apps".
 
@@ -59,4 +59,4 @@ main argv =
   | ["disk", image, output] -> disk root (K.realpath (K.parent image) + "/" + K.baseName image) (K.realpath output) "32"
   | ["disk", image, output, size] -> disk root (K.realpath (K.parent image) + "/" + K.baseName image) (K.realpath output) size
   | _ -> error "usage: desktop-apps.sol build OUTPUT | disk IMAGE OUTPUT [SIZE_MIB]".
-> main (args Unit).
+>! main (args Unit).
