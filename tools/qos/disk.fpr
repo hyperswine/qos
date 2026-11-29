@@ -114,7 +114,9 @@ scan fd meta = scanGo fd meta 1 (meta.head - 1) (M.empty S.compare).
 
 scanGo : unsafe Int -> Meta -> Int -> (rem : Int | measure rem) -> M.Map String (Int, Int) -> Result (M.Map String (Int, Int)) String .
 scanGo fd meta at rem latest =
+  # rem is fuel (one per page at most); the scan ends at the head
   if rem <= 0 then Ok latest
+  else if at >= meta.head then Ok latest
   else
     H.pread fd (at * page) page
     |> R.andThen firstLine
