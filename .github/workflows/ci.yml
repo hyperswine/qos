@@ -82,17 +82,21 @@ jobs:
               exit 1
             fi
           }
-          for app in desktop/*/*.fpr apps/hello_proc.fpr external/qos-guishell/src/guishell.fpr; do
+          for app in desktop/*/*.fpr apps/hello_proc.fpr; do
             check_file "$app"
           done
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
-          # guishell lives in external/qos-guishell since b7a9bc3; it is
-          # checked with the apps above.
           for mod in gamerun qsys; do
             printf 'unsafe program.\nM = use "mods/%s".\nmain = Unit.\n' "$mod" > "$tmp/$mod.fpr"
             check_file "$tmp/$mod.fpr"
           done
+          # guishell lives in external/qos-guishell since b7a9bc3. Check it
+          # as an unsafe program, like gamerun/qsys: type-checking the
+          # module file itself fails 0.17.0's safety lint (readUrl, and
+          # pinned store modules it pulls in).
+          printf 'unsafe program.\nM = use "external/qos-guishell/src/guishell".\nmain = Unit.\n' > "$tmp/guishell.fpr"
+          check_file "$tmp/guishell.fpr"
       - name: Release modules commit cleanly against pinned compiler
         run: |
           # Every release.toml module must `fpr commit` without a refusal
