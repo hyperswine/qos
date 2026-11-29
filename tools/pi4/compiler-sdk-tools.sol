@@ -20,5 +20,5 @@ stage sdk compiler sol daemon =
     else [copyTool sol "{bin}/sol"]);
   served = if daemon == "" then [] else [copyTool daemon "{bin}/qos-fprd"];
   print (J.render (J.JArr (List.map J.JStr (List.concat [roots,[collectPath,fpr],solRoots,served])))).
-> case args Unit of [sdk,compiler,sol,daemon] -> stage sdk compiler sol daemon
+>! case args Unit of [sdk,compiler,sol,daemon] -> stage sdk compiler sol daemon
   | _ -> error "expected SDK COMPILER SOL_OR_EMPTY DAEMON_OR_EMPTY".

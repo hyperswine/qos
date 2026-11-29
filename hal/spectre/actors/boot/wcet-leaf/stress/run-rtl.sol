@@ -3,7 +3,7 @@
 #   SIMPLE_RISC=... sol run-rtl.sol       in a directory holding controller_tb.v
 unsafe program.
 B = use "sol/lib/build".
-> board = B.setting "SIMPLE_RISC" "";
+>! board = B.setting "SIMPLE_RISC" "";
   _ = (if board == "" then error "set SIMPLE_RISC to the Simple-Risc checkout" else Unit);
   here = B.query ["/bin/pwd","-P"];
   evidence = "{board}/docs/evidence/2026-10-30-structural";

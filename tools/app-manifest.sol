@@ -14,7 +14,7 @@ revision policy sidecar =
 generate mode entry header sidecar policy dest id name version =
   abi = major header; rev = revision policy sidecar;
   writePath dest "name = \"{name}\"\nid = \"{id}\"\nentry = \"{entry}\"\nversion = \"{version}\"\nloadMode = \"{mode}\"\nabi = \"{abi}.{rev}\"\n".
-> case args Unit of
+>! case args Unit of
     [header,sidecar,policy,dest,id,name,version] -> generate "process" "n/a" header sidecar policy dest id name version
   | ["plugin",header,sidecar,dest,id] -> generate "plugin" "fpr_modtab" header sidecar "optional" dest id id "1"
   | _ -> error "usage: app-manifest.sol HEADER REVISION optional|required OUT ID NAME VERSION".

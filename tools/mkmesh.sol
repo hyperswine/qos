@@ -1,6 +1,7 @@
 E = use "elf-symbols".
 
 # STL vertices are little-endian IEEE binary32. Decode exactly into a double.
+coordinate : Bytes -> Int -> F64 .
 coordinate bytes offset =
   bits = E.number bytes True offset 4;
   exponent = (bits / 8388608) % 256;
@@ -13,15 +14,17 @@ coordinate bytes offset =
     error "non-finite STL coordinate"
   else
     if power < 0 then
-      Num.div mantissa (2 ^ (0 - power))
+      F64.ofInt mantissa / Num.pow 2.0 (F64.ofInt (0 - power))
     else
-      mantissa * (2 ^ power).
+      F64.ofInt mantissa * Num.pow 2.0 (F64.ofInt power).
 
 vertex bytes offset = (coordinate bytes offset, coordinate bytes (offset + 4), coordinate bytes (offset + 8)).
 
+float t = case Try.parseF64 t of Ok v -> v | Err e -> error "bad STL number {t}: {e}".
+
 asciiVertex line =
   case Str.words (Str.replace "\t" " " (Str.trim line)) of
-    ["vertex", x, y, z] -> [(parseNum x, parseNum y, parseNum z)]
+    ["vertex", x, y, z] -> [(float x, float y, float z)]
   | _ -> [].
 
 vertices path =
@@ -48,16 +51,16 @@ chunks words =
     [] -> []
   | _  -> ("\"" + Str.join " " (List.take 48 words) + " \"") :: chunks (List.drop 48 words).
 
-part : unsafe Int -> Bool -> String -> (String, String) .
+part : unsafe F64 -> Bool -> String -> (String, String) .
 part scale floorIt spec =
   fields = Str.split 61 spec;
 
   case fields of name :: first :: rest ->
     path = Str.join "=" (first :: rest); points = vertices path;
-    mapped = List.map (fn p -> (x, y, z) = p; (x * scale, z * scale, (0 - y) * scale)) points;
+    mapped = List.map (fn p -> (x, y, z) = p; (x * scale, z * scale, (0.0 - y) * scale)) points;
 
     low = case mapped of
-      [] -> 0
+      [] -> 0.0
     | h :: t ->
         (_, initial, _) = h;
         if floorIt then
@@ -65,9 +68,9 @@ part scale floorIt spec =
                                if y < m then y else m)
                     initial t
         else
-          0;
+          0.0;
 
-    words = List.map (fn p -> (x,y,z) = p; "{Num.round (x * 1000)} {Num.round ((y - low) * 1000)} {Num.round (z * 1000)}") mapped;
+    words = List.map (fn p -> (x,y,z) = p; "{Num.round (x * 1000.0)} {Num.round ((y - low) * 1000.0)} {Num.round (z * 1000.0)}") mapped;
     n = List.len points / 3;
 
     _ = print "{name}: {n} triangles";
@@ -75,16 +78,16 @@ part scale floorIt spec =
     (name,"# {name}: {n} triangles from {path}\n{name} = " + Str.join "\n  + " (chunks words) + ".")
   | _ -> error "expected NAME=STL".
 
-options : unsafe Int -> Bool -> List String -> List String -> (Int, Bool, List String) .
+options : unsafe F64 -> Bool -> List String -> List String -> (F64, Bool, List String) .
 options scale floorIt paths argv = case argv of
     [] -> (scale, floorIt, List.rev paths)
-  | "--scale" :: value :: rest -> options (parseNum value) floorIt paths rest
+  | "--scale" :: value :: rest -> options (float value) floorIt paths rest
   | "--floor" :: rest -> options scale True paths rest
   | p :: rest -> options scale floorIt (p :: paths) rest.
 
 main : unsafe Unit -> Unit .
 
-> (scale,floorIt,paths) = options 1.0 False [] (args Unit);
+>! (scale,floorIt,paths) = options 1.0 False [] (args Unit);
   case paths of
     out :: spec :: rest ->
       parts = List.map (part scale floorIt) (spec :: rest);

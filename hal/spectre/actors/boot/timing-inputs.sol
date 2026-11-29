@@ -12,7 +12,7 @@ isHex text = text != "" and List.all (fn c -> (c >= 48 and c <= 57) or (c >= 97 
 instruction line = case words (Str.join " " (Str.split 9 line)) of
     at :: code :: _ :: _ -> Str.len at > 1 and Str.slice at (Str.len at - 1) (Str.len at) == ":" and isHex (Str.slice at 0 (Str.len at - 1)) and isHex code
   | _ -> False.
-> case args Unit of
+>! case args Unit of
     [root, name] ->
       _ = K.check "expected hello, spin, pendulum, ping or pong" (List.has name ["hello","spin","pendulum","ping","pong"]);
       app = "{root}/boot/apps/{name}";

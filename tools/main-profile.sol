@@ -38,7 +38,7 @@ profileBuild argv =
     archive) apps;
   _ = execute root buildEnv [runner,"{root}/tools/build-checkout-app.sol","app",source,"{out}/main.qa","{out}/shell-build",""];
   disk = "{out}/Main.disk";
-  preserve = if K.exists disk then ["--preserve"] else [];
+  preserve = if K.pathExists disk then ["--preserve"] else [];
   _ = execute root env ([runner,"{root}/tools/mkdisk.sol"]+preserve+[disk,"32"]+archives);
   _ = K.writeText "{out}/.target" "{if arch == "" then "host" else arch}:{cc}\n";
   _ = print "Main Profile: {out}/main.qa";
@@ -58,4 +58,4 @@ startCompiler root fpr out env runner =
   sock = setting "FPRD_SOCK" "/tmp/fprd.sock";
   spec = ProcessSpec [daemon,"daemon","--socket",sock,"--work","{out}/fprd"] root (("SOL",runner)::env) "" 0;
   K.need (Proc.start (PipelineSpec [spec] (PipeBytes (Bytes.empty Unit)) PipeDiscard PipeOutputInherit 0 PipeFail)).
-> profileBuild (args Unit).
+>! profileBuild (args Unit).

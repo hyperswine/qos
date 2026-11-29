@@ -82,7 +82,7 @@ deviceEntry root d =
   (List.concat [opsDecl, stateDecl, setupDecl], entry, textOr "" "when" d, List.append clsSources (listOf "sources" drv), headers).
 guard when lines = if when == "" then lines else List.concat [["#ifdef {when}"], lines, ["#endif"]].
 nub xs = List.fold (fn acc x -> if List.has x acc then acc else List.append acc [x]) [] xs.
-> case args Unit of
+>! case args Unit of
     [manifest, out] ->
       root = B.query ["/bin/pwd","-P"];
       _ = (if B.testPath "-f" "{root}/tools/board.sol" then Unit else error "run from the QOS root");

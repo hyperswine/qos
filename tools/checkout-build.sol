@@ -90,7 +90,7 @@ package root env runner parsed arg workspace =
   disk = if pairs == [] then "" else "{name}.disk";
   size = CLI.valueOr (case directives item.source "disk-mb" of [s] -> s | [] -> "8" | _ -> error "invalid disk-mb directive") "disk-mb" parsed;
   _ = if pairs == [] then Unit else invoke root env ([runner,"{root}/tools/build-checkout-app.sol","plugins",buildDir,"{root}/tools/mkdisk.sol","{destination}/{disk}",size] + pairs);
-  _ = if item.assets != "" and K.exists item.assets then
+  _ = if item.assets != "" and K.pathExists item.assets then
     _ = K.command ["cp","-pR","{item.assets}/.",destination]; Unit else Unit;
   _ = List.map (fn music -> K.copy (K.parent item.source+"/{music}") "{destination}/{K.baseName music}") (directives item.source "music");
   gfx = CLI.flag "gfx" parsed or Str.endsWith "_desktop_gl" (stem item.source) or List.has "gl" (directives item.source "host");

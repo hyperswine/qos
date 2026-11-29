@@ -26,4 +26,4 @@ cliMain argv =
     destination = realpath (parent out)+"/"+baseName out;
     execute ["make","plugin-qa-a64","PROG={realpath source}","PLUG_OUT={destination}","BUILD={realpath work}"]
   | _ -> error "usage: bin/sol run.sol check SOURCE | plugin SOURCE OUT WORK".
-> cliMain (args Unit).
+>! cliMain (args Unit).

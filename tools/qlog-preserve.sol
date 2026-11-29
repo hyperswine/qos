@@ -9,8 +9,8 @@ header source slot =
   Str.words (case Str.split 10 text of first :: _ -> first | [] -> "").
 seal words = case words of
     "QLOG" :: head :: tags ->
-      gens = List.filter (fn t -> Str.startsWith "g" t and digits (K.drop 1 t)) tags;
-      gen = (case gens of first :: _ -> number (K.drop 1 first) | [] -> 0);
+      gens = List.filter (fn t -> Str.startsWith "g" t and digits (K.dropChars 1 t)) tags;
+      gen = (case gens of first :: _ -> number (K.dropChars 1 first) | [] -> 0);
       if number head >= 0 then (gen,number head) else (-1,0)
   | _ -> (-1,0).
 copyRecords : unsafe String -> String -> String -> List String -> Int -> Int -> Int -> Int -> Int .
@@ -28,7 +28,7 @@ copyRecords src dest scratch keys pos head target limit =
   | _ -> target.
 appendOld : unsafe String -> String -> String -> List String -> Int -> Int -> Int .
 appendOld image dest scratch keys target limit =
-  if K.exists image == False then target else
+  if K.pathExists image == False then target else
     src = "{scratch}/previous"; _ = K.copy image src;
     sizeWords = Str.words (K.command ["wc","-c",src]);
     size = (case sizeWords of first :: _ -> number first | _ -> -1);

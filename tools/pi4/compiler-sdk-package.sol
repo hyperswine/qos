@@ -8,6 +8,6 @@ package tools sdk compiler arch served kind glibc qr fr qd fd output scratch lim
   _ = run "strip" [sdk];
   _ = run "metadata" [sdk,compiler,arch,served,kind,glibc,qr,fr,qd,fd];
   run "archive" [sdk,output,scratch,limit].
-> case args Unit of tools :: sdk :: compiler :: arch :: served :: kind :: glibc :: qr :: fr :: qd :: fd :: output :: scratch :: limit :: roots ->
+>! case args Unit of tools :: sdk :: compiler :: arch :: served :: kind :: glibc :: qr :: fr :: qd :: fd :: output :: scratch :: limit :: roots ->
     package tools sdk compiler arch served kind glibc qr fr qd fd output scratch limit roots
   | _ -> error "expected SDK packaging inputs and ELF roots".

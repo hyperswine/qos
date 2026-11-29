@@ -203,7 +203,7 @@ plugins directory pairs = case pairs of
       archive :: plugins directory rest
   | _ -> error "expected source and archive for each plugin".
 
-> case args Unit of
+>! case args Unit of
     "plugins" :: directory :: diskTool :: image :: size :: pairs ->
       archives = plugins directory pairs;
       root = resolveRoot;

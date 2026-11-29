@@ -8,7 +8,7 @@ pass image port mode =
   rows = Str.lines out;
   want = if mode == "W" then "SAVED " else "READ hello from Spectre";
   R.ensure "VFS acceptance failed ({mode})" (List.any (fn row -> row == want) rows and Str.endsWith "DONE" out).
-> case args Unit of
+>! case args Unit of
     [image, port, "--read-existing"] -> pass image port "R"
   | [image, port, "--initialize-test-slice"] -> _ = pass image port "W"; pass image port "R"
   | _ -> error "usage: sol run.sol image.bin PORT --read-existing|--initialize-test-slice".
