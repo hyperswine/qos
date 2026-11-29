@@ -39,7 +39,7 @@ runOne root work env name =
   | Ok (ProcessResult code o e) -> _ = print "FAIL {name}: kernel build exit {code}\n{Str.slice (o + e) (Numeric.max 0 (Str.len (o + e) - 800)) (Str.len (o + e))}"; False
   | Err why -> _ = print "FAIL {name}: {why}"; False.
 > root = B.query ["/bin/pwd","-P"];
-  _ = (if B.exists "-f" "{root}/tools/native-fixtures.sol" then Unit else error "run from the QOS root");
+  _ = (if B.testPath "-f" "{root}/tools/native-fixtures.sol" then Unit else error "run from the QOS root");
   names = args Unit;
   _ = (if names == [] then error "usage: sol tools/native-fixtures.sol NAME..." else Unit);
   fprisc = B.setting "FPRISC_ROOT" "{root}/../fprisc";

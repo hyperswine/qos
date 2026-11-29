@@ -33,7 +33,7 @@ devices root work env =
   _ = B.command ["mkdir","-p",hroot];
   _ = B.command ["/bin/sh","-c","printf 'hello from the host\\n' > {q hroot}/greeting.txt"];
   out = session work kernel "--root {q hroot} expect-tone 60 key 30 expect {q "qlinkdevs: key"} 30";
-  wrote = if B.exists "-f" "{hroot}/from-qemu.txt" then readPath "{hroot}/from-qemu.txt" else "";
+  wrote = if B.testPath "-f" "{hroot}/from-qemu.txt" then readPath "{hroot}/from-qemu.txt" else "";
   report "devices" (Str.contains "qlinkdevs: key 30; HOLDS" out and wrote == "written by QEMU over qlink") out.
 system root work env =
   kernel = build root work env "system" "{root}/programs/system.fpr";
@@ -41,7 +41,7 @@ system root work env =
   out = session work kernel answers;
   report "system" (Str.contains "app launcher" out) out.
 > root = B.query ["/bin/pwd","-P"];
-  _ = (if B.exists "-f" "{root}/tools/qlink-qemu-check.sol" then Unit else error "run from the QOS root");
+  _ = (if B.testPath "-f" "{root}/tools/qlink-qemu-check.sol" then Unit else error "run from the QOS root");
   fprisc = B.setting "FPRISC_ROOT" "{root}/../fprisc";
   env = [("FPRISC_ROOT",fprisc),("FPR_HOME",root),("FPR_PATH",fprisc)];
   work = B.query ["mktemp","-d","/tmp/qos-qlink-qemu.XXXXXX"];
