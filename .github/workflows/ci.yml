@@ -74,12 +74,14 @@ jobs:
               exit 1
             fi
           }
-          for app in desktop/*/*.fpr apps/hello_proc.fpr; do
+          for app in desktop/*/*.fpr apps/hello_proc.fpr external/qos-guishell/src/guishell.fpr; do
             check_file "$app"
           done
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
-          for mod in gamerun guishell qsys; do
+          # guishell lives in external/qos-guishell since b7a9bc3; it is
+          # checked with the apps above.
+          for mod in gamerun qsys; do
             printf 'unsafe program.\nM = use "mods/%s".\nmain = Unit.\n' "$mod" > "$tmp/$mod.fpr"
             check_file "$tmp/$mod.fpr"
           done
