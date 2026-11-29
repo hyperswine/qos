@@ -7,7 +7,7 @@ L = use "../leaf-lib".
 B = use "sol/lib/build".
 K = use "../../../../../../tools/sdk/sdk".
 counts rows i = List.all (fn row -> case row of [_, n, _] -> n == 12 | _ -> False) rows.
-> here = B.query ["/bin/pwd","-P"];
+>! here = B.query ["/bin/pwd","-P"];
   image = Str.trim (readPath "{here}/leaf.sxa");
   name = "apps/wcet-{Str.slice (K.sha256Text image) 0 8}.sxa";
   _ = U.reset 20;

@@ -55,4 +55,4 @@ main argv =
       _ = B.command ["rm","-rf",scratch];
       if bad == 0 then Unit else Script.exit 1
   | _ -> error "usage: sol tools/release-modules.sol check|commit".
-> main (args Unit).
+>! main (args Unit).

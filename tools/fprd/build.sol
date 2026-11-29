@@ -23,7 +23,7 @@ build output fprisc =
     and Proc.streamNow (ProcessSpec (List.append ["cabal","exec","-v0","--"] ghc) fprisc [] "" 0) == Ok 0;
   _ = (if borrowed then Unit else B.command ghc);
   print "built {target}".
-> case args Unit of
+>! case args Unit of
     [output] -> build output (B.setting "FPRISC_ROOT" "")
   | [output,fprisc] -> build output (B.query ["realpath",fprisc])
   | _ -> error "usage: sol tools/fprd/build.sol OUTPUT [FPRISC_ROOT]".

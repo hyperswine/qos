@@ -34,5 +34,5 @@ metadata sdk compiler arch py kind glibc qr fr qd fd =
     ("compiler_input_sha256",digest compiler),("compiler_sha256",digest "{sdk}/fprisc/fpr")];
   writePath "{sdk}/sdk.json" (J.pretty record + "\n").
 main : unsafe Unit -> Unit .
-> case args Unit of [sdk,compiler,arch,py,kind,glibc,qr,fr,qd,fd] -> metadata sdk compiler arch py kind glibc qr fr qd fd
+>! case args Unit of [sdk,compiler,arch,py,kind,glibc,qr,fr,qd,fd] -> metadata sdk compiler arch py kind glibc qr fr qd fd
   | _ -> error "expected SDK COMPILER ARCH PYTHON KIND GLIBC QOS_REV FPR_REV QOS_DIRTY FPR_DIRTY".

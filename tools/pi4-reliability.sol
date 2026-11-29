@@ -31,5 +31,5 @@ bundle qos output cc apps =
   M.writeBundle qos fpr out [("cc",M.compilerVersion cc),
     ("scope",J.JStr "diagnostic Main entry; two reload generations; isolated SD-backed disk")].
 main : unsafe Unit -> Unit .
-> case args Unit of qos :: output :: cc :: apps -> bundle qos output cc apps
+>! case args Unit of qos :: output :: cc :: apps -> bundle qos output cc apps
   | _ -> error "usage: pi4-reliability QOS OUTPUT CC [APP...]".

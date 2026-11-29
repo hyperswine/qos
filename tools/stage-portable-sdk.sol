@@ -35,7 +35,7 @@ system u = case K.trimEnd (K.command ["/usr/bin/uname", "-s"]) of
 # Library sources and committed blobs: .fpr, .txt and versions.db files.
 # No .git, .hs, makefiles or runtime C build is installed.
 modules : unsafe String -> String -> Unit .
-modules from to = if K.exists from then
+modules from to = if K.pathExists from then
     List.fold (fn u name -> K.copy "{from}/{name}" "{to}/{name}") Unit
       (List.filter (fn name -> K.suffix name == ".fpr" or K.suffix name == ".txt" or K.baseName name == "versions.db") (K.files from))
   else Unit.
@@ -126,7 +126,7 @@ main = parsed = K.need (CLI.parse options (args Unit));
   _ = K.check "run from inside the QOS checkout" (K.isFile "{root}/tools/stage-portable-sdk.sol");
   _ = K.check "Main source is missing; run git submodule update --init" (K.isFile "{root}/external/qos-guishell/src/guishell.fpr");
   prefix = opt parsed "output";
-  _ = K.check "output already exists; use a fresh prefix" (K.exists prefix == False);
+  _ = K.check "output already exists; use a fresh prefix" (K.pathExists prefix == False);
   fprisc = K.realpath (opt parsed "fprisc");
   compiler = K.realpath (if opt parsed "compiler" == "" then "{fprisc}/fpr" else opt parsed "compiler");
   _ = K.check "build the compiler before staging" (K.isFile compiler);
@@ -173,3 +173,5 @@ main = parsed = K.need (CLI.parse options (args Unit));
   # a hash inventory lets release packaging verify the exact staged inputs
   _ = K.writeJson "{sdk}/files.sha256.json" (K.inventory sdk);
   print "Staged {prefixReal}; SDK requires {if toolchain == [] then "Clang and lld" else "Clang"} on PATH".
+
+>! main.

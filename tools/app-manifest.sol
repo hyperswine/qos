@@ -20,7 +20,7 @@ generateWith mode entry header sidecar policy dest id name version extra =
 # SDK-built app does: no app is bundled with the SDK, so none is exempt.
 desktop header sidecar dest id name session api =
   generateWith "plugin" "fpr_modtab" header sidecar "optional" dest id name "1" "desktopSession = \"{session}\"\ndesktopApi = \"{api}\"\n".
-> case args Unit of
+>! case args Unit of
     [header,sidecar,policy,dest,id,name,version] -> generate "process" "n/a" header sidecar policy dest id name version
   | ["plugin",header,sidecar,dest,id] -> generate "plugin" "fpr_modtab" header sidecar "optional" dest id id "1"
   | ["desktop",header,sidecar,dest,id,name,session,api] -> desktop header sidecar dest id name session api

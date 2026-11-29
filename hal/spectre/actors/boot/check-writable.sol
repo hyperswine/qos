@@ -14,10 +14,10 @@ verify name body =
   _ = U.ensure "ls lacks {name} or notes/spectre.txt" (U.has name names and U.has "notes/spectre.txt" names);
   _ = same "cat {name}" [body];
   same "cat notes/spectre.txt" ["hello from Spectre"].
-> here = B.query ["/bin/pwd","-P"];
+>! here = B.query ["/bin/pwd","-P"];
   case args Unit of
     ["cold"] ->
-      _ = U.ensure "connect board before arming" (K.exists U.port);
+      _ = U.ensure "connect board before arming" (K.pathExists U.port);
       _ = print "armed";
       boot = U.uart ["wait-gone","600","wait-present","600","expect",U.prompt,"15"];
       _ = print boot;

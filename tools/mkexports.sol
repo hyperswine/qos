@@ -21,4 +21,4 @@ generate elf out =
     "    .section .rodata.qos_exports,\"a\",@progbits","    .balign 8","    .globl qos_exports","qos_exports:","    .quad {List.len rows}"];
   writePath out (Str.join "\n" (prefix + table + names) + "\n").
 main : unsafe Unit -> Unit .
-> case args Unit of [elf,out] -> generate elf out | _ -> error "usage: mkexports.sol ELF OUTPUT".
+>! case args Unit of [elf,out] -> generate elf out | _ -> error "usage: mkexports.sol ELF OUTPUT".

@@ -53,4 +53,4 @@ startCompiler root fpr out env runner =
   sock = setting "FPRD_SOCK" "/tmp/fprd.sock";
   spec = ProcessSpec [daemon,"daemon","--socket",sock,"--work","{out}/fprd"] root (("SOL",runner)::env) "" 0;
   K.need (Proc.start (PipelineSpec [spec] (PipeBytes (Bytes.empty Unit)) PipeDiscard PipeOutputInherit 0 PipeFail)).
-> profileBuild (args Unit).
+>! profileBuild (args Unit).

@@ -29,4 +29,4 @@ build worker cache argv =
   _ = finish job;
   print (Str.join " " (compile (runner + [worker,cache,version]) cc sources)).
 main : unsafe Unit -> Unit .
-> case args Unit of worker :: cache :: rest -> build worker cache rest | _ -> error "expected WORKER CACHE CC FLAGS... -- SOURCE...".
+>! case args Unit of worker :: cache :: rest -> build worker cache rest | _ -> error "expected WORKER CACHE CC FLAGS... -- SOURCE...".

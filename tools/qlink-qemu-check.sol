@@ -40,7 +40,7 @@ system root work env =
   answers = "expect {q "keyboard (read) ?"} 60 send y expect {q "display (write) ?"} 20 send y expect {q "clock (read) ?"} 20 send y expect {q "apps (read) ?"} 20 send y expect {q "app launcher"} 30";
   out = session work kernel answers;
   report "system" (Str.contains "app launcher" out) out.
-> root = B.query ["/bin/pwd","-P"];
+>! root = B.query ["/bin/pwd","-P"];
   _ = (if B.testPath "-f" "{root}/tools/qlink-qemu-check.sol" then Unit else error "run from the QOS root");
   fprisc = B.setting "FPRISC_ROOT" "{root}/../fprisc";
   env = [("FPRISC_ROOT",fprisc),("FPR_HOME",root),("FPR_PATH",fprisc)];

@@ -94,4 +94,4 @@ soak parsed =
     ("scope",J.JStr "isolated Main with key input, two boots and clean shutdowns; sampled residency, not reachability")];
   _ = R.write "{output}/result.json" (J.pretty result + "\n");
   print "main soak: {List.len samples} cycles over {seconds} s, steady RSS {low}..{high} KiB, both boots shut down cleanly".
-> soak (R.need (CLI.parse options (args Unit))).
+>! soak (R.need (CLI.parse options (args Unit))).

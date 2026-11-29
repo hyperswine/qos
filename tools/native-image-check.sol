@@ -44,7 +44,7 @@ boot root work xlen name elf apps =
   | Err why -> "{why}".
 report name out = ok = Str.contains "HOLDS" out and not (Str.contains "PANIC" out);
   _ = print (if ok then "PASS {name}" else "FAIL {name}:\n{Str.slice out (Numeric.max 0 (Str.len out - 600)) (Str.len out)}"); ok.
-> root = B.query ["/bin/pwd","-P"];
+>! root = B.query ["/bin/pwd","-P"];
   _ = (if B.testPath "-f" "{root}/tools/native-image-check.sol" then Unit else error "run from the QOS root");
   xlen = case args Unit of [] -> 64 | ["rv64"] -> 64 | ["rv32"] -> 32 | _ -> error "usage: sol tools/native-image-check.sol [rv64|rv32]";
   other = if xlen == 32 then 64 else 32;

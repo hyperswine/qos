@@ -26,5 +26,5 @@ pack sdk output scratch limit =
   _ = writePath "{output}.sha256" "{digest}  {name}\n";
   print (J.render (J.JObj [("archive",J.JStr output),("compressed_bytes",J.JNum size),
                           ("expanded_bytes",J.JNum expanded),("sha256",J.JStr digest)])).
-> case args Unit of [sdk,output,scratch,limit] -> pack sdk output scratch (parseInt limit)
+>! case args Unit of [sdk,output,scratch,limit] -> pack sdk output scratch (parseInt limit)
   | _ -> error "expected SDK OUTPUT SCRATCH MAX_COMPRESSED_MIB".

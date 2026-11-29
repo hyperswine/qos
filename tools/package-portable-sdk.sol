@@ -21,7 +21,7 @@ digits t = Str.len t > 0 and List.all (fn c -> c >= 48 and c <= 57) (Str.codes t
 # MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-rcN
 validVersion v = case Str.split 45 v of
     [core] -> triple core
-  | [core, rc] -> triple core and Str.startsWith "rc" rc and digits (K.drop 2 rc)
+  | [core, rc] -> triple core and Str.startsWith "rc" rc and digits (K.dropChars 2 rc)
   | _ -> False.
 triple core = case Str.split 46 core of
     [a, b, c] -> digits a and digits b and digits c
@@ -47,10 +47,10 @@ unexpected name = K.suffix name == ".disk" or K.suffix name == ".hs" or K.suffix
   or List.has ".git" (Str.split 47 name)
   or (K.suffix name == ".c" and Str.startsWith "platform/" name == False).
 
-machO path = case Bytes.toList (K.need (Bytes.slice 0 4 (readBytes path))) of
+machO path = case Bytes.toList (K.need (Bytes.slice 0 4 (readFileBytes path))) of
     [207, 250, 237, 254] -> True
   | _ -> False.
-readBytes path =
+readFileBytes path =
   r = K.need (Stream.openRead path 65536);
   (result, r2) = Stream.foldChunks (fn acc b -> b :: acc) [] r;
   _ = K.need (Stream.closeRead r2);
@@ -58,7 +58,7 @@ readBytes path =
 
 # the minimum macOS a binary declares (vtool's minos)
 minos path = case List.filter (fn l -> Str.startsWith "minos " (Str.trim l)) (K.lines (K.command ["/usr/bin/vtool", "-show-build", path])) of
-    l :: _ -> Str.trim (K.drop 6 (Str.trim l))
+    l :: _ -> Str.trim (K.dropChars 6 (Str.trim l))
   | [] -> error "{path}: no minos".
 versionKey v = List.map (fn p -> Str.parse p) (Str.split 46 v).
 newer : unsafe String -> String -> Bool .
@@ -88,7 +88,7 @@ package root prefix version output licenses =
   _ = K.check "staged SDK inventory mismatch" (inventoryMatches sdk (K.need (J.parse (K.readText "{sdk}/files.sha256.json"))));
   _ = K.check "release must include Main profile and both hosts" (K.truthy "profileFiles" meta and K.truthy "runtimeFiles" meta);
   # 0.2.0+: the package exports only `qos`; `fpr` belongs to the FP-RISC formula
-  _ = K.check "stage exports bin/fpr; restage with this tree (only bin/qos is exported)" (K.exists "{prefix}/bin/fpr" == False and K.isLink "{prefix}/bin/fpr" == False);
+  _ = K.check "stage exports bin/fpr; restage with this tree (only bin/qos is exported)" (K.pathExists "{prefix}/bin/fpr" == False and K.pathIsLink "{prefix}/bin/fpr" == False);
   bad = List.filter unexpected (K.files sdk);
   _ = K.check "unexpected release files: {Str.join ", " bad}" (bad == []);
   # 0.3.0+: `qos` is native and the SDK may ship its own ld.lld
@@ -102,7 +102,7 @@ package root prefix version output licenses =
   minimum = List.fold (fn best b -> m = minos "{sdk}/{b}"; if newer m best then m else best) "0" binaries;
   _ = K.check "review formula minimum macOS before packaging binaries for another OS version" (List.take 1 (Str.split 46 minimum) == ["27"]);
   libraries = J.JObj (List.map (fn b -> (b, J.JArr (List.map J.JStr (linked "{sdk}/{b}")))) binaries);
-  _ = K.check "output must be a fresh directory" (K.exists output == False);
+  _ = K.check "output must be a fresh directory" (K.pathExists output == False);
   _ = K.mkdirs output;
   name = "qos-portable-{version}-macos-arm64";
   scratch = tempDir "qos-release";
@@ -138,3 +138,5 @@ main = parsed = K.need (CLI.parse options (args Unit));
   root = K.trimEnd (K.command ["/usr/bin/git", "rev-parse", "--show-toplevel"]);
   _ = K.check "run from inside the QOS checkout" (K.isFile "{root}/tools/package-portable-sdk.sol");
   package root (K.realpath (opt parsed "sdk")) (opt parsed "version") (opt parsed "output") (K.realpath (opt parsed "compiler-licenses")).
+
+>! main.

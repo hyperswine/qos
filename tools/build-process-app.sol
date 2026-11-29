@@ -26,7 +26,7 @@ build app manifest archive extra xlen =
   case ABI.versionsFor fpr xlen of
     [native,actors,memory] -> RT.command env [solCommand,"tools/qa-pack.sol","native",manifest,"{prefix}.elf","{prefix}.moved.elf","268435456",archive,native,actors,memory]
   | _ -> error "expected native, actors and memory ABI versions".
-> case args Unit of [app,manifest,out] -> build app manifest out [] 64
+>! case args Unit of [app,manifest,out] -> build app manifest out [] 64
   | [app,manifest,out,"rv64"] -> build app manifest out [] 64
   | [app,manifest,out,"rv32"] -> build app manifest out [] 32
   | app :: manifest :: out :: "rv32" :: "--" :: extra -> build app manifest out extra 32

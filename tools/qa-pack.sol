@@ -69,7 +69,7 @@ pack man input moved dest delta plugin abi =
   sections = coreSections man elf load image + [("RELOC",reloc)];
   publish dest (archive (sections + (if plugin then [("IMPORT",imports)] else []))).
 main : unsafe Unit -> Unit .
-> case args Unit of ["fixed",man,input,dest] -> fixed man input dest
+>! case args Unit of ["fixed",man,input,dest] -> fixed man input dest
   | [mode,man,input,moved,delta,dest] ->
     if List.has mode ["plugin","process"] then pack man input moved dest (parseInt delta) (mode == "plugin") "" else error "unknown archive mode {mode}"
   | mode :: man :: input :: moved :: delta :: dest :: versions ->

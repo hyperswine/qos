@@ -73,7 +73,7 @@ buildNative kernelOverride xlen =
     ["-Wl,--gc-sections", "-T", "{fpr}/machine/virt/link.ld", "-I{fpr}/runtime", "-I{fpr}/machine/virt"] +
     linkInputs + ["-lgcc", "-o", kernel]).
 
-> case args Unit of
+>! case args Unit of
     [] -> buildNative "" (parseInt (setting "XLEN" "64"))
   | [kernel] -> buildNative kernel (parseInt (setting "XLEN" "64"))
   | [kernel, "rv32"] -> buildNative kernel 32

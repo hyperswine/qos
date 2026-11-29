@@ -99,7 +99,7 @@ systemImage qos fprisc out board env =
   _ = S.target out board "system";
   B.command ["/bin/cp","{out}/system/fs.bin","{out}/boot/fs.bin"].
 sums out names = Str.join "" (List.map (fn name -> path = "{out}/{name}"; sha = K.sha256 path; "{sha}  {name}\n") names).
-> case args Unit of
+>! case args Unit of
     [target] ->
       qos = B.query ["/bin/pwd","-P"];
       boot = "{qos}/hal/spectre/actors/boot";

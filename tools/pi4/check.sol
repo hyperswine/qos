@@ -156,4 +156,4 @@ qualify parsed =
   passed = List.len (List.filter (fn x -> x) results);
   _ = print "{passed}/{List.len results} cases passed or skipped (skips are listed above as SKIP; remote {remote}, persistent {persistent})";
   if passed == List.len results then Unit else Script.abort 1.
-> qualify (R.need (CLI.parse options (args Unit))).
+>! qualify (R.need (CLI.parse options (args Unit))).

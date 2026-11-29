@@ -13,5 +13,5 @@ buildBundle qos output =
   _ = Programs.compileBundle qos fpr out cc;
   _ = Manifest.manifest qos fpr out cc;
   print "BUNDLE COMPLETE".
-> case args Unit of qos :: rest -> (case rest of out :: _ -> buildBundle qos out | [] -> buildBundle qos "")
+>! case args Unit of qos :: rest -> (case rest of out :: _ -> buildBundle qos out | [] -> buildBundle qos "")
   | _ -> error "usage: sol tools/pi4-build.sol QOS_ROOT [OUTPUT]".

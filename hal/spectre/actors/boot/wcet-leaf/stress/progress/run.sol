@@ -25,7 +25,7 @@ simulate out stack mode cold = case mode of (seed, pattern) ->
   _ = B.inDirectory out [] (List.append ["/bin/sh","-c","log=$0; shift 0; \"$@\" > \"$log\" 2>&1",log] argv);
   windows = List.len (List.filter (fn row -> Str.startsWith "W " row) (Str.split 10 (readPath "{out}/{log}")));
   K.check "incomplete {log}" (windows == 256).
-> case args Unit of
+>! case args Unit of
     [target] ->
       here = "{K.realpath (B.setting "QOS" "")}/hal/spectre/actors/boot/wcet-leaf/stress/progress";
       leaf = K.realpath "{here}/../..";

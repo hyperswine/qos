@@ -18,4 +18,4 @@ pack root archive =
     paths = Sort.sortBy key (List.filter (fn path -> path != "") (Str.split 0 out));
     if paths == [] then error "Python standard library contains no modules" else addBatches root archive paths.
 main : unsafe Unit -> Unit .
-> case args Unit of [root,archive] -> pack root archive | _ -> error "expected STDLIB NEW_ABSOLUTE_ARCHIVE".
+>! case args Unit of [root,archive] -> pack root archive | _ -> error "expected STDLIB NEW_ABSOLUTE_ARCHIVE".

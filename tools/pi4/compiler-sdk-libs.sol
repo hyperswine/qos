@@ -32,6 +32,6 @@ walkLibraries dest seen paths = case paths of
         (next,pending) = List.fold (dependency dest) (seen,rest) (Str.lines out);
         walkLibraries dest next pending.
 main : unsafe Unit -> Unit .
-> case args Unit of dest :: roots ->
+>! case args Unit of dest :: roots ->
     walkLibraries dest [] (List.rev roots)
   | _ -> error "expected LIB_DIRECTORY ELF_ROOTS...".
