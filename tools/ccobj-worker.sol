@@ -21,10 +21,10 @@ build cache version source cc =
   base = K.baseName source; suffix = K.suffix source;
   stem = substr base 0 (Str.len base - Str.len suffix);
   object = "{cache}/{stem}-{key}.o";
-  _ = (if K.exists object then Unit else
+  _ = (if K.pathExists object then Unit else
     partial = "{scratch}/object";
     _ = runCompiler (cc + ["-c",source,"-o",partial]);
     _ = K.need (Fs.copyPublishNow partial object 65536 True); Unit);
   print object.
-> case args Unit of cache :: version :: source :: cc -> build cache version source cc
+>! case args Unit of cache :: version :: source :: cc -> build cache version source cc
   | _ -> error "usage: ccobj-worker.sol CACHE VERSION_FILE SOURCE CC FLAGS...".

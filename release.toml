@@ -1,17 +1,18 @@
-# release.toml -- what a QOS FPR release IS.  Read by `./qos.py lock` and
-# `./qos.py release` (docs/2026-08-25-VERSIONING.md, "Three layers").
+# release.toml -- the QOS Portable SDK release list and the modules that
+# must `fpr commit` cleanly. The retired `./qos.py lock` / `./qos.py release`
+# commands no longer exist; packaging is `sol tools/stage-portable-sdk.sol`
+# and `sol tools/package-portable-sdk.sol`, and published tags are
+# desktop-vX.Y.Z (latest published: 0.6.1).
 #
-#   version   the next tag: `./qos.py release` mints v<version>; passing a
-#             version on the command line rewrites this line first
-#   apps      the programs packed as stamped, self-contained bundles
-#             (dist/qos-fpr-vX.Y.Z/<name>/: .qa + qosp + run.sh)
-#   modules   the library modules `fpr commit`ed on every release, so each
+#   version   the Portable SDK series this tree is cutting toward
+#   apps      programs packed as stamped, self-contained bundles
+#   modules   library modules `fpr commit`ed on every release, so each
 #             pin in the tree names a committed version (fpr.lock).
 #             `sol tools/release-modules.sol commit` commits them in this
 #             order (dependencies first); CI runs `... check`, which fails if
 #             fpr refuses any (docs/2026-11-25-FPR-COMMIT-CLEAN.md)
 
-version = "1.1.0"
+version = "0.6.2"
 
 apps = [
   "tests/pos.fpr",      # POS v2 over FPRLive: the LiveView app, an actor per session

@@ -2,7 +2,7 @@
 # Sol owns paths, manifests, plugins and bundles. No shell command strings.
 K = use "sdk/sdk".
 CLI = use "sol/lib/cli".
-J = use "sol/lib/json".
+J = use "lib/json".
 setting name fallback = case K.need (Env.get name) of EnvText value -> if value == "" then fallback else value | EnvMissing -> fallback.
 options = List.map (fn name -> CLI.Option name "" CLI.One) ["root","fprisc","harts","out","name","disk-mb"] +
   [CLI.Option "plugin" "" CLI.Many] + List.map (fn name -> CLI.Option name "" CLI.Switch) ["bundle","gfx","no-plugins","verbose","help"].
@@ -13,8 +13,8 @@ hostBuild root env gfx =
   name = if gfx then "qosp-gl" else "qosp";
   if K.isFile "{root}/.installed" then K.check "installed SDK has no {name}" (K.isFile "{root}/qos/{name}")
   else
-    runner = setting "SOL" "sol";
-    invoke root env [runner,"{root}/tools/build-host.sol",if gfx then "gl" else "plain"].
+    runner = K.solCommand root;
+    invoke root env (runner + ["{root}/tools/build-host.sol",if gfx then "gl" else "plain"]).
 compilerBuild root env = if K.isFile "{root}/.installed" then K.check "installed SDK has no compiler" (K.isFile "{root}/toolchain/fpr") else invoke root env ["make","-s","fpr"].
 identifier name = Str.len name > 0 and Str.len name <= 64 and
   List.all (fn c -> (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or List.has c [45,46,95]) (Str.codes name)
@@ -81,7 +81,7 @@ package root env runner parsed arg workspace =
   buildDir = "{workspace}/build";
   _ = K.mkdirs buildDir;
   harts = CLI.valueOr "" "harts" parsed;
-  _ = invoke root env ([runner,"{root}/tools/build-checkout-app.sol","app",item.source,"{destination}/{name}.qa",buildDir,harts] + item.assignments);
+  _ = invoke root env ((runner + ["{root}/tools/build-checkout-app.sol","app",item.source,"{destination}/{name}.qa",buildDir,harts]) + item.assignments);
   requested = CLI.values "plugin" parsed;
   plugins = if CLI.flag "no-plugins" parsed then [] else if requested != [] then requested else directives item.source "plugins";
   pairs = List.concat (List.map (fn p ->
@@ -89,8 +89,8 @@ package root env runner parsed arg workspace =
     [source,"{buildDir}/plug-{stem source}.qa"]) plugins);
   disk = if pairs == [] then "" else "{name}.disk";
   size = CLI.valueOr (case directives item.source "disk-mb" of [s] -> s | [] -> "8" | _ -> error "invalid disk-mb directive") "disk-mb" parsed;
-  _ = if pairs == [] then Unit else invoke root env ([runner,"{root}/tools/build-checkout-app.sol","plugins",buildDir,"{root}/tools/mkdisk.sol","{destination}/{disk}",size] + pairs);
-  _ = if item.assets != "" and K.exists item.assets then
+  _ = if pairs == [] then Unit else invoke root env ((runner + ["{root}/tools/build-checkout-app.sol","plugins",buildDir,"{root}/tools/mkdisk.sol","{destination}/{disk}",size]) + pairs);
+  _ = if item.assets != "" and K.pathExists item.assets then
     _ = K.command ["cp","-pR","{item.assets}/.",destination]; Unit else Unit;
   _ = List.map (fn music -> K.copy (K.parent item.source+"/{music}") "{destination}/{K.baseName music}") (directives item.source "music");
   gfx = CLI.flag "gfx" parsed or Str.endsWith "_desktop_gl" (stem item.source) or List.has "gl" (directives item.source "host");
@@ -110,27 +110,27 @@ main argv =
   configured = setting "FPRISC_ROOT" (if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path") else if K.isFile "{root}/.installed" then "{root}/toolchain" else "{root}/../fprisc");
   fpr = K.realpath (CLI.valueOr configured "fprisc" parsed);
   env = [("FPRISC_ROOT",fpr),("FPR_HOME",root),("FPR_PATH","{root}/programs:{fpr}"),("FPR_FOREIGN","{root}/core/foreign.fpr")];
-  runner = setting "SOL" "sol";
+  runner = K.solCommand root;
   cwd = K.trimEnd (K.command ["pwd","-P"]);
   workspace = setting "QOS_OUT" "{cwd}/.qos";
   _ = K.mkdirs workspace;
   if CLI.flag "help" parsed or operands == [] then
-    print "usage: ./qbuild [--root QOS] [--fprisc FPRISC] build [fpr|host|native|all] | app SOURCE | plugin SOURCE | pack SOURCE [--out DIR] [--bundle] [--plugin SOURCE]"
+    print "usage: fpr sol tools/qbuild.sol [--root QOS] [--fprisc FPRISC] build [fpr|host|native|all] | app SOURCE | plugin SOURCE | pack SOURCE [--out DIR] [--bundle] [--plugin SOURCE]"
   else case operands of
     ["build"] -> compilerBuild root env >> hostBuild root env False
   | ["build",what] ->
     _ = K.check "expected fpr, host, native or all" (List.has what ["fpr","host","native","all"]);
     _ = compilerBuild root env;
     _ = if what == "host" or what == "all" then hostBuild root env False else Unit;
-    if what == "native" or what == "all" then invoke root env [runner,"{root}/tools/build-native.sol","{workspace}/qos-native.elf"] else Unit
+    if what == "native" or what == "all" then invoke root env (runner + ["{root}/tools/build-native.sol","{workspace}/qos-native.elf"]) else Unit
   | ["app",source] ->
     item = project source; out = CLI.valueOr "{workspace}/{stem item.source}.qa" "out" parsed;
     buildDir = "{workspace}/build"; _ = K.mkdirs buildDir;
-    invoke root env ([runner,"{root}/tools/build-checkout-app.sol","app",item.source,out,buildDir,CLI.valueOr "" "harts" parsed]+item.assignments)
+    invoke root env ((runner + ["{root}/tools/build-checkout-app.sol","app",item.source,out,buildDir,CLI.valueOr "" "harts" parsed])+item.assignments)
   | ["plugin",source] ->
     out = CLI.valueOr "{workspace}/{stem source}.qa" "out" parsed;
     buildDir = "{workspace}/build"; _ = K.mkdirs buildDir;
-    invoke root env [runner,"{root}/tools/build-checkout-app.sol","plugin",K.realpath source,out,buildDir]
-  | ["profile"] -> invoke root env [runner,"{root}/tools/main-profile.sol","--root",root,"--fprisc",fpr,"--output",CLI.valueOr "{root}/build/profiles/Main" "out" parsed]
+    invoke root env (runner + ["{root}/tools/build-checkout-app.sol","plugin",K.realpath source,out,buildDir])
+  | ["profile"] -> invoke root env (runner + ["{root}/tools/main-profile.sol","--root",root,"--fprisc",fpr,"--output",CLI.valueOr "{root}/build/profiles/Main" "out" parsed])
   | ["pack",source] -> package root env runner parsed source workspace
   | _ -> error "unknown build command or operands; use --help".

@@ -91,7 +91,7 @@ buildHost mode outOverride =
         extra + withFlags srcs + cflagArgs cflags + linkArgs libs;
   invokeDir "{root}/qos" env cmd.
 
-> case args Unit of
+>! case args Unit of
     [] -> buildHost "plain" ""
   | [mode] -> buildHost mode ""
   | [mode, out] -> buildHost mode out

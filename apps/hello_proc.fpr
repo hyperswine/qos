@@ -5,46 +5,46 @@
 # returns a refusal string for the loader to render.  Also still
 # exercises memory growth (large list -> fpr_grow_memory round trips).
 
-and2 a b = case a of True -> b | False -> False.
+and2 a b = if a then b else False.
 lfC = 10.
 # does any "url mode" line match?
 hasGrant : unsafe String -> String -> String -> Bool .
 hasGrant s url mode = hgGo s 0 (strlen s) (url + " " + mode).
 hgGo : unsafe String -> Int -> Int -> String -> Bool .
 hgGo s i n want =
-  case i >= n of
-    True -> False
-  | False -> hgLine s i n want (lineEnd s i n).
+  if i >= n
+    then False
+    else hgLine s i n want (lineEnd s i n).
 hgLine : unsafe String -> Int -> Int -> String -> Int -> Bool .
 hgLine s i n want e =
-  case lineEq s i (e - 1) want of
-    True -> True
-  | False -> hgGo s (e + 1) n want.
+  if lineEq s i (e - 1) want
+    then True
+    else hgGo s (e + 1) n want.
 lineEnd : unsafe String -> Int -> Int -> Int .
-lineEnd s i n = case i >= n of True -> n | False -> case charAt s i == lfC of True -> i | False -> lineEnd s (i + 1) n.
+lineEnd s i n = if i >= n then n else if charAt s i == lfC then i else lineEnd s (i + 1) n.
 lineEq : unsafe String -> Int -> Int -> String -> Bool .
 lineEq s i j want =
-  case (j - i + 1) == strlen want of
-    True -> leGo s i j want 0
-  | False -> False.
+  if (j - i + 1) == strlen want
+    then leGo s i j want 0
+    else False.
 leGo : unsafe String -> Int -> Int -> String -> Int -> Bool .
 leGo s i j want k =
-  case i > j of
-    True -> True
-  | False -> case charAt s i == charAt want k of
-      True -> leGo s (i + 1) j want (k + 1)
-    | False -> False.
+  if i > j
+    then True
+    else if charAt s i == charAt want k
+      then leGo s (i + 1) j want (k + 1)
+      else False.
 
 grow : unsafe Int -> List Int -> List Int .
-grow n acc = case n == 0 of True -> acc | False -> grow (n - 1) (Cons n acc).
+grow n acc = if n == 0 then acc else grow (n - 1) (Cons n acc).
 lenAcc : unsafe List w38 -> Int -> Int .
 lenAcc xs acc = case xs of Nil -> acc | _ :: t -> lenAcc t (acc + 1).
 
 main =
   cs = Sys.caps Unit;
-  case hasGrant cs "/services/display" "write" of
-    False -> "display not granted: this process wrote nothing"
-  | True -> hello.
+  if hasGrant cs "/services/display" "write"
+    then hello
+    else "display not granted: this process wrote nothing".
 
 hello : unsafe String .
 hello =

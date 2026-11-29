@@ -1,6 +1,11 @@
 # install.fpr -- installed Main disk/profile policy above disk.fpr's durable
-# block format (tools/desktop_install.py): qos disk create, qos install,
-# qos run DISK.
+# block format: qos disk create, qos disk add, qos install, qos run DISK.
+#
+# Since 2026-11-27 the SDK bundles no desktop apps (docs/2026-11-27-APPS-AS-
+# FILES.md). A new disk holds only its profile record; each app is added as
+# an ordinary file, /apps/<Name>.qa, in the file actors' format: the URL's
+# record holds the bytes and sys/files gains "+URL". Disks made earlier keep
+# their apps/index catalogue and apps/<id>.qa records, still validated.
 
 C = use "common".
 D = use "disk".
@@ -23,7 +28,7 @@ compatibleSdk sdk launchingMain =
   |> R.andThen (fn meta ->
       files = C.objectField "profileFiles" meta |> O.withDefault (M.empty S.compare) |> C.textMap;
       C.check (C.textIs "architecture" meta "aarch64") "installed desktop disk workflow currently supports AArch64 only"
-      |> R.andThen (fn u -> C.check (C.intField "diskLockContract" meta == O.Some 1 and nonEmpty (C.listField "profileApps" meta))
+      |> R.andThen (fn u -> C.check (C.intField "diskLockContract" meta == O.Some 1)
           "SDK has no matching lock-capable Main profile; install the complete SDK")
       |> R.andThen (fn u -> C.check (C.textIs "os" meta (H.system Unit)) "SDK targets a different host OS")
       |> R.andThen (fn u -> C.each (fn kv ->
@@ -35,9 +40,6 @@ compatibleSdk sdk launchingMain =
           C.check ok "profile {name} changed; reinstall matching SDK") files)
       |> R.andThen (fn u -> C.check (L.any (fn kv -> (n, _) = kv; n == "main.qa") files) "SDK has no verified Main entry archive")
       |> R.map (fn u -> meta)).
-
-nonEmpty (O.Some (_ :: _)) = True.
-nonEmpty _ = False.
 
 hashMatches (Ok h) expected = h == expected.
 hashMatches (Err _) _ = False.
@@ -89,6 +91,12 @@ asciiOnly t i rem =
   if rem <= 0 then True
   else charAt t i < 128 and asciiOnly t (i + 1) (rem - 1).
 
+filesIndex = "sys/files".
+
+# /apps/<Name>.qa: a file name, no nested directory
+appFile key = S.startsWith "/apps/" key and S.endsWith ".qa" key and strlen key > 9
+  and not (S.contains "/" (substr key 6 (strlen key - 6))).
+
 catalogue ids = ids |> L.map (fn i -> strcat i "\n") |> S.concat.
 
 Meta = { head : Int, w : Int, c : Int, dataEnd : Int, swap : Int, merkle : Int, generation : Int, stage : Int }.
@@ -97,31 +105,41 @@ openProfile : unsafe Int -> J.Value -> Result (Meta, M.Map String (Int, Int), Li
 openProfile fd meta =
   D.metadata fd |> R.andThen (fn current ->
     D.scan fd current |> R.andThen (fn latest ->
-      C.check (M.member profileKey latest and M.member "apps/index" latest) "disk lacks Main profile metadata; use qos disk create"
+      C.check (M.member profileKey latest) "disk lacks Main profile metadata; use qos disk create"
       |> R.andThen (fn u -> read fd latest profileKey)
       |> R.andThen (fn marker -> C.check (sameJson marker (profileText meta)) "disk/profile compatibility mismatch; rebuild installed apps for the matching SDK before migrating this disk")
-      |> R.andThen (fn u -> read fd latest "apps/index")
-      |> R.andThen index
-      |> R.andThen (fn ids ->
-          # every discovered native archive is verified before launching or updating
-          trusted = C.objectField "profileFiles" meta
-            |> O.withDefault (M.empty S.compare)
-            |> C.textMap
-            |> L.filterMap (fn kv ->
-                (name, sha) = kv;
-                if name != "main.qa" and S.endsWith ".qa" name then O.Some (substr name 0 (strlen name - 3), sha) else O.None);
-          staged = stagedPlugins meta;
-          C.each (fn aid ->
-            key = "apps/{aid}.qa";
-            C.check (M.member key latest) "catalogue references missing archive {aid}"
-            |> R.andThen (fn u -> read fd latest key)
-            |> R.andThen (fn raw2 ->
-                expected = trusted |> L.find (fn t -> (a, _) = t; a == aid) |> O.map (fn t -> (_, sha) = t; sha) |> O.withDefault "";
-                digest = if expected != "" or M.size staged > 0 then H.sha256 raw2 else "";
-                bundled = expected != "" and digest == expected;
-                if M.getOr "" digest staged == aid then Ok Unit
-                else parse raw2 meta bundled True |> R.andThen (fn app -> C.check (app.id == aid) "catalogue/manifest ID mismatch"))) ids
-          |> R.map (fn u -> (current, latest, ids))))).
+      # every app file is checked before launching or updating, like any external app
+      |> R.andThen (fn u -> C.each (fn key -> read fd latest key |> R.andThen (fn raw -> parse raw meta False True) |> R.map (fn app -> Unit))
+          (M.keys latest |> L.filter appFile))
+      |> R.andThen (fn u ->
+          if M.member "apps/index" latest then legacyCatalogue fd meta current latest
+          else Ok (current, latest, Nil)))).
+
+# a disk made before 2026-11-27: its catalogue and the archives it names
+legacyCatalogue : unsafe Int -> J.Value -> Meta -> M.Map String (Int, Int) -> Result (Meta, M.Map String (Int, Int), List String) String .
+legacyCatalogue fd meta current latest =
+  read fd latest "apps/index"
+  |> R.andThen index
+  |> R.andThen (fn ids ->
+      # every discovered native archive is verified before launching or updating
+      trusted = C.objectField "profileFiles" meta
+        |> O.withDefault (M.empty S.compare)
+        |> C.textMap
+        |> L.filterMap (fn kv ->
+            (name, sha) = kv;
+            if name != "main.qa" and S.endsWith ".qa" name then O.Some (substr name 0 (strlen name - 3), sha) else O.None);
+      staged = stagedPlugins meta;
+      C.each (fn aid ->
+        key = "apps/{aid}.qa";
+        C.check (M.member key latest) "catalogue references missing archive {aid}"
+        |> R.andThen (fn u -> read fd latest key)
+        |> R.andThen (fn raw2 ->
+            expected = trusted |> L.find (fn t -> (a, _) = t; a == aid) |> O.map (fn t -> (_, sha) = t; sha) |> O.withDefault "";
+            digest = if expected != "" or M.size staged > 0 then H.sha256 raw2 else "";
+            bundled = expected != "" and digest == expected;
+            if M.getOr "" digest staged == aid then Ok Unit
+            else parse raw2 meta bundled True |> R.andThen (fn app -> C.check (app.id == aid) "catalogue/manifest ID mismatch"))) ids
+      |> R.map (fn u -> (current, latest, ids))).
 
 read : unsafe Int -> M.Map String (Int, Int) -> String -> Result String String .
 read fd latest key = case M.get key latest of
@@ -143,28 +161,41 @@ stagedPlugins meta =
   |> L.filterMap (fn row -> case S.split ":" row of [aid, sha] -> O.Some (sha, aid) | _ -> O.None)
   |> M.fromList S.compare.
 
-bundledApp : unsafe String -> J.Value -> M.Map String String -> String -> Result { id : String, raw : String } String .
-bundledApp sdk meta staged name =
-  readBundled sdk meta name |> R.andThen (fn pair ->
-    (raw, digest) = pair;
-    case M.get digest staged of
-        O.Some aid -> Ok { id = aid, raw = raw }
-      | O.None -> parse raw meta True True |> R.map (fn app -> { id = app.id, raw = raw })).
-
+# A new disk: the profile record and nothing else. Apps are added as files.
 create : unsafe String -> String -> Int -> Result Unit String .
 create sdk destination size =
   compatibleSdk sdk False |> R.andThen (fn meta ->
-    names = C.listField "profileApps" meta |> O.withDefault Nil |> L.filterMap J.asString;
-    staged = stagedPlugins meta;
-    C.mapR (bundledApp sdk meta staged) names |> R.andThen (fn apps ->
-      ids = apps |> L.map (fn a -> a.id);
-      C.check (L.length (L.unique ids) == L.length ids) "duplicate bundled app ID"
-      |> R.andThen (fn u ->
-          items = L.append (apps |> L.map (fn a -> ("apps/{a.id}.qa", a.raw)))
-                           [("apps/index", catalogue ids), (profileKey, profileText meta)];
-          D.create (C.absolute destination) size items)
-      |> R.map (fn u -> _ = C.say "Created Main disk {destination} ({L.length ids} apps)"; Unit))).
+    D.create (C.absolute destination) size [(profileKey, profileText meta)]
+    |> R.map (fn u -> _ = C.say "Created Main disk {destination} (no apps; add each with qos disk add {destination} APP.qa)"; Unit)).
 
+# qos disk add DISK APP.qa [URL]: the app becomes the file URL (default
+# /apps/<file name>). An app already at URL is replaced: its records are
+# tombstoned in the same commit, so the file is the new bytes alone.
+add : unsafe String -> String -> String -> String -> Result Unit String .
+add sdk destination archive url =
+  compatibleSdk sdk False |> R.andThen (fn meta ->
+    C.check (appFile url) "an app file is /apps/<Name>.qa (got {url})"
+    |> R.andThen (fn u -> C.readFile archive)
+    |> R.andThen (fn raw ->
+        parse raw meta False True |> R.andThen (fn app ->
+          D.locked destination |> R.andThen (fn held ->
+            (_, fd) = held;
+            result = openProfile fd meta |> R.andThen (fn opened ->
+              (current, latest, _) = opened;
+              replacing = M.member url latest;
+              items = if replacing then [(url, raw)] else [(url, raw), (filesIndex, "+{url}\n")];
+              deletes = if replacing then [url] else Nil;
+              D.appendAfter fd current deletes items |> R.map (fn updated ->
+                verb = if replacing then "Replaced" else "Added";
+                _ = C.say "{verb} {url} ({app.id} {app.version}) in {destination} (generation {updated.generation})";
+                Unit));
+            _ = OS.close fd;
+            result)))).
+
+defaultUrl archive = "/apps/{C.baseName archive}".
+
+# qos install APP.qa DISK: the older spelling. A disk with the apps/index
+# catalogue is updated as before; any other disk gets the app as a file.
 install : unsafe String -> String -> String -> Result Unit String .
 install sdk archive destination =
   compatibleSdk sdk False |> R.andThen (fn meta ->
@@ -172,17 +203,23 @@ install sdk archive destination =
       parse raw meta False True |> R.andThen (fn app ->
         D.locked destination |> R.andThen (fn held ->
           (_, fd) = held;
-          result = openProfile fd meta |> R.andThen (fn opened ->
-            (current, _, ids) = opened;
-            changed = L.member app.id ids;
-            ids2 = if changed then ids else L.append ids [app.id];
-            D.append fd current [("apps/{app.id}.qa", app.raw), ("apps/index", catalogue ids2)]
-            |> R.map (fn updated ->
-                verb = if changed then "Updated" else "Installed";
-                _ = C.say "{verb} {app.id} {app.version} in {destination} (generation {updated.generation})";
-                Unit));
-          _ = OS.close fd;
-          result)))).
+          legacy = D.metadata fd |> R.andThen (fn current -> D.scan fd current) |> R.map (fn latest -> M.member "apps/index" latest);
+          case legacy of
+              Ok False ->
+                _ = OS.close fd;
+                add sdk destination archive "/apps/{app.id}.qa"
+            | _ ->
+                result = openProfile fd meta |> R.andThen (fn opened ->
+                  (current, _, ids) = opened;
+                  changed = L.member app.id ids;
+                  ids2 = if changed then ids else L.append ids [app.id];
+                  D.append fd current [("apps/{app.id}.qa", app.raw), ("apps/index", catalogue ids2)]
+                  |> R.map (fn updated ->
+                      verb = if changed then "Updated" else "Installed";
+                      _ = C.say "{verb} {app.id} {app.version} in {destination} (generation {updated.generation})";
+                      Unit));
+                _ = OS.close fd;
+                result)))).
 
 # The proof lives in the CLI binary. The host independently matches the
 # archive it actually reads to this digest before interpreting it.

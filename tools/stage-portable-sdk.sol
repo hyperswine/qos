@@ -8,10 +8,12 @@
 # (tools/qos/), compiled here by the SDK's own compiler and runtime, so the
 # SDK ships no Python. It needs Clang on PATH, and lld unless --lld gives the
 # static ld.lld the SDK ships (sol tools/build-sdk-lld.sol). --profile supplies the
-# matching prebuilt Main and apps; the hosts come from this tree's qos/qosp
-# and qos/qosp-gl, built beforehand.
+# matching prebuilt Main (main.qa); the hosts come from this tree's qos/qosp
+# and qos/qosp-gl, built beforehand. The SDK ships no desktop app archives:
+# apps are built on their own and added to a disk as /apps/<Name>.qa files
+# (tools/desktop-apps.sol, docs/2026-11-27-APPS-AS-FILES.md).
 K = use "sdk/sdk".
-J = use "sol/lib/json".
+J = use "lib/json".
 CLI = use "sol/lib/cli".
 
 api = "qos.desktop/2".
@@ -33,7 +35,7 @@ system u = case K.trimEnd (K.command ["/usr/bin/uname", "-s"]) of
 # Library sources and committed blobs: .fpr, .txt and versions.db files.
 # No .git, .hs, makefiles or runtime C build is installed.
 modules : unsafe String -> String -> Unit .
-modules from to = if K.exists from then
+modules from to = if K.pathExists from then
     List.fold (fn u name -> K.copy "{from}/{name}" "{to}/{name}") Unit
       (List.filter (fn name -> K.suffix name == ".fpr" or K.suffix name == ".txt" or K.baseName name == "versions.db") (K.files from))
   else Unit.
@@ -54,6 +56,9 @@ platformSources root fprisc =
      ("hal/drivers/uart16550.c", "{root}/hal/drivers/uart16550.c"),
      ("hal/drivers/uart16550.h", "{root}/hal/drivers/uart16550.h"),
      ("hal/classes/console.h", "{root}/hal/classes/console.h"),
+     ("hal/classes/input.h", "{root}/hal/classes/input.h"),
+     ("hal/classes/clock.h", "{root}/hal/classes/clock.h"),
+     ("hal/classes/audio.h", "{root}/hal/classes/audio.h"),
      ("machine/unix/ctx_a64.S", "{fprisc}/machine/unix/ctx_a64.S")]
   + List.map (fn n -> ("runtime/{n}", "{fprisc}/runtime/{n}"))
       ["runtime.c", "bigint.inc", "i32.c", "actors.c", "bits.c", "vec.c", "mod.c", "buddy.c", "fpr.h", "i32.h", "vec_layout.h"]
@@ -71,10 +76,10 @@ buildCommand root compiler fprisc destination extra =
 systemOnly path = List.all (fn l -> Str.startsWith "/usr/lib/" (Str.trim l) or Str.startsWith "/System/" (Str.trim l))
   (List.drop 1 (K.lines (K.command ["/usr/bin/otool", "-L", path]))).
 
-# the profile archives, each checked by the staged `qos inspect` as the
-# packager and installer read them; -> (apps, files)
+# the profile archive (Main alone), checked by the staged `qos inspect` as
+# the packager and installer read it; -> (apps, files), apps always empty
 profile : unsafe String -> String -> (List String, List (String, String, String)) .
-profile sdk abi = case List.filter (fn n -> K.suffix n == ".qa") (K.files "{sdk}/profile") of
+profile sdk abi = case List.filter (fn n -> n == "main.qa") (K.files "{sdk}/profile") of
   names ->
     checked = List.map (fn name ->
         main = if name == "main.qa" then ["--main"] else [];
@@ -102,8 +107,7 @@ host root sdk abi name =
 
 withProfile : unsafe String -> String -> String -> String -> String -> String -> J.Json -> J.Json .
 withProfile root compiler fprisc sdk profileDir abi meta0 =
-  _ = List.fold (fn u name -> K.copy "{profileDir}/{name}" "{sdk}/profile/{name}") Unit
-        (List.filter (fn n -> K.suffix n == ".qa" and Str.contains "/" n == False) (K.files profileDir));
+  _ = K.copy "{profileDir}/main.qa" "{sdk}/profile/main.qa";
   (apps, files) = profile sdk abi;
   digest = case List.filter (fn row -> (n, _, _) = row; n == "main.qa") files of
       [(_, _, h)] -> h
@@ -125,7 +129,7 @@ main = parsed = K.need (CLI.parse options (args Unit));
   _ = K.check "run from inside the QOS checkout" (K.isFile "{root}/tools/stage-portable-sdk.sol");
   _ = K.check "Main source is missing; run git submodule update --init" (K.isFile "{root}/external/qos-guishell/src/guishell.fpr");
   prefix = opt parsed "output";
-  _ = K.check "output already exists; use a fresh prefix" (K.exists prefix == False);
+  _ = K.check "output already exists; use a fresh prefix" (K.pathExists prefix == False);
   fprisc = K.realpath (opt parsed "fprisc");
   compiler = K.realpath (if opt parsed "compiler" == "" then "{fprisc}/fpr" else opt parsed "compiler");
   _ = K.check "build the compiler before staging" (K.isFile compiler);
@@ -172,3 +176,5 @@ main = parsed = K.need (CLI.parse options (args Unit));
   # a hash inventory lets release packaging verify the exact staged inputs
   _ = K.writeJson "{sdk}/files.sha256.json" (K.inventory sdk);
   print "Staged {prefixReal}; SDK requires {if toolchain == [] then "Clang and lld" else "Clang"} on PATH".
+
+>! main.

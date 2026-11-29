@@ -23,14 +23,14 @@ begin me request =
   else beginPayload me parent id payload.
 beginPayload me parent id payload =
   (session, (w, h), (ns, storage, policies, appId)) = payload;
-  case session > 0 and L.valid w h of
-    False -> _ = AC.reply (parent, id) ("refused", AW, 0); Err "startup refused"
-  | True ->
+  if session > 0 and L.valid w h
+    then
       worker = spawn (AJ.runScoped policies appId me ns storage);
       ctx = {appId = appId, parent = parent, session = session, worker = worker, policies = policies, ns = ns, storage = storage, w = w, h = h, revision = 1, sequence = 0};
       case AC.reply (parent, id) (AW.magic, AW, session) of
         Err why -> _ = finish me ctx; Err "startup refused"
-      | Ok u -> Ok ctx.
+      | Ok u -> Ok ctx
+    else _ = AC.reply (parent, id) ("refused", AW, 0); Err "startup refused".
 next me ctx = if not (Sys.alive ctx.parent) then Gone else case receiveFromNow me ctx.parent of
     Ok borrowed ->
       owned = keep borrowed;
@@ -80,13 +80,13 @@ finishWithin stopMs until me ctx =
 close me ctx ret session = if session != ctx.session then
     _ = AC.reply ret (AW.Refused "stale session"); True
   else result = finish me ctx; _ = AC.reply ret (AW.Closed session result); False.
-closeWithin until stopMs me ctx ret session = case session == ctx.session of
-    False -> _ = AC.reply ret (AW.Refused "stale session"); True
-  | True ->
+closeWithin until stopMs me ctx ret session = if session == ctx.session
+    then
       # Closing: no more updates or reads are admitted while awaiting Stop.
       result = finishWithin stopMs until me ctx;
       _ = AC.reply ret (AW.Closed session result);
-      False.
+      False
+    else _ = AC.reply ret (AW.Refused "stale session"); True.
 
 selfResult me = case receiveFromNow me me of
     Ok borrowed ->
@@ -138,12 +138,12 @@ runStep me updateFn viewFn state =
   | Message ret request -> case request of
       AW.CloseWith session until stopMs -> (closeWithin until stopMs me ctx ret session, state)
     | AW.Close session -> (close me ctx ret session, state)
-    | AW.Event session sequence event -> case valid ctx session sequence of
-        False -> _ = AC.reply ret (AW.Refused "stale session or sequence"); (True, state)
-      | True ->
+    | AW.Event session sequence event -> if valid ctx session sequence
+        then
           nextCtx = advance (resized ctx event) sequence;
           (fresh, commands) = updateFn event model;
           _ = issue me nextCtx commands;
           (tree, vals, status) = viewFn (nextCtx.w, nextCtx.h) fresh;
           _ = AC.reply ret (AW.Frame nextCtx.session nextCtx.revision tree vals status);
-          (True, (nextCtx, fresh)).
+          (True, (nextCtx, fresh))
+        else _ = AC.reply ret (AW.Refused "stale session or sequence"); (True, state).

@@ -39,4 +39,4 @@ wake seconds = uart ["send-hex", "0a", "expect", prompt, "{seconds}"].
 reset seconds = text = uart ["send-hex", "03", "expect", prompt, "{seconds}"];
   _ = ensure "autonomous SD boot marker missing: {text}" (Str.contains "Spectre SD boot OK" text);
   text.
-sleepMs ms = Sys.sleepUs (ms * 1000).
+sleepFor ms = Sys.sleepUs (ms * 1000).

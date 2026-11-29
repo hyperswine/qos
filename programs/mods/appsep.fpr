@@ -29,21 +29,21 @@ qaUrl id = "/apps/{id}.qa".
 imageId : unsafe String -> String .
 imageId url =
   n = strlen url;
-  case n > 9 of
-    False -> ""
-  | True -> imageId2 url n.
+  if n > 9
+    then imageId2 url n
+    else "".
 imageId2 : unsafe String -> Int -> String .
-imageId2 url n = case EP.startsWith "/apps/" url of
-    False -> ""
-  | True -> (case EP.strEq (substr url (n - 3) 3) ".qa" of
-      False -> ""
-    | True -> plainId (substr url 6 (n - 9))).
+imageId2 url n = if EP.startsWith "/apps/" url
+    then (if EP.strEq (substr url (n - 3) 3) ".qa"
+      then plainId (substr url 6 (n - 9))
+      else "")
+    else "".
 plainId : unsafe String -> String .
-plainId id = case slashAt id 0 (strlen id) of True -> "" | False -> id.
+plainId id = if slashAt id 0 (strlen id) then "" else id.
 slashAt : unsafe String -> Int -> Int -> Bool .
-slashAt s i n = case i >= n of
-    True -> False
-  | False -> (case charAt s i == 47 of True -> True | False -> slashAt s (i + 1) n).
+slashAt s i n = if i >= n
+    then False
+    else (if charAt s i == 47 then True else slashAt s (i + 1) n).
 
 # ---- the owner: EP.simple's reader ------------------------------------------
 # fetch me id : Result String String, the image bytes ("" or Err: absent);
@@ -51,15 +51,15 @@ slashAt s i n = case i >= n of
 images : unsafe _ -> _ -> Int -> Int -> String -> Result EP.IoV String .
 images fetch describe me client url = imagesOn fetch describe me url (imageId url).
 imagesOn : _ -> _ -> Int -> String -> String -> Result EP.IoV String .
-imagesOn fetch describe me url id = case strlen id == 0 of
-    True -> Ok (IStr (describe url))
-  | False -> imageBytes url (fetch me id).
+imagesOn fetch describe me url id = if strlen id == 0
+    then Ok (IStr (describe url))
+    else imageBytes url (fetch me id).
 imageBytes : String -> Result String String -> Result EP.IoV String .
 imageBytes url r = case r of
     Err e -> Err "no such app image: {url} ({e})"
-  | Ok b -> (case strlen b == 0 of
-      True -> Err "no such app image: {url}"
-    | False -> Ok (IStr b)).
+  | Ok b -> (if strlen b == 0
+      then Err "no such app image: {url}"
+      else Ok (IStr b)).
 
 # ---- the client ---------------------------------------------------------------
 # app <id>'s image bytes through the namespace: open, read, close

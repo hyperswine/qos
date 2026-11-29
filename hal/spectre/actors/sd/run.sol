@@ -29,7 +29,7 @@ writeSector port data = out = R.uart port ["send-hex","57{hexOfText data}","expe
   R.ensure "the write was not acknowledged" (Str.contains "WROTE\n" out).
 hexDigit n = Str.slice "0123456789abcdef" n (n + 1).
 hexOfText text = Str.join "" (List.map (fn c -> "{hexDigit (c / 16)}{hexDigit (c % 16)}") (Str.codes text)).
-> case args Unit of
+>! case args Unit of
     [image, port] ->
       here = B.query ["/bin/pwd","-P"];
       cid = start image port;

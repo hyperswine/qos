@@ -4,7 +4,7 @@
 unsafe program.
 L = use "../leaf-lib".
 K = use "../../../../../../tools/sdk/sdk".
-J = use "sol/lib/json".
+J = use "../../../../../../tools/lib/json".
 B = use "sol/lib/build".
 expected = ["ff010113","00112623","00812423","01010413","00058513","00040e13","ffc42083","ff842403","000e0113","00008067"].
 after mark lines = case lines of [] -> error "linked.txt has no chooseRight" | line :: rest -> (if Str.contains mark line then rest else after mark rest).
@@ -19,7 +19,7 @@ mode rows k key =
   _ = K.check "{key}: a sample exceeds the conditional window" (List.all (fn c -> c <= ceiling 14) cycles);
   (key, J.JObj [("trials", J.JNum (List.len picked)), ("histogram", L.histogramJson cycles),
     ("distinct_start_low32_mod_540", J.JNum (distinct (List.map (fn row -> case row of [_, _, s] -> s % 540 | _ -> 0) picked)))]).
-> here = B.query ["/bin/pwd","-P"];
+>! here = B.query ["/bin/pwd","-P"];
   body = after "<fpr_fn_chooseRight>:" (Str.split 10 (K.readText "{here}/linked.txt"));
   codes = List.map (fn r -> (_, code, _, _) = r; code) (L.ops (Str.join "\n" body));
   _ = K.check "the linked chooseRight differs from the measured one" (codes == expected);

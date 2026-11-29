@@ -9,7 +9,7 @@
 # check.py is not run: it needs concurrent socket clients on this side.
 unsafe program.
 R = use "remote".
-J = use "sol/lib/json".
+J = use "../lib/json".
 CLI = use "sol/lib/cli".
 options = List.map (fn k -> CLI.Option k "" CLI.One) ["host","bundle","output","soak-seconds"] +
   List.map (fn k -> CLI.Option k "" CLI.Switch) ["skip-runtime","skip-bench","skip-soak"].
@@ -156,4 +156,4 @@ qualify parsed =
   passed = List.len (List.filter (fn x -> x) results);
   _ = print "{passed}/{List.len results} cases passed or skipped (skips are listed above as SKIP; remote {remote}, persistent {persistent})";
   if passed == List.len results then Unit else Script.abort 1.
-> qualify (R.need (CLI.parse options (args Unit))).
+>! qualify (R.need (CLI.parse options (args Unit))).

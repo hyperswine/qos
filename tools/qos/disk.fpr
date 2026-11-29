@@ -114,7 +114,9 @@ scan fd meta = scanGo fd meta 1 (meta.head - 1) (M.empty S.compare).
 
 scanGo : unsafe Int -> Meta -> Int -> (rem : Int | measure rem) -> M.Map String (Int, Int) -> Result (M.Map String (Int, Int)) String .
 scanGo fd meta at rem latest =
+  # rem is fuel (one per page at most); the scan ends at the head
   if rem <= 0 then Ok latest
+  else if at >= meta.head then Ok latest
   else
     H.pread fd (at * page) page
     |> R.andThen firstLine
@@ -195,8 +197,18 @@ locked path =
       | Ok fd -> Ok (real, fd)).
 
 append : unsafe Int -> Meta -> List (String, String) -> Result Meta String .
-append fd meta items =
-  bulkRecord items |> R.andThen (fn rec ->
+append fd meta items = appendAfter fd meta Nil items.
+
+# deletes: keys tombstoned (QDEL) just before the bulk record, in the same
+# write and under the same superblock commit: a replaced file's replay is
+# then its new bytes alone
+tombstone : unsafe String -> String .
+tombstone key = pad "QDEL 0 0 {key} h{orOne (checksum "" 7)}\n" page.
+
+appendAfter : unsafe Int -> Meta -> List String -> List (String, String) -> Result Meta String .
+appendAfter fd meta deletes items =
+  bulkRecord items |> R.andThen (fn bulk ->
+    rec = strcat (deletes |> L.map tombstone |> strJoin "") bulk;
     end = meta.head + strlen rec / page;
     if end > meta.dataEnd then Err "disk DATA partition full; compact in QOS or create a larger disk"
     else if meta.generation >= 1000000000 then Err "superblock generation exhausted"

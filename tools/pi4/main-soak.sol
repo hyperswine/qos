@@ -12,7 +12,7 @@
 # sampled, not reachability: this does not prove the absence of a logical leak.
 unsafe program.
 R = use "remote".
-J = use "sol/lib/json".
+J = use "../lib/json".
 CLI = use "sol/lib/cli".
 options = List.map (fn k -> CLI.Option k "" CLI.One) ["host","remote-dir","output","seconds","harts","max-growth-mib","viewport","shortcuts"].
 clockNow u = parseInt (R.local ["date","+%s"]).
@@ -94,4 +94,4 @@ soak parsed =
     ("scope",J.JStr "isolated Main with key input, two boots and clean shutdowns; sampled residency, not reachability")];
   _ = R.write "{output}/result.json" (J.pretty result + "\n");
   print "main soak: {List.len samples} cycles over {seconds} s, steady RSS {low}..{high} KiB, both boots shut down cleanly".
-> soak (R.need (CLI.parse options (args Unit))).
+>! soak (R.need (CLI.parse options (args Unit))).

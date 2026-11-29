@@ -1,3 +1,4 @@
+K = use "../sdk/sdk".
 baseTests = ["strprims", "bitrange", "longpanic", "killblocked", "deadmail", "autodrop2", "fixedheap", "sleepwake", "sleepwait", "taskstress", "mvufailure", "mvuscoped", "deadlines", "taskfailure", "mvudeadlines", "arenamigrate", "vecwide", "veccaps", "typedvector", "vecsimd_int", "bigheap", "overflow", "files"].
 extraTests = ["fvec2", "fmath", "actors"].
 benchmarks = ["fib", "sha", "pingpong", "xpingpong", "nbody", "vecread"].
@@ -33,5 +34,4 @@ compileBundle qos fpr out cc =
       skip = (case unwrap (Env.get "QOS_PI4_SKIP") of EnvText s -> Str.split 44 s | EnvMissing -> []);
       _ = List.map (archive qos out "qos-app-a64" "QA_OUT") (List.filter (fn n -> not (List.has n skip)) applications);
       _ = List.map (archive qos out "plugin-qa-a64" "PLUG_OUT") plugins;
-      sol = (case unwrap (Env.get "SOL") of EnvText path -> path | EnvMissing -> "sol");
-      command qos [sol,"tools/mkdisk.sol","{out}/qsys.disk","8","{out}/plugmini.qa","{out}/plughello.qa"].
+            command qos (K.solCommand qos + ["tools/mkdisk.sol","{out}/qsys.disk","8","{out}/plugmini.qa","{out}/plughello.qa"]).

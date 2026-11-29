@@ -21,7 +21,7 @@ watch publisher name known port lastError me =
   step = poll me publisher name known port;
   state = case step of
       Ok next -> {known = next, why = ""}
-    | Err why -> _ = case why == lastError of True -> Unit | False -> print "development reload refused: {why}"; {known = known, why = why};
+    | Err why -> _ = if why == lastError then Unit else print "development reload refused: {why}"; {known = known, why = why};
   fresh = AC.boundary me {publisher = publisher, name = name, known = state.known, port = port, why = state.why};
   watch fresh.publisher fresh.name fresh.known fresh.port fresh.why me.
 poll me publisher name known port = case CP.watchVersion name known of

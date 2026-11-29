@@ -1,7 +1,7 @@
 # Shared by the Pi drivers (check, main-soak, soak, hdmi-readback): public-key
 # SSH and SCP to root@HOST from the Mac. Sol does not run on the Pi; every
 # device step is a POSIX shell command sent over SSH.
-J = use "sol/lib/json".
+J = use "../lib/json".
 need r = case r of Ok x -> x | Err why -> error "{why}".
 options = ["-o","BatchMode=yes","-o","ConnectTimeout=5","-o","ServerAliveInterval=15"].
 # one shell word, single-quoted

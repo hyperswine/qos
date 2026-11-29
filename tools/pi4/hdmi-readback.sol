@@ -23,4 +23,4 @@ capture parsed =
   _ = (if expected == "" or Str.contains expected header then Unit else error "capture is {header}, expected {expected}");
   _ = (if colours > 1 then Unit else error "the capture is one flat colour");
   print "hdmi readback: {header}, more than one colour, saved {output}".
-> capture (R.need (CLI.parse options (args Unit))).
+>! capture (R.need (CLI.parse options (args Unit))).

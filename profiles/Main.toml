@@ -1,5 +1,5 @@
-# The first graphical boot profile. GUI plugins are discovered from apps/index.
+# The first graphical boot profile. Its apps are files on the disk:
+# each desktop/<Name> builds to <Name>.qa, added as /apps/<Name>.qa
+# (tools/desktop-apps.sol, docs/2026-11-27-APPS-AS-FILES.md).
 name = "Main"
 entry = "external/qos-guishell/src/main.fpr"
-apps = ["apps/clock.fpr", "apps/logs.fpr", "apps/browser.fpr",
-        "apps/disk.fpr", "apps/terminal.fpr", "apps/editor.fpr"]

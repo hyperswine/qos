@@ -33,13 +33,13 @@ two here =
   _ = U.expectRow 15 "status 1" "stopped";
   later = yields 2;
   _ = U.expectRow 15 "run apps/hello2.sxa" "started job 1";
-  _ = U.sleepMs 200;
+  _ = U.sleepFor 200;
   _ = U.expectRow 15 "status 1" "exit 42";
   _ = U.ensure "the second loop stopped progressing" (yields 2 > later);
   _ = U.expectRow 15 "stop 2" "stopped";
   _ = U.expectRow 15 "status 2" "stopped";
   U.expectRow 15 "cat notes/spectre.txt" "hello from Spectre".
-> here = B.query ["/bin/pwd","-P"];
+>! here = B.query ["/bin/pwd","-P"];
   _ = U.frame 15 "";
   _ = (case args Unit of ["--mailbox"] -> mailbox here | [] -> two here | _ -> error "expected optional --mailbox");
   print "PASS".

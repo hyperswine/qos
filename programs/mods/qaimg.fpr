@@ -18,8 +18,8 @@
 #
 # Pure: strings in, values out.
 
-and2 a b = case a of True -> b | False -> False.
-or2 a b = case a of True -> True | False -> b.
+and2 a b = if a then b else False.
+or2 a b = if a then True else b.
 
 # -1 = not seen; sha "" / relsha "" = none claimed
 Img = Type (Img base entry execsz rwoff imagesz memsz sha relsha).
@@ -40,78 +40,78 @@ nums m = base m :: entry m :: execsz m :: rwoff m :: memsz m :: Nil.
 # ---- one line ---------------------------------------------------------------
 # the index of the newline ending the line at i, or n (0-based)
 lineStop : unsafe String -> Int -> Int -> Int .
-lineStop s i n = case i >= n of True -> n | False -> case charAt s i == 10 of True -> i | False -> lineStop s (i + 1) n.
+lineStop s i n = if i >= n then n else if charAt s i == 10 then i else lineStop s (i + 1) n.
 
 # the first space in [i, e), or e
 spaceIn : unsafe String -> Int -> Int -> Int .
-spaceIn s i e = case i >= e of True -> e | False -> case charAt s i == 32 of True -> i | False -> spaceIn s (i + 1) e.
+spaceIn s i e = if i >= e then e else if charAt s i == 32 then i else spaceIn s (i + 1) e.
 
 isDigit c = and2 (c >= 48) (c <= 57).
 
 # the decimal starting at i (before e): (value, digits read); 0 digits = no number
 decimal : unsafe String -> Int -> Int -> Int -> Int -> (Int, Int) .
-decimal s i e acc k = case i >= e of
-    True -> (acc, k)
-  | False -> decimalAt s i e acc k (charAt s i).
+decimal s i e acc k = if i >= e
+    then (acc, k)
+    else decimalAt s i e acc k (charAt s i).
 decimalAt : unsafe String -> Int -> Int -> Int -> Int -> Int -> (Int, Int) .
-decimalAt s i e acc k c = case isDigit c of
-    True -> decimal s (i + 1) e (acc * 10 + (c - 48)) (k + 1)
-  | False -> (acc, k).
+decimalAt s i e acc k c = if isDigit c
+    then decimal s (i + 1) e (acc * 10 + (c - 48)) (k + 1)
+    else (acc, k).
 
 # ---- the fold ---------------------------------------------------------------
 go : unsafe String -> Int -> Int -> Img -> Img .
-go s i n m = case i >= n of
-    True -> m
-  | False -> goLine s i n m (lineStop s i n).
+go s i n m = if i >= n
+    then m
+    else goLine s i n m (lineStop s i n).
 
 goLine : unsafe String -> Int -> Int -> Img -> Int -> Img .
 goLine s i n m e = go s (e + 1) n (line s i e (spaceIn s i e) m).
 
 # [i, sp) is the key, (sp, e) its value; a line without a space is not ours
 line : unsafe String -> Int -> Int -> Int -> Img -> Img .
-line s i e sp m = case sp >= e of
-    True -> m
-  | False -> put (substr s i (sp - i)) s (sp + 1) e m.
+line s i e sp m = if sp >= e
+    then m
+    else put (substr s i (sp - i)) s (sp + 1) e m.
 
 put : unsafe String -> String -> Int -> Int -> Img -> Img .
-put key s v e m = case key == "sha" of
-    True -> putSha s v e m
-  | False -> (case key == "relsha" of
-      True -> putRelSha s v e m
-    | False -> putNum key (decimal s v e 0 0) m).
+put key s v e m = if key == "sha"
+    then putSha s v e m
+    else (if key == "relsha"
+      then putRelSha s v e m
+      else putNum key (decimal s v e 0 0) m).
 
 # exactly 64 characters claim a sha; anything else is an unknown line
 putSha s v e m =
   Img a b c d f g _ r = m;
-  case e - v >= 64 of
-    True -> Img a b c d f g (substr s v 64) r
-  | False -> m.
+  if e - v >= 64
+    then Img a b c d f g (substr s v 64) r
+    else m.
 putRelSha s v e m =
   Img a b c d f g h _ = m;
-  case e - v >= 64 of
-    True -> Img a b c d f g h (substr s v 64)
-  | False -> m.
+  if e - v >= 64
+    then Img a b c d f g h (substr s v 64)
+    else m.
 
 # a key with no digits after it is an unknown line, as it was in C
-putNum key r m = case r of (x, k) -> case k == 0 of
-    True -> m
-  | False -> setNum key x m.
+putNum key r m = case r of (x, k) -> if k == 0
+    then m
+    else setNum key x m.
 
 setNum key x m =
   Img a b c d f g h r = m;
-  case key == "base" of
-    True -> Img x b c d f g h r
-  | False -> (case key == "entry" of
-    True -> Img a x c d f g h r
-  | False -> (case key == "execsz" of
-    True -> Img a b x d f g h r
-  | False -> (case key == "rwoff" of
-    True -> Img a b c x f g h r
-  | False -> (case key == "imagesz" of
-    True -> Img a b c d x g h r
-  | False -> (case key == "memsz" of
-    True -> Img a b c d f x h r
-  | False -> m))))).
+  if key == "base"
+    then Img x b c d f g h r
+    else (if key == "entry"
+    then Img a x c d f g h r
+    else (if key == "execsz"
+    then Img a b x d f g h r
+    else (if key == "rwoff"
+    then Img a b c x f g h r
+    else (if key == "imagesz"
+    then Img a b c d x g h r
+    else (if key == "memsz"
+    then Img a b c d f x h r
+    else m))))).
 
 complete m = and2 (base m >= 0) (and2 (entry m >= 0) (and2 (execsz m >= 0) (and2 (rwoff m >= 0) (and2 (imagesz m >= 0) (memsz m >= 0))))).
 
@@ -119,23 +119,23 @@ complete m = and2 (base m >= 0) (and2 (entry m >= 0) (and2 (execsz m >= 0) (and2
 parse : unsafe String -> Result Img String .
 parse load =
   m = go load 0 (strlen load) (Img (0 - 1) (0 - 1) (0 - 1) (0 - 1) (0 - 1) (0 - 1) "" "");
-  case complete m of
-    True -> Ok m
-  | False -> Err "LOAD section missing a required field".
+  if complete m
+    then Ok m
+    else Err "LOAD section missing a required field".
 
 # is this LOAD consistent with an IMAGE of `imgLen` bytes?  (Whether the image
 # lies inside the window it is being placed in is the placer's own check: that
 # one guards a copy.)
 check : Img -> Int -> Result Img String .
-check m imgLen = case memsz m == 0 of
-    True -> Err "placeholder .qa (memsz 0): nothing to load"
-  | False -> (case imgLen != imagesz m of
-    True -> Err "IMAGE length disagrees with LOAD imagesz"
-  | False -> (case or2 (imagesz m > memsz m) (execsz m > imagesz m) of
-    True -> Err "LOAD spans inconsistent (need execsz <= imagesz <= memsz)"
-  | False -> (case entry m >= execsz m of
-    True -> Err "entry offset outside the r-x prefix"
-  | False -> Ok m))).
+check m imgLen = if memsz m == 0
+    then Err "placeholder .qa (memsz 0): nothing to load"
+    else (if imgLen != imagesz m
+    then Err "IMAGE length disagrees with LOAD imagesz"
+    else (if or2 (imagesz m > memsz m) (execsz m > imagesz m)
+    then Err "LOAD spans inconsistent (need execsz <= imagesz <= memsz)"
+    else (if entry m >= execsz m
+    then Err "entry offset outside the r-x prefix"
+    else Ok m))).
 
 # parse, then check against the IMAGE that came with it
 load : unsafe String -> String -> Result Img String .
@@ -191,14 +191,14 @@ abiGo s key kl i n seen = abiLine s key i n seen (lineStop s i n).
 # with strlen, which is O(1)): the X64 backend lowers only the six SysV
 # register arguments, and a seventh failed the x86-64 portable build.
 abiLine : unsafe String -> String -> Int -> Int -> Int -> Int -> Int .
-abiLine s key i n seen e = case substr s i (strlen key) == key of
-    False -> abiGo s key (strlen key) (e + 1) n seen
-  | True -> (case seen >= 0 of
-      True -> 0 - 1
-    | False -> (case e - i - strlen key > 0 and e - i - strlen key <= 9 of
-        True -> abiValue s key e n (decimal s (i + strlen key) e 0 0) (e - i - strlen key)
-      | False -> 0 - 1)).
+abiLine s key i n seen e = if substr s i (strlen key) == key
+    then (if seen >= 0
+      then 0 - 1
+      else (if e - i - strlen key > 0 and e - i - strlen key <= 9
+        then abiValue s key e n (decimal s (i + strlen key) e 0 0) (e - i - strlen key)
+        else 0 - 1))
+    else abiGo s key (strlen key) (e + 1) n seen.
 abiValue : unsafe String -> String -> Int -> Int -> (Int, Int) -> Int -> Int .
-abiValue s key e n r digits = case r of (value, k) -> case k > 0 and k == digits of
-    True -> abiGo s key (strlen key) (e + 1) n value
-  | False -> 0 - 1.
+abiValue s key e n r digits = case r of (value, k) -> if k > 0 and k == digits
+    then abiGo s key (strlen key) (e + 1) n value
+    else 0 - 1.

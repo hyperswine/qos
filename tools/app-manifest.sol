@@ -11,10 +11,17 @@ revision policy sidecar =
   if policy == "required" then Str.trim (readPath sidecar) else
     ProcessResult status _ _ = unwrap (Proc.runNow (ProcessSpec ["test","-e",sidecar] "" [] "" 0));
     case status of 0 -> Str.trim (readPath sidecar) | 1 -> "0" | _ -> error "cannot check {sidecar}".
-generate mode entry header sidecar policy dest id name version =
+generate mode entry header sidecar policy dest id name version = generateWith mode entry header sidecar policy dest id name version "".
+generateWith mode entry header sidecar policy dest id name version extra =
   abi = major header; rev = revision policy sidecar;
-  writePath dest "name = \"{name}\"\nid = \"{id}\"\nentry = \"{entry}\"\nversion = \"{version}\"\nloadMode = \"{mode}\"\nabi = \"{abi}.{rev}\"\n".
-> case args Unit of
+  writePath dest "name = \"{name}\"\nid = \"{id}\"\nentry = \"{entry}\"\nversion = \"{version}\"\nloadMode = \"{mode}\"\nabi = \"{abi}.{rev}\"\n{extra}".
+# A desktop app built from this tree declares the Main desktop contract it
+# was compiled against (appwire's session, the shell's desktop API), as an
+# SDK-built app does: no app is bundled with the SDK, so none is exempt.
+desktop header sidecar dest id name session api =
+  generateWith "plugin" "fpr_modtab" header sidecar "optional" dest id name "1" "desktopSession = \"{session}\"\ndesktopApi = \"{api}\"\n".
+>! case args Unit of
     [header,sidecar,policy,dest,id,name,version] -> generate "process" "n/a" header sidecar policy dest id name version
   | ["plugin",header,sidecar,dest,id] -> generate "plugin" "fpr_modtab" header sidecar "optional" dest id id "1"
+  | ["desktop",header,sidecar,dest,id,name,session,api] -> desktop header sidecar dest id name session api
   | _ -> error "usage: app-manifest.sol HEADER REVISION optional|required OUT ID NAME VERSION".

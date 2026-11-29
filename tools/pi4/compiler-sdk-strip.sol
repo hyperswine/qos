@@ -22,4 +22,4 @@ stripTree sdk =
   ProcessResult code paths err = unwrap (Proc.runNow (ProcessSpec ["find",sdk,"-type","f","-print0"] "" [] "" 0));
   if code != 0 then error "listing SDK files failed: {err}" else
     _ = List.map stripFile (List.filter (fn p -> p != "") (Str.split 0 paths)); Unit.
-> case args Unit of [sdk] -> stripTree sdk | _ -> error "expected SDK_DIRECTORY".
+>! case args Unit of [sdk] -> stripTree sdk | _ -> error "expected SDK_DIRECTORY".

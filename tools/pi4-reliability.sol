@@ -1,5 +1,5 @@
 M = use "pi4-bundle-manifest".
-J = use "sol/lib/json".
+J = use "lib/json".
 P = use "pi4/build-programs".
 K = use "sdk/sdk".
 inbox fpr out cc name =
@@ -19,8 +19,7 @@ buildReliability qos fpr out cc apps =
   _ = List.map (P.archive qos out "qos-app-a64" "QA_OUT") ["storagedeadlines","storagebudgets","blockmemory","filesshutdown","filessvc"];
   _ = P.eglHost qos "qos" out cc;
   _ = P.runner qos qos out cc;
-  sol = (case unwrap (Env.get "SOL") of EnvText path -> path | EnvMissing -> "sol");
-  P.command qos ([sol,"{qos}/tools/mkdisk.sol","--record","soak/reload-a","{out}/mathv1.qa","--record","soak/reload-b","{out}/mathv2.qa","{out}/Main.disk","32"] + installed).
+    P.command qos ((K.solCommand qos + ["{qos}/tools/mkdisk.sol","--record","soak/reload-a","{out}/mathv1.qa","--record","soak/reload-b","{out}/mathv2.qa","{out}/Main.disk","32"]) + installed).
 bundle : unsafe String -> String -> String -> List String -> Unit .
 bundle qos output cc apps =
   fpr = (case unwrap (Env.get "FPRISC_ROOT") of EnvText path -> K.realpath path | EnvMissing -> K.realpath "{qos}/../fprisc");
@@ -31,5 +30,5 @@ bundle qos output cc apps =
   M.writeBundle qos fpr out [("cc",M.compilerVersion cc),
     ("scope",J.JStr "diagnostic Main entry; two reload generations; isolated SD-backed disk")].
 main : unsafe Unit -> Unit .
-> case args Unit of qos :: output :: cc :: apps -> bundle qos output cc apps
+>! case args Unit of qos :: output :: cc :: apps -> bundle qos output cc apps
   | _ -> error "usage: pi4-reliability QOS OUTPUT CC [APP...]".

@@ -5,14 +5,14 @@
 # BUILD is a build-integrated.sol output; APP is hello, spin, pendulum, ping or pong.
 unsafe program.
 K = use "../../../../tools/sdk/sdk".
-J = use "sol/lib/json".
+J = use "../../../../tools/lib/json".
 words text = List.filter (fn w -> w != "") (Str.split 32 (Str.trim text)).
 isHex text = text != "" and List.all (fn c -> (c >= 48 and c <= 57) or (c >= 97 and c <= 102)) (Str.codes text).
 # "  1f4:  00a00513  li a0,10": an address, an encoding, an instruction
 instruction line = case words (Str.join " " (Str.split 9 line)) of
     at :: code :: _ :: _ -> Str.len at > 1 and Str.slice at (Str.len at - 1) (Str.len at) == ":" and isHex (Str.slice at 0 (Str.len at - 1)) and isHex code
   | _ -> False.
-> case args Unit of
+>! case args Unit of
     [root, name] ->
       _ = K.check "expected hello, spin, pendulum, ping or pong" (List.has name ["hello","spin","pendulum","ping","pong"]);
       app = "{root}/boot/apps/{name}";

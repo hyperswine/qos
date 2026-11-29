@@ -1,2 +1,2 @@
 Build = use "checkout-build".
-> Build.main (args Unit).
+>! Build.main (args Unit).

@@ -90,9 +90,9 @@ openPeer table index f ip tcp seq mac out = if index < 0 then 0 else
   emit address 2 f 0 mac out.
 peer address flags seq payload n mac out =
   c = Conn.at address;
-  case bit flags 4 != 0 of
-    True -> _ = if Word.eq seq (Conn.receive c) then Conn.setActive c (w 0) else Unit; 0
-  | False -> if Word.eq seq (Conn.receive c) then accept c address flags payload n mac out else
+  if bit flags 4 != 0
+    then _ = if Word.eq seq (Conn.receive c) then Conn.setActive c (w 0) else Unit; 0
+    else if Word.eq seq (Conn.receive c) then accept c address flags payload n mac out else
       if n > 0 or bit flags 1 != 0 then emit address 0 payload 0 mac out else 0.
 accept c address flags payload n mac out =
   used = Word.toInt (Conn.length c); take = min n (16384 - used);

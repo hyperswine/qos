@@ -15,7 +15,7 @@ buildClint env solCmd fpr buildDir =
   virt = "{fpr}/machine/virt"; driver = "{virt}/build-clint.sol";
   ProcessResult present _ _ = unwrap (Proc.runNow (ProcessSpec ["test", "-f", driver] "" [] "" 0));
   case present of
-    0 -> command env [solCmd, driver, "{fpr}/fpr", "{virt}/clint.fpr", "{buildDir}/virt-clint.s"]
+    0 -> command env (solCmd + [driver, "{fpr}/fpr", "{virt}/clint.fpr", "{buildDir}/virt-clint.s"])
   | 1 -> command env ["make", "-s", "-f", "{virt}/virt.mk", "FPRC={fpr}/fpr", "BUILD={buildDir}", "VIRT_MACHINE={fpr}/machine", "{buildDir}/virt-clint.s"]
   | _ -> error "cannot check for {driver}".
 
@@ -23,10 +23,11 @@ compileHal env fpr halDir buildDir =
   _ = List.map (HAL.compile env "{fpr}/fpr" halDir buildDir) ["plic", "virtio", "blockpolicy", "netpolicy"];
   Unit.
 
+# solCmd: the Sol command as an argv list ($SOL, or the checkout's fpr sol)
 prepare env solCmd fpr root halDir buildDir xlen =
   _ = command env ["mkdir", "-p", buildDir];
   _ = (if xlen == 64 then buildClint env solCmd fpr buildDir else Unit);
-  _ = command env [solCmd, "{root}/tools/board.sol", "{root}/bsp/{board xlen}/board.json", "{buildDir}/board-{board xlen}"];
+  _ = command env (solCmd + ["{root}/tools/board.sol", "{root}/bsp/{board xlen}/board.json", "{buildDir}/board-{board xlen}"]);
   if xlen == 64 then compileHal env fpr halDir buildDir else Unit.
 
 boardSources buildDir xlen = linesOf "{buildDir}/board-{board xlen}/sources.txt".

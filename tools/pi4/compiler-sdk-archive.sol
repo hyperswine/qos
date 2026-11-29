@@ -1,6 +1,6 @@
 # Build the archive beside its destination so a failed size check preserves
 # the previously published SDK. The caller owns the temporary directory.
-J = use "sol/lib/json".
+J = use "../lib/json".
 query argv =
   ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec argv "" [] "" 0));
   if code == 0 then Str.trim out else error "{argv}: {err}".
@@ -26,5 +26,5 @@ pack sdk output scratch limit =
   _ = writePath "{output}.sha256" "{digest}  {name}\n";
   print (J.render (J.JObj [("archive",J.JStr output),("compressed_bytes",J.JNum size),
                           ("expanded_bytes",J.JNum expanded),("sha256",J.JStr digest)])).
-> case args Unit of [sdk,output,scratch,limit] -> pack sdk output scratch (parseInt limit)
+>! case args Unit of [sdk,output,scratch,limit] -> pack sdk output scratch (parseInt limit)
   | _ -> error "expected SDK OUTPUT SCRATCH MAX_COMPRESSED_MIB".

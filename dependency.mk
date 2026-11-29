@@ -1,6 +1,6 @@
-# Where the fprisc checkout is -- the rule qos.py applies, for make run
-# directly: $FPRISC_ROOT, else fprisc.path (`./qos.py fprisc DIR` writes
-# it), else a sibling ../fprisc.  An installed tree ships its own.
+# Where the fprisc checkout is, for make run directly: $FPRISC_ROOT,
+# else fprisc.path, else a sibling ../fprisc. An installed tree ships
+# its own compiler under toolchain/.
 QOS_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 ifneq ($(wildcard $(QOS_ROOT)/.installed),)
 override FPRISC_ROOT := $(QOS_ROOT)/toolchain
@@ -14,7 +14,7 @@ endif
 FPRISC_ROOT := $(abspath $(FPRISC_ROOT))
 ifneq ($(wildcard $(QOS_ROOT)/.installed),)
 # an installed SDK ships the fpr binary and its library dirs, not the
-# compiler sources (`qos.py install`; --full keeps them)
+# compiler sources
 ifeq ($(wildcard $(FPRISC_ROOT)/fpr),)
 $(error installed tree at $(QOS_ROOT) has no toolchain/fpr: reinstall)
 endif

@@ -15,7 +15,7 @@ unsafe program.
 S = use "../spectre-build".
 B = use "sol/lib/build".
 K = use "../../../../tools/sdk/sdk".
-J = use "sol/lib/json".
+J = use "../../../../tools/lib/json".
 boardPin = "8f83a6d165dae080110312cdbde40d32799a461a".
 # SPECTRE_BOARD picks the qualified bitstream the ROM is patched into, its CPU
 # clock and the SD boot slot: spectre-54 (btbdef-54, the original demonstrator)
@@ -99,7 +99,7 @@ systemImage qos fprisc out board env =
   _ = S.target out board "system";
   B.command ["/bin/cp","{out}/system/fs.bin","{out}/boot/fs.bin"].
 sums out names = Str.join "" (List.map (fn name -> path = "{out}/{name}"; sha = K.sha256 path; "{sha}  {name}\n") names).
-> case args Unit of
+>! case args Unit of
     [target] ->
       qos = B.query ["/bin/pwd","-P"];
       boot = "{qos}/hal/spectre/actors/boot";
@@ -135,7 +135,7 @@ sums out names = Str.join "" (List.map (fn name -> path = "{out}/{name}"; sha = 
       _ = B.command ["/bin/sh","-c","cc -O2 $(pkg-config --cflags liblz4) \"$0\" $(pkg-config --libs liblz4) -o \"$1\"","{qos}/hal/spectre/tools/spectre-image.c",tool];
       _ = B.inDirectory "{out}/boot" env ["{fprisc}/fpr","compile","--target=rv32","--prelude={out}/fprisc/core/prelude.fpr","app.fpr","app.s"];
       bsp = if spectreBoard == "spectre-84" then "spectre84" else "spectre54";
-      _ = B.inDirectory qos [] [B.setting "SOL" "sol","tools/board.sol","bsp/{bsp}/board.json","{out}/board-devices"];
+      _ = B.inDirectory qos [] (K.solCommand qos + ["tools/board.sol","bsp/{bsp}/board.json","{out}/board-devices"]);
       _ = S.target out board "boot";
       _ = (if B.setting "SPECTRE_IMAGE" "boot" == "system" then systemImage qos fprisc out board env else Unit);
       _ = media out board tool;

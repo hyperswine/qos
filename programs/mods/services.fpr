@@ -27,7 +27,7 @@ boot =
   _ = claim me ns "/services/files" (Wire.spawn 8 Wire.inboxBytes (Files.serve fs));
   clk = reg32 (device "clint") 49144;
   {ns = ns, mt = clk, lifecycle = lifecycle}.
-ready hub = case Lifecycle.files hub.lifecycle == 0 of True -> Unit | False -> Sys.ready Unit.
+ready hub = if Lifecycle.files hub.lifecycle == 0 then Unit else Sys.ready Unit.
 stop me hub = Lifecycle.stop me hub.lifecycle.
 withGraphics hub w h =
   me = myself 0;

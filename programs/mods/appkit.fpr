@@ -80,12 +80,12 @@ withKind l = case l of Nil -> Nil | u :: r -> (u, 0) :: withKind r.
 lines : unsafe String -> List String .
 lines s = lnGo s 0 0 Nil.
 lnGo : unsafe String -> Int -> Int -> List String -> List String .
-lnGo s i st acc = case i >= strlen s of
-    True -> lnRev (lnSeg s st i acc) Nil
-  | False -> (case charAt s i == 10 of
-      True -> lnGo s (i + 1) (i + 1) (lnSeg s st i acc)
-    | False -> lnGo s (i + 1) st acc).
-lnSeg s st i acc = case i > st of True -> substr s st (i - st) :: acc | False -> acc.
+lnGo s i st acc = if i >= strlen s
+    then lnRev (lnSeg s st i acc) Nil
+    else (if charAt s i == 10
+      then lnGo s (i + 1) (i + 1) (lnSeg s st i acc)
+      else lnGo s (i + 1) st acc).
+lnSeg s st i acc = if i > st then substr s st (i - st) :: acc else acc.
 lnRev : unsafe List a -> List a -> List a .
 lnRev l acc = case l of Nil -> acc | x :: r -> lnRev r (x :: acc).
 vfsRead : unsafe Int -> Int -> String -> String .

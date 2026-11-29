@@ -25,7 +25,7 @@ simulate out stack mode cold = case mode of (seed, pattern) ->
   _ = B.inDirectory out [] (List.append ["/bin/sh","-c","log=$0; shift 0; \"$@\" > \"$log\" 2>&1",log] argv);
   windows = List.len (List.filter (fn row -> Str.startsWith "W " row) (Str.split 10 (readPath "{out}/{log}")));
   K.check "incomplete {log}" (windows == 256).
-> case args Unit of
+>! case args Unit of
     [target] ->
       here = "{K.realpath (B.setting "QOS" "")}/hal/spectre/actors/boot/wcet-leaf/stress/progress";
       leaf = K.realpath "{here}/../..";
@@ -34,7 +34,7 @@ simulate out stack mode cold = case mode of (seed, pattern) ->
       _ = B.command ["/bin/mkdir",target];
       out = K.realpath target;
       _ = B.command ["/bin/cp","{leaf}/leaf.fpr","{here}/../entry.S",out];
-      _ = B.inDirectory out [] ["sol","{leaf}/build.sol",compiler,"{leaf}/../apps"];
+      _ = B.inDirectory out [] (K.solCommand K.qosRoot + ["{leaf}/build.sol",compiler,"{leaf}/../apps"]);
       archive = "{board}/docs/evidence/2026-10-30-structural";
       _ = B.inDirectory out [] ["/bin/sh","-c","gzip -dc \"$0\" > observed.v","{archive}/generated/observed-cpu.v.gz"];
       _ = B.inDirectory out [] ["/usr/bin/tar","-xzf","{archive}/baseline-sources.tar.gz","sdram/pipeline_cache.v","sdram/burst_memory.v","sdram/sdram.v"];
@@ -47,7 +47,7 @@ simulate out stack mode cold = case mode of (seed, pattern) ->
       _ = B.inDirectory out [] ["verilator","--binary","--timing","-j","4","-Wno-fatal","--top","tb","+1364-2005ext+v","observed.v","cache.sv","sdram/sdram.v","sdram/burst_memory.v","{here}/trace.sv"];
       _ = K.mkdirs "{out}/runs";
       _ = List.map (fn stack -> List.map (fn mode -> List.map (simulate out stack mode) ["0","1"]) modes) stacks;
-      result = K.commandIn out ["sol","{here}/analyse.sol"];
+      result = K.commandIn out (K.solCommand K.qosRoot + ["{here}/analyse.sol"]);
       _ = K.writeText "{out}/result.json" result;
       print result
   | _ -> error "usage: sol run.sol NEW_OUTPUT".

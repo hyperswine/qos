@@ -6,7 +6,7 @@
 # one run, so it must not take transactional observations a later step of
 # the same run would invalidate.
 P = use "sol/lib/proc".
-J = use "sol/lib/json".
+J = use "../lib/json".
 D = use "sol/lib/digest".
 
 need r = case r of Ok x -> x | Err why -> error "{why}".
@@ -21,7 +21,7 @@ status argv = case Proc.runNow (P.withTimeout 1800000 (P.spec argv)) of
   | Err why -> error why.
 
 trimEnd t = Str.trim t.
-drop n t = Str.slice t n (Str.len t).
+dropChars n t = Str.slice t n (Str.len t).
 
 Sort = use "sort".
 sortBy : unsafe (a -> String) -> List a -> List a .
@@ -30,9 +30,9 @@ sortText : unsafe List String -> List String .
 sortText xs = Sort.sortText xs.
 lines text = List.filter (fn s -> s != "") (Str.split 10 text).
 
-exists path = status ["/bin/test", "-e", path] == 0.
+pathExists path = status ["/bin/test", "-e", path] == 0.
 isFile path = status ["/bin/test", "-f", path] == 0.
-isLink path = status ["/bin/test", "-L", path] == 0.
+pathIsLink path = status ["/bin/test", "-L", path] == 0.
 realpath path = trimEnd (command ["/bin/realpath", path]).
 mkdirs path = _ = command ["/bin/mkdir", "-p", path]; Unit.
 # a copy that keeps the mode (shutil.copy2), following links
@@ -56,7 +56,7 @@ suffix p =
 
 # the regular files under dir, relative and sorted (links are not followed)
 files : unsafe String -> List String .
-files dir = sortText (List.map (fn p -> drop (Str.len dir + 1) p) (lines (command ["/usr/bin/find", dir, "-type", "f"]))).
+files dir = sortText (List.map (fn p -> dropChars (Str.len dir + 1) p) (lines (command ["/usr/bin/find", dir, "-type", "f"]))).
 
 sha256 path = need (D.sha256File path).
 sha256Text text = Hex.encode (Sha256.bytes (need (Utf8.encode text))).
@@ -114,10 +114,31 @@ digitsEnd t i = if i < Str.len t and Str.at t i >= 48 and Str.at t i <= 57 then 
 # the number after `#define NAME` in a C header
 defineOf : unsafe String -> String -> String .
 defineOf name text = case List.filter (fn l -> Str.startsWith "#define {name} " l or Str.startsWith "#define {name}\t" l) (lines text) of
-    l :: _ -> digitsOf (Str.trim (drop (Str.len "#define {name}") l))
+    l :: _ -> digitsOf (Str.trim (dropChars (Str.len "#define {name}") l))
   | [] -> error "no #define {name}".
 # the number in `NAME = N` at the start of a line (Codegen.hs codegenRev)
 bindingOf : unsafe String -> String -> String .
 bindingOf name text = case List.filter (fn l -> Str.startsWith "{name} = " l) (lines text) of
-    l :: _ -> digitsOf (Str.trim (drop (Str.len "{name} = ") l))
+    l :: _ -> digitsOf (Str.trim (dropChars (Str.len "{name} = ") l))
   | [] -> error "no {name} binding".
+
+# ---- the Sol that runs qos's scripts and their child steps ------------------
+# qos's scripts follow fprisc main (>! statements, sol/lib names), not a
+# released Sol, so they run with the FP-RISC checkout's fpr:
+#   ../fprisc/fpr sol tools/qbuild.sol ...
+# A child step uses $SOL when it is set (one executable), else that checkout's
+# `fpr sol`. The checkout: FPRISC_ROOT, else toolchain/ when .installed
+# exists, else fprisc.path, else ../fprisc (as tools/build-checkout-app.sol).
+envText name = case need (Env.get name) of EnvText v -> v | EnvMissing -> "".
+fpriscRoot root =
+  given = envText "FPRISC_ROOT";
+  if given != "" then given
+  else if isFile "{root}/.installed" then "{root}/toolchain"
+  else if isFile "{root}/fprisc.path" then Str.trim (readText "{root}/fprisc.path")
+  else "{root}/../fprisc".
+solCommand root =
+  given = envText "SOL";
+  if given != "" then [given] else ["{fpriscRoot root}/fpr", "sol"].
+# the same, for a script that does not know the qos root: the enclosing
+# git checkout
+qosRoot = trimEnd (command ["/usr/bin/git", "rev-parse", "--show-toplevel"]).

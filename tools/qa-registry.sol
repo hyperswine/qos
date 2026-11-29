@@ -82,7 +82,7 @@ registry out argv = case argv of
   | [] -> error "expected at least one archive"
   | paths -> generate out [] paths.
 main : unsafe Unit -> Unit .
-> case args Unit of
+>! case args Unit of
     "--out" :: out :: rest -> registry out rest
   | "--entries" :: rest -> registry "runtime/core/apps_data.c" ("--entries" :: rest)
   | out :: rest -> registry out rest

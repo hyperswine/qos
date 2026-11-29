@@ -16,7 +16,7 @@ body lines inside acc = case lines of
       if not inside then (if line == start then body rest True (line :: acc) else body rest False acc)
       else if Str.startsWith finish line then List.rev (line :: acc)
       else body rest True (line :: acc).
-> case args Unit of
+>! case args Unit of
     [fpr, given] ->
       apps = K.realpath given;
       here = B.query ["/bin/pwd","-P"];

@@ -8,7 +8,7 @@
 # runtime's logical live allocation, and asserts no workload.
 unsafe program.
 R = use "remote".
-J = use "sol/lib/json".
+J = use "../lib/json".
 CLI = use "sol/lib/cli".
 options = List.map (fn k -> CLI.Option k "" CLI.One) ["host","output","seconds","interval","max-growth-mib","ready-file"].
 clockNow u = parseInt (R.local ["date","+%s"]).
@@ -45,4 +45,4 @@ observe parsed =
     ("samples",J.JNum (List.len samples)),("rss_kib",J.JArr (List.map (fn x -> J.JNum x) samples)),("steady_growth_kib",J.JNum (high - low)),
     ("scope",J.JStr "same ready process, successful memory samples; no workload assertions")]) + "\n");
   print "soak: pid {pid} held for {seconds} s, {List.len samples} samples, steady RSS {low}..{high} KiB".
-> observe (R.need (CLI.parse options (args Unit))).
+>! observe (R.need (CLI.parse options (args Unit))).

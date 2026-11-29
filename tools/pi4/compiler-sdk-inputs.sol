@@ -51,7 +51,7 @@ probe sdk manifest =
   lines = Str.lines (readPath manifest);
   if List.any (fn line -> line == "entry = \"fpr_modtab\"") lines then Unit
   else error "bundled Sol failed to generate a plugin manifest".
-> case args Unit of [qos,fpr,sdk,kind,manifest,py] ->
+>! case args Unit of [qos,fpr,sdk,kind,manifest,py] ->
     _ = stage qos fpr sdk kind py;
     probe sdk manifest
   | _ -> error "expected QOS FPRISC SDK COMPILER_KIND PROBE_MANIFEST".

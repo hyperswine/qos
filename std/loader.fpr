@@ -86,9 +86,9 @@ flat r = case r of
 bind : String -> _ .
 bind name =
   (ok, f) = Mod.find name;
-  case ok == 1 of
-    True -> f
-  | False -> error "loader: no attached module exports {name}".
+  if ok == 1
+    then f
+    else error "loader: no attached module exports {name}".
 
 # ---- the loader actor -------------------------------------------------------
 # Loop state: the attach CHAIN, newest first (ids only; table indices
@@ -128,15 +128,15 @@ lStart fs ns me chain from id gs =
   (ok, f) = Mod.findAt (Mod.plugs 0 - 1) "app";
   _ = Mod.detachLast Unit;           # the registry is the module chain; the
                                      # app's code stays in its window
-  case ok == 1 of
-    True -> lRun fs ns me chain from id gs f
-  | False -> AC.reply from (Err "launch {id}: no `app` export") >> lLoop fs ns me chain.
+  if ok == 1
+    then lRun fs ns me chain from id gs f
+    else AC.reply from (Err "launch {id}: no `app` export") >> lLoop fs ns me chain.
 lRun : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> List (String, String) -> _ -> a .
 lRun fs ns me chain from id gs f =
   h = Sys.spawnApp f;
-  _ = case ns == 0 of
-      True -> Ok 0
-    | False -> EP.grant me ns (Sys.pidOf h) gs; # under its pid, before it is told anything
+  _ = if ns == 0
+      then Ok 0
+      else EP.grant me ns (Sys.pidOf h) gs; # under its pid, before it is told anything
   _ = AC.sendOrDie h (retActor from); # its first message: who launched it
   _ = AC.reply from (Ok h);
   lLoop fs ns me chain.
@@ -158,15 +158,15 @@ lAttach fs ns me chain from id u r qa wm =
   | Ok n -> lGate fs ns me chain from id before wm.
 lGate : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> Int -> a .
 lGate fs ns me chain from id before wm =
-  case before == 0 of
-    True -> lLive fs ns me chain from id wm      # first attachment: nothing to gate
-  | False -> lGate2 fs ns me chain from id before wm.
+  if before == 0
+    then lLive fs ns me chain from id wm      # first attachment: nothing to gate
+    else lGate2 fs ns me chain from id before wm.
 lGate2 : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> Int -> a .
 lGate2 fs ns me chain from id before wm =
   (ok, why) = Mod.compatAt (before - 1) before;
-  case ok == 1 of
-    True -> lLive fs ns me chain from id wm
-  | False -> lRefuse fs ns me chain from id why.
+  if ok == 1
+    then lLive fs ns me chain from id wm
+    else lRefuse fs ns me chain from id why.
 lRefuse : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> String -> a .
 lRefuse fs ns me chain from id why =
   # a refused version must leave every binding as it was: detach the
@@ -228,15 +228,15 @@ lRepAtt fs ns me chain from rest n id r qa =
   | Ok u -> lRepGate fs ns me chain from rest n id before.
 lRepGate : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> List String -> Int -> String -> Int -> a .
 lRepGate fs ns me chain from rest n id before =
-  case before == 0 of
-    True -> lRep fs ns me (id :: chain) from rest (n + 1)
-  | False -> lRepGate2 fs ns me chain from rest n id before.
+  if before == 0
+    then lRep fs ns me (id :: chain) from rest (n + 1)
+    else lRepGate2 fs ns me chain from rest n id before.
 lRepGate2 : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> List String -> Int -> String -> Int -> a .
 lRepGate2 fs ns me chain from rest n id before =
   (ok, why) = Mod.compatAt (before - 1) before;
-  case ok == 1 of
-    True -> lRep fs ns me (id :: chain) from rest (n + 1)
-  | False -> lRepBad fs ns me chain from id why.
+  if ok == 1
+    then lRep fs ns me (id :: chain) from rest (n + 1)
+    else lRepBad fs ns me chain from id why.
 lRepBad : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> String -> a .
 lRepBad fs ns me chain from id why =
   _ = Mod.detachLast Unit;
@@ -263,17 +263,17 @@ lRender : unsafe List String -> String -> String .
 lRender l acc = case l of
     Nil -> acc
   | s :: r -> lRender r (lJoin acc s).
-lJoin acc s = case strlen acc == 0 of True -> s | False -> "{acc} {s}".
+lJoin acc s = if strlen acc == 0 then s else "{acc} {s}".
 lRenderNl : unsafe List String -> String -> String .
 lRenderNl l acc = case l of Nil -> acc | s :: r -> lRenderNl r "{acc}{s}\n".
 splitNl : unsafe String -> Int -> Int -> List String -> List String .
-splitNl s i st acc = case i >= strlen s of
-    True -> lRev acc Nil
-  | False -> splitNl2 s i st acc.
+splitNl s i st acc = if i >= strlen s
+    then lRev acc Nil
+    else splitNl2 s i st acc.
 splitNl2 : unsafe String -> Int -> Int -> List String -> List String .
-splitNl2 s i st acc = case charAt s i == 10 of
-    True -> splitNl s (i + 1) (i + 1) (splitPush s st i acc)
-  | False -> splitNl s (i + 1) st acc.
-splitPush s st i acc = case i > st of
-    True -> substr s st (i - st) :: acc
-  | False -> acc.
+splitNl2 s i st acc = if charAt s i == 10
+    then splitNl s (i + 1) (i + 1) (splitPush s st i acc)
+    else splitNl s (i + 1) st acc.
+splitPush s st i acc = if i > st
+    then substr s st (i - st) :: acc
+    else acc.

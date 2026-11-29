@@ -1,5 +1,5 @@
 CLI = use "sol/lib/cli".
-J = use "sol/lib/json".
+J = use "../lib/json".
 options = List.map (fn name -> CLI.Option name "" CLI.One)
   ["qos","fprisc","compiler","compiler-kind","sol","daemon","qos-revision","fprisc-revision","output","max-compressed-mib"].
 query argv =
@@ -35,5 +35,5 @@ package parsed =
   result = Proc.streamNow (ProcessSpec argv "" env "" 0);
   _ = query ["rm","-rf",work];
   case result of Ok 0 -> Unit | failed -> error "SDK build failed: {failed}".
-> parsed = unwrap (CLI.parse options (args Unit));
+>! parsed = unwrap (CLI.parse options (args Unit));
   if CLI.operands parsed != [] then error "unexpected positional arguments" else package parsed.

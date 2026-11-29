@@ -15,7 +15,7 @@
 # (the same list as QOS_BOARD_SOURCES, for hal/virt/qos-virt.mk).
 unsafe program.
 B = use "sol/lib/build".
-J = use "sol/lib/json".
+J = use "lib/json".
 need r = case r of Ok x -> x | Err why -> error why.
 openBrace = Str.fromCode 123.
 textOr d key j = case J.get key j of Ok (J.JStr t) -> t | _ -> d.
@@ -82,10 +82,10 @@ deviceEntry root d =
   (List.concat [opsDecl, stateDecl, setupDecl], entry, textOr "" "when" d, List.append clsSources (listOf "sources" drv), headers).
 guard when lines = if when == "" then lines else List.concat [["#ifdef {when}"], lines, ["#endif"]].
 nub xs = List.fold (fn acc x -> if List.has x acc then acc else List.append acc [x]) [] xs.
-> case args Unit of
+>! case args Unit of
     [manifest, out] ->
       root = B.query ["/bin/pwd","-P"];
-      _ = (if B.exists "-f" "{root}/tools/board.sol" then Unit else error "run from the QOS root");
+      _ = (if B.testPath "-f" "{root}/tools/board.sol" then Unit else error "run from the QOS root");
       board = need (J.parse (readPath manifest));
       boardName = textOr "?" "board" board;
       devs = case J.get "devices" board of Ok (J.JArr xs) -> List.map (deviceEntry root) xs | _ -> error "board.json has no devices";

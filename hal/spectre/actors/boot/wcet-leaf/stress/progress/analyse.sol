@@ -4,7 +4,7 @@
 unsafe program.
 L = use "../../leaf-lib".
 K = use "../../../../../../../tools/sdk/sdk".
-J = use "sol/lib/json".
+J = use "../../../../../../../tools/lib/json".
 B = use "sol/lib/build".
 number text = case Try.parseInt text of Ok n -> n | Err _ -> error "not a number: {text}".
 has x xs = List.any (fn y -> y == x) xs.
@@ -36,7 +36,7 @@ file state path = case state of (_, _, _, _, maxima, total, retries) ->
   List.fold (step path) ([], [], [], 0, maxima, total, retries) (Str.split 10 (readPath path)).
 summarise files = case List.fold file ([], [], [], 0, List.map (fn k -> 0) keys, 0, 0) files of (_, _, _, _, maxima, total, retries) ->
   J.JObj (List.append (List.map (fn p -> (k, v) = p; (k, J.JNum v)) (List.zip keys maxima)) [("windows", J.JNum total), ("counter_retry_clocks", J.JNum retries)]).
-> here = B.query ["/bin/pwd","-P"];
+>! here = B.query ["/bin/pwd","-P"];
   files = List.map (fn name -> "{here}/runs/{name}") (List.filter (fn name -> Str.endsWith ".log" name) (K.files "{here}/runs"));
   _ = K.check "expected 100 run logs" (List.len files == 100);
   natural = List.filter (fn p -> Str.endsWith "-0-0-None.log" p) files;

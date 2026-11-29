@@ -25,7 +25,7 @@ __LLD_DEPENDENCY__
 
   def caveats
     <<~EOS
-      Native macOS ARM64 desktop SDK (API 2/session 5). Start with:
+      Native macOS ARM64 desktop SDK (API qos.desktop/2, session qos.app-session/6). Start with:
         qos new counter
         cd counter && qos build
         qos disk create "$HOME/qosp.disk"
@@ -35,7 +35,9 @@ __LLD_DEPENDENCY__
       Package upgrades preserve external disks; they do not migrate incompatible profiles.
       Since 0.2.0 this package no longer installs `fpr`: use `qos build` where
       0.1.0 used `fpr build --target=qos-portable`. Existing disks and apps keep working.
-      The separate contributor workflow remains qos.py toolchain install from source.
+      The contributor workflow is from a QOS checkout: export FPRISC_ROOT, then
+      `$FPRISC_ROOT/fpr sol tools/qbuild.sol build host` (see the repository README). Or install through
+      `brew install hyperswine/tap/qosmeta` and `qosmeta install`.
     EOS
   end
 

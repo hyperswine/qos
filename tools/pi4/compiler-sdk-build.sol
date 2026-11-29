@@ -1,4 +1,4 @@
-J = use "sol/lib/json".
+J = use "../lib/json".
 query argv =
   ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec argv "" [] "" 0));
   if code == 0 then Str.trim out else error "SDK command failed: {argv}: {err}".
@@ -22,6 +22,6 @@ build qos fpr compiler sol kind qr fr work output scratch limit daemon arch glib
       _ = invoke (child "inputs" [qos,fpr,sdk,kind,"{work}/probe.toml",served]);
       invoke (child "package" (List.append [tools,sdk,compiler,arch,served,kind,glibc,qRev,fRev,qDirty,fDirty,output,scratch,limit] roots))
   | _ -> error "expected revisions for both SDK source trees".
-> case args Unit of qos :: fpr :: compiler :: sol :: kind :: qr :: fr :: work :: output :: scratch :: limit :: daemon :: arch :: glibc :: bootstrap ->
+>! case args Unit of qos :: fpr :: compiler :: sol :: kind :: qr :: fr :: work :: output :: scratch :: limit :: daemon :: arch :: glibc :: bootstrap ->
     build qos fpr compiler sol kind qr fr work output scratch limit daemon arch glibc bootstrap
   | _ -> error "expected compiler SDK build parameters".

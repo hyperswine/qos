@@ -28,8 +28,9 @@ helpText = S.concat [
   usage, "\nInstalled QOS Portable SDK: scaffold, desktop plugin and standalone app builder.\n\n",
   "commands:\n",
   "  new DEST                         a desktop app project\n",
-  "  build [PROJECT] [-v]             build build/ID.qa (kind = \"desktop\" or \"app\")\n",
-  "  disk create DEST [--size MIB]    a Main disk with the SDK's bundled apps\n",
+  "  build [PROJECT] [-v] [-f]        build build/ID.qa (skip if up to date; -f forces rebuild)\n",
+  "  disk create DEST [--size MIB]    a new, empty Main disk\n",
+  "  disk add DISK APP.qa [URL]       add or replace an app file (default /apps/<APP>.qa)\n",
   "  install APP.qa DISK              install or update a desktop app on a Main disk\n",
   "  run [PROJECT|DISK] [--disk D] [--trace]\n",
   "                                   run a kind = \"app\" project (default: this directory), or Main on DISK\n",
@@ -161,8 +162,8 @@ command sdk ("new" :: rest) =
         [dest] -> scaffold sdk dest
       | _ -> usageError "the following arguments are required: destination").
 command sdk ("build" :: rest) =
-  withArgs rest ["--compiler"] ["-v", "--verbose"] 1 (fn a ->
-    B.build sdk (argOr a 0 ".") (value a "--compiler") (flag a ["-v", "--verbose"]) |> R.map (fn d -> Unit)).
+  withArgs rest ["--compiler"] ["-v", "--verbose", "-f", "--force"] 1 (fn a ->
+    B.build sdk (argOr a 0 ".") (value a "--compiler") (flag a ["-v", "--verbose"]) (flag a ["-f", "--force"]) |> R.map (fn d -> Unit)).
 command sdk ("disk" :: "create" :: rest) =
   withArgs rest ["--profile", "--size"] Nil 1 (fn a ->
     case (a.positional, value a "--profile", value a "--size") of
@@ -173,7 +174,13 @@ command sdk ("disk" :: "create" :: rest) =
               Ok n -> I.create sdk dest n
             | Err _ -> usageError "argument --size: invalid int value: '{O.withDefault "" size}'")
       | _ -> usageError "the following arguments are required: destination").
-command _ ("disk" :: _) = usageError "argument disk_command: invalid choice (choose from 'create')".
+command sdk ("disk" :: "add" :: rest) =
+  withArgs rest Nil Nil 3 (fn a ->
+    case a.positional of
+        [dest, archive] -> I.add sdk dest archive (I.defaultUrl archive)
+      | [dest, archive, url] -> I.add sdk dest archive url
+      | _ -> usageError "usage: qos disk add DISK APP.qa [URL]").
+command _ ("disk" :: _) = usageError "argument disk_command: invalid choice (choose from 'create', 'add')".
 command sdk ("install" :: rest) =
   withArgs rest ["--prefix"] Nil 2 (fn a ->
     case value a "--prefix" of

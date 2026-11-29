@@ -31,7 +31,7 @@ Host.log       : String -> Unit .                                     # one /log
 # ---- small things -----------------------------------------------------------
 
 # ideally this should be a builtin
-or2 a b = case a of True -> True | False -> b.
+or2 a b = if a then True else b.
 # whether an environment variable is set
 isSet name = case Sys.env name of Ok _ -> True | Err _ -> False.
 # append two lists. Note this is not tail recursive
@@ -46,11 +46,11 @@ parseArgs args o = case args of
   | a :: r -> parseArgs r (argInto o a).
 argInto o a =
   Opts yes trace path = o;
-  case a == "--yes" of
-    True -> Opts True trace path
-  | False -> case a == "--trace" of
-      True -> Opts yes True path
-    | False -> Opts yes trace a.
+  if a == "--yes"
+    then Opts True trace path
+    else if a == "--trace"
+      then Opts yes True path
+      else Opts yes trace a.
 
 # ---- the abi stamp ----------------------------------------------------------
 # fprc stamps `abi = "<QOS_ABI_VERSION>.<codegenRev>"` into every manifest at
@@ -58,11 +58,11 @@ argInto o a =
 # unstamped archive is a pre-stamp one: accepted, with a warning.
 abiGate man =
   want = Host.abi Unit;
-  case M.abi man == "" of
-    True -> Sys.stderr "[qos] warning: {M.id man} carries no abi stamp (pre-stamp archive); shell expects {want} -- rebuild to silence\n"
-  | False -> case M.abi man == want of
-      True -> Unit
-    | False ->
+  if M.abi man == ""
+    then Sys.stderr "[qos] warning: {M.id man} carries no abi stamp (pre-stamp archive); shell expects {want} -- rebuild to silence\n"
+    else if M.abi man == want
+      then Unit
+      else
         _ = Sys.stderr "[qos] REFUSED: {M.id man} was built for abi {M.abi man} but this shell is {want} -- rebuild the app (and any plugins) against this shell\n";
         Sys.exit 1.
 
@@ -70,44 +70,44 @@ abiGate man =
 # the LOAD section may carry `sha <hex>`: the sha-256 of IMAGE.  Absent =
 # nothing claimed, nothing to refuse (docs/2026-07-19-QA-FORMAT.md).  mods/qaimg.fpr
 # reads the section; hashing is the host's one piece of arithmetic.
-shaGate m img = case QI.sha m == "" of
-    True -> Unit
-  | False -> case QI.sha m == Host.sha256 img of
-      True -> Unit
-    | False -> die "IMAGE sha256 mismatch (corrupt archive)".   # the wording check-all.sh names
+shaGate m img = if QI.sha m == ""
+    then Unit
+    else if QI.sha m == Host.sha256 img
+      then Unit
+      else die "IMAGE sha256 mismatch (corrupt archive)".   # the wording check-all.sh names
 # `relsha <hex>`: the sha-256 of RELOC and IMPORT together, which change what
 # the image does as surely as IMAGE does (docs/2026-10-03-PREEXISTING-FAILURES.md)
-relShaGate m qa rel = case QI.relsha m == "" of
-    True -> Unit
-  | False -> case QI.relsha m == Host.sha256Pair rel (sectionOr qa "IMPORT") of
-      True -> Unit
-    | False -> die "RELOC sha256 mismatch (corrupt archive)".
+relShaGate m qa rel = if QI.relsha m == ""
+    then Unit
+    else if QI.relsha m == Host.sha256Pair rel (sectionOr qa "IMPORT")
+      then Unit
+      else die "RELOC sha256 mismatch (corrupt archive)".
 
 # ---- the permission gate ----------------------------------------------------
 # every permission is asked (or granted, under --yes); a REQUIRED one denied
 # ends the launch.  The answer is the first byte of a line of stdin.
 saidYes u = case Sys.readLine Unit of
     Err _ -> False
-  | Ok ln -> case strlen ln == 0 of
-      True -> False
-    | False -> or2 (charAt ln 0 == 121) (charAt ln 0 == 89).
+  | Ok ln -> if strlen ln == 0
+      then False
+      else or2 (charAt ln 0 == 121) (charAt ln 0 == 89).
 
 askPerm man kind p =
   (url, mode) = p;
-  who = case M.name man == "" of True -> M.id man | False -> M.name man;
+  who = if M.name man == "" then M.id man else M.name man;
   _ = Sys.stderr "{who} \"{M.id man}\" requests {mode} {url} ({kind}) -- allow? [y/n] ";
   saidYes Unit.
 
 # the granted subset of `ps`, in manifest order; a denied required one exits
 gate man yes kind ps = case ps of
     Nil -> Nil
-  | p :: r -> gateOne man yes kind p r (case yes of True -> True | False -> askPerm man kind p).
+  | p :: r -> gateOne man yes kind p r (if yes then True else askPerm man kind p).
 gateOne man yes kind p r granted =
-  case granted of
-    True -> p :: gate man yes kind r
-  | False -> case kind == "required" of
-      True -> _ = Sys.stderr "Cannot Run Application without all required compulsory Permissions\n"; Sys.exit 1
-    | False -> gate man yes kind r.
+  if granted
+    then p :: gate man yes kind r
+    else if kind == "required"
+      then _ = Sys.stderr "Cannot Run Application without all required compulsory Permissions\n"; Sys.exit 1
+      else gate man yes kind r.
 
 # ---- the launch -------------------------------------------------------------
 section qa name = case QAR.sectionBytes qa name of
@@ -125,13 +125,13 @@ launch o expected =
   qa = fileRead path;
   _ = case expected of
       Nil -> Unit
-    | digest :: _ -> case Host.sha256 qa == digest of
-        True -> Unit
-      | False -> die "archive changed since SDK verification";
+    | digest :: _ -> if Host.sha256 qa == digest
+        then Unit
+        else die "archive changed since SDK verification";
   man = case M.parseQa qa of Ok m -> m | Err e -> die "{path}: {e}";
-  _ = case or2 (M.mode man == "") (M.mode man == "process") of
-      True -> Unit
-    | False -> die "loadMode \"{M.mode man}\" is a name-dispatch archive; qosp runs loadMode = \"process\" images";
+  _ = if or2 (M.mode man == "") (M.mode man == "process")
+      then Unit
+      else die "loadMode \"{M.mode man}\" is a name-dispatch archive; qosp runs loadMode = \"process\" images";
   _ = abiGate man;
   img = section qa "IMAGE";
   m = case QI.load (section qa "LOAD") img of Ok x -> x | Err e -> die "image load failed: {e}";

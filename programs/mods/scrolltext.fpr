@@ -22,7 +22,7 @@ split s i start n acc | charAt s i == 10 =
   split s (i + 1) (i + 1) n (segment s start i :: acc).
 split s i start n acc = split s (i + 1) start n acc.
 segment s start end =
-  last = case end > start and charAt s (end - 1) == 13 of True -> end - 1 | False -> end;
+  last = if end > start and charAt s (end - 1) == 13 then end - 1 else end;
   substr s start (last - start).
 
 wrap s = wrapSegments (lines s).
@@ -37,15 +37,15 @@ wrapLine s width size = chunks s 0 (strlen s) (S2.imax 1 width * 1000) (S2.imax 
 chunks s start n budget size | start >= n = Nil.
 chunks s start n budget size =
   end = fitEnd s start n budget size 0;
-  cut = case end >= n of True -> n | False -> wordEnd s start end;
-  next = case cut < end of True -> skipSpace s (cut + 1) n | False -> cut;
+  cut = if end >= n then n else wordEnd s start end;
+  next = if cut < end then skipSpace s (cut + 1) n else cut;
   substr s start (cut - start) :: chunks s next n budget size.
 fitEnd s i n budget size used | i >= n = i.
 fitEnd s i n budget size used =
   next = used + Fm.adv (charAt s i) * size;
-  case next > budget of
-    True -> (case used == 0 of True -> i + 1 | False -> i)
-  | False -> fitEnd s (i + 1) n budget size next.
+  if next > budget
+    then (if used == 0 then i + 1 else i)
+    else fitEnd s (i + 1) n budget size next.
 wordEnd s start end = wordBack s start (end - 1) end.
 wordBack s start i fallback | i <= start = fallback.
 wordBack s start i fallback | charAt s i == 32 = i.
@@ -73,13 +73,13 @@ pane rows requested =
   n = count rows; off = offset n requested;
   S2.Box [S2.Row, S2.W 836, S2.H paneH, S2.Gap 16]
     [S2.Box [S2.Col, S2.W paneW, S2.H paneH, S2.Clip]
-       (case n == 0 of True -> [row "No entries yet."] | False -> rowTrees (window rows off)),
+       (if n == 0 then [row "No entries yet."] else rowTrees (window rows off)),
      S2.Box [S2.Col, S2.W 12, S2.H paneH, S2.Round 6, S2.Bg (32, 49, 78)]
        [S2.Box [S2.H (thumbTop n off)] Nil,
         S2.Box [S2.W 12, S2.H (thumb n), S2.Round 6, S2.Bg (380, 800, 980)] Nil]].
 range rows requested =
   n = count rows; off = offset n requested;
-  case n == 0 of True -> "NO ENTRIES" | False -> "{off + 1}-{clamp 0 n (off + visible)} / {n} LINES".
+  if n == 0 then "NO ENTRIES" else "{off + 1}-{clamp 0 n (off + visible)} / {n} LINES".
 
 # Dynamic panes use the same metrics for wrapping, drawing and hit testing.
 spec w h size line = {w = S2.imax 1 (w - 28), h = S2.imax 1 h,
