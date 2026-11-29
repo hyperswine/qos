@@ -24,7 +24,7 @@ shell scripts, so they are gone:
 
 `fpr check` passes on every script outside `tools/buildroot`.
 
-Still refused by the policy check: the Pi's first-boot hook
-`tools/buildroot/board/qosp/rpi4/overlay/etc/init.d/S05qosp-data`
-(2026-11-27-PI-DATA-PARTITION.md), a shell script on a main that removed its
-shell boot hooks. Left for the owner to decide.
+The policy check exempts `tools/buildroot/` (29 November 2026). The Pi
+first-boot hook `tools/buildroot/board/qosp/rpi4/overlay/etc/init.d/S05qosp-data`
+(2026-11-27-PI-DATA-PARTITION.md) is a BusyBox init script on the image, not
+a contributor launcher, and is the only such file today.

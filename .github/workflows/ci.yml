@@ -21,7 +21,7 @@ jobs:
       - name: Native build dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates make gcc pkg-config ghc cabal-install libghc-megaparsec-dev libghc-network-dev libghc-utf8-string-dev libgit2-dev libarchive-dev libcurl4-openssl-dev libegl-dev libgl-dev jq
+          apt-get install -y --no-install-recommends git curl ca-certificates make gcc pkg-config ghc cabal-install libghc-megaparsec-dev libghc-network-dev libghc-utf8-string-dev libgit2-dev libarchive-dev libcurl4-openssl-dev libegl-dev libgl-dev jq
       - uses: actions/checkout@v4
         with:
           submodules: true
@@ -37,15 +37,27 @@ jobs:
         working-directory: fprisc
         run: |
           rm -f cabal.project.freeze
-          cabal update
+          # cabal update sometimes exits with "https not supported" on a
+          # fresh debian:trixie container; retry a couple of times.
+          i=1
+          while true; do
+            cabal update && break
+            if [ "$i" -ge 3 ]; then exit 1; fi
+            i=$((i+1))
+            sleep 20
+          done
           make fpr
       - name: Sol policy, host and bundle smoke
         env:
-          FPRISC_ROOT: ${{ github.workspace }}/fprisc
-          FPR_HOME: ${{ github.workspace }}
-          FPR_PATH: ${{ github.workspace }}/programs:${{ github.workspace }}/fprisc
           SOL: /usr/local/bin/sol
         run: |
+          # ${{ github.workspace }} is the runner host's path. This container
+          # sees the checkout at $GITHUB_WORKSPACE (/__w/...), same as the
+          # type-check step: FPR_PATH built from the host path misses
+          # sol/lib and std under fprisc.
+          export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
+          export FPR_HOME="$GITHUB_WORKSPACE"
+          export FPR_PATH="$GITHUB_WORKSPACE/programs:$GITHUB_WORKSPACE/fprisc"
           ln -s "$FPRISC_ROOT/fpr" /usr/local/bin/sol
           # the workspace belongs to the runner's user and this container runs as root
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -75,13 +87,93 @@ jobs:
           done
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
-          for mod in gamerun guishell qsys; do
+          for mod in gamerun qsys; do
             printf 'unsafe program.\nM = use "mods/%s".\nmain = Unit.\n' "$mod" > "$tmp/$mod.fpr"
             check_file "$tmp/$mod.fpr"
           done
+          # guishell lives in external/qos-guishell since b7a9bc3. Check it
+          # as an unsafe program, like gamerun/qsys: type-checking the
+          # module file itself fails 0.17.0's safety lint (readUrl, and
+          # pinned store modules it pulls in).
+          printf 'unsafe program.\nM = use "external/qos-guishell/src/guishell".\nmain = Unit.\n' > "$tmp/guishell.fpr"
+          check_file "$tmp/guishell.fpr"
       - name: Release modules commit cleanly against pinned compiler
         run: |
           # Every release.toml module must `fpr commit` without a refusal
           # (in a throwaway copy; tools/release-modules.sol check).
           export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
+          export FPR_HOME="$GITHUB_WORKSPACE"
+          export FPR_PATH="$GITHUB_WORKSPACE/programs:$GITHUB_WORKSPACE/fprisc"
           sol tools/release-modules.sol check
+
+  # Stage a Portable SDK on GitHub's macos-15 (Apple Silicon) and smoke
+  # `qos new` / `qos build`. Official package-portable-sdk.sol requires
+  # Mach-O minos 27 and a prebuilt Main profile; GitHub-hosted runners
+  # are not macOS 27, and building Main plus its six apps after the
+  # compiler would exceed a ~20 minute budget, so packaging and
+  # disk/install/run are reported rather than required.
+  portable-sdk:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Read compiler pin
+        id: pin
+        run: python3 -c 'import json,os; open(os.environ["GITHUB_OUTPUT"],"a").write("revision="+json.load(open("fprisc.lock.json"))["revision"]+"\n")'
+      - uses: actions/checkout@v4
+        with:
+          repository: hyperswine/fprisc
+          ref: ${{ steps.pin.outputs.revision }}
+          path: fprisc
+      - name: Cache Cabal store and compiler build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cabal/store
+            fprisc/dist-newstyle
+          key: portable-sdk-${{ runner.os }}-${{ steps.pin.outputs.revision }}
+          restore-keys: portable-sdk-${{ runner.os }}-
+      - name: Install build dependencies
+        run: |
+          brew install pkgconf libgit2 libarchive lld ghc cabal-install
+      - name: Build pinned compiler
+        working-directory: fprisc
+        env:
+          PKG_CONFIG_PATH: /opt/homebrew/opt/libarchive/lib/pkgconfig
+        run: |
+          rm -f cabal.project.freeze
+          cabal update
+          make fpr
+      - name: Stage Portable SDK
+        env:
+          # Same roots as sol-native: the stager lives in this tree (sdk/sdk,
+          # tools/lib/json) and loads Sol libs from the pinned compiler
+          # (sol/lib/cli). The stager then builds tools/qos with FPR_HOME
+          # set to the fprisc tree. Pin v0.17.0 supplies std/toml, std/semver,
+          # std/cli, std/parse, >!, and build.testPath.
+          FPRISC_ROOT: ${{ github.workspace }}/fprisc
+          FPR_HOME: ${{ github.workspace }}
+          FPR_PATH: ${{ github.workspace }}/programs:${{ github.workspace }}/fprisc
+        run: |
+          export PATH="$(brew --prefix lld)/bin:$PATH"
+          "$FPRISC_ROOT/fpr" sol tools/stage-portable-sdk.sol \
+            --fprisc "$FPRISC_ROOT" \
+            --compiler "$FPRISC_ROOT/fpr" \
+            --output "$RUNNER_TEMP/qos-portable-prefix"
+      - name: Smoke qos new and qos build
+        run: |
+          export PATH="$RUNNER_TEMP/qos-portable-prefix/bin:$(brew --prefix lld)/bin:$PATH"
+          qos --version
+          qos new "$RUNNER_TEMP/qos-smoke/counter"
+          cd "$RUNNER_TEMP/qos-smoke/counter"
+          qos build
+          test -f build/counter.qa
+      - name: Report packaging and Main-disk limits
+        run: |
+          echo "package-portable-sdk.sol is not run on this runner:"
+          echo "- it refuses binaries whose Mach-O minos is not 27, and GitHub-hosted macos-15 is not macOS 27"
+          echo "- a release package also needs a prebuilt Main profile and both hosts, which would blow the 20 minute budget after compiling fpr"
+          echo "qos disk create / install / run Main were not smoked for the same reason (no Main profile in this staged prefix)."
+          echo "A contributor on macOS 27 can still run the official packager against a staged prefix that includes --profile and --lld."
