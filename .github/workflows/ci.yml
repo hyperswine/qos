@@ -21,7 +21,7 @@ jobs:
       - name: Native build dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates make gcc pkg-config ghc cabal-install libghc-megaparsec-dev libghc-network-dev libghc-utf8-string-dev libgit2-dev libarchive-dev libcurl4-openssl-dev libegl-dev libgl-dev jq
+          apt-get install -y --no-install-recommends git curl ca-certificates make gcc pkg-config ghc cabal-install libghc-megaparsec-dev libghc-network-dev libghc-utf8-string-dev libgit2-dev libarchive-dev libcurl4-openssl-dev libegl-dev libgl-dev jq
       - uses: actions/checkout@v4
         with:
           submodules: true
@@ -37,7 +37,15 @@ jobs:
         working-directory: fprisc
         run: |
           rm -f cabal.project.freeze
-          cabal update
+          # cabal update sometimes exits with "https not supported" on a
+          # fresh debian:trixie container; retry a couple of times.
+          i=1
+          while true; do
+            cabal update && break
+            if [ "$i" -ge 3 ]; then exit 1; fi
+            i=$((i+1))
+            sleep 20
+          done
           make fpr
       - name: Sol policy, host and bundle smoke
         env:
