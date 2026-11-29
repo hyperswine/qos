@@ -113,10 +113,22 @@ static m4 m4mul(m4 a, m4 b) {
 }
 static m4 m4translate(v3 t) { m4 r = m4id(); r.m[12] = t.x; r.m[13] = t.y; r.m[14] = t.z; return r; }
 static m4 m4scale(v3 s) { m4 r = m4id(); r.m[0] = s.x; r.m[5] = s.y; r.m[10] = s.z; return r; }
+static m4 m4rotX(float a) {
+  m4 r = m4id();
+  float c = cosf(a), s = sinf(a);
+  r.m[5] = c; r.m[6] = s; r.m[9] = -s; r.m[10] = c;
+  return r;
+}
 static m4 m4rotY(float a) {
   m4 r = m4id();
   float c = cosf(a), s = sinf(a);
   r.m[0] = c; r.m[2] = s; r.m[8] = -s; r.m[10] = c;
+  return r;
+}
+static m4 m4rotZ(float a) {
+  m4 r = m4id();
+  float c = cosf(a), s = sinf(a);
+  r.m[0] = c; r.m[1] = s; r.m[4] = -s; r.m[5] = c;
   return r;
 }
 static m4 m4persp(float fovy, float aspect, float zn, float zf) {
@@ -299,7 +311,7 @@ static struct {
 #else
   EGLDisplay dpy; EGLContext ctx;
 #endif
-  GLuint prog; GLint uProj, uView, uLightPos, uLightColor, uAmbient, uFog, uFogRange, uUnlit;
+  GLuint prog; GLint uProj, uView, uLightPos, uLightColor, uAmbient, uFog, uFogRange, uUnlit, uEyePos, uHemi;
   GLuint fbo, fboColor, fboDepth;
   /* the text pass: one SDF atlas, one streaming quad buffer */
   GLuint tprog, tvao, tvbo, ttex; GLint tuView, tuProj, tuFog, tuFogRange, tuTex;
@@ -530,14 +542,31 @@ static const char *kFS =
     "in vec3 vN; in vec3 vW; in vec3 vC; in float vZ; in float vA; in vec4 vClip;\n"
     "uniform vec3 uLightPos; uniform vec3 uLightColor;\n"
     "uniform vec3 uAmbient; uniform vec3 uFog; uniform vec2 uFogRange;\n"
-    "uniform bool uUnlit;\n"
+    "uniform bool uUnlit; uniform vec3 uEyePos; uniform bool uHemi;\n"
     "out vec4 fragColor;\n"
     "void main(){ if (vW.x < vClip.x || vW.x > vClip.z || vW.y < vClip.y || vW.y > vClip.w) discard;\n"
     "  if (uUnlit) { fragColor = vec4(vC, vA); return; }\n"
+    "  float maxC = max(vC.r, max(vC.g, vC.b));\n"
+    "  vec3 base = maxC > 1.05 ? vC / maxC : vC;\n"
     "  vec3 n = normalize(vN);\n"
     "  vec3 l = normalize(uLightPos - vW);\n"
     "  float d = max(dot(n,l), 0.0);\n"
-    "  vec3 c = vC*uAmbient + d*vC*uLightColor;\n"
+    "  vec3 amb = uAmbient;\n"
+    "  vec3 rim = vec3(0.0);\n"
+    "  if (uHemi) {\n"
+    "    float h = n.y * 0.5 + 0.5;\n"
+    "    vec3 skyBounce = mix(uAmbient, uFog, 0.35) * 1.15;\n"
+    "    vec3 gndBounce = uAmbient * vec3(0.58, 0.54, 0.46);\n"
+    "    amb = mix(gndBounce, skyBounce, h);\n"
+    "    vec3 v = normalize(uEyePos - vW);\n"
+    "    float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);\n"
+    "    rim = mix(uFog, uLightColor, 0.45) * (fres * h * 0.22);\n"
+    "  }\n"
+    "  vec3 c = base * amb + d * base * uLightColor + rim;\n"
+    "  if (maxC > 1.05) {\n"
+    "    float em = clamp((maxC - 1.0) * 2.0, 0.0, 1.0);\n"
+    "    c = mix(c, base * min(maxC, 1.35), em);\n"
+    "  }\n"
     "  float f = clamp((vZ - uFogRange.x)/(uFogRange.y - uFogRange.x), 0.0, 1.0);\n"
     "  fragColor = vec4(mix(c, uFog, f), vA); }\n";
 
@@ -837,6 +866,8 @@ void gfx_init(int w, int h) { /* raw export: gfx_raw.h */
   G.uFog = glGetUniformLocation(G.prog, "uFog");
   G.uFogRange = glGetUniformLocation(G.prog, "uFogRange");
   G.uUnlit = glGetUniformLocation(G.prog, "uUnlit");
+  G.uEyePos = glGetUniformLocation(G.prog, "uEyePos");
+  G.uHemi = glGetUniformLocation(G.prog, "uHemi");
   {
     GLuint tvs = gfx_shader(GL_VERTEX_SHADER, kTVS), tfs = gfx_shader(GL_FRAGMENT_SHADER, kTFS);
     G.tprog = glCreateProgram();
@@ -1282,11 +1313,17 @@ static void walk_entity(V v) {
   if (m->nstage == MAX_INST) fpr_cpanic("gfx: too many instances of one mesh");
   inst_t *it = &m->stage[m->nstage++];
   v3 pos = walk_v3(f[1]);
-  float yaw = fmilli(f[2]);
+  m4 rot;
+  if (!ISINT(f[2]) && TID(f[2]) == 5) {
+    v3 r = walk_v3(f[2]);
+    rot = m4mul(m4rotY(r.y), m4mul(m4rotX(r.x), m4rotZ(r.z)));
+  } else {
+    rot = m4rotY(fmilli(f[2]));
+  }
   v3 sc = walk_v3(f[3]);
   v3 col;
   float alpha = walk_color(f[4], &col);
-  m4 model = m4mul(m4translate(pos), m4mul(m4rotY(yaw), m4scale(sc)));
+  m4 model = m4mul(m4translate(pos), m4mul(rot, m4scale(sc)));
   memcpy(it->model, model.m, sizeof it->model);
   it->color[0] = col.x; it->color[1] = col.y; it->color[2] = col.z; it->color[3] = alpha;
   memcpy(it->clip, G.clip, sizeof it->clip);
@@ -1433,13 +1470,17 @@ static int gfx_render_pass(uint64_t scenev, int64_t *draws_out, int64_t *dyn_byt
    * this is what a 20-minute "heap exhausted" fuse on a Pi cost.
    * The tuple form stays for the 3D scenes that move the camera. */
   m4 view, proj;
-  if (ISINT(f[3])) {
+  v3 eyePos;
+  int is3D = !ISINT(f[3]);
+  if (!is3D) {
     float z = (float)UNTAG(f[3]) / 1000.0f;
-    view = m4lookAt((v3){0, 0, z}, (v3){0, 0, 0}, (v3){0, 1, 0});
+    eyePos = (v3){0, 0, z};
+    view = m4lookAt(eyePos, (v3){0, 0, 0}, (v3){0, 1, 0});
     proj = m4persp(0.927f, (float)G.w / (float)G.h, 0.1f, 100.0f);
   } else {
     V *cam = fields(f[3], 5, "gfx: camera must be (eye, target, fovMilli)");
-    view = m4lookAt(walk_v3(cam[0]), walk_v3(cam[1]), (v3){0, 1, 0});
+    eyePos = walk_v3(cam[0]);
+    view = m4lookAt(eyePos, walk_v3(cam[1]), (v3){0, 1, 0});
     proj = m4persp(fmilli(cam[2]), (float)G.w / (float)G.h, 0.1f, 100.0f);
   }
   v3 lp = {5, 5, 5}, lc = {1, 1, 1};
@@ -1469,6 +1510,8 @@ static int gfx_render_pass(uint64_t scenev, int64_t *draws_out, int64_t *dyn_byt
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   glUseProgram(G.prog);
   glUniform1i(G.uUnlit, 0);
+  glUniform1i(G.uHemi, is3D);
+  glUniform3f(G.uEyePos, eyePos.x, eyePos.y, eyePos.z);
   glUniformMatrix4fv(G.uView, 1, GL_FALSE, view.m);
   glUniformMatrix4fv(G.uProj, 1, GL_FALSE, proj.m);
   glUniform3f(G.uLightPos, lp.x, lp.y, lp.z);
@@ -1688,6 +1731,8 @@ int gfx_render_overlay(uint64_t scenev, uint64_t uiv, int64_t dist, int64_t *dra
   glClear(GL_DEPTH_BUFFER_BIT);
   glUseProgram(G.prog);
   glUniform1i(G.uUnlit, getenv("FPR_GFX_UNLIT_UI") != NULL);
+  glUniform1i(G.uHemi, 0);
+  glUniform3f(G.uEyePos, 0.0f, 0.0f, z);
   glUniformMatrix4fv(G.uView, 1, GL_FALSE, view.m);
   glUniformMatrix4fv(G.uProj, 1, GL_FALSE, proj.m);
   glUniform3f(G.uLightPos, 0.0f, 0.0f, z * 40.0f);
