@@ -1,5 +1,5 @@
 M = use "pi4-bundle-manifest".
-J = use "sol/lib/json".
+J = use "lib/json".
 P = use "pi4/build-programs".
 K = use "sdk/sdk".
 inbox fpr out cc name =

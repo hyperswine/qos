@@ -1,4 +1,4 @@
-J = use "sol/lib/json".
+J = use "../lib/json".
 query argv =
   ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec argv "" [] "" 0));
   if code == 0 then Str.trim out else error "SDK command failed: {argv}: {err}".

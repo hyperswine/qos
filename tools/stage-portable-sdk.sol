@@ -13,7 +13,7 @@
 # apps are built on their own and added to a disk as /apps/<Name>.qa files
 # (tools/desktop-apps.sol, docs/2026-11-27-APPS-AS-FILES.md).
 K = use "sdk/sdk".
-J = use "sol/lib/json".
+J = use "lib/json".
 CLI = use "sol/lib/cli".
 
 api = "qos.desktop/2".

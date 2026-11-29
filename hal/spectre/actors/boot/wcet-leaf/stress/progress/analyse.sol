@@ -4,7 +4,7 @@
 unsafe program.
 L = use "../../leaf-lib".
 K = use "../../../../../../../tools/sdk/sdk".
-J = use "sol/lib/json".
+J = use "../../../../../../../tools/lib/json".
 B = use "sol/lib/build".
 number text = case Try.parseInt text of Ok n -> n | Err _ -> error "not a number: {text}".
 has x xs = List.any (fn y -> y == x) xs.

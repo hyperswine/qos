@@ -1,5 +1,5 @@
 K = use "sdk/sdk".
-J = use "sol/lib/json".
+J = use "lib/json".
 tree root scratch =
   head = K.revision root;
   _ = K.git root ["diff","--output={scratch}/changes","HEAD"];

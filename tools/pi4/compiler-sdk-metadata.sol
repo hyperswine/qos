@@ -1,5 +1,5 @@
 S = use "../sdk/sort".
-J = use "sol/lib/json".
+J = use "../lib/json".
 D = use "sol/lib/digest".
 selected path =
   name = List.last (Str.split 47 path);

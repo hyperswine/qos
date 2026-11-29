@@ -1,7 +1,7 @@
 # Build Main and every desktop app; add each app to the disk as /apps/<Name>.qa.
 # An existing disk keeps its user files; its apps are replaced.
 K = use "sdk/sdk".
-J = use "sol/lib/json".
+J = use "lib/json".
 CLI = use "sol/lib/cli".
 options = List.map (fn k -> CLI.Option k "" CLI.One) ["root","fprisc","output","arch","cc"] +
   List.map (fn k -> CLI.Option k "" CLI.Switch) ["force","run","no-compiler"].

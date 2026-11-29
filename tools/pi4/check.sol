@@ -9,7 +9,7 @@
 # check.py is not run: it needs concurrent socket clients on this side.
 unsafe program.
 R = use "remote".
-J = use "sol/lib/json".
+J = use "../lib/json".
 CLI = use "sol/lib/cli".
 options = List.map (fn k -> CLI.Option k "" CLI.One) ["host","bundle","output","soak-seconds"] +
   List.map (fn k -> CLI.Option k "" CLI.Switch) ["skip-runtime","skip-bench","skip-soak"].

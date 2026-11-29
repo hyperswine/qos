@@ -8,7 +8,7 @@
 # runtime's logical live allocation, and asserts no workload.
 unsafe program.
 R = use "remote".
-J = use "sol/lib/json".
+J = use "../lib/json".
 CLI = use "sol/lib/cli".
 options = List.map (fn k -> CLI.Option k "" CLI.One) ["host","output","seconds","interval","max-growth-mib","ready-file"].
 clockNow u = parseInt (R.local ["date","+%s"]).

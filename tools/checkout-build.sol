@@ -2,7 +2,7 @@
 # Sol owns paths, manifests, plugins and bundles. No shell command strings.
 K = use "sdk/sdk".
 CLI = use "sol/lib/cli".
-J = use "sol/lib/json".
+J = use "lib/json".
 setting name fallback = case K.need (Env.get name) of EnvText value -> if value == "" then fallback else value | EnvMissing -> fallback.
 options = List.map (fn name -> CLI.Option name "" CLI.One) ["root","fprisc","harts","out","name","disk-mb"] +
   [CLI.Option "plugin" "" CLI.Many] + List.map (fn name -> CLI.Option name "" CLI.Switch) ["bundle","gfx","no-plugins","verbose","help"].

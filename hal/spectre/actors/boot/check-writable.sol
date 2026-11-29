@@ -7,7 +7,7 @@ unsafe program.
 U = use "board-lib".
 B = use "sol/lib/build".
 K = use "../../../../tools/sdk/sdk".
-J = use "sol/lib/json".
+J = use "../../../../tools/lib/json".
 same line want = rows = U.command 15 line; U.ensure "{line}: expected {want}, got {rows}" (rows == want).
 verify name body =
   names = U.command 15 "ls";

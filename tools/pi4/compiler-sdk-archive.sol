@@ -1,6 +1,6 @@
 # Build the archive beside its destination so a failed size check preserves
 # the previously published SDK. The caller owns the temporary directory.
-J = use "sol/lib/json".
+J = use "../lib/json".
 query argv =
   ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec argv "" [] "" 0));
   if code == 0 then Str.trim out else error "{argv}: {err}".

@@ -4,7 +4,7 @@
 unsafe program.
 L = use "../leaf-lib".
 K = use "../../../../../../tools/sdk/sdk".
-J = use "sol/lib/json".
+J = use "../../../../../../tools/lib/json".
 B = use "sol/lib/build".
 expected = ["ff010113","00112623","00812423","01010413","00058513","00040e13","ffc42083","ff842403","000e0113","00008067"].
 after mark lines = case lines of [] -> error "linked.txt has no chooseRight" | line :: rest -> (if Str.contains mark line then rest else after mark rest).

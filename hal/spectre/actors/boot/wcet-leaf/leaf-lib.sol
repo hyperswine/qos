@@ -1,7 +1,7 @@
 # Shared by the leaf timing experiment's Sol scripts.
 unsafe program.
 K = use "../../../../../tools/sdk/sdk".
-J = use "sol/lib/json".
+J = use "../../../../../tools/lib/json".
 words text = List.filter (fn w -> w != "") (Str.split 32 (Str.join " " (Str.split 9 (Str.trim text)))).
 digit c = if c >= 48 and c <= 57 then c - 48 else if c >= 97 and c <= 102 then c - 87 else 0 - 1.
 isHex text = text != "" and List.all (fn c -> digit c >= 0) (Str.codes text).

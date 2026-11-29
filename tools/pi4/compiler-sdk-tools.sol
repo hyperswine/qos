@@ -1,4 +1,4 @@
-J = use "sol/lib/json".
+J = use "../lib/json".
 command argv = case Proc.streamNow (ProcessSpec argv "" [] "" 0) of
     Ok 0 -> Unit | failed -> error "tool staging failed: {argv}: {failed}".
 copyTool from dest =

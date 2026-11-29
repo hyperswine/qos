@@ -1,5 +1,5 @@
 Seed = use "qlog-seed".
-J = use "sol/lib/json".
+J = use "lib/json".
 buildArgs : unsafe Bool -> List (String,String) -> List String -> Unit .
 buildArgs preserve extra argv = case argv of
     "--record" :: url :: file :: rest -> buildArgs preserve ((url,file) :: extra) rest

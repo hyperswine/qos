@@ -15,7 +15,7 @@
 # (the same list as QOS_BOARD_SOURCES, for hal/virt/qos-virt.mk).
 unsafe program.
 B = use "sol/lib/build".
-J = use "sol/lib/json".
+J = use "lib/json".
 need r = case r of Ok x -> x | Err why -> error why.
 openBrace = Str.fromCode 123.
 textOr d key j = case J.get key j of Ok (J.JStr t) -> t | _ -> d.
