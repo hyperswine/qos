@@ -9,8 +9,7 @@ major header =
   | _ -> error "missing or ambiguous QOS_ABI_VERSION in {header}".
 revision policy sidecar =
   if policy == "required" then Str.trim (readPath sidecar) else
-    ProcessResult status _ _ = unwrap (Proc.runNow (ProcessSpec ["test","-e",sidecar] "" [] "" 0));
-    case status of 0 -> Str.trim (readPath sidecar) | 1 -> "0" | _ -> error "cannot check {sidecar}".
+    case Try.exists sidecar of Ok True -> Str.trim (readPath sidecar) | Ok False -> "0" | Err why -> error "cannot check {sidecar}: {why}".
 generate mode entry header sidecar policy dest id name version = generateWith mode entry header sidecar policy dest id name version "".
 generateWith mode entry header sidecar policy dest id name version extra =
   abi = major header; rev = revision policy sidecar;
