@@ -11,6 +11,7 @@
 # fails if any did.
 unsafe program.
 B = use "sol/lib/build".
+K = use "sdk/sdk".
 header key text = pre = "#: {key} ";
   case List.filter (fn l -> Str.startsWith pre l) (Str.lines text) of
     l :: _ -> Str.trim (Str.slice l (Str.len pre) (Str.len l))
@@ -22,10 +23,10 @@ runOne root work env name =
   cflags = header "cflags" text;
   kernel = "{work}/{name}.elf"; disk = "{work}/{name}.img";
   buildEnv = [("SYSTEM",src),("BUILD","{work}/build-{name}"),("NATIVE_CFLAGS_EXTRA",cflags)] + env;
-  build = Proc.runNow (ProcessSpec [B.setting "SOL" "sol","{root}/tools/build-native.sol",kernel,"rv64"] "" buildEnv "" 0);
+  build = Proc.runNow (ProcessSpec (K.solCommand root + ["{root}/tools/build-native.sol",kernel,"rv64"]) "" buildEnv "" 0);
   case build of
     Ok (ProcessResult 0 _ _) ->
-      _ = B.runWith env [B.setting "SOL" "sol","{root}/tools/mkdisk.sol",disk,"8"];
+      _ = B.runWith env (K.solCommand root + ["{root}/tools/mkdisk.sol",disk,"8"]);
       qemu = ["qemu-system-riscv64","-accel","tcg,thread=multi","-machine","virt","-smp","2","-m","256M","-nographic","-bios","none",
               "-kernel",kernel,"-drive","file={disk},if=none,format=raw,id=hd0","-device","virtio-blk-device,drive=hd0"];
       stage = ProcessSpec qemu "" [] "" 0;

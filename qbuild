@@ -1,3 +1,0 @@
-#!/bin/sh
-# The checkout build (tools/checkout-build.sol), run by the FP-RISC checkout's Sol (see qsol).
-exec "$(dirname "$0")/qsol" "$(dirname "$0")/tools/qbuild.sol" "$@"

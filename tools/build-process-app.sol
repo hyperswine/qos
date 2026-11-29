@@ -11,20 +11,21 @@ link extra env fpr root layout assembly units base elf xlen =
     "-Wl,--no-warn-rwx-segments","-Wl,--defsym=_heap_start=_proc_image_end","-Wl,--defsym=_heap_end=_proc_image_end",
     "-Wl,--defsym=_proc_arena_end=_proc_image_end","-T","{fpr}/machine/virt/link-app.ld","-I{fpr}/runtime","-I{fpr}/machine/virt"]];
   RT.command env (List.concat [flags,extra,RT.rtProcessApp fpr root "hal" "build" xlen,[assembly],units,["-lgcc","-o",elf]]).
-solCommand = (case unwrap (Env.get "SOL") of EnvText path -> path | EnvMissing -> "sol").
+# $SOL when set, else the FP-RISC checkout's fpr sol
+solCommand fpr = (case unwrap (Env.get "SOL") of EnvText path -> (if path != "" then [path] else ["{fpr}/fpr", "sol"]) | EnvMissing -> ["{fpr}/fpr", "sol"]).
 build app manifest archive extra xlen =
   fpr = (case unwrap (Env.get "FPRISC_ROOT") of EnvText path -> path | EnvMissing -> error "set FPRISC_ROOT to the FP-RISC checkout");
   root = output ["pwd","-P"];
   env = [("FPR_HOME",root),("FPR_PATH",fpr),("FPR_FOREIGN","{root}/core/foreign.fpr")];
   layout = ABI.cellLayoutFlag;
   name = output ["basename",app,".fpr"]; prefix = "build/{name}"; assembly = "{prefix}.s";
-  _ = RT.prepare env solCommand fpr root "hal" "build" xlen;
+  _ = RT.prepare env (solCommand fpr) fpr root "hal" "build" xlen;
   _ = RT.command (("LC_ALL","C.UTF-8") :: env) ["{fpr}/fpr","--target=rv{xlen}","--prelude={fpr}/core/prelude.fpr",app,assembly];
   units = Str.lines (readPath "{assembly}.units");
   _ = link extra env fpr root layout assembly units "0" "{prefix}.elf" xlen;
   _ = link extra env fpr root layout assembly units "0x10000000" "{prefix}.moved.elf" xlen;
   case ABI.versionsFor fpr xlen of
-    [native,actors,memory] -> RT.command env [solCommand,"tools/qa-pack.sol","native",manifest,"{prefix}.elf","{prefix}.moved.elf","268435456",archive,native,actors,memory]
+    [native,actors,memory] -> RT.command env (solCommand fpr + ["tools/qa-pack.sol","native",manifest,"{prefix}.elf","{prefix}.moved.elf","268435456",archive,native,actors,memory])
   | _ -> error "expected native, actors and memory ABI versions".
 >! case args Unit of [app,manifest,out] -> build app manifest out [] 64
   | [app,manifest,out,"rv64"] -> build app manifest out [] 64

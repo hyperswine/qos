@@ -1,3 +1,4 @@
+K = use "../tools/sdk/sdk".
 # Run from models/: sol build.sol.
 groups = [("tank", ["tank_hull","tank_turret"]),
           ("infantry", ["infantry","infantry_kit","infantry_rifle"]),
@@ -11,8 +12,7 @@ part compiler dir name =
   command ["xvfb-run","-a","openscad","-o","{path}.stl","-D","$fn=10","{path}.scad"].
 render compiler (dir, names) = List.map (part compiler dir) names.
 pack (dir, names) = inputs = List.map (fn name -> "{name}={dir}/{name}.stl") names;
-  runner = (case unwrap (Env.get "SOL") of EnvText value -> value | EnvMissing -> "sol");
-  command (List.append [runner,"../tools/mkmesh.sol","{dir}/{dir}.fpr"] inputs).
+  command (List.append (K.solCommand K.qosRoot + ["../tools/mkmesh.sol","{dir}/{dir}.fpr"]) inputs).
 >! compiler = (case unwrap (Env.get "COSCAD") of EnvText value -> if value == "" then "coscad" else value | EnvMissing -> "coscad");
   _ = List.map (render compiler) groups;
   _ = List.map pack groups; Unit.

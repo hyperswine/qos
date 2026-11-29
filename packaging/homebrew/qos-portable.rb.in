@@ -36,7 +36,7 @@ __LLD_DEPENDENCY__
       Since 0.2.0 this package no longer installs `fpr`: use `qos build` where
       0.1.0 used `fpr build --target=qos-portable`. Existing disks and apps keep working.
       The contributor workflow is from a QOS checkout: export FPRISC_ROOT, then
-      `./qbuild build host` (see the repository README). Or install through
+      `$FPRISC_ROOT/fpr sol tools/qbuild.sol build host` (see the repository README). Or install through
       `brew install hyperswine/tap/qosmeta` and `qosmeta install`.
     EOS
   end

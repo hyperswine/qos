@@ -32,23 +32,23 @@ build root output =
   arch = setting "APP_HOST" ""; cc = setting "QOS_RV64_CC" "";
   env = [("FPRISC_ROOT",fpr),("FPR_HOME",root),("FPR_PATH","{root}/programs:{fpr}"),("FPR_FOREIGN","{root}/core/foreign.fpr"),("XDG_CACHE_HOME","{out}/cache")]
     + (if arch == "" then [] else [("APP_HOST",arch)]) + (if cc == "" then [] else [("QOS_RV64_CC",cc)]);
-  runner = setting "SOL" "sol";
+  runner = K.solCommand root;
   names = apps root;
   _ = K.check "no desktop apps under {root}/desktop" (names != []);
   _ = List.map (fn name ->
       toml = "{root}/desktop/{name}/app.toml";
       entry = field toml "entry";
       _ = K.check "{toml}: the entry's file name is the app id" (K.baseName entry == "{field toml "id"}.fpr");
-      execute root env [runner,"{root}/tools/build-checkout-app.sol","desktop","{root}/desktop/{name}/{entry}","{out}/{name}.qa","{out}/build-{name}",field toml "name"]) names;
+      execute root env (runner + ["{root}/tools/build-checkout-app.sol","desktop","{root}/desktop/{name}/{entry}","{out}/{name}.qa","{out}/build-{name}",field toml "name"])) names;
   print "desktop-apps: built {List.len names} apps in {out}: {Str.join ", " (List.map (fn n -> "{n}.qa") names)}".
 
 disk : unsafe String -> String -> String -> String -> Unit .
 disk root image output size =
-  runner = setting "SOL" "sol";
+  runner = K.solCommand root;
   archives = List.filter (fn n -> K.suffix n == ".qa" and Str.contains "/" n == False) (K.files output);
   _ = K.check "no .qa apps in {output}; run desktop-apps.sol build first" (archives != []);
-  _ = (if K.pathExists image then Unit else execute root [] [runner,"{root}/tools/desktop-disk.sol","create",image,size]);
-  _ = List.map (fn name -> execute root [] [runner,"{root}/tools/desktop-disk.sol","add",image,"{output}/{name}"]) archives;
+  _ = (if K.pathExists image then Unit else execute root [] (runner + ["{root}/tools/desktop-disk.sol","create",image,size]));
+  _ = List.map (fn name -> execute root [] (runner + ["{root}/tools/desktop-disk.sol","add",image,"{output}/{name}"])) archives;
   print "desktop-apps: {image} holds {List.len archives} apps under /apps".
 
 main : unsafe List String -> Unit .

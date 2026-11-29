@@ -17,9 +17,10 @@
 # ../fprisc). Prints PASS/FAIL per check and fails if any did.
 unsafe program.
 B = use "sol/lib/build".
+K = use "sdk/sdk".
 image root work env xlen src id =
   out = "{work}/{id}.qa"; # mkdisk names the app after the file
-  _ = B.runWith env [B.setting "SOL" "sol","{root}/tools/build-process-app.sol",src,"tests/{id}.toml",out,"rv{xlen}"];
+  _ = B.runWith env (K.solCommand root + ["{root}/tools/build-process-app.sol",src,"tests/{id}.toml",out,"rv{xlen}"]);
   out.
 header key text = pre = "#: {key} ";
   case List.filter (fn l -> Str.startsWith pre l) (Str.lines text) of
@@ -30,11 +31,11 @@ kernel root work env xlen name =
   cflags = header "cflags" (readPath "{root}/tests/{name}.fpr");
   board = if xlen == 32 then [("XLEN","32"),("QOS_BOARD","virt32")] else [];
   buildEnv = board + [("SYSTEM","{root}/tests/{name}.fpr"),("BUILD","{work}/build-{name}-rv{xlen}"),("NATIVE_CFLAGS_EXTRA",cflags)] + env;
-  _ = B.runWith buildEnv [B.setting "SOL" "sol","{root}/tools/build-native.sol",elf,"rv{xlen}"];
+  _ = B.runWith buildEnv (K.solCommand root + ["{root}/tools/build-native.sol",elf,"rv{xlen}"]);
   elf.
 boot root work xlen name elf apps =
   disk = "{work}/{name}-rv{xlen}.img";
-  _ = B.command (List.concat [[B.setting "SOL" "sol","{root}/tools/mkdisk.sol",disk,"8"], apps]);
+  _ = B.command (List.concat [(K.solCommand root + ["{root}/tools/mkdisk.sol",disk,"8"]), apps]);
   qemu = if xlen == 32 then "qemu-system-riscv32" else "qemu-system-riscv64";
   stage = ProcessSpec [qemu,"-accel","tcg,thread=multi","-machine","virt","-smp","2","-m","256M","-nographic","-bios","none",
     "-kernel",elf,"-drive","file={disk},if=none,format=raw,id=hd0","-device","virtio-blk-device,drive=hd0"] "" [] "" 0;

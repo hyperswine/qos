@@ -121,3 +121,24 @@ bindingOf : unsafe String -> String -> String .
 bindingOf name text = case List.filter (fn l -> Str.startsWith "{name} = " l) (lines text) of
     l :: _ -> digitsOf (Str.trim (dropChars (Str.len "{name} = ") l))
   | [] -> error "no {name} binding".
+
+# ---- the Sol that runs qos's scripts and their child steps ------------------
+# qos's scripts follow fprisc main (>! statements, sol/lib names), not a
+# released Sol, so they run with the FP-RISC checkout's fpr:
+#   ../fprisc/fpr sol tools/qbuild.sol ...
+# A child step uses $SOL when it is set (one executable), else that checkout's
+# `fpr sol`. The checkout: FPRISC_ROOT, else toolchain/ when .installed
+# exists, else fprisc.path, else ../fprisc (as tools/build-checkout-app.sol).
+envText name = case need (Env.get name) of EnvText v -> v | EnvMissing -> "".
+fpriscRoot root =
+  given = envText "FPRISC_ROOT";
+  if given != "" then given
+  else if isFile "{root}/.installed" then "{root}/toolchain"
+  else if isFile "{root}/fprisc.path" then Str.trim (readText "{root}/fprisc.path")
+  else "{root}/../fprisc".
+solCommand root =
+  given = envText "SOL";
+  if given != "" then [given] else ["{fpriscRoot root}/fpr", "sol"].
+# the same, for a script that does not know the qos root: the enclosing
+# git checkout
+qosRoot = trimEnd (command ["/usr/bin/git", "rev-parse", "--show-toplevel"]).

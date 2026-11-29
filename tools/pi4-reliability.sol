@@ -19,8 +19,7 @@ buildReliability qos fpr out cc apps =
   _ = List.map (P.archive qos out "qos-app-a64" "QA_OUT") ["storagedeadlines","storagebudgets","blockmemory","filesshutdown","filessvc"];
   _ = P.eglHost qos "qos" out cc;
   _ = P.runner qos qos out cc;
-  sol = (case unwrap (Env.get "SOL") of EnvText path -> path | EnvMissing -> "sol");
-  P.command qos ([sol,"{qos}/tools/mkdisk.sol","--record","soak/reload-a","{out}/mathv1.qa","--record","soak/reload-b","{out}/mathv2.qa","{out}/Main.disk","32"] + installed).
+    P.command qos ((K.solCommand qos + ["{qos}/tools/mkdisk.sol","--record","soak/reload-a","{out}/mathv1.qa","--record","soak/reload-b","{out}/mathv2.qa","{out}/Main.disk","32"]) + installed).
 bundle : unsafe String -> String -> String -> List String -> Unit .
 bundle qos output cc apps =
   fpr = (case unwrap (Env.get "FPRISC_ROOT") of EnvText path -> K.realpath path | EnvMissing -> K.realpath "{qos}/../fprisc");

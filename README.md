@@ -6,25 +6,28 @@ and language libraries live in the sibling `fprisc` repository, selected through
 
 ## Sol-based contributor workflow
 
-From this checkout, with a compatible Sol runtime installed:
+From this checkout, with a built FP-RISC checkout (fprisc main from
+27 November 2026 on: the scripts use `>!` statements and `sol/lib/build`'s
+`testPath`). The checkout's own `fpr` runs the scripts as Sol:
 
 ```sh
-export FPRISC_ROOT=/path/to/fprisc
-export FPR_HOME="$PWD"
-export FPR_PATH="$PWD/programs:$FPRISC_ROOT"
-./qbuild build host
-./qbuild app tests/sol-hello.fpr
-./qbuild pack tests/sol-hello.fpr --out dist/hello --bundle
+export FPRISC_ROOT=/path/to/fprisc        # or ../fprisc, or fprisc.path
+SOL_RUN="$FPRISC_ROOT/fpr sol"
+$SOL_RUN tools/qbuild.sol build host
+$SOL_RUN tools/qbuild.sol app tests/sol-hello.fpr
+$SOL_RUN tools/qbuild.sol pack tests/sol-hello.fpr --out dist/hello --bundle
 ./dist/hello/run
-./qbuild profile --out build/profiles/Main
-./sweep
+$SOL_RUN tools/qbuild.sol profile --out build/profiles/Main
+$SOL_RUN tools/sweep.sol
 ```
 
-`qbuild` provides build, app, plugin, profile and pack commands. Bundles use a
-native executable launcher. Core builders, archive/disk generation and packaging
-are Sol programs under `tools/`; the installed SDK also has a native `qos` CLI.
-`SOL` selects the runtime used by child builders. The pinned `qbuild`/`sweep`
-launchers use release 0.13.1, independently of the compiler being built.
+`tools/qbuild.sol` provides build, app, plugin, profile and pack commands.
+Bundles use a native executable launcher. Core builders, archive/disk
+generation and packaging are Sol programs under `tools/`; the installed SDK
+also has a native `qos` CLI. A step that starts another Sol script uses
+`$SOL` when set (one executable), else the same checkout's `fpr sol`
+(`K.solCommand` in `tools/sdk/sdk.sol`; the checkout is `FPRISC_ROOT`, else
+`toolchain/` when `.installed` exists, else `fprisc.path`, else `../fprisc`).
 
 ## Sol-only main
 

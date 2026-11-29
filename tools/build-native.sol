@@ -23,8 +23,8 @@ resolveFprisc root =
   K.realpath configured.
 
 solCmd fprisc = case K.need (Env.get "SOL") of
-    EnvText value -> if value != "" then value else "{fprisc}/fpr sol"
-  | EnvMissing -> "{fprisc}/fpr".
+    EnvText value -> if value != "" then [value] else ["{fprisc}/fpr", "sol"]
+  | EnvMissing -> ["{fprisc}/fpr", "sol"].
 
 runSol fprisc env argv =
   case K.need (Env.get "SOL") of
@@ -44,8 +44,7 @@ buildNative kernelOverride xlen =
   testSrc = Str.words (setting "NATIVE_TEST_SRC" "");
   env = [("FPRISC_ROOT", fpr), ("FPR_HOME", root), ("FPR_PATH", fpr),
          ("FPR_FOREIGN", "{root}/core/foreign.fpr"), ("LC_ALL", "C.UTF-8")];
-  solBin = case K.need (Env.get "SOL") of EnvText s -> if s != "" then s else "{fpr}/fpr" | EnvMissing -> "{fpr}/fpr";
-  _ = RT.prepare env solBin fpr root "{root}/hal" buildDir xlen;
+  _ = RT.prepare env (solCmd fpr) fpr root "{root}/hal" buildDir xlen;
   qa0Dir = "{buildDir}/qa0";
   _ = RT.command env ["mkdir", "-p", qa0Dir];
   qapps = ["TUIAppLauncher", "TUINotes", "TUIClock", "HelloProc"];

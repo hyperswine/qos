@@ -26,20 +26,20 @@ profileBuild argv =
   lines = List.filter (fn line -> line != "" and not (Str.startsWith "#" line)) (List.map Str.trim (Str.lines (K.readText "{root}/profiles/Main.toml")));
   source = K.need (J.parse (field lines "entry") |>? J.text);
   _ = K.check "Main source is missing; run git submodule update --init" (K.isFile "{root}/{source}");
-  runner = setting "SOL" "sol";
+  runner = K.solCommand root;
   buildEnv = (if arch == "" then [] else [("APP_HOST",arch)]) + (if cc == "" then [] else [("QOS_RV64_CC",cc)]) + env;
   _ = execute root env ["make","-s","fpr"];
   # every desktop app on its own (desktop/<Name>), then each added to the
   # disk as the file /apps/<Name>.qa (docs/2026-11-27-APPS-AS-FILES.md)
-  _ = execute root buildEnv [runner,"{root}/tools/desktop-apps.sol","build","{out}/apps"];
-  _ = execute root buildEnv [runner,"{root}/tools/build-checkout-app.sol","app",source,"{out}/main.qa","{out}/shell-build",""];
+  _ = execute root buildEnv (runner + ["{root}/tools/desktop-apps.sol","build","{out}/apps"]);
+  _ = execute root buildEnv (runner + ["{root}/tools/build-checkout-app.sol","app",source,"{out}/main.qa","{out}/shell-build",""]);
   disk = "{out}/Main.disk";
-  _ = execute root env [runner,"{root}/tools/desktop-apps.sol","disk",disk,"{out}/apps","32"];
+  _ = execute root env (runner + ["{root}/tools/desktop-apps.sol","disk",disk,"{out}/apps","32"]);
   _ = K.writeText "{out}/.target" "{if arch == "" then "host" else arch}:{cc}\n";
   _ = print "Main Profile: {out}/main.qa";
   if CLI.flag "run" parsed then
     _ = K.check "cross-built profiles cannot run on this host" (arch == "" or arch == (if K.command ["uname","-m"] == "riscv64" then "rv64" else "a64"));
-    _ = execute root env [runner,"{root}/tools/build-host.sol","gl"];
+    _ = execute root env (runner + ["{root}/tools/build-host.sol","gl"]);
     compiler = if CLI.flag "no-compiler" parsed then [] else [startCompiler root fpr out env runner];
     _ = execute out (("FPR_DISK",disk)::env) ["{root}/qos/qosp-gl","--yes","{out}/main.qa"];
     _ = List.map (fn job -> Proc.cancel job) compiler;
@@ -49,8 +49,8 @@ profileBuild argv =
 # socket qosp's Sys.compile uses; built here once, stopped when qosp exits.
 startCompiler root fpr out env runner =
   daemon = "{out}/qos-fprd";
-  _ = (if K.isFile daemon then Unit else execute root env [runner,"{root}/tools/fprd/build.sol",daemon,fpr]);
+  _ = (if K.isFile daemon then Unit else execute root env (runner + ["{root}/tools/fprd/build.sol",daemon,fpr]));
   sock = setting "FPRD_SOCK" "/tmp/fprd.sock";
-  spec = ProcessSpec [daemon,"daemon","--socket",sock,"--work","{out}/fprd"] root (("SOL",runner)::env) "" 0;
+  spec = ProcessSpec [daemon,"daemon","--socket",sock,"--work","{out}/fprd"] root (if K.envText "SOL" == "" then env else ("SOL", K.envText "SOL") :: env) "" 0;
   K.need (Proc.start (PipelineSpec [spec] (PipeBytes (Bytes.empty Unit)) PipeDiscard PipeOutputInherit 0 PipeFail)).
 >! profileBuild (args Unit).
