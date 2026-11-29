@@ -8,7 +8,7 @@ B = use "sol/lib/build".
 build output fprisc =
   here = B.query ["pwd","-P"];
   source = "{here}/tools/fprd/QosFprd.hs";
-  _ = (if B.exists "-f" source then Unit else error "run from the qos checkout (no {source})");
+  _ = (if B.testPath "-f" source then Unit else error "run from the qos checkout (no {source})");
   dir = B.query ["dirname",output];
   _ = B.command ["mkdir","-p",dir];
   target = "{B.query ["realpath",dir]}/{B.query ["basename",output]}";
@@ -19,7 +19,7 @@ build output fprisc =
   rpath = (if B.query ["uname","-s"] == "Linux" then ["-optl-Wl,-rpath,$ORIGIN/../lib"] else []);
   ghc = List.append ["ghc","-O1","-threaded","-rtsopts","-v0","-outputdir",objects,"-o",target] (List.append rpath [source]);
   # a cabal plan whose store is gone (another container) fails: fall back
-  borrowed = fprisc != "" and B.exists "-f" "{fprisc}/dist-newstyle/cache/plan.json"
+  borrowed = fprisc != "" and B.testPath "-f" "{fprisc}/dist-newstyle/cache/plan.json"
     and Proc.streamNow (ProcessSpec (List.append ["cabal","exec","-v0","--"] ghc) fprisc [] "" 0) == Ok 0;
   _ = (if borrowed then Unit else B.command ghc);
   print "built {target}".

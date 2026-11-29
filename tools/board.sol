@@ -85,7 +85,7 @@ nub xs = List.fold (fn acc x -> if List.has x acc then acc else List.append acc 
 > case args Unit of
     [manifest, out] ->
       root = B.query ["/bin/pwd","-P"];
-      _ = (if B.exists "-f" "{root}/tools/board.sol" then Unit else error "run from the QOS root");
+      _ = (if B.testPath "-f" "{root}/tools/board.sol" then Unit else error "run from the QOS root");
       board = need (J.parse (readPath manifest));
       boardName = textOr "?" "board" board;
       devs = case J.get "devices" board of Ok (J.JArr xs) -> List.map (deviceEntry root) xs | _ -> error "board.json has no devices";
