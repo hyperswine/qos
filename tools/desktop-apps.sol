@@ -10,7 +10,7 @@
 # it does not exist; an app already on the disk is replaced, user files stay.
 # (docs/2026-11-27-APPS-AS-FILES.md)
 K = use "sdk/sdk".
-J = use "sol/lib/json".
+J = use "lib/json".
 
 setting name fallback = case K.need (Env.get name) of EnvText s -> if s == "" then fallback else s | EnvMissing -> fallback.
 execute root env argv = status = K.need (Proc.streamNow (ProcessSpec argv root env "" 0));
