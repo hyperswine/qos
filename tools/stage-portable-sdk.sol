@@ -11,7 +11,7 @@
 # matching prebuilt Main and apps; the hosts come from this tree's qos/qosp
 # and qos/qosp-gl, built beforehand.
 K = use "sdk/sdk".
-J = use "sol/lib/json".
+J = use "lib/json".
 CLI = use "sol/lib/cli".
 
 api = "qos.desktop/2".

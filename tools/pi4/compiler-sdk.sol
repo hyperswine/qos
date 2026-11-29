@@ -1,5 +1,5 @@
 CLI = use "sol/lib/cli".
-J = use "sol/lib/json".
+J = use "../lib/json".
 options = List.map (fn name -> CLI.Option name "" CLI.One)
   ["qos","fprisc","compiler","compiler-kind","sol","daemon","qos-revision","fprisc-revision","output","max-compressed-mib"].
 query argv =

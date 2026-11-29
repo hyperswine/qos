@@ -15,7 +15,7 @@ unsafe program.
 S = use "../spectre-build".
 B = use "sol/lib/build".
 K = use "../../../../tools/sdk/sdk".
-J = use "sol/lib/json".
+J = use "../../../../tools/lib/json".
 boardPin = "8f83a6d165dae080110312cdbde40d32799a461a".
 # SPECTRE_BOARD picks the qualified bitstream the ROM is patched into, its CPU
 # clock and the SD boot slot: spectre-54 (btbdef-54, the original demonstrator)

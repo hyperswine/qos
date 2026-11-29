@@ -12,7 +12,7 @@
 # sampled, not reachability: this does not prove the absence of a logical leak.
 unsafe program.
 R = use "remote".
-J = use "sol/lib/json".
+J = use "../lib/json".
 CLI = use "sol/lib/cli".
 options = List.map (fn k -> CLI.Option k "" CLI.One) ["host","remote-dir","output","seconds","harts","max-growth-mib","viewport","shortcuts"].
 clockNow u = parseInt (R.local ["date","+%s"]).

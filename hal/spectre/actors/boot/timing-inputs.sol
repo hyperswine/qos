@@ -5,7 +5,7 @@
 # BUILD is a build-integrated.sol output; APP is hello, spin, pendulum, ping or pong.
 unsafe program.
 K = use "../../../../tools/sdk/sdk".
-J = use "sol/lib/json".
+J = use "../../../../tools/lib/json".
 words text = List.filter (fn w -> w != "") (Str.split 32 (Str.trim text)).
 isHex text = text != "" and List.all (fn c -> (c >= 48 and c <= 57) or (c >= 97 and c <= 102)) (Str.codes text).
 # "  1f4:  00a00513  li a0,10": an address, an encoding, an instruction

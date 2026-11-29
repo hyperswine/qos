@@ -6,7 +6,7 @@
 # one run, so it must not take transactional observations a later step of
 # the same run would invalidate.
 P = use "sol/lib/proc".
-J = use "sol/lib/json".
+J = use "../lib/json".
 D = use "sol/lib/digest".
 
 need r = case r of Ok x -> x | Err why -> error "{why}".

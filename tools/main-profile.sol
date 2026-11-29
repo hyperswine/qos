@@ -1,6 +1,6 @@
 # Build Main and its onboard plugins. Existing user disks are preserved.
 K = use "sdk/sdk".
-J = use "sol/lib/json".
+J = use "lib/json".
 CLI = use "sol/lib/cli".
 options = List.map (fn k -> CLI.Option k "" CLI.One) ["root","fprisc","output","arch","cc"] +
   List.map (fn k -> CLI.Option k "" CLI.Switch) ["force","run","no-compiler"].

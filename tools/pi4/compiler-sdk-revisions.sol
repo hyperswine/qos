@@ -1,5 +1,5 @@
 # Record both trees before staging. A source export has unknown dirty status.
-J = use "sol/lib/json".
+J = use "../lib/json".
 git tree args = unwrap (Proc.runNow (ProcessSpec (List.append ["git","-C",tree] args) "" [] "" 0)).
 revision tree explicit =
   ProcessResult status head err = git tree ["rev-parse","HEAD"];

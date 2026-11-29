@@ -4,7 +4,7 @@
 unsafe program.
 L = use "leaf-lib".
 K = use "../../../../../tools/sdk/sdk".
-J = use "sol/lib/json".
+J = use "../../../../../tools/lib/json".
 B = use "sol/lib/build".
 disassemble here extra = K.commandIn here (List.concat [["riscv64-unknown-elf-objdump","-d","-M","no-aliases"],extra,["leaf.elf"]]).
 names rows = List.map (fn r -> (_, _, name, _) = r; name) rows.

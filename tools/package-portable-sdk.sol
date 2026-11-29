@@ -10,7 +10,7 @@
 # tarball is the release unit: compiler, SDK, hosts and Main are pinned
 # together in sdk.json and the inventory.
 K = use "sdk/sdk".
-J = use "sol/lib/json".
+J = use "lib/json".
 CLI = use "sol/lib/cli".
 
 options = [CLI.Option "sdk" "" CLI.One, CLI.Option "version" "" CLI.One,
