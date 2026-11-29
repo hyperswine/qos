@@ -2,7 +2,7 @@
 # must `fpr commit` cleanly. The retired `./qos.py lock` / `./qos.py release`
 # commands no longer exist; packaging is `sol tools/stage-portable-sdk.sol`
 # and `sol tools/package-portable-sdk.sol`, and published tags are
-# desktop-vX.Y.Z (latest published: 0.6.1).
+# desktop-vX.Y.Z.
 #
 #   version   the Portable SDK series this tree is cutting toward
 #   apps      programs packed as stamped, self-contained bundles
@@ -12,7 +12,7 @@
 #             order (dependencies first); CI runs `... check`, which fails if
 #             fpr refuses any (docs/2026-11-25-FPR-COMMIT-CLEAN.md)
 
-version = "0.6.2"
+version = "0.6.3"
 
 apps = [
   "tests/pos.fpr",      # POS v2 over FPRLive: the LiveView app, an actor per session

@@ -321,7 +321,7 @@ static struct {
   /* the clip rect in force while walking a list (world x0 y0 x1 y1);
    * Ent "clip" pos 0 (w, h, 1) c sets it, a zero-width one clears it */
   float clip[4];
-  int w, h;
+  int w, h, initW, initH;
   mesh_t meshes[MAX_MESHES]; int nmeshes;
   int staticCompiled;
   uint64_t lastStatics; /* value identity of the compiled statics list */
@@ -909,7 +909,7 @@ void gfx_init(int w, int h) { /* raw export: gfx_raw.h */
   }
 
   /* offscreen target: surfaceless EGL has no default framebuffer */
-  G.w = w; G.h = h;
+  G.w = w; G.h = h; G.initW = w; G.initH = h;
   glGenTextures(1, &G.fboColor);
   glBindTexture(GL_TEXTURE_2D, G.fboColor);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
@@ -1724,8 +1724,11 @@ int gfx_render_overlay(uint64_t scenev, uint64_t uiv, int64_t dist, int64_t *dra
   clip_reset();
   walk_list((V)uiv, walk_entity);
   float z = (float)dist / 1000.0f;
+  float curAspect = (G.h > 0) ? (float)G.w / (float)G.h : 1.6f;
+  float refAspect = (G.initW > 0 && G.initH > 0) ? (float)G.initW / (float)G.initH : curAspect;
+  if (curAspect < refAspect && curAspect > 0.0f) z *= refAspect / curAspect;
   m4 view = m4lookAt((v3){0, 0, z}, (v3){0, 0, 0}, (v3){0, 1, 0});
-  m4 proj = m4persp(0.927f, (float)G.w / (float)G.h, 0.1f, 100.0f);
+  m4 proj = m4persp(0.927f, curAspect, 0.1f, 200.0f);
   glBindFramebuffer(GL_FRAMEBUFFER, G.fbo);
   glViewport(0, 0, G.w, G.h);
   glClear(GL_DEPTH_BUFFER_BIT);

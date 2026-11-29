@@ -87,4 +87,3 @@ comes from the evdev codes (letters, digits, space . - = , /), so a
 replayed key file types too, and every line with its answer goes to the
 transcript as `term:` lines.  The check types `get me.hq`, `set env 4`
 and `board` from the title and reads the answers back.
-
