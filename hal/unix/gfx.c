@@ -1082,7 +1082,6 @@ static float view_z(const inst_t *it) {
   return v[2] * it->model[12] + v[6] * it->model[13] + v[10] * it->model[14] + v[14];
 }
 static int draw_opaque_dyn(mesh_t *m, int64_t *bytes) {
-  if (!m->nstage) return 0;
   int n = m->nstage, nopq = 0;
   for (int i = 0; i < n; i++)
     if (m->stage[i].color[3] >= 0.999f) {
