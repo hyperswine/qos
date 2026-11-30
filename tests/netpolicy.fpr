@@ -1,3 +1,5 @@
+#: csrc tests/host/netpolicy_check.c
+#: expect netpolicy: packets, checksums, bounds, state and backpressure HOLDS
 netPolicyCheck : Unit -> Int .
 main = case netPolicyCheck Unit of
     0 -> print "netpolicy: packets, checksums, bounds, state and backpressure HOLDS"

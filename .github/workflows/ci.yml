@@ -105,6 +105,23 @@ jobs:
           export FPR_HOME="$GITHUB_WORKSPACE"
           export FPR_PATH="$GITHUB_WORKSPACE/programs:$GITHUB_WORKSPACE/fprisc"
           sol tools/release-modules.sol check
+      # The rv64 kernel compiles the HAL's raw FP-RISC units (hal/virt/*.fpr),
+      # which nothing above does: their primitives were removed from the
+      # compiler (fprisc 9200fec3) without any check here noticing.
+      - name: QOS Native kernels build and run on QEMU virt
+        run: |
+          apt-get install -y --no-install-recommends gcc-riscv64-unknown-elf qemu-system-riscv
+          export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
+          sol tools/native-fixtures.sol plic virtio netpolicy blockrange leaseslots blocklifecycle disknative
+      # rv32 kernels and images must build; booting them is not required here:
+      # they stop at "storage actor admission" (docs/2026-11-30-NATIVE-WORD.md).
+      - name: rv64 process images run, rv32 kernel and process images build
+        run: |
+          export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
+          sol tools/native-image-check.sol rv64
+          export FPR_HOME="$GITHUB_WORKSPACE" FPR_PATH="$FPRISC_ROOT"
+          sol tools/build-process-app.sol tests/slowproc.fpr tests/CkSlow.toml build/CkSlow.rv32.qa rv32
+          QOS_BOARD=virt32 SYSTEM="$PWD/tests/nativewidth.fpr" BUILD="$PWD/build/rv32" sol tools/build-native.sol build/native-rv32.elf rv32
 
   # Stage a Portable SDK on GitHub's macos-15 (Apple Silicon) and smoke
   # `qos new` / `qos build`. Official package-portable-sdk.sol requires

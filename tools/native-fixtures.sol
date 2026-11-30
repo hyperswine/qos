@@ -5,7 +5,8 @@
 # Each tests/NAME.fpr stands in for system.fpr (`make -C qos native SYSTEM=...`),
 # boots with a freshly seeded 8 MiB QLog disk on virtio-blk, and passes when its
 # output holds the text of its `#: expect ...` header line and no PANIC or FAILED;
-# `#: cflags ...` passes test-only switches (NATIVE_CFLAGS_EXTRA). FPRISC_ROOT names the
+# `#: cflags ...` passes test-only switches (NATIVE_CFLAGS_EXTRA) and
+# `#: csrc ...` links test-only C, paths from the root (NATIVE_TEST_SRC). FPRISC_ROOT names the
 # FP-RISC checkout (default ../fprisc). Kernels and disks go to a scratch
 # directory, each with its own build directory. Prints PASS/FAIL per fixture and
 # fails if any did.
@@ -21,8 +22,9 @@ runOne root work env name =
   text = readPath src;
   want = header "expect" text;
   cflags = header "cflags" text;
+  csrc = List.map (fn c -> "{root}/{c}") (Str.words (header "csrc" text));
   kernel = "{work}/{name}.elf"; disk = "{work}/{name}.img";
-  buildEnv = [("SYSTEM",src),("BUILD","{work}/build-{name}"),("NATIVE_CFLAGS_EXTRA",cflags)] + env;
+  buildEnv = [("SYSTEM",src),("BUILD","{work}/build-{name}"),("NATIVE_CFLAGS_EXTRA",cflags),("NATIVE_TEST_SRC",Str.join " " csrc)] + env;
   build = Proc.runNow (ProcessSpec (K.solCommand root + ["{root}/tools/build-native.sol",kernel,"rv64"]) "" buildEnv "" 0);
   case build of
     Ok (ProcessResult 0 _ _) ->

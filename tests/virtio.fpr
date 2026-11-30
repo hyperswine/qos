@@ -1,3 +1,5 @@
+#: csrc tests/host/virtio_check.c
+#: expect virtio: probe, features, queue parity and refusal HOLDS
 virtioCheck : Unit -> Int .
 main = case virtioCheck Unit of
     0 -> print "virtio: probe, features, queue parity and refusal HOLDS"

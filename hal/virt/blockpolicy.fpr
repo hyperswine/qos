@@ -2,16 +2,16 @@
 # scheduling or device effects here. Ownership transitions are interpreted by
 # the caller using one atomic state; physical DMA/reset effects remain there.
 profile builtin.
-w n = Word.fromInt n.
-# Int has fewer bits than Word. Compare the top two bits separately rather
+w n = I64.trunc n.
+# Int has fewer bits than I64, and I64 orders as signed. Compare the top two bits separately rather
 # than truncating an unsigned clock/elapsed value into a signed tagged Int.
-high x = Word.toInt (Word.shr x 62).
-low x = Word.toInt (Word.and x (Word.not (Word.shl (w 3) 62))).
+high x = I64.toInt (I64.shr x 62).
+low x = I64.toInt (I64.and x (I64.not (I64.shl (w 3) 62))).
 ge a b = if high a == high b then low a >= low b else high a > high b.
-expired : Word -> Word -> Word -> Word -> Word -> Int .
-expired since now ticks parks parkLimit = if Word.eq since (w 0)
+expired : I64 -> I64 -> I64 -> I64 -> I64 -> Int .
+expired since now ticks parks parkLimit = if since == w 0
     then yes (ge parks parkLimit)
-    else yes (ge (if Word.eq now (w 0) then w 0 else Word.sub now since) ticks).
+    else yes (ge (if now == w 0 then w 0 else now - since) ticks).
 yes b = if b then 1 else 0.
 
 # Recovery commands interpreted by the driver under its atomic ownership
@@ -26,10 +26,10 @@ waiting other completed resetDue waitDue = if waitDue then 3 else 0.
 
 # 0 park, 1 confirmed reset, 2 reset budget exhausted. A zero probe budget
 # cannot confirm anything; a ready device on the last allowed probe can.
-resetStep : Word -> Int -> Int -> Int .
+resetStep : I64 -> Int -> Int -> Int .
 resetStep status attempt limit = if attempt >= limit
     then 2
-    else if Word.eq status (w 0) then 1 else 0.
+    else if status == w 0 then 1 else 0.
 
 # Admission bounds: finite request (<=60s), reset probes (<=10s at 100us),
 # and a waiter multiplier. Mechanism C retains the same RV32 guards.

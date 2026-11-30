@@ -1,0 +1,6 @@
+#: csrc tests/host/plic_check.c
+#: expect plic: masks, claim, mask and re-arm HOLDS
+plicCheck : Unit -> Int .
+main = case plicCheck Unit of
+    0 -> print "plic: masks, claim, mask and re-arm HOLDS"
+  | n -> error "plic failed at check {n}".

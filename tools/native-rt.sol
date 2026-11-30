@@ -39,7 +39,7 @@ virtHalSources fpr halDir buildDir xlen =
               "{buildDir}/qos-blockpolicy.s", "{buildDir}/qos-netpolicy.s"];
   List.concat [
     raw,
-    ["{halDir}/virt/plic.c", "{halDir}/virt/pins.c", "{halDir}/core/lifecycle.c",
+    ["{halDir}/virt/rtshim.c", "{halDir}/virt/plic.c", "{halDir}/virt/pins.c", "{halDir}/core/lifecycle.c",
      "{buildDir}/board-{board xlen}/devtable.c"],
     boardSources buildDir xlen
   ].
@@ -60,7 +60,7 @@ rtProcessApp fpr root halDir buildDir xlen =
               "{buildDir}/qos-blockpolicy.s", "{buildDir}/qos-netpolicy.s"];
   List.concat [
     raw,
-    ["{halDir}/virt/plic.c", "{halDir}/virt/pins.c", "{halDir}/core/lifecycle.c",
+    ["{halDir}/virt/rtshim.c", "{halDir}/virt/plic.c", "{halDir}/virt/pins.c", "{halDir}/core/lifecycle.c",
      "{buildDir}/board-{board xlen}/devtable.c",
      "{root}/qos/native/proc_entry.c", "{virt}/ctx.S", "{virt}/ctx_fab.c",
      "{rt}/runtime.c", "{rt}/i32.c", "{virt}/hal.c", "{virt}/memshim.c"],

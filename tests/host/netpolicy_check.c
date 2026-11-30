@@ -1,6 +1,9 @@
 #include "fpr.h"
 #include "../../hal/virt/netpolicy.h"
-#include <string.h>
+#include <stddef.h>
+/* machine/virt/memshim.c; a bare toolchain (Debian) has no string.h */
+extern void *memset(void *, int, size_t);
+extern void *memcpy(void *, const void *, size_t);
 static int bytes_equal(const void *a, const void *b, unsigned n) {
   const uint8_t *x=a,*y=b; for(unsigned i=0;i<n;i++) if(x[i]!=y[i])return 0; return 1;
 }

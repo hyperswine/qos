@@ -32,33 +32,39 @@ Ctx = Layout { threshold : U32, claim : U32 }.
 # (base + 0x2000 + 0x80 * context + 4 * (source / 32)): banks of 32-bit registers
 Reg = Layout { bits : U32 }.
 
-w n = Word.fromInt n.
-base u = Addr.fromWord (w 201326592).                       # 0x0c000000
+w n = I64.trunc n.
+base u = Addr.ofI64 (w 201326592).                       # 0x0c000000
 # hart h's M-mode context is 2h on virt; the irq hart is actors.c's to choose
-context u = 2 * Word.toInt (Mem.readWord (Addr.symbol "fpr_irq_hart")).
+context u = 2 * I64.toInt (Mem.read64 (Addr.symbol "fpr_irq_hart")).
 ctx u = Ctx.at (Addr.add (base Unit) (2097152 + 4096 * context Unit)).
-priority src = Reg.index (Reg.at (base Unit)) (Word.toInt src).
-enables src = Reg.index (Reg.at (Addr.add (base Unit) (8192 + 128 * context Unit))) (Word.toInt (Word.shr src 5)).
-bitOf src = Word.shl (w 1) (Word.toInt (Word.and src (w 31))).
+priority src = Reg.index (Reg.at (base Unit)) (I64.toInt src).
+enables src = Reg.index (Reg.at (Addr.add (base Unit) (8192 + 128 * context Unit))) (I64.toInt (I64.shr src 5)).
+bitOf src = I32.shl (I32.trunc 1) (I64.toInt (I64.and src (w 31))).
 
-enable src = r = enables src; Reg.setBits r (Word.or (Reg.bits r) (bitOf src)).
-disable src = r = enables src; Reg.setBits r (Word.and (Reg.bits r) (Word.not (bitOf src))).
+enable src = r = enables src; Reg.setBits r (I32.or (Reg.bits r) (bitOf src)).
+disable src = r = enables src; Reg.setBits r (I32.and (Reg.bits r) (I32.not (bitOf src))).
 
-irqOpen : Word -> Unit .
+irqOpen : I64 -> Unit .
 irqOpen src =
-  _ = Reg.setBits (priority src) (w 1);
-  _ = Ctx.setThreshold (ctx Unit) (w 0);
+  _ = Reg.setBits (priority src) (I32.trunc 1);
+  _ = Ctx.setThreshold (ctx Unit) (I32.trunc 0);
   enable src.
 
 # claim AND mask (see the essay); 0 = nothing pending
-irqClaim : Unit -> Word .
+irqClaim : Unit -> I64 .
 irqClaim u = claimed (ctx Unit) (Ctx.claim (ctx Unit)).
-claimed c src = if Word.eq src (w 0)
-    then src
-    else masked c src.
+claimed c reg = if reg == I32.trunc 0
+    then w 0
+    else masked c reg (w (sourceId reg 9 0)).
+# The claim register as an Int, from its bits: a raw unit may not allocate, and
+# I32.toIntU answers a Result. The PLIC has 1024 sources, so an id is 10 bits.
+sourceId : unsafe I32 -> Int -> Int -> Int .
+sourceId reg k n = if k < 0
+    then n
+    else sourceId reg (k - 1) (n + n + (if I32.testBit reg k then 1 else 0)).
 # complete now; the mask holds the source off until the actor re-arms it
-masked c src = _ = disable src; _ = Ctx.setClaim c src; src.
+masked c reg src = _ = disable src; _ = Ctx.setClaim c reg; src.
 
 # the actor serviced the device: re-arm the source
-irqAck : Word -> Unit .
+irqAck : I64 -> Unit .
 irqAck src = enable src.
