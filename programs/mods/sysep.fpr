@@ -185,12 +185,33 @@ timerArm tsvc client ms = if tsvc == 0
     | Err e -> Err "the timer service refused the request ({e})").
 
 # ---- pins: "/pins/<n>" and "/pins/<n>/mode" ----------------------------------------
+# The HAL panics the kernel for a pin it does not have and for a write to an
+# input pin, so nothing a client names reaches it unchecked.  This actor is
+# the only one that sets a pin's direction: what Pin.modeOf answers still
+# holds at the write.
+# A pin is a whole decimal number below the HAL's count.
+pinNumber : unsafe Int -> String -> Result Int String .
+pinNumber count s = pnDigits count s 0 (strlen s) 0.
+pnDigits : unsafe Int -> String -> Int -> Int -> Int -> Result Int String .
+pnDigits count s i n acc =
+  # acc is below count here, or this is the first digit, so it cannot overflow
+  if i >= n
+    then (if n == 0 then pnBad count s else Ok acc)
+    else pnDigit count s i n acc (charAt s i).
+pnDigit : unsafe Int -> String -> Int -> Int -> Int -> Int -> Result Int String .
+pnDigit count s i n acc c = if c < 48 or c > 57 then pnBad count s else
+  v = acc * 10 + (c - 48);
+  if v >= count then pnBad count s else pnDigits count s (i + 1) n v.
+pnBad : Int -> String -> Result Int String .
+pnBad count s = Err "'{s}' is not a pin of this board ({count} pins)".
 pinR : unsafe Int -> Int -> String -> Result EP.IoV String .
 pinR me client url =
   ns = EP.segAfter url 6;
   if EP.strEq (EP.segAfter url (6 + strlen ns + 1)) "mode"
     then Err "/pins mode is write-only"
-    else Ok (IInt (Pin.read (EP.parseNum ns))).
+    else (case pinNumber (Pin.count Unit) ns of
+      Ok n -> Ok (IInt (Pin.read n))
+    | Err e -> Err "/pins: {e}").
 pinW : unsafe Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
 pinW me client url v = case v of
     IInt x -> pinSet url x
@@ -198,11 +219,15 @@ pinW me client url v = case v of
 pinSet : unsafe String -> Int -> Result EP.IoV String .
 pinSet url x =
   ns = EP.segAfter url 6;
-  n = EP.parseNum ns;
-  _ = if EP.strEq (EP.segAfter url (6 + strlen ns + 1)) "mode"
-      then Pin.mode n x
-      else Pin.write n x;
-  Ok IUnit.
+  case pinNumber (Pin.count Unit) ns of
+    Err e -> Err "/pins: {e}"
+  | Ok n -> if EP.strEq (EP.segAfter url (6 + strlen ns + 1)) "mode"
+      then pinDone (Pin.mode n x)
+      else if Pin.modeOf n == 0
+        then Err "/pins: pin {n} is an input (write 1 to /pins/{n}/mode first)"
+        else pinDone (Pin.write n x).
+pinDone : Unit -> Result EP.IoV String .
+pinDone u = Ok IUnit.
 
 # ---- the keyboard: UART.qa's subscriber, a held read, cancelled by Close -----------
 # hs: (h, url, client); pend: (from, id, h) of the one held read (h 0:

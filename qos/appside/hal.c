@@ -188,12 +188,16 @@ static V pin_refuse(const char *cap, const char *msg) {
   fpr_cpanic(msg);
   return 0;
 }
+static V h_pin_count(V d) { (void)d; return TAG(0); } /* no pin bus here: no pins */
+static V h_pin_mode_of(V p) { (void)p; return pin_refuse("Pin.modeOf (the pin bus)", "Pin.modeOf: capability not granted by this host's HAL table"); }
 static V h_pin_mode(V p, V m) { (void)p; (void)m; return pin_refuse("Pin.mode (the pin bus)", "Pin.mode: capability not granted by this host's HAL table"); }
 static V h_pin_read(V p) { (void)p; return pin_refuse("Pin.read (the pin bus)", "Pin.read: capability not granted by this host's HAL table"); }
 static V h_pin_write(V p, V v) { (void)p; (void)v; return pin_refuse("Pin.write (the pin bus)", "Pin.write: capability not granted by this host's HAL table"); }
 static V h_pin_wire(V s, V d) { (void)s; (void)d; return pin_refuse("Pin.wire (the pin bus)", "Pin.wire: capability not granted by this host's HAL table"); }
 static V h_pin_feed(V p, V pat, V b) { (void)p; (void)pat; (void)b; return pin_refuse("Pin.feed (the pin bus)", "Pin.feed: capability not granted by this host's HAL table"); }
 static V h_pin_trace(V v) { (void)v; return pin_refuse("Pin.tget/tlen/tclear (the pin bus)", "Pin trace: capability not granted by this host's HAL table"); }
+FPR_FN(fpr_g_Pin_x2ecount, h_pin_count, 1);
+FPR_FN(fpr_g_Pin_x2emodeOf, h_pin_mode_of, 1);
 FPR_FN(fpr_g_Pin_x2emode, h_pin_mode, 2);
 FPR_FN(fpr_g_Pin_x2eread, h_pin_read, 1);
 FPR_FN(fpr_g_Pin_x2ewrite, h_pin_write, 2);

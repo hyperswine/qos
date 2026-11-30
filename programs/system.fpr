@@ -505,42 +505,15 @@ kpdMap caps =
     then kpdMap1 (storeRpc caps 1 "sys/pinmap.keypad" "")
     else kpdDefaultMap.
 kpdMap1 r = case r of Ok s -> s | Err why -> if why == "no such file" then kpdDefaultMap else error "keypad map unavailable: {why}".
-kpdPins : unsafe String -> List Int .
-kpdPins s = kpParse s 0 (strlen s) Nil.
-kpNum : unsafe String -> Int .
-kpNum w = knGo w 0 (strlen w) 0.
-knGo : unsafe String -> Int -> Int -> Int -> Int .
-knGo w i n acc = if i >= n then acc else knCh w i n acc (charAt w i).
-knCh : unsafe String -> Int -> Int -> Int -> Int -> Int .
-knCh w i n acc c = if and2 (c >= 48) (c <= 57) then knGo w (i + 1) n (acc * 10 + (c - 48)) else acc.
-kpTakeWord : unsafe String -> Int -> Int -> (String, Int) .
-kpTakeWord s i n = ktGo s i n "".
-ktGo : unsafe String -> Int -> Int -> String -> (String, Int) .
-ktGo s i n acc = if i >= n then (acc, i) else ktCh s i n acc (charAt s i).
-ktCh : unsafe String -> Int -> Int -> String -> Int -> (String, Int) .
-ktCh s i n acc c = if or2 (c == 32) (c == 10) then (acc, i + 1) else ktGo s (i + 1) n (strcat acc (chr c)).
-kpParse : unsafe String -> Int -> Int -> List Int -> List Int .
-kpParse s i n acc =
-  if i >= n
-    then revI acc Nil
-    else kpWord s i n acc.
-kpWord : unsafe String -> Int -> Int -> List Int -> List Int .
-kpWord s i n acc =
-  (w, j) = kpTakeWord s i n;
-  if strlen w == 0
-    then kpParse s j n acc
-    else kpParse s j n (kpNum w :: acc).
-revI : unsafe List a293 -> List a293 -> List a293 .
-revI xs acc = case xs of Nil -> acc | x :: r -> revI r (x :: acc).
 
 # /services/keypad: one scan (key ASCII | 0) over the current pin map
 svcKeypadScan : unsafe Caps -> Int .
 svcKeypadScan caps =
   if hasCap caps "/services/keypad" "read"
-    then kpScan1 caps (kpdPins (kpdMap caps))
+    then kpScan1 caps (kpdMap caps)
     else capBug "/services/keypad".
-kpScan1 : unsafe Caps -> List Int -> Int .
-kpScan1 caps ps = case MK.wiring ps of
+kpScan1 : unsafe Caps -> String -> Int .
+kpScan1 caps text = case MK.wiringOf (SysEp.pinNumber (Pin.count Unit)) text of
     Err why -> error "keypad map {why}"
   | Ok (rows, cols) ->
       _ = MK.init (svcPinMode caps) rows cols;

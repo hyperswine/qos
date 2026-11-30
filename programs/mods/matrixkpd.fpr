@@ -15,6 +15,24 @@ wiring ps = case ps of
     r0 :: r1 :: r2 :: r3 :: c0 :: c1 :: c2 :: c3 :: _ -> Ok (r0 :: r1 :: r2 :: r3 :: Nil, c0 :: c1 :: c2 :: c3 :: Nil)
   | _ -> Err "needs 8 pins (4 rows, then 4 columns), has {listLen ps}".
 
+# the stored text as that wiring: words between white space, each of which
+# must be a pin (num: String -> Result Int String).
+wiringOf : unsafe (String -> Result Int String) -> String -> Result (List Int, List Int) String .
+wiringOf num text = wmWords num text 0 0 (strlen text) Nil.
+# a word runs from `from` up to i
+wmWords : unsafe (String -> Result Int String) -> String -> Int -> Int -> Int -> List Int -> Result (List Int, List Int) String .
+wmWords num s from i n acc =
+  if i < n and not (wmSpace (charAt s i)) then wmWords num s from (i + 1) n acc else
+  if i == from
+    then (if i >= n then wiring (wmRev acc Nil) else wmWords num s (i + 1) (i + 1) n acc)
+    else (case num (substr s from (i - from)) of
+      Ok p -> wmWords num s i i n (p :: acc)
+    | Err why -> Err "word {why}").
+wmRev : unsafe List Int -> List Int -> List Int .
+wmRev xs acc = case xs of Nil -> acc | x :: r -> wmRev r (x :: acc).
+wmSpace : Int -> Bool .
+wmSpace c = c == 32 or c == 10 or c == 13 or c == 9.
+
 # drive one row high, look for a high column; -> key ASCII | 0.  The
 # scan walks the pins it was given (at most 4 x 4), so it touches no
 # pin that is not in the map.

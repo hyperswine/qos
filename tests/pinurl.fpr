@@ -1,0 +1,93 @@
+#: expect pinurl: HOLDS
+# /pins over the virt HAL's simulated pins: a url that names no pin of the
+# board, and a write to an input pin, are answered Err by the endpoint (the HAL
+# panics the kernel for either), and the endpoint serves on.  The stored keypad
+# map goes through the same pin check.
+unsafe program.
+SVCM = use "../programs/mods/svc#b4e4e109ca696787".
+EP = use "../programs/mods/ep#d65056c9d7dc9c18".
+SE = use "../programs/mods/sysep".
+MK = use "../programs/mods/matrixkpd".
+AC = use "std/actor#2de24bf2bdd5cb87".
+Svc = SVCM.Svc.
+IInt = EP.IInt. IStr = EP.IStr. IUnit = EP.IUnit. IErr = EP.IErr.
+check True why = Unit.
+check False why = error why.
+reads caps url want = case Svc.read caps url of
+    IInt n -> check (n == want) "{url} read {n}, not {want}"
+  | IErr e -> error "{url}: {e}"
+  | _ -> error "{url}: not an IInt".
+writes caps url x = case Svc.write caps url (IInt x) of
+    IUnit -> Unit
+  | IErr e -> error "{url}: {e}"
+  | _ -> error "{url}: not IUnit".
+noRead caps want url = case Svc.read caps url of
+    IErr e -> check (EP.strEq e want) "{url} refused as: {e}"
+  | _ -> error "read {url} was not refused".
+noWrite caps want url = case Svc.write caps url (IInt 1) of
+    IErr e -> check (EP.strEq e want) "{url} refused as: {e}"
+  | _ -> error "write {url} was not refused".
+notPin s = "/pins: '{s}' is not a pin of this board ({Pin.count Unit} pins)".
+refused caps s =
+  _ = noRead caps (notPin s) "/pins/{s}";
+  _ = noWrite caps (notPin s) "/pins/{s}";
+  noWrite caps (notPin s) "/pins/{s}/mode".
+each f xs = case xs of Nil -> Unit | x :: r -> _ = f x; each f r.
+mapErr text want = case MK.wiringOf (SE.pinNumber (Pin.count Unit)) text of
+    Err why -> check (EP.strEq why want) "map '{text}' refused as: {why}"
+  | Ok _ -> error "map '{text}' was not refused".
+mapOk text = case MK.wiringOf (SE.pinNumber (Pin.count Unit)) text of
+    Ok (r0 :: r1 :: r2 :: r3 :: Nil, c0 :: c1 :: c2 :: c3 :: Nil) ->
+      check (r0 == 4 and r1 == 5 and r2 == 6 and r3 == 7 and c0 == 8 and c1 == 9 and c2 == 10 and c3 == 11) "map '{text}' misread"
+  | Ok _ -> error "map '{text}': wrong shape"
+  | Err why -> error "map '{text}': {why}".
+badWord s = mapErr "4 5 6 7 8 9 10 {s}" "word '{s}' is not a pin of this board ({Pin.count Unit} pins)".
+extraWord s = mapErr "4 5 6 7 8 9 10 11 {s}" "word '{s}' is not a pin of this board ({Pin.count Unit} pins)".
+bad count = "-1" :: "x" :: "x4" :: "4x" :: "4,5" :: "+4" :: "{count}" :: "{count * 10}" :: "18446744073709551620" :: Nil.
+main =
+  me = myself 0;
+  u = device "uart";
+  clk = reg32 (device "clint") 49144;
+  count = Pin.count Unit;
+  _ = check (count > 11) "pin count {count}";
+  ns = AC.spawnWith (AC.Dynamic 64) EP.namespace;
+  _ = EP.register me ns "/" (AC.spawnWith (AC.Dynamic 64) (EP.lister ns));
+  st = { has = False, act = 0, uart = 0, timer = 0, ns = ns };
+  _ = SE.boot me ns 0 0 clk st;
+  caps = SVCM.Caps (reg8 u 5, reg8 u 0) me clk (("/pins", "rw") :: Nil) "pinurl" st;
+  # no pin of the board, in all three verbs
+  _ = each (refused caps) (bad count);
+  _ = noRead caps (notPin "") "/pins";
+  _ = noWrite caps (notPin "") "/pins";
+  _ = noWrite caps (notPin "") "/pins//mode";
+  # an input pin takes no level until it is made an output
+  _ = noWrite caps "/pins: pin 4 is an input (write 1 to /pins/4/mode first)" "/pins/4";
+  _ = writes caps "/pins/4/mode" 0;
+  _ = noWrite caps "/pins: pin 4 is an input (write 1 to /pins/4/mode first)" "/pins/4";
+  # what worked still does: direction, level, read back, through a wire, at
+  # both ends of the bank
+  _ = writes caps "/pins/4/mode" 1;
+  _ = writes caps "/pins/4" 1;
+  _ = reads caps "/pins/4" 1;
+  _ = Pin.wire 4 8;
+  _ = reads caps "/pins/8" 1;
+  _ = writes caps "/pins/4" 0;
+  _ = reads caps "/pins/8" 0;
+  _ = writes caps "/pins/0/mode" 1;
+  _ = writes caps "/pins/0" 1;
+  _ = reads caps "/pins/0" 1;
+  _ = writes caps "/pins/{count - 1}/mode" 1;
+  _ = writes caps "/pins/{count - 1}" 1;
+  _ = reads caps "/pins/{count - 1}" 1;
+  _ = reads caps "/pins/04" 0;
+  _ = noRead caps "/pins mode is write-only" "/pins/4/mode";
+  _ = case Svc.write caps "/pins/4" (IStr "1") of
+      IErr e -> check (EP.strEq e "/pins wants IInt") "wrong shape: {e}"
+    | _ -> error "a string level was not refused";
+  # the stored keypad map
+  _ = each badWord (bad count);
+  _ = each extraWord (bad count);
+  _ = mapErr "" "needs 8 pins (4 rows, then 4 columns), has 0";
+  _ = mapErr "4 5 6 7 8 9 10" "needs 8 pins (4 rows, then 4 columns), has 7";
+  _ = each mapOk ("4 5 6 7 8 9 10 11" :: "  4 5 6 7\n8 9 10 11\n" :: "4 5 6 7\r\n8 9 10 11\r\n" :: "4 5 6 7 8 9 10 11 0" :: Nil);
+  "pinurl: HOLDS".

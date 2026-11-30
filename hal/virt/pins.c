@@ -29,6 +29,17 @@ static void pins_init(void) {
   for (int i = 0; i < NPINS; i++) pin_src[i] = -1;
   pins_inited = 1;
 }
+/* the bank's size and a pin's direction, for a caller that must refuse a bad
+ * request rather than panic (programs/mods/sysep.fpr, /pins) */
+static V h_pin_count(V d) { (void)d; return TAG(NPINS); }
+static V h_pin_mode_of(V nv) {
+  pins_init();
+  sw n = UNTAG(nv);
+  if (n < 0 || n >= NPINS) fpr_cpanic("Pin.modeOf: pin out of range");
+  return TAG(pin_mode[n]);
+}
+FPR_FN(fpr_g_Pin_x2ecount, h_pin_count, 1);
+FPR_FN(fpr_g_Pin_x2emodeOf, h_pin_mode_of, 1);
 static V h_pin_mode(V nv, V mv) {
   pins_init();
   sw n = UNTAG(nv);
