@@ -1,0 +1,41 @@
+#: expect matrixkpd: HOLDS
+unsafe program.
+MK = use "../programs/mods/matrixkpd".
+# The keypad scan over the virt HAL's simulated pins: a pressed key is a wire
+# from its row pin to its column pin.  A map with fewer than 8 pins is refused,
+# and a scan over short lists touches only the pins it was given (pin -1 would
+# panic the kernel).
+check True why = Unit.
+check False why = error why.
+range from to = if from > to then Nil else from :: range (from + 1) to.
+scanNow rows cols =
+  _ = MK.init (fn n -> fn m -> Pin.mode n m) rows cols;
+  MK.scan (fn n -> fn v -> Pin.write n v) (fn n -> Pin.read n) rows cols.
+press row col = Pin.wire row col.
+release col = Pin.wire (0 - 1) col.
+refused ps = case MK.wiring ps of
+    Err why -> why == "needs 8 pins (4 rows, then 4 columns), has {listLen ps}"
+  | Ok _ -> False.
+shortMaps n = if n >= 8 then Unit else
+  _ = check (refused (range 4 (3 + n))) "short map {n}";
+  shortMaps (n + 1).
+keysAt rows cols r c = if r > 3 then Unit else if c > 3 then keysAt rows cols (r + 1) 0 else
+  _ = press (4 + r) (8 + c);
+  k = scanNow rows cols;
+  _ = release (8 + c);
+  _ = check (k == charAt "123A456B789C*0#D" (r * 4 + c)) "key {r},{c}";
+  keysAt rows cols r (c + 1).
+full rows cols =
+  _ = check (scanNow rows cols == 0) "no key";
+  keysAt rows cols 0 0.
+main =
+  _ = shortMaps 0;
+  _ = case MK.wiring (range 4 11) of
+      Ok (rows, cols) -> full rows cols
+    | Err why -> error why;
+  _ = press 4 8;
+  _ = check (scanNow (range 4 6) Nil == 0) "no columns";
+  _ = check (scanNow Nil (range 8 11) == 0) "no rows";
+  _ = check (scanNow (range 4 5) (range 8 9) == 49) "a 2x2 corner";
+  _ = check (scanNow (range 6 7) (range 8 8) == 0) "rows without the key";
+  "matrixkpd: HOLDS".

@@ -6,35 +6,40 @@
 # running is just calling scan with a different map.
 # keys: rows x cols = "123A / 456B / 789C / *0#D"
 # rows and columns are numbered from 0
-nth0 : unsafe List Int -> Int -> Int .
-nth0 xs i = case xs of Nil -> 0 - 1 | x :: r -> if i == 0 then x else nth0 r (i - 1).
 keyAt r c = charAt "123A456B789C*0#D" (r * 4 + c).
 
-# drive one row high, look for a high column; -> key ASCII | 0
+# the pin map as stored, 4 row pins then 4 column pins, split in two;
+# a map that names fewer pins wires no keypad, and scans nothing
+wiring : List Int -> Result (List Int, List Int) String .
+wiring ps = case ps of
+    r0 :: r1 :: r2 :: r3 :: c0 :: c1 :: c2 :: c3 :: _ -> Ok (r0 :: r1 :: r2 :: r3 :: Nil, c0 :: c1 :: c2 :: c3 :: Nil)
+  | _ -> Err "needs 8 pins (4 rows, then 4 columns), has {listLen ps}".
+
+# drive one row high, look for a high column; -> key ASCII | 0.  The
+# scan walks the pins it was given (at most 4 x 4), so it touches no
+# pin that is not in the map.
 scan pinW pinR rows cols = scGo pinW pinR rows cols 0.
 scGo : unsafe (Int -> Int -> v285) -> (Int -> Int) -> List Int -> List Int -> Int -> Int .
-scGo pinW pinR rows cols r =
-  if r >= 4
-    then 0
-    else scRow pinW pinR rows cols r.
-scRow : unsafe (Int -> Int -> w285) -> (Int -> Int) -> List Int -> List Int -> Int -> Int .
-scRow pinW pinR rows cols r =
-  _ = pinW (nth0 rows r) 1;
+scGo pinW pinR rows cols r = case rows of
+    Nil -> 0
+  | p :: rest -> if r >= 4 then 0 else scRow pinW pinR p rest cols r.
+scRow : unsafe (Int -> Int -> w285) -> (Int -> Int) -> Int -> List Int -> List Int -> Int -> Int .
+scRow pinW pinR p rest cols r =
+  _ = pinW p 1;
   k = scCols pinR cols r 0;
-  _ = pinW (nth0 rows r) 0;
+  _ = pinW p 0;
   if k == 0
-    then scGo pinW pinR rows cols (r + 1)
+    then scGo pinW pinR rest cols (r + 1)
     else k.
 scCols : unsafe (Int -> Int) -> List Int -> Int -> Int -> Int .
-scCols pinR cols r c =
-  if c >= 4
-    then 0
-    else scCol pinR cols r c.
-scCol : unsafe (Int -> Int) -> List Int -> Int -> Int -> Int .
-scCol pinR cols r c =
-  if pinR (nth0 cols c) == 1
+scCols pinR cols r c = case cols of
+    Nil -> 0
+  | p :: rest -> if c >= 4 then 0 else scCol pinR p rest r c.
+scCol : unsafe (Int -> Int) -> Int -> List Int -> Int -> Int -> Int .
+scCol pinR p rest r c =
+  if pinR p == 1
     then keyAt r c
-    else scCols pinR cols r (c + 1).
+    else scCols pinR rest r (c + 1).
 
 # set up directions once for a map
 init pinM rows cols =

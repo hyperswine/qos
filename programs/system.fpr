@@ -532,12 +532,6 @@ kpWord s i n acc =
     else kpParse s j n (kpNum w :: acc).
 revI : unsafe List a293 -> List a293 -> List a293 .
 revI xs acc = case xs of Nil -> acc | x :: r -> revI r (x :: acc).
-takeN : unsafe Int -> List b293 -> List b293 .
-takeN n xs = if n <= 0 then Nil else tkGo n xs.
-tkGo : unsafe Int -> List c293 -> List c293 .
-tkGo n xs = case xs of Nil -> Nil | x :: r -> x :: takeN (n - 1) r.
-dropN : unsafe Int -> List d293 -> List d293 .
-dropN n xs = if n <= 0 then xs else case xs of Nil -> Nil | _ :: r -> dropN (n - 1) r.
 
 # /services/keypad: one scan (key ASCII | 0) over the current pin map
 svcKeypadScan : unsafe Caps -> Int .
@@ -546,11 +540,11 @@ svcKeypadScan caps =
     then kpScan1 caps (kpdPins (kpdMap caps))
     else capBug "/services/keypad".
 kpScan1 : unsafe Caps -> List Int -> Int .
-kpScan1 caps ps =
-  rows = takeN 4 ps;
-  cols = takeN 4 (dropN 4 ps);
-  _ = MK.init (svcPinMode caps) rows cols;
-  MK.scan (svcPinWrite caps) (svcPinRead caps) rows cols.
+kpScan1 caps ps = case MK.wiring ps of
+    Err why -> error "keypad map {why}"
+  | Ok (rows, cols) ->
+      _ = MK.init (svcPinMode caps) rows cols;
+      MK.scan (svcPinWrite caps) (svcPinRead caps) rows cols.
 
 capBug url = error (strcat "capability fault: app used ungranted service " url).
 
