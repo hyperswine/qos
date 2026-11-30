@@ -71,7 +71,7 @@ pollDecoded (Input keys buttons yaw pitch) n 2 dx dy =
 pollDecoded state n kind code value = pollInput state (n - 1).
 
 wrapAngle x = ((x % 6283) + 6283) % 6283.
-# Integer trig in milli-radians, following terra2.fpr's Bhaskara approximation.
+# Integer trig in milli-radians, Bhaskara's approximation.
 sinHalf r = 16 * r * (3142 - r) * 1000 / (5 * 3142 * 3142 - 4 * r * (3142 - r)).
 sinM x =
   r = wrapAngle x;

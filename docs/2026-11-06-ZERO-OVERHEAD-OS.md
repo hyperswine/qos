@@ -12,7 +12,7 @@ are explicitly deferred. Historical baselines remain unchanged.
 Baseline: QOS `03ccd4a`. FP-RISC pin as recorded in `fprisc.lock.json` is
 `1a09f0141c7bdb7ed022d7fcc1876f70666f661d`; the sibling checkout used for
 source inspection was `95e2fbc`, which contains the
-[26 October baseline](../../fprisc/docs/2026-10-26-PERFORMANCE-BASELINE.md)
+[26 October baseline](../../fprisc/docs/archive/2026-10-26-PERFORMANCE-BASELINE.md)
 and the [6 November remeasure](../../fprisc/docs/2026-11-06-PERFORMANCE-AT-E138E65.md).
 Line numbers below are as of that baseline.
 
@@ -21,7 +21,7 @@ UNIX-style `open`/`read`/`write`/`close`, protocol-level transactions and
 upfront resource declarations kept exactly as they are, what is left to pay for
 and how is each item removed? The language-level zero-overhead order is
 separate and lives in FP-RISC:
-[the follow-up inventory](../../fprisc/docs/2026-10-31-ZERO-OVERHEAD-FOLLOWUPS.md)
+[the follow-up inventory](../../fprisc/docs/archive/2026-10-31-ZERO-OVERHEAD-FOLLOWUPS.md)
 and [the unboxing proposal](../../fprisc/docs/2026-11-01-UNBOXING-ZERO-OVERHEAD-PROPOSAL.md).
 
 ## The thesis
@@ -63,7 +63,7 @@ work itself.**
 - Same-hart wake already hands the actor the next slot without a cross-hart
   ship (`wake_hint` in `wake`, [actors.c:1883](../../fprisc/runtime/actors.c)),
   and the sender/consumer cache-line split took cross-hart streaming from
-  11.5M to 20M messages/s ([XHART](../../fprisc/docs/2026-10-01-XHART.md)).
+  11.5M to 20M messages/s ([XHART](../../fprisc/docs/archive/2026-10-01-XHART.md)).
 
 ## 2. Where the cost is today
 

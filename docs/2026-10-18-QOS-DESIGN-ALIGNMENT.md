@@ -8,9 +8,9 @@ The [recent additions audit](2026-10-18-RECENT-ADDITIONS-AUDIT.md) identifies
 concrete gaps in Main, the Editor and hosted programs. Improve those paths
 against the original [QOS architecture](2026-09-29-QOS-ARCHITECTURE-AUDIT.md)
 and [reliability obligations](2026-10-06-FP-RISC-QOS-Reliability-Draft.md), using
-FP-RISC's [style direction](../../fprisc/docs/2026-10-03-STYLE-DIRECTION.md),
-[source conventions](../../fprisc/docs/2026-09-01-STYLE.md) and
-[value semantics](../../fprisc/docs/2026-10-17-VALUE-SEMANTICS.md).
+FP-RISC's [style direction](../../fprisc/docs/archive/2026-10-03-STYLE-DIRECTION.md),
+[source conventions](../../fprisc/docs/archive/2026-09-01-STYLE.md) and
+[value semantics](../../fprisc/docs/archive/2026-10-17-VALUE-SEMANTICS.md).
 
 ## Rules for the work
 

@@ -1,7 +1,7 @@
 # MVU live reload integration
 
 Date: 2026-10-04. Shared design and implementation status live in FP-RISC:
-[the runner slice](../../fprisc/docs/2026-10-04-LIVERELOAD-RUNNER.md).
+[the runner slice](../../fprisc/docs/archive/2026-10-04-LIVERELOAD-RUNNER.md).
 
 `std/mvureload` reads a named app archive through the Files service, then supplies
 `Plug.attach` to FP-RISC's `std/reload.attachAt`. QOS retains archive retrieval
@@ -26,7 +26,7 @@ compiler/runtime ABI context for trusted compiled images. Same-arity type,
 precondition and work-bound changes refuse, as do unsafe/uncertified exports.
 Unchanged checked contracts and private specialization changes can reload.
 Scoped binding resolves root exports, so dependency names cannot impersonate
-them. See [runtime interfaces](../../fprisc/docs/2026-10-04-RUNTIME-INTERFACES.md)
+them. See [runtime interfaces](../../fprisc/docs/archive/2026-10-04-RUNTIME-INTERFACES.md)
 for the schema, trust boundary and regression coverage.
 
 The image schema requires rebuilding plugins and hosts together: FP-RISC
@@ -36,7 +36,7 @@ the previous ABI 2 before allocation and still runs valid vector processes.
 
 The version-aware adapter now checks event `from`/`to` against compiled root
 source identities, keeping archive addressing separate. See
-[reload identity](../../fprisc/docs/2026-10-04-RELOAD-IDENTITY.md). The real MVU
+[reload identity](../../fprisc/docs/archive/2026-10-04-RELOAD-IDENTITY.md). The real MVU
 fixture uses these source hashes and covers stale-event refusal before retrieval
 and wrong-image rollback. Production watching/publication is still open. There is no
 new replay path, POSIX attachment implementation, image reclamation, native
@@ -59,7 +59,7 @@ The identity-aware increment passed the complete FP-RISC Base suite and shared
 MVU runner variants, plus real QOS reload/refusal tests on one/four harts.
 
 POSIX attachment and the production shared MVU clock are now implemented in
-[POSIX-RELOAD](../../fprisc/docs/2026-10-04-POSIX-RELOAD.md). QOS's MVU driver
+[POSIX-RELOAD](../../fprisc/docs/archive/2026-10-04-POSIX-RELOAD.md). QOS's MVU driver
 uses its timer HAL through `Sys.mtime` rather than reading cfg.mt directly;
 units and pacing remain unchanged. Current sibling-compiler tests pass real
 QOS reloads on one/four harts and focused MVU/LiveView smoke (2/2). This new
@@ -71,7 +71,7 @@ and the production clock.
 The compiler pin also includes `fpr publish`, `fpr watch`, and `std/watch` for
 immutable POSIX image publication and typed MVU notifications. Its targeted
 publication suite passed on one/four harts, including real runner adoption and
-failure recovery. See [publication contracts](../../fprisc/docs/2026-10-04-PUBLICATION-WATCH.md).
+failure recovery. See [publication contracts](../../fprisc/docs/archive/2026-10-04-PUBLICATION-WATCH.md).
 
 QOS app-store/qlog publication and watcher delivery now use a separate platform
 adapter. The host journal is not a `.qa` distribution format.

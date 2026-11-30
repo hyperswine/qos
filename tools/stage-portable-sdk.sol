@@ -44,6 +44,7 @@ modules from to = if K.pathExists from then
 # hashed, never a public interface. Installed path -> source path. The runtime
 # C and context switch come from the same FP-RISC tree as the compiler, so an
 # image never mixes two releases.
+platformSources : unsafe String -> String -> List (String, String) .
 platformSources root fprisc =
   List.map (fn n -> ("appside/{n}", "{root}/qos/appside/{n}")) ["entry.c", "hal.c", "support.c", "qos_abi.h", "link-qosapp-a64.ld"]
   + [("store_abi.h", "{root}/qos/store_abi.h"),
@@ -61,7 +62,9 @@ platformSources root fprisc =
      ("hal/classes/audio.h", "{root}/hal/classes/audio.h"),
      ("machine/unix/ctx_a64.S", "{fprisc}/machine/unix/ctx_a64.S")]
   + List.map (fn n -> ("runtime/{n}", "{fprisc}/runtime/{n}"))
-      ["runtime.c", "bigint.inc", "i32.c", "actors.c", "bits.c", "vec.c", "mod.c", "buddy.c", "fpr.h", "i32.h", "vec_layout.h"]
+      (["runtime.c", "i32.c", "actors.c", "bits.c", "vec.c", "mod.c", "buddy.c", "fpr.h", "i32.h", "vec_layout.h"]
+        # every part runtime.c and actors.c #include, whichever release split them
+        + List.filter (fn n -> K.suffix n == ".inc") (K.files "{fprisc}/runtime"))
   + (if K.isFile "{fprisc}/runtime/sched_probe.h" then [("runtime/sched_probe.h","{fprisc}/runtime/sched_probe.h")] else []).
 
 # tools/qos/qos.fpr + host.c -> the SDK's `qos` binary, built by the SDK's

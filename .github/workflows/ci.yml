@@ -183,6 +183,16 @@ jobs:
           cd "$RUNNER_TEMP/qos-smoke/counter"
           qos build
           test -f build/counter.qa
+      # A desktop plugin links no platform files; a process image compiles the
+      # SDK's copy of the runtime C, so it notices a file the stager misses.
+      - name: Smoke a kind = "app" build
+        run: |
+          export PATH="$RUNNER_TEMP/qos-portable-prefix/bin:$(brew --prefix lld)/bin:$PATH"
+          mkdir "$RUNNER_TEMP/qos-smoke/process"
+          cd "$RUNNER_TEMP/qos-smoke/process"
+          printf 'main = print "process app".\n' > main.fpr
+          printf 'manifest = 2\n\n[app]\nid = "smoke.process"\nname = "Process"\nversion = "0.1.0"\nkind = "app"\n\n[build]\nentry = "main.fpr"\ntarget = "qos-portable"\n' > qos.toml
+          qos build
       - name: Report packaging and Main-disk limits
         run: |
           echo "package-portable-sdk.sol is not run on this runner:"

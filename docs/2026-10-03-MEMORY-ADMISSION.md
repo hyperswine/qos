@@ -4,7 +4,7 @@ Date: 2026-10-03. Kind: implementation and verification record.
 The compiler/runtime revision is `f1ea8b7`, recorded in
 `fprisc.lock.json` accompanying this change. It includes the recent vector descriptors/kernels and the initial
 admission implementation described in sibling FP-RISC's
-[MEMORY-ADMISSION](../../fprisc/docs/2026-10-03-MEMORY-ADMISSION.md).
+[MEMORY-ADMISSION](../../fprisc/docs/archive/2026-10-03-MEMORY-ADMISSION.md).
 
 ## Initial admission
 

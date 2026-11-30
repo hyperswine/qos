@@ -54,7 +54,7 @@ Inside it, once:
 An image hosts **one** application, and which one is the point of the image,
 so build that first — `br.sol` deliberately will not guess:
 
-    make -C ~/qos qos-app PROG=programs/terra2.fpr    # writes qos/app.qa
+    make -C ~/qos qos-app PROG=programs/dungeon.fpr    # writes qos/app.qa
 
 Install Sol 0.13.1 or a compatible version on the build host and put its
 `sol` executable on `PATH`. Buildroot uses it for the Pi 4 and STAR64

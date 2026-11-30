@@ -15,10 +15,9 @@ cabal run terra-bgm -- /tmp/skyward-raw.wav
 python3 app/terra-bgm/master.py /tmp/skyward-raw.wav ../qos/models/music/Skyward_Little_World.mp3
 ```
 
-The game directive and `musicFile` in `programs/terra2.fpr` select the track.
-`tests/music.fpr` and the Terra II host check use the same asset. `qos.py run`
+The track was written for Terra II (`programs/terra2.fpr`, since removed);
+`tests/music.fpr` still plays it. `qos.py run`
 resolves it through FPR_ASSETS, and packaging copies the declared music asset.
-The existing volume setting and M toggle are unchanged.
 
 The MP3 is stereo 44.1 kHz / 192 kb/s, mastered around -15 LUFS; QOS folds it to
 mono. It has a resolved fading ending for repetition, not a seamless loop.
