@@ -6,7 +6,7 @@ FP-RISC adds selective nonblocking receives, absolute-budget correlated calls,
 a reusable legacy session that retires after failure, default/configurable MVU
 service deadlines, and owned task joins that detect worker death and cancel
 siblings. Full contracts and limitations are in
-[FP-RISC's implementation record](../../fprisc/docs/2026-10-13-DEADLINES-JOINS.md).
+[FP-RISC's implementation record](../../fprisc/docs/archive/2026-10-13-DEADLINES-JOINS.md).
 
 Main now applies its five-second service budget to startup dimensions, MVU
 input/port/render turns and graphics close. A live dependency or render worker

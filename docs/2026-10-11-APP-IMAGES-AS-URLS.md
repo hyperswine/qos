@@ -1,7 +1,7 @@
 # App images as URL objects: /apps/<id>.qa
 
 Date: 2026-10-11. Kind: implementation record. The first step of fprisc's
-[2026-10-10-UNIFORM-LOADING.md](../../fprisc/docs/2026-10-10-UNIFORM-LOADING.md)
+[2026-10-10-UNIFORM-LOADING.md](../../fprisc/docs/archive/2026-10-10-UNIFORM-LOADING.md)
 ("a load begins with `open` of a URL"), toward removing the plugin concept.
 fprisc revision: `4f621a3` (the pinned compiler). No ABI, archive-format or
 module-pin change.

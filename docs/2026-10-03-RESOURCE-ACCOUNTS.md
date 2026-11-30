@@ -12,7 +12,7 @@ and I/O. Programs should mostly remain ordinary FP-RISC clauses, guards and
 vector pipelines, rather than contain manual accounting calls.
 
 This extends [the memory-admission work](2026-10-03-MEMORY-ADMISSION.md) and
-the [intended actor lifecycle](../../fprisc/docs/2026-10-02-ACTOR-MEMORY-LIFECYCLE.md).
+the [intended actor lifecycle](../../fprisc/docs/archive/2026-10-02-ACTOR-MEMORY-LIFECYCLE.md).
 The central owner grants resources at admission and exceptional growth; actors
 carve and reuse their own admitted regions locally. Accounting must preserve
 that low-traffic lifecycle.

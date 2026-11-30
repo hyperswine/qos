@@ -19,7 +19,7 @@ up to `hal_block_spin_ns()` before it blocks (`spin_until` in
 `fprisc/runtime/actors.c`, guarded by `hart_quiet`: the hart's run queue,
 backlog and incoming ships must all be empty, and the spin ends as soon as
 any of them is not). The posix machine has defined this hook at 2 µs since
-1 October ([XHART](../../fprisc/docs/2026-10-01-XHART.md)). QOS never
+1 October ([XHART](../../fprisc/docs/archive/2026-10-01-XHART.md)). QOS never
 defined it, so the runtime's weak default of 0 applied in every Portable
 image, and a cross-hart reply paid a block, a wake, a ship and a kernel
 sleep.
