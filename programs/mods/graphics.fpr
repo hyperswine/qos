@@ -192,7 +192,7 @@ rvMsg me st rv =
   Gs w h be ses focus next inited ctl meshes notes tidy = st3;
   case q of
     Dims u -> dims me st3 replyTo
-  | Render s vs sc fr -> frame me st3 replyTo vs
+  | Render s vs sc fr -> frame me st3 replyTo vs rv
   | Poll u -> poll me st3 replyTo.
 
 # a program that speaks Rv without an open is a session of its own
@@ -252,21 +252,25 @@ rmStep be r nt =
   _ = be.mesh name text;
   regMeshes be r.
 
-frame : unsafe Int -> Gs -> Int -> _ -> a .
-frame me st replyTo vs =
+frame : unsafe Int -> Gs -> Int -> _ -> _ -> a .
+frame me st replyTo vs message =
   st2 = ensure st;
   Gs w h be ses focus next inited ctl meshes notes tidy = st2;
-  if hByClient ses replyTo == focus
-    then draw me st2 replyTo vs
-    else answer me st2 replyTo (0, 0).
-draw : unsafe Int -> Gs -> Int -> _ -> a .
-draw me st replyTo vs =
+  (nextState, result) = if hByClient ses replyTo == focus then draw st2 vs else (st2, (0, 0));
+  sent = send replyTo result;
+  # Once the draw, snapshot and reply are complete, release this frame's
+  # received message. A later pool reset need only reclaim small requests.
+  _ = drop message;
+  case sent of
+      Ok u -> loop me nextState
+    | Err e -> loop me (dropH nextState (hByClientSt nextState replyTo)).
+draw : unsafe Gs -> _ -> (Gs, (Int, Int)) .
+draw st vs =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
   (scene, ui, snap) = vs;
   (ents, dist) = ui;
-  r = be.render scene ents dist;
-  st2 = shot st focus snap;
-  answer me st2 replyTo r.
+  result = be.render scene ents dist;
+  (shot st focus snap, result).
 # a changed snapshot counter: the frame just drawn goes to /tmp/<tag>-<snap>.ppm
 shot : unsafe Gs -> Int -> Int -> Gs .
 shot st h snap =
