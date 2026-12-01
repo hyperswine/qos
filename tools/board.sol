@@ -38,6 +38,7 @@ classInfo c = case c of
   | other -> error "unknown device class {other} (block, console, input, clock, hostfs, audio, net, transport)".
 value v = case v of
     J.JNum n -> "{n}"
+  | J.JReal t -> t
   | J.JStr s -> s
   | J.JBool b -> if b then "1" else "0"
   | other -> error "a parameter must be a number, string or boolean".

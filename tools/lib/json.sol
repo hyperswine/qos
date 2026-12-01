@@ -5,19 +5,23 @@
 # accepts it outside the toolchain's trusted sol/lib: the parser's loops carry
 # measures (index walks) or fuel (the value and string groups, sized so valid
 # input never runs out), and render/pretty walk the tree structurally.
+# Since 1 December 2026 a number with a fraction or an exponent is JReal with
+# its text, as std/jsondoc holds it: Try.parseNum, which read it into JNum's
+# Int, answers Err for one from fprisc b9a7d5f1 on.
 # json.sol -- JSON as a VALUE.  parse : String -> Result Json, render /
 # pretty : Json -> String, and the accessors that make "read, reshape,
 # write back" one railway pipeline:
 #
 #   J.parse text |>? J.path ["user", "name"] |>? J.text
 #
-# Numbers use exact Int or inexact Numeric; decimal/exponent precision follows
-# Numeric, and nonfinite values are rejected. Duplicate object keys are retained
+# Numbers: an integer is `JNum` with its exact Int; a number written with a
+# fraction or an exponent is `JReal` with its source text, so it renders as it
+# was read. One whose value is not finite (1e999) is rejected. Duplicate object keys are retained
 # in input order; get returns the first occurrence. Parsing is whole-document,
 # with configurable admission before tree construction. Unicode escapes combine pairs;
 # strings reject raw controls and isolated surrogates. Render escapes controls.
 
-Json = Type (JNull | JBool Bool | JNum Int | JStr String
+Json = Type (JNull | JBool Bool | JNum Int | JReal String | JStr String
            | JArr (List Json) | JObj (List (String, Json))).
 
 # ---- parse (recursive descent; i is a 0-based cursor; peek past the end = 0)
@@ -66,9 +70,13 @@ digitsGo : _ -> Int -> (rem : Int | measure rem) -> Int .
 digitsGo s i rem = if rem <= 0 then i else if isDigit (peek s i) then digitsGo s (i + 1) (rem - 1) else i.
 number s i =
   start = case peek s i == 45 of True -> i + 1 | False -> i;
-  integerEnd s start |>? (fractionEnd s) |>? (exponentEnd s) |>? (fn j ->
-    Try.parseNum (Str.slice s i j) |>? (fn n ->
-      case finite n of True -> Ok (JNum n, j) | False -> Err "json: number out of range at {i}")).
+  integerEnd s start |>? (fn whole -> fractionEnd s whole |>? (exponentEnd s) |>? (fn j ->
+    t = Str.slice s i j;
+    case j == whole of
+      True -> Try.parseInt t |>? (fn n -> Ok (JNum n, j))
+    | False -> (case Try.parseF64 t of
+        Ok x -> (case finite x of True -> Ok (JReal t, j) | False -> Err "json: number out of range at {i}")
+      | Err why -> Err "json: number out of range at {i}"))).
 integerEnd s i = case peek s i of
     48 -> (case isDigit (peek s (i + 1)) of True -> Err "json: leading zero at {i}" | False -> Ok (i + 1))
   | c -> (case and (c >= 49) (c <= 57) of True -> Ok (digits s (i + 1)) | False -> Err "json: expected digit at {i}").
@@ -79,7 +87,7 @@ exponentEnd s i = case or (peek s i == 101) (peek s i == 69) of
     False -> Ok i
   | True -> j = case or (peek s (i + 1) == 43) (peek s (i + 1) == 45) of True -> i + 2 | False -> i + 1;
             case isDigit (peek s j) of True -> Ok (digits s j) | False -> Err "json: expected exponent at {j}".
-finite n = s = Str.lower "{n}"; not (or (Str.contains "inf" s) (Str.contains "nan" s)).
+finite x = s = Str.lower (F64.str x); not (or (Str.contains "inf" s) (Str.contains "nan" s)).
 
 # Accumulate pieces in reverse; join once instead of copying a growing prefix.
 # g: fuel for the string group, one per call; each call consumes at least
@@ -167,7 +175,8 @@ render j = case j of
     JNull -> "null"
   | JBool True -> "true"
   | JBool False -> "false"
-  | JNum n -> (case finite n of True -> "{n}" | False -> error "json: cannot render nonfinite number")
+  | JNum n -> "{n}"
+  | JReal t -> t
   | JStr t -> quote t
   | JArr xs -> "[{Str.join "," (renderItems xs)}]"
   | JObj kvs -> "\{{Str.join "," (renderFields kvs)}\}".
@@ -219,7 +228,9 @@ path ks j = List.fold (fn r k -> r |>? get k) (Ok j) ks.
 at i j = case j of
     JArr xs -> (case and (i >= 0) (i < List.len xs) of True -> Ok (xs ! i) | False -> Err "json: index {i} out of range")
   | _ -> Err "json: not an array".
-num j = case j of JNum n -> Ok n | _ -> Err "json: not a number".
+num j = case j of JNum n -> Ok n | JReal t -> Err "json: not an integer: {t}" | _ -> Err "json: not a number".
+# the number's text, whole or not (Try.parseF64 reads it)
+real j = case j of JNum n -> Ok "{n}" | JReal t -> Ok t | _ -> Err "json: not a number".
 text j = case j of JStr t -> Ok t | _ -> Err "json: not a string".
 bool j = case j of JBool b -> Ok b | _ -> Err "json: not a boolean".
 items j = case j of JArr xs -> Ok xs | _ -> Err "json: not an array".
