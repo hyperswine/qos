@@ -1,0 +1,34 @@
+# gamehost.fpr -- the native game runner's host mechanisms (gamehost.c).
+unsafe base.
+GameHost.init : Int -> Int -> Unit .
+GameHost.mesh : String -> String -> Int .
+GameHost.render : a -> b -> Int -> Int .
+GameHost.snap : String -> Int .
+GameHost.poll : Unit -> Int .
+GameHost.evA : Unit -> Int .
+GameHost.evB : Unit -> Int .
+GameHost.closing : Unit -> Int .
+GameHost.nowMs : Unit -> Int .
+GameHost.sleepMs : Int -> Unit .
+GameHost.tone : Int -> Int -> Int -> Int -> Int -> Int -> Int .
+GameHost.music : String -> Int -> Int .
+GameHost.append : String -> String -> Result String String .
+GameHost.replay : String -> Result String String .
+GameHost.latest : String -> Result String String .
+GameHost.mkdirs : String -> Unit .
+init w h = GameHost.init w h.
+mesh name text = GameHost.mesh name text.
+render scene ents dist = GameHost.render scene ents dist.
+snap path = GameHost.snap path.
+poll u = GameHost.poll u.
+evA u = GameHost.evA u.
+evB u = GameHost.evB u.
+closing u = GameHost.closing u.
+nowMs u = GameHost.nowMs u.
+sleepMs ms = GameHost.sleepMs ms.
+tone wave f0 f1 ms vol delay = GameHost.tone wave f0 f1 ms vol delay.
+music path vol = GameHost.music path vol.
+append path text = GameHost.append path text.
+replay path = GameHost.replay path.
+latest path = GameHost.latest path.
+mkdirs path = GameHost.mkdirs path.

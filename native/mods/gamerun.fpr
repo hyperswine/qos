@@ -1,0 +1,149 @@
+# native/mods/gamerun.fpr -- Game.run for the host: the runner of a std/game
+# app as an ordinary executable, with no QOS under it.
+#
+#   Game = use "std/game".
+#   Run = use "mods/gamerun".
+#   main = Run.run { name = "dungeon", width = 960, height = 600, meshes = Nil,
+#                    frame = 160000, flags = 0, sound = Run.silent, storage = False }
+#                  (Game.app init update subs view)
+#
+# The same source as the QOS runner (programs/mods/gamerun.fpr) takes: a game
+# names `mods/gamerun` and the build decides which one it gets (the native
+# build puts native/ ahead of programs/ on FPR_PATH; tools/native-game.sol).
+#
+# The game is four pure functions (std/game.fpr). This module keeps the
+# runner's contract in one loop on the main thread, with no actors:
+#   - each frame: every waiting input goes through `subs`' decoders to update;
+#     the tick subscription is paid for the time that passed (at most
+#     `catchUp` periods a frame: a stalled window does not replay minutes);
+#     pending Latest jobs take one step; `view` is drawn
+#   - a transition's commands are performed once, in order, after the model
+#     changed. A storage task is answered before the next command (files are
+#     read and written here, synchronously): Err "no storage" without storage
+#   - Capture keeps the frame that transition renders, as
+#     /tmp/<name>-<n>.ppm (the QOS graphics service's naming)
+#   - Quit ends the run after the transition that asked for it; so does
+#     closing the window
+#
+# The window, renderer, input and sound are QOS Portable's host tiers
+# (hal/unix gfx.c and snd_raw.c) linked into the executable through
+# native/gamehost.c. Storage is one append-only record file per name under
+# $FPR_GAME_DATA, or ./data/<name>-native.
+#
+# config.sound has the QOS type (cue -> variation -> Int); `tone` below is
+# what a cue is made of here.
+
+unsafe module.
+
+G = use "std/game".
+H = use "../gamehost".
+Program = use "std/program".
+
+silent name variation = 0.
+# one voice of the host's sound tier (hal/unix/snd_raw.h)
+tone wave f0 f1 ms vol delay = H.tone wave f0 f1 ms vol delay.
+
+catchUp = 5.
+
+run config app =
+  _ = H.init config.width config.height;
+  _ = loadMeshes config.meshes;
+  dir = Program.envOr "data/{config.name}-native" "FPR_GAME_DATA";
+  _ = (if config.storage then H.mkdirs dir else Unit);
+  (m, es) = G.start app config.flags;
+  w0 = perform config app dir es { game = m, snap = 0, shot = 0, over = False, jobs = Nil, last = H.nowMs Unit };
+  _ = Sys.loop w0 (frame config app dir);
+  _ = print "{config.name} over";
+  0.
+
+loadMeshes ms = case ms of
+    Nil -> Unit
+  | (name, text) :: more -> _ = H.mesh name text; loadMeshes more.
+
+# one frame; False ends the loop
+frame config app dir w =
+  if w.over then (False, w) else
+    began = H.nowMs Unit;
+    w1 = inputs config app dir w 64;
+    w2 = ticks config app dir w1 began catchUp;
+    w3 = jobs config app dir w2;
+    w4 = draw config app w3;
+    budget = config.frame / 10000;
+    _ = H.sleepMs (budget - (H.nowMs Unit - began));
+    # closing the window ends the run, as Quit does (the game is not asked)
+    w5 = (if H.closing Unit == 1 then { w4 | over = True } else w4);
+    (not w5.over, w5).
+
+# every waiting input, oldest first (at most n a frame)
+inputs config app dir w n =
+  if n <= 0 or w.over then w else
+    kind = H.poll Unit;
+    if kind == 0 then w
+    else inputs config app dir (taken config app dir w (inputOf kind (H.evA Unit) (H.evB Unit))) (n - 1).
+
+Taking = Type (Nothing | Taken i).
+# the host's events (gfx.c): 4 a key by evdev code (1 press, 0 release, 2
+# autorepeat, which is nobody's), 1 a character, 6 the wheel
+inputOf kind a b =
+  if kind == 4 then (if b == 1 then Taken (G.Key a) else if b == 0 then Taken (G.KeyUp a) else Nothing)
+  else if kind == 6 then Taken (G.Scroll a b)
+  else Nothing.
+
+taken config app dir w t = case t of
+    Nothing -> w
+  | Taken i -> (case G.step app i w.game of (m2, es) -> perform config app dir es { w | game = m2 }).
+
+# the one tick period of a model's subscriptions, 0 for none
+clock ps = case ps of
+    Nil -> 0
+  | p :: more -> agree p more.
+agree p ps = case ps of
+    Nil -> p
+  | q :: more -> (if q == p then agree p more else error "gamerun: a model's tick subscriptions must share one period").
+
+ticks config app dir w now n =
+  period = clock (G.periods (G.subscriptions app w.game));
+  if w.over or period <= 0 then { w | last = now }
+  else if now - w.last < period then w
+  else if n <= 0 then { w | last = now }
+  else ticks config app dir (taken config app dir { w | last = w.last + period } (Taken (G.Elapsed period))) now (n - 1).
+
+jobs config app dir w = case w.jobs of
+    Nil -> w
+  | s :: more -> (if w.over then w else
+      (case G.stepJobs app w.jobs w.game of (jobs2, m2, es2) ->
+        perform config app dir es2 { w | game = m2, jobs = jobs2 })).
+
+draw config app w = case G.view app w.game of G.Layers world overlay ->
+  (ents, dist) = overlay;
+  drawn = H.render world ents dist;
+  _ = (if drawn < 0 then error "gamerun: the renderer refused the scene" else Unit);
+  if w.snap == w.shot then w
+  else
+    rc = H.snap "/tmp/{config.name}-{w.snap}.ppm";
+    _ = print "[{config.name}] snapshot {w.snap} -> /tmp/{config.name}-{w.snap}.ppm rc={rc}";
+    { w | shot = w.snap }.
+
+perform config app dir es w = case es of
+    Nil -> w
+  | G.ELog s :: more -> _ = print s; perform config app dir more w
+  | G.ESound n v :: more -> _ = config.sound n v; perform config app dir more w
+  | G.EMusic n v :: more -> _ = H.music n v; perform config app dir more w
+  | G.ECapture :: more -> perform config app dir more { w | snap = w.snap + 1 }
+  | G.EQuit :: more -> { w | over = True }
+  | G.ETask task toMsg :: more ->
+      res = (if config.storage then stored dir task else Err G.noStorage);
+      (case G.apply app (toMsg res) w.game of (m2, es2) ->
+        w2 = perform config app dir es2 { w | game = m2 };
+        if w2.over then w2 else perform config app dir more w2)
+  | G.ELatest key rev job onResult :: more ->
+      perform config app dir more { w | jobs = G.submitJob key rev job onResult w.jobs }
+  | G.ECancel key :: more ->
+      perform config app dir more { w | jobs = G.cancelJob key w.jobs }.
+
+# a name is a path under the data directory; its directories are made on append
+stored dir (G.Replay name) = H.replay "{dir}/{name}".
+stored dir (G.ReadLatest name) = H.latest "{dir}/{name}".
+stored dir (G.Append name text) = _ = H.mkdirs (parentOf "{dir}/{name}"); H.append "{dir}/{name}" text.
+parentOf path = cut path (strlen path - 1).
+cut path i = if i <= 0 then "." else if charAt path i == 47 then substr path 0 i else cut path (i - 1).

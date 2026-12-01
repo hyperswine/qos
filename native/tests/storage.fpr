@@ -1,0 +1,26 @@
+# native/tests/storage.fpr -- the native runner's storage tasks, ticks and quit.
+#   fpr sol tools/native-game.sol native/tests/storage.fpr --out /tmp/storage-check
+#   FPR_GAME_DATA=$(mktemp -d) /tmp/storage-check
+# prints the lines in storage.expected, then "storagecheck over".
+unsafe program.
+
+Game = use "std/game".
+Run = use "mods/gamerun".
+
+Msg = Type (Got step res | Tick).
+show (Ok text) = "ok [{text}]".
+show (Err why) = "err [{why}]".
+
+init flags = ({ ticks = 0 }, Game.attempt (Game.append "save/slot" "one") (Got 1)).
+update (Got 1 r) m = (m, Game.batch [Game.log "append 1: {show r}", Game.attempt (Game.append "save/slot" "two") (Got 2)]).
+update (Got 2 r) m = (m, Game.batch [Game.log "append 2: {show r}", Game.attempt (Game.readLatest "save/slot") (Got 3)]).
+update (Got 3 r) m = (m, Game.batch [Game.log "latest: {show r}", Game.attempt (Game.replay "save/slot") (Got 4)]).
+update (Got 4 r) m = (m, Game.batch [Game.log "replay: {show r}", Game.attempt (Game.readLatest "save/none") (Got 5)]).
+update (Got n r) m = (m, Game.log "missing: {show r}").
+update Tick m = ({ m | ticks = m.ticks + 1 }, if m.ticks == 9 then Game.batch [Game.log "ten ticks", Game.quit] else Game.none).
+subs m = [Game.tick 20 Tick].
+view m = Game.layers (Nil, Nil, Nil, 1000) (Nil, 0).
+
+main = Run.run { name = "storagecheck", width = 320, height = 200, meshes = Nil, frame = 160000, flags = 0,
+                 sound = Run.silent, storage = True }
+               (Game.app init update subs view).
