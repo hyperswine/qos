@@ -42,12 +42,30 @@ Dungeon's source is unchanged. It names `mods/gamerun`; the native build puts
 | `native/tests/storage.fpr` | output equals `storage.expected`: two appends, latest, replay, a missing name, ten ticks, quit |
 | Linked libraries | GLFW (Homebrew), OpenGL, AudioToolbox, CoreFoundation, libSystem |
 
+## Sound and Terra II (later the same day)
+
+- **`native/mods/sfx.fpr`**: QOS's `mods/sfx` (the SDK 0.6.5 file; removed
+  from `programs/mods` in b8694bc) with `sndPlay` defined over the host
+  synthesizer. `native/tests/sound.fpr` plays two riffs; with
+  `FPR_SND_DUMP` the mix is 1.75 s with 9 tones, and it sounds on the Mac's
+  output (AudioQueue).
+- **The mesh table grows.** `hal/unix/gfx.c` had `MAX_MESHES 128`; Terra II's
+  current tree carries 125 meshes beside the built-in ones and panicked
+  "gfx: mesh table full". The table now doubles from 128 (callers hold no
+  `mesh_t*` across a call that can add a mesh). This is host code qosp shares.
+- **Terra II** (its working tree on 2 December, unchanged) builds natively
+  in 95 s (compiler peak 3.4 GiB) to an 8.7 MB executable. Scripted run:
+  title, a game started, a call refused, end of turn, the AI's turn, three
+  snapshots; music found under `FPR_ASSETS=<terra-ii>` and looping; the
+  profile and the game saved as record files; resident memory flat at
+  about 100 MiB while idle. Not exercised: a whole match, loading a saved
+  game on the next run, the hint job.
+
 ## Not done
 
 - Linux: the script has the flags (`-lGL`, ALSA) but was not run there.
-- Sound was linked but not heard: Dungeon is silent, and no test plays a tone
-  or a music file. A game's `mods/sfx` needs the native `tone` behind it.
-- Terra II: not built. It also needs `mods/sfx`, music and its meshes.
+- Music paths resolve as given or under `FPR_ASSETS`; an executable started
+  elsewhere needs `FPR_ASSETS` set to the game's directory.
 - The executable loads Homebrew's GLFW; a distributable build must bundle or
   statically link it.
 - One hart (`--harts 1`): the window lives on the main thread. Jobs run in

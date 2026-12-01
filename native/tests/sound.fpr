@@ -1,0 +1,24 @@
+# native/tests/sound.fpr -- the native runner plays a game's cues.
+#   fpr sol tools/native-game.sol native/tests/sound.fpr --out /tmp/sound-check
+#   FPR_SND_DUMP=/tmp/sound.wav /tmp/sound-check
+# plays mods/sfx's `open` riff, then `victory`, and quits; the WAV dump is
+# what was mixed (hal/unix/snd_raw.h).
+unsafe program.
+
+Game = use "std/game".
+Run = use "mods/gamerun".
+Sfx = use "mods/sfx".
+
+Msg = Type (Tick).
+init flags = ({ ticks = 0 }, Game.sound Sfx.open 0).
+update Tick m = ({ m | ticks = m.ticks + 1 },
+  if m.ticks == 30 then Game.sound Sfx.victory 0
+  else if m.ticks == 90 then Game.batch [Game.log "cues sent", Game.quit]
+  else Game.none).
+subs m = [Game.tick 20 Tick].
+view m = Game.layers (Nil, Nil, Nil, 1000) (Nil, 0).
+
+cue riff variation = Sfx.playVar variation riff.
+main = Run.run { name = "soundcheck", width = 320, height = 200, meshes = Nil, frame = 160000, flags = 0,
+                 sound = cue, storage = False }
+               (Game.app init update subs view).

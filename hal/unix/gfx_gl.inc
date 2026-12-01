@@ -452,7 +452,14 @@ static void mesh_upload(mesh_t *m, const float *v, int nv, const uint32_t *ix, i
 }
 
 static mesh_t *mesh_slot(const char *name, uw len) {
-  if (G.nmeshes == MAX_MESHES) fpr_cpanic("gfx: mesh table full");
+  if (G.nmeshes == G.mesh_cap) {
+    /* grow: callers hold no mesh_t* across a call that can add a mesh */
+    int cap = G.mesh_cap ? G.mesh_cap * 2 : MESHES_FIRST;
+    mesh_t *grown = realloc(G.meshes, (size_t)cap * sizeof(mesh_t));
+    if (!grown) fpr_cpanic("gfx: out of memory growing the mesh table");
+    memset(grown + G.mesh_cap, 0, (size_t)(cap - G.mesh_cap) * sizeof(mesh_t));
+    G.meshes = grown; G.mesh_cap = cap;
+  }
   mesh_t *m = &G.meshes[G.nmeshes++];
   memset(m, 0, sizeof *m);
   if (len >= sizeof m->name) len = sizeof m->name - 1;

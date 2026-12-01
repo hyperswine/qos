@@ -94,7 +94,9 @@ static void gfx_profile_frame(int64_t start, int64_t drawn, int retained) {
 typedef struct { float model[16]; float color[4]; float clip[4]; } inst_t; /* rgb + alpha; clip x0 y0 x1 y1 (world) */
 typedef struct titem titem_t;
 
-#define MAX_MESHES 128
+/* the mesh table grows (doubling from this): a program may carry any
+ * number of meshes, bounded by memory alone */
+#define MESHES_FIRST 128
 #define MAX_TEXT 4096 /* glyphs per frame, all text entities together */
 #define TVF 13        /* floats per text vertex: pos3 uv2 rgba clip4 */
 #define CLIP_FAR 1.0e9f
@@ -130,7 +132,7 @@ static struct {
    * Ent "clip" pos 0 (w, h, 1) c sets it, a zero-width one clears it */
   float clip[4];
   int w, h, initW, initH;
-  mesh_t meshes[MAX_MESHES]; int nmeshes;
+  mesh_t *meshes; int nmeshes, mesh_cap;
   int staticCompiled;
   uint64_t lastStatics; /* value identity of the compiled statics list */
   pthread_t boundTid; int haveTid; /* thread the context is current on */
