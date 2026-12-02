@@ -327,7 +327,7 @@ fileSnapshotOpen mgr st path me body next hs tidy ret sender = case FS.snapshot 
 fileSaveOpen mgr st path me body next hs tidy ret sender = case storage me st (SP.Generation path) of
     Err why -> AC.reply ret (Refused why) >> fileServeTidy mgr st path me body next hs tidy
   | Ok token -> if token == "buffered" then fileTruncate mgr st path me body next hs tidy ret sender
-      else generation = parseInt token;
+      else generation = leadInt token;
         if generation < 0 or generation > 1000000000 or token != "{generation}" then
           AC.reply ret (Refused "invalid save generation") >> fileServeTidy mgr st path me body next hs tidy
         else AC.reply ret (Opened next) >> fileServeTidy mgr st path me body (next + 1) ((next, sender, generation) :: hs) tidy.
@@ -569,12 +569,22 @@ filesOpen ctx me act ret from url mode =
     (if deleting then filesDelete ctx me next ret url 0 else filesSpawn ctx me next ret from url mode)
   else AC.reply ret (Refused "no such file: {url}") >> filesServe ctx me act.
 # does storage hold records for the path? (stats: "... url-records=N ...")
+# The decimal digits at the start of s, as a number (none: 0). The prelude's
+# parseInt reads a whole integer and stops the program on any other text
+# (fprisc docs/2026-12-02-INT-EXACT-SURFACE.md); these callers read a number
+# that more text may follow, or text that may not be a number at all.
+leadInt : String -> Int .
+leadInt s = d = leadDigits s 0 (strlen s); if d == 0 then 0 else parseInt (substr s 0 d).
+leadDigits : String -> Int -> (k : Int | measure k) -> Int .
+leadDigits s i k | k <= 0 = i.
+leadDigits s i k | charAt s i >= 48 and charAt s i <= 57 = leadDigits s (i + 1) (k - 1).
+leadDigits s i k = i.
 filesStored : unsafe Int -> Int -> String -> Bool .
 filesStored st me url = case storage me st (SP.Stats url) of
     Ok text -> filesRecords text > 0
   | Err why -> False.
 filesRecords text = at = strIndexOf "url-records=" text;
-  if at < 0 then 0 else parseInt (substr text (at + 12) (strlen text - at - 12)).
+  if at < 0 then 0 else leadInt (substr text (at + 12) (strlen text - at - 12)).
 # delete: the file's actor ends, its path leaves the namespace and the
 # record, its records leave the log
 filesDelete : unsafe FilesCtx -> Int -> List (String, Int) -> (Int, Int) -> String -> Int -> a .

@@ -6,11 +6,21 @@ B = use "../std/blockio#12684c106eacea7e".
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
 must r = case r of Ok v -> v | Err why -> error "qlogmemory: {why}".
 check yes why = if yes then Unit else error "qlogmemory: {why}".
+# The decimal digits at the start of s, as a number (none: 0). The prelude's
+# parseInt reads a whole integer and stops the program on any other text
+# (fprisc docs/2026-12-02-INT-EXACT-SURFACE.md); these callers read a number
+# that more text may follow, or text that may not be a number at all.
+leadInt : String -> Int .
+leadInt s = d = leadDigits s 0 (strlen s); if d == 0 then 0 else parseInt (substr s 0 d).
+leadDigits : String -> Int -> (k : Int | measure k) -> Int .
+leadDigits s i k | k <= 0 = i.
+leadDigits s i k | charAt s i >= 48 and charAt s i <= 57 = leadDigits s (i + 1) (k - 1).
+leadDigits s i k = i.
 poolBytes me fs =
   text = must (FS.stats me fs "");
   at = strIndexOf "pool-bytes=" text;
   _ = check (at >= 0) "missing pool telemetry";
-  bytes = parseInt (substr text (at + 11) (strlen text));
+  bytes = leadInt (substr text (at + 11) (strlen text - at - 11));
   _ = check (bytes > 0 and bytes < 4194304) "Qlog pool exceeds 4 MiB: {bytes}";
   bytes.
 sample me fs tag key =

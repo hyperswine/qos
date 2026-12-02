@@ -44,7 +44,7 @@ command me fs line =
   else if op == "run" and b == n and a + 1 < n then (case FS.readLatest me fs (substr line (a + 1) (n - a - 1)) of
       Err why -> print "run: {why}"
     | Ok image -> status = spectreRun image; if status > 0 then print "started job {status}" else if status == 0 then print "run: busy" else print "run: invalid app")
-  else if op == "soak" and b == n and a + 1 < n then soakCmd (parseInt (substr line (a + 1) (n - a - 1)))
+  else if op == "soak" and b == n and a + 1 < n then soakCmd (leadInt (substr line (a + 1) (n - a - 1)))
   else if op == "cat" and b == n and a + 1 < n then showResult (FS.readLatest me fs (substr line (a + 1) (n - a - 1)))
   else if op == "create" and b > a + 1 and b < n then create me fs (substr line (a + 1) (b - a - 1)) (substr line (b + 1) (n - b - 1))
   else if line == "date" then (case clkNow (device "clk0") of "" -> print "date: the host has not sent the time" | ms -> print "epoch ms {ms}")
@@ -52,8 +52,18 @@ command me fs line =
   else if op == "hls" then showResult (hfList (device "hf0") (if a + 1 < n then substr line (a + 1) (n - a - 1) else "."))
   else if op == "hput" and b > a + 1 and b < n then (case hfWrite (device "hf0") (substr line (a + 1) (b - a - 1)) (substr line (b + 1) (n - b - 1)) of Ok u -> print "written" | Err why -> print "error: {why}")
   else if op == "beep" then (if audTone (device "aud0") 880 200 == 0 then print "beep sent" else print "beep: no listener")
-  else if op == "keys" and b == n and a + 1 < n then keysFor (parseInt (substr line (a + 1) (n - a - 1)))
+  else if op == "keys" and b == n and a + 1 < n then keysFor (leadInt (substr line (a + 1) (n - a - 1)))
   else print "usage: create NAME TEXT | ls | cat NAME | run NAME | status [1|2] | stop [1|2] | soak N | date | hcat P | hls [P] | hput P TEXT | beep | keys N".
+# The decimal digits at the start of s, as a number (none: 0). The prelude's
+# parseInt reads a whole integer and stops the program on any other text
+# (fprisc docs/2026-12-02-INT-EXACT-SURFACE.md); these callers read a number
+# that more text may follow, or text that may not be a number at all.
+leadInt : String -> Int .
+leadInt s = d = leadDigits s 0 (strlen s); if d == 0 then 0 else parseInt (substr s 0 d).
+leadDigits : String -> Int -> (k : Int | measure k) -> Int .
+leadDigits s i k | k <= 0 = i.
+leadDigits s i k | charAt s i >= 48 and charAt s i <= 57 = leadDigits s (i + 1) (k - 1).
+leadDigits s i k = i.
 turn me fs state = _ = command me fs (spectrePrompt Unit); (True,state).
 main =
   me = myself 0;

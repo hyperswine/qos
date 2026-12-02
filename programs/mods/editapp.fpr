@@ -224,7 +224,7 @@ find m = if strlen m.query == 0 then {m | mode = State.Editing} else
   n = E.occurrences m.query m.buf;
   if n == 0 then {m | findText = m.query, msg = "No match for {m.query}", warn = True}
   else moved b {m | findText = m.query, msg = "{n} match{(if n == 1 then "" else "es")} -- Enter for the next, ^F closes", warn = False}.
-gotoLine m = n = parseInt m.query;
+gotoLine m = n = leadInt m.query;
   if n <= 0 then {m | mode = State.Editing} else moved (E.gotoLine n m.buf) {m | mode = State.Editing, msg = "Line {n}", warn = False}.
 
 # ---- files --------------------------------------------------------------------
@@ -295,7 +295,7 @@ tidy nm at line = i = strIndexOf ".fpr:" line;
   if i < 0 then line else
     st = lastSpace line i;
     path = substr line st (i + 4 - st);
-    n = parseInt (substr line (i + 5) (E.imin 8 (strlen line - i - 5)));
+    n = leadInt (substr line (i + 5) (E.imin 8 (strlen line - i - 5)));
     if not (ours path) then line
     else if n <= 0 then strcat (strcat (substr line 0 st) nm) (substr line (i + 4) (strlen line - i - 4))
     else strcat (strcat (substr line 0 st) "{nm}:{at n}") (substr line (i + 5 + strlen "{n}") (strlen line - i - 5 - strlen "{n}")).
@@ -322,7 +322,7 @@ errorAt (l :: rest) = i = strIndexOf ".fpr:" l;
   if i >= 0 and ours (substr l (lastSpace l i) (i + 4 - lastSpace l i)) then
     after = substr l (i + 5) (strlen l - i - 5);
     j = strIndexOf ":" after;
-    (parseInt after, (if j >= 0 then parseInt (substr after (j + 1) (strlen after - j - 1)) else 0))
+    (leadInt after, (if j >= 0 then leadInt (substr after (j + 1) (strlen after - j - 1)) else 0))
   else errorAt rest.
 
 # ---- what the worker answers ----------------------------------------------------
@@ -359,8 +359,8 @@ restoreGuarded frame m =
   stop = strIndexOf "\n" frame;
   header = substr frame 0 stop;
   separator = strIndexOf " " header;
-  pathSize = parseInt (substr header 0 separator);
-  baseSize = parseInt (substr header (separator + 1) (stop - separator - 1));
+  pathSize = leadInt (substr header 0 separator);
+  baseSize = leadInt (substr header (separator + 1) (stop - separator - 1));
   start = stop + 1;
   available = strlen frame - start;
   if stop < 0 or separator < 0 or header != "{pathSize} {baseSize}" or pathSize < 0 or pathSize > available or baseSize < 0 or baseSize > available - pathSize then
@@ -529,9 +529,9 @@ diagGo at lines Nil acc = E.reverse acc.
 diagGo at lines (t :: rest) acc = i = strIndexOf ".fpr:" t;
   if i >= 0 and ours (substr t (lastSpace t i) (i + 4 - lastSpace t i)) then
     after = substr t (i + 5) (strlen t - i - 5);
-    n = parseInt after;
+    n = leadInt after;
     tail = dropNumber (dropNumber after);
-    col = (if colonNumber after then parseInt (substr after (strlen "{n}" + 1) (strlen after - strlen "{n}" - 1)) else 1);
+    col = (if colonNumber after then leadInt (substr after (strlen "{n}" + 1) (strlen after - strlen "{n}" - 1)) else 1);
     said = (if strlen (E.trimEnd tail) > 0 then unhash tail else firstPlain rest);
     diagGo at lines rest (if n > 0 then (at n, E.imax 1 col, said) :: acc else acc)
   else if E.startsWith "  * " t then
@@ -541,6 +541,11 @@ diagGo at lines (t :: rest) acc = i = strIndexOf ".fpr:" t;
   else diagGo at lines rest acc.
 # "12:5: rest" -> "5: rest" -> "rest": a number and its colon off the front
 dropNumber s = d = digitsAt s 0; if d > 0 and d < strlen s and charAt s d == 58 then trimStartS (substr s (d + 1) (strlen s - d - 1)) else s.
+# The decimal digits at the start of s, as a number (none: 0). The prelude's
+# parseInt reads a whole integer and stops the program on any other text
+# (fprisc docs/2026-12-02-INT-EXACT-SURFACE.md); these read a number that
+# more text may follow, or a query that may not be a number.
+leadInt s = d = digitsAt s 0; if d == 0 then 0 else parseInt (substr s 0 d).
 colonNumber s = d = digitsAt s 0; d > 0 and d + 1 < strlen s and charAt s d == 58 and digitsAt s (d + 1) > 0.
 digitsAt s i = if i < strlen s and charAt s i >= 48 and charAt s i <= 57 then 1 + digitsAt s (i + 1) else 0.
 trimStartS s = if strlen s > 0 and charAt s 0 == 32 then trimStartS (substr s 1 (strlen s - 1)) else s.
