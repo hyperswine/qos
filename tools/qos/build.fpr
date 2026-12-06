@@ -427,7 +427,7 @@ buildApp sdk meta fpr p verbose (arch, target, _, triple) stamp =
               moved = C.join work "moved.elf";
               exports = C.join work "exports.s";
               exportsObj = C.join work "exports.o";
-              # relative imports (../models/...) resolve from the project, as with fpr
+              # relative imports (../lib/...) resolve from the project, as with fpr
               C.run log [fpr, "compile", "--target={target}", "--prelude={C.join sdk "compiler/core/prelude.fpr"}", p.entry, asm] p.root
               |> R.andThen (fn u -> abiOf meta asm)
               |> R.andThen (fn abi ->

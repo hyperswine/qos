@@ -31,48 +31,12 @@
 ../programs/mods/services.fpr
 ../programs/mods/files.fpr
 ../programs/mods/graphics.fpr
-# Exact committed actor library used by ep/graphics; not blanket store trust.
-../.fpr/store/06e72a5feec8a6d4.fpr
-# Previously shipped Qlog/Svc interfaces, checked when minting the routed
-# Qlog major version. Exact immutable identities, matching source trust above.
-../.fpr/store/9264cdf0b73fc85b.fpr
-../.fpr/store/0c925c3cb42f0f77.fpr
-# Previously shipped Qlog interface checked for the lifecycle protocol major.
-../.fpr/store/f556a08d099fbe45.fpr
-# Previously shipped Files interface checked while refreshing its Qlog pin.
-../.fpr/store/42407f97b02f451f.fpr
-
-# Exact prior Files interface used for shutdown API compatibility checks.
-../.fpr/store/ef209d6518832a06.fpr
-# Exact routed Qlog dependency of the previous Files interface.
-../.fpr/store/5c94f0ce8d592d3d.fpr
-# Exact prior Files interface checked while updating its Qlog memory contract.
-../.fpr/store/10db41d6e4d0d077.fpr
-# Exact Files interface from the first memory-reclamation implementation.
-../.fpr/store/56b7962bf2098855.fpr
-
-# Exact prior Files interface checked while updating the reusable block owner.
-../.fpr/store/aeb97cb13f0aff84.fpr
 
 # Deadline-aware storage wire and endpoint client contracts.
 ../std/storage.fpr
 # Reviewed Files endpoint lease owner and deadline-aware callback loop.
 ../programs/mods/epservice.fpr
-# Exact prior Files interface inspected while minting deadline wire v4.
-../.fpr/store/cc97de9b0dbf26f7.fpr
 
-# Byte-identical immutable snapshot of the already trusted Svc source.
-../.fpr/store/5cdc09080d40a300.fpr
-# Exact prior actor interface, byte-identical to the reviewed source candidate.
-../.fpr/store/f361991e7cea6106.fpr
-# Exact prior storage interface, byte-identical to the reviewed source candidate.
-../.fpr/store/6b6dbf90d264ba8c.fpr
-# Exact prior deadline client, byte-identical to the reviewed source candidate.
-../.fpr/store/ddc83d81fd6bd669.fpr
-# Exact prior Files interface, byte-identical to the reviewed source candidate.
-../.fpr/store/4f83962b53879302.fpr
-# Exact prior lease owner, byte-identical to the reviewed source candidate.
-../.fpr/store/878fb2196060eb47.fpr
 # Current Svc snapshot, byte-identical to the trusted source above.
 ../.fpr/store/b4e4e109ca696787.fpr
 
