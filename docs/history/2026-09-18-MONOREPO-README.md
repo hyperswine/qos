@@ -106,10 +106,6 @@ in [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md).
       core/             the bare tier (prelude.fpr) — unsafe by license
       docs/STYLE.md     source style: builtin-first, abstraction exceptions
       docs/SCRIPTING.md functional and transactional host scripting patterns
-      targets/qos.fpr   the Struct QOS-targeted programs link against
-                        (thin re-export of Svc/Caps/IoV: re-homing the
-                        definition would churn pinned content hashes)
-
     qos/                the QOS backend — built SEPARATELY
       portable/         qosp: hosts ONE .qa on Unix through qos_hal_t
       native/           (build dir) the kernel: system.fpr AOT'd for
