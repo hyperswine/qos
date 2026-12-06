@@ -22,7 +22,7 @@
 #                                 value that is a function of state is
 #                                 never stored, so it cannot go stale
 #   Dungeon mutation + probes  -> `step : Ev -> Model -> (Model, Cmds)`
-#   Controllers                -> MVU update + subs (std.MVU, terra2's shape)
+#   Controllers                -> MVU update + subs (std.MVU)
 #
 # WHAT IS KEPT.  Walls; boulders pushed onto floor switches; doors that
 # open only to a matching key; portal pairs; treasure; a sword with five
@@ -304,7 +304,7 @@ ringEnts m x z es | m.auraT > 0 =
 ringEnts m x z es = es.
 
 # a milli-precision sine over milli-radians (Bhaskara), the same one
-# terra2 uses -- there is no float in this program at all
+# the game examples use -- there is no float in this program at all
 sinM x =
   r = ((x % 6283) + 6283) % 6283;
   if r > 3142

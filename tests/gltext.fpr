@@ -35,9 +35,9 @@ txt s x y em col = Ent (0, s) (pen x y) 0 (em * 25, em * 25, 1) col.
 disc x y r col = Ent "disc" ((x - 480) * 25, (300 - y) * 25, 0) 0 (r * 50, r * 50, 1) col.
 
 ui t =
-  txt "Terra II" 40 70 48 (1000, 1000, 1000) ::
+  txt "QOS text" 40 70 48 (1000, 1000, 1000) ::
   txt "The quick brown fox jumps over the lazy dog 0123456789" 40 110 20 (900, 910, 930) ::
-  txt "Light Infantry  ATK 2  HP 3  cost 2" 40 140 14 (900, 910, 930) ::
+  txt "Card text  ATK 2  HP 3  cost 2" 40 140 14 (900, 910, 930) ::
   txt "small text at twelve px: Ammo, Supply, Move" 40 160 12 (700, 720, 760) ::
   txt "faded" 40 200 24 (1000, 1000, 1000, 400) ::
   disc 700 200 40 (1000, 700, 200) ::
