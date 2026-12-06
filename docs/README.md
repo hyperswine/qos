@@ -247,3 +247,9 @@ Pages that were added without an index entry (indexed 6 December 2026):
 - [Deadline receives for QOS (24 November)](2026-11-24-TIMED-RECEIVE.md): `Sys.receiveUntil`, `Sys.receiveFromUntil` and `Sys.waitInbox`.
 - [Release modules commit cleanly again (25 November)](2026-11-25-FPR-COMMIT-CLEAN.md): `tools/release-modules.sol` and the CI check.
 - [QOS simplification review (27 November)](2026-11-27-SIMPLIFICATION-REVIEW.md): architectural review and batches; batch 1 landed.
+
+## 6 December follow-up: outstanding work
+
+- [Native Main, Shell.qa, Editor.qa and Server.qa intent](2026-12-06-NATIVE-MAIN-SHELL-AND-SERVER-INTENT.md)
+- [App paths and v1.0 use intent](2026-12-06-APP-PATHS-AND-RELEASE-USE-INTENT.md)
+- [Remaining consolidation review](2026-12-06-REMAINING-CONSOLIDATION-REVIEW.md)
