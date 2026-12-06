@@ -271,6 +271,17 @@ signature test, the start-sector arithmetic, BusyBox bind mounts), whose card
 was given the same layout by hand, with `/var/lib/qosp` as a symlink to
 `/data/qosp` that the script leaves alone.
 
+**Why this one is a shell script.** The repository's scripts are Sol only
+(`tools/sol-only-check.sol`), and `S05qosp-data` is the one exempt file: it is
+not a contributor or build launcher but a SysV init hook that runs on the Pi
+itself, under BusyBox `init`, before any QOS userland. The image ships no Sol
+runtime (`package/qosp/qosp.mk` installs `qosp`, `qosp-service-guard` and the
+app; the shell supervisor and its `S98fprd`/`S99qosp` hooks were retired, and
+autostart now stops the build), so a Sol version could not run there. Its work
+is BusyBox `fdisk`, `mke2fs`, `mount` and `cp`. If the image gains a Sol
+runtime, or this logic moves into a C helper beside `qosp-service-guard`, the
+exemption for `tools/buildroot/` in `sol-only-check.sol` can go.
+
 ### Readiness, restart and stop
 
 The service requires an explicit application readiness signal. After its own
