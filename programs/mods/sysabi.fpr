@@ -1,0 +1,74 @@
+# sysabi.fpr -- System.qa's capability value and the Svc.read / Svc.write
+# gate. This is the home of Caps (item (b) of the svc split).
+#
+# Caps is a declared constructor, not a tuple: tids are content-addressed
+# by (declaring unit, type name). It lives here, not in programs/system.fpr,
+# because system.fpr is a program that changes often, and a type declared
+# there would get a new identity on every edit. It does not live in
+# mods/svc.fpr any more for System.qa and the Svc-surface tests: committing
+# a new svc version would also re-identify Rpc/TimedRpc and force the
+# std/fs major that split item (a) is holding back. svc.fpr still carries
+# the old Caps and Svc for the pinned storage envelope; those go when (a)
+# lands.
+
+EP = use "ep#d65056c9d7dc9c18".
+
+IoV = EP.IoV.
+IUnit = EP.IUnit. IInt = EP.IInt. IStr = EP.IStr. IFn = EP.IFn. IErr = EP.IErr.
+
+strEq a b = EP.strEq a b.
+
+Caps = Type (Caps con me clk granted aid st).
+
+capCon (Caps c _ _ _ _ _) = c.
+capMe  (Caps _ m _ _ _ _) = m.
+capClk (Caps _ _ k _ _ _) = k.
+capGranted (Caps _ _ _ g _ _) = g.
+capId  (Caps _ _ _ _ a _) = a.
+capSt  (Caps _ _ _ _ _ s) = s.
+
+# the st slot is a RECORD {has, act, uart, timer, ns, ...}: row-typed, so its
+# shape id hashes the FIELD NAMES only -- adding a service actor is a
+# new field, never an arity change rippling through every constructor
+stHas st = st.has.
+stAct st = st.act.
+stUart st = st.uart.
+stTimer st = st.timer.
+stNs st = st.ns.
+
+covered g url want = EP.covered g url want.
+
+capBug url = error (strcat "capability fault: app used ungranted url " url).
+
+# the one gate: the grant, checked against the url the app named; then
+# open (the namespace resolves and authorizes), one operation, close.
+route : unsafe Caps -> String -> String -> IoV -> IoV .
+route caps url want v =
+  case covered (capGranted caps) url want of
+    False -> capBug url
+  | True -> viaNs caps (kvScope caps url) want v.
+
+kvScope : unsafe Caps -> String -> String .
+kvScope caps url = case strEq url "/services/storage/kv" of
+    True -> "/services/storage/kv/{capId caps}"
+  | False -> url.
+
+viaNs : unsafe Caps -> String -> String -> IoV -> IoV .
+viaNs caps url want v =
+  case EP.open (capMe caps) (stNs (capSt caps)) url want of
+    Err e -> IErr e
+  | Ok ep -> viaOp (capMe caps) ep want v.
+viaOp : unsafe Int -> (Int, Int) -> String -> IoV -> IoV .
+viaOp me ep want v =
+  r = case strEq want "write" of
+      True -> EP.write me ep v
+    | False -> EP.read me ep 0;
+  _ = EP.close me ep;
+  case r of
+    Ok out -> out
+  | Err e -> IErr e.
+
+Svc = Struct {
+  read  = fn caps url -> route caps url "read" IUnit,
+  write = fn caps url v -> route caps url "write" v
+}.

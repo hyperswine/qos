@@ -100,9 +100,13 @@ Each branches from `main`; none is stacked on another.
     exposes them, plus a repin of each consumer, in the same way as the blockio
     move in #56. Proposed split: (a) move the storage envelope into
     `std/storage` with all sites repinned; (b) move `Caps` and the `Svc` gate
-    into System.qa's own module (`programs/system.fpr`) or a small `sysabi`
-    module. `targets/qos.fpr` is gone. Then svc can go. **Open**: step (a)
-    follows #56, which touches the same pins.
+    into System.qa's own module. `targets/qos.fpr` is gone. Step (b) landed:
+    `Caps` and the `Svc` gate live in `programs/mods/sysabi.fpr`, used by
+    `programs/system.fpr` and the Svc-surface tests. They are not declared in
+    `system.fpr` itself (a program whose hash would churn the Caps type on
+    every edit). `svc.fpr` still defines the old Caps/Svc and the storage
+    envelope (`Rpc`/`TimedRpc`): a new svc commit would re-identify those
+    types and force the std/fs major, so step (a) stays **open**.
 
 ## 3. Pin sprawl
 
