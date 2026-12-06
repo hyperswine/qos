@@ -1,3 +1,4 @@
+profile base, effects.
 # scene2d.fpr -- gen_view for the GPU: a 2D view AST rendered through
 # the Scene walker's OpenGL ES backend (runtime/posix/gfx.c).
 #
@@ -67,63 +68,78 @@ Fm = use "fontm".
 
 # ---- attribute readers -----------------------------------------------------
 
+isRow : unsafe List At -> Bool .
 isRow Nil = False.
 isRow (Row :: r) = True.
 isRow (a :: r) = isRow r.
 
+padOf : unsafe List At -> Int .
 padOf Nil = 0.
 padOf (Pad p :: r) = p.
 padOf (a :: r) = padOf r.
 
+gapOf : unsafe List At -> Int .
 gapOf Nil = 0.
 gapOf (Gap g :: r) = g.
 gapOf (a :: r) = gapOf r.
 
+wOf : unsafe List At -> Int .
 wOf Nil = 0 - 1.
 wOf (W w :: r) = w.
 wOf (a :: r) = wOf r.
 
+hOf : unsafe List At -> Int .
 hOf Nil = 0 - 1.
 hOf (H h :: r) = h.
 hOf (a :: r) = hOf r.
 
+grows : unsafe List At -> Bool .
 grows Nil = False.
 grows (Grow :: r) = True.
 grows (a :: r) = grows r.
 
+scOf : unsafe List At -> Int .
 scOf Nil = 1.
 scOf (Sc s :: r) = s.
 scOf (a :: r) = scOf r.
 
 # color readers return (has, (r,g,b))
+bgOf : unsafe List At -> (Bool, (Int, Int, Int)) .
 bgOf Nil = (False, (0, 0, 0)).
 bgOf (Bg c :: r) = (True, c).
 bgOf (a :: r) = bgOf r.
 
+fgOf : unsafe List At -> (Bool, (Int, Int, Int)) .
 fgOf Nil = (False, (0, 0, 0)).
 fgOf (Fg c :: r) = (True, c).
 fgOf (a :: r) = fgOf r.
 
+bordOf : unsafe List At -> (Bool, (Int, Int, Int)) .
 bordOf Nil = (False, (0, 0, 0)).
 bordOf (Bord c :: r) = (True, c).
 bordOf (a :: r) = bordOf r.
 
+fsOf : unsafe List At -> Int .
 fsOf Nil = 0.
 fsOf (Fs e :: r) = e.
 fsOf (a :: r) = fsOf r.
 
+roundOf : unsafe List At -> Int .
 roundOf Nil = 0.
 roundOf (Round r :: rest) = r.
 roundOf (a :: r) = roundOf r.
 
+shadows : unsafe List At -> Bool .
 shadows Nil = False.
 shadows (Shadow :: r) = True.
 shadows (a :: r) = shadows r.
 
+centers : unsafe List At -> Bool .
 centers Nil = False.
 centers (Center :: r) = True.
 centers (a :: r) = centers r.
 
+mids : unsafe List At -> Bool .
 mids Nil = False.
 mids (Mid :: r) = True.
 mids (a :: r) = mids r.
@@ -131,19 +147,23 @@ mids (a :: r) = mids r.
 # a Clip box cuts its children at its own rect (the walker's clip
 # entity); Scroll offsets them; Ellip caps a label's width, the text cut
 # with ".." to fit
+clips : unsafe List At -> Bool .
 clips Nil = False.
 clips (Clip :: r) = True.
 clips (a :: r) = clips r.
 
+scrollOf : unsafe List At -> (Int, Int) .
 scrollOf Nil = (0, 0).
 scrollOf (Scroll sx sy :: r) = (sx, sy).
 scrollOf (a :: r) = scrollOf r.
 
+ellipOf : unsafe List At -> Int .
 ellipOf Nil = 0.
 ellipOf (Ellip w :: r) = w.
 ellipOf (a :: r) = ellipOf r.
 
 # translucent fill: (has, (r, g, b, a))
+bgaOf : unsafe List At -> (Bool, (Int, Int, Int, Int)) .
 bgaOf Nil = (False, (0, 0, 0, 0)).
 bgaOf (Bga c :: r) = (True, c).
 bgaOf (a :: r) = bgaOf r.
@@ -161,6 +181,7 @@ propW t e = (Fm.width t * e) / 1000.
 propH e = (Fm.line * e) / 1000.
 # a Slot in the proportional face reserves 0.62 em per character
 propCap cap e = (cap * 620 * e) / 1000.
+textSize : unsafe List At -> Int -> String -> (Int, Int) .
 textSize a n t =
   e = fsOf a;
   (w, h) = if e > 0
@@ -170,6 +191,7 @@ textSize a n t =
   if cap > 0 and w > cap then (cap, h) else (w, h).
 
 # the text that fits a capped label: the longest prefix plus ".."
+fitText : unsafe List At -> String -> String .
 fitText a t =
   cap = ellipOf a;
   e = fsOf a;
@@ -178,8 +200,10 @@ fitText a t =
     else (if e > 0
       then fitP t e cap
       else fitB t (scOf a) cap).
+fitP : unsafe String -> Int -> Int -> String .
 fitP t e cap | propW t e <= cap = t.
 fitP t e cap = fpGo t 0 (strlen t) (cap * 1000 / e - Fm.width "..") 0.
+fpGo : unsafe String -> Int -> Int -> Int -> Int -> String .
 fpGo t i n lim acc | i >= n = t + "..".
 fpGo t i n lim acc =
   a = acc + Fm.adv (charAt t i);
@@ -191,11 +215,13 @@ fitB t sc cap =
     else substr t 0 (imax 0 (most - 2)) + "..".
 
 # override natural size with W/H when given
+sized : unsafe List At -> (Int, Int) -> (Int, Int) .
 sized a (nw, nh) =
   w = wOf a; h = hOf a;
   ((if w < 0 then nw else w),
    (if h < 0 then nh else h)).
 
+measure : unsafe Sn -> (Int, Int) .
 measure (Lbl a t) = sized a (textSize a (strlen t) t).
 measure (Slot a i cap) =
   e = fsOf a;
@@ -211,6 +237,7 @@ measure (Box a kids) =
   sized a (iw + 2 * p, ih + 2 * p).
 
 # along-axis sum + cross-axis max + count, in one walk
+msum : unsafe Bool -> List Sn -> (Int, Int, Int) .
 msum row Nil = (0, 0, 0).
 msum row (k :: r) =
   (kw, kh) = measure k;
@@ -238,21 +265,27 @@ C2 = Type (C2 ents slots vw).
 # The camera follows vh (see camAt): world height = vh * pxm milli,
 # and for this fov the camera distance in milli IS that world height.
 # `build` keeps the classic 320x240 for existing callers.
+build : unsafe Sn -> (List x238, List y238) .
 build root = buildW (320, 240) root.
+buildW : unsafe z238 -> Sn -> (List a239, List b239) .
 buildW vp root =
   fin (node (C2 Nil Nil vp) root 0 0 0).
 # the same from depth d0: a second tree laid over the first (a menu over
 # a game) starts above everything the first could reach
+buildAt : unsafe c239 -> Sn -> Int -> (List d239, List e239) .
 buildAt vp root d0 =
   fin (node (C2 Nil Nil vp) root 0 0 d0).
+fin : unsafe C2 -> (List f239, List g239) .
 fin (C2 es sl vp) = (rev Nil es, rev Nil sl).
 
+rev : unsafe List h239 -> List h239 -> List h239 .
 rev acc Nil = acc.
 rev acc (x :: r) = rev (x :: acc) r.
 
 # depth budget per node: shadow at d, the border fill at d+1, the fill
 # at d+2 (inset one px when there is a border, which is what makes the
 # border a ring), text and children from d+3
+node : unsafe C2 -> Sn -> Int -> Int -> Int -> C2 .
 node c n x y d =
   a = attrsOf n;
   (w, h) = measure n;
@@ -261,6 +294,7 @@ node c n x y d =
   c3 = boxBg c2 a x y w h (d + 2);
   body c3 n x y w h d.
 
+body : unsafe C2 -> Sn -> Int -> Int -> Int -> Int -> Int -> C2 .
 body c (Lbl a t0) x y w h d =
   e = fsOf a;
   t = fitText a t0;
@@ -287,6 +321,7 @@ clipEnt vp x y w h =
 clipOff = Ent "clip" (0, 0, 0) 0 (0, 0, 0) (0, 0, 0, 0).
 
 # half the leftover along the axis, when nothing grows into it
+leadSlack : unsafe Bool -> List At -> List Sn -> Int -> Int -> Int -> Int .
 leadSlack row a kids w h p =
   (mw, mh, n) = msum row kids;
   g = gapOf a;
@@ -297,11 +332,13 @@ leadSlack row a kids w h p =
     then 0
     else idiv (avail - used) 2.
 
+fgCol : unsafe List At -> (Int, Int, Int) .
 fgCol a = (has, col) = fgOf a; if has then col else (900, 910, 930).
 
 addSlot (C2 es sl vp) s = C2 es (s :: sl) vp.
 
 # leftover space along the axis, split among Grow children
+grownSlack : unsafe Bool -> List At -> List Sn -> Int -> Int -> Int -> Int .
 grownSlack row a kids w h p =
   (mw, mh, n) = msum row kids;
   g = gapOf a;
@@ -313,6 +350,7 @@ grownSlack row a kids w h p =
     then idiv (avail - used) ng
     else 0.
 
+countGrow : unsafe List Sn -> Int .
 countGrow Nil = 0.
 countGrow (k :: r) =
   n = countGrow r;
@@ -326,6 +364,7 @@ idiv a b = a / b.
 # to the container's inner size unless it fixed that dimension itself
 # (the flexbox default; a row inside a column fills the column's width)
 # (with Mid the child is not stretched across but centred instead)
+kidsGo : unsafe C2 -> (Bool, Bool) -> List Sn -> Int -> Int -> (Int, Int, Int) -> Int -> C2 .
 kidsGo c rm Nil x y p3 d = c.
 kidsGo c rm (k :: r) x y p3 d =
   (row, mid) = rm;
@@ -350,6 +389,7 @@ stretchD fixed nat cross | cross > nat = cross - nat.
 stretchD fixed nat cross = 0.
 
 # hand a grown child its final size by overriding W/H
+widen : unsafe Sn -> Int -> Int -> Sn .
 widen k 0 0 = k.
 widen k dx dy =
   (w, h) = measure k;
@@ -422,6 +462,7 @@ idiv2 n = n / 2.
 
 # the fill: Bg (opaque) or Bga (translucent), inset by one px inside a
 # border so the border shows as a ring
+boxBg : unsafe C2 -> List At -> Int -> Int -> Int -> Int -> Int -> C2 .
 boxBg c a x y w h d =
   (has, col) = bgOf a;
   (hasA, colA) = bgaOf a;
@@ -436,6 +477,7 @@ boxBg c a x y w h d =
       else c.
 
 # the shadow: a darker, translucent copy three px lower and one px wider
+boxShadow : unsafe C2 -> List At -> Int -> Int -> Int -> Int -> Int -> C2 .
 boxShadow c a x y w h d =
   if shadows a
     then rrect c (x - 1) (y + 3) (w + 2) (h + 2) (roundOf a + 1) d (0, 0, 0, 380)
@@ -447,6 +489,7 @@ vpOf (C2 es sl vp) = vp.
 # the border: a one-px ring -- four strips, and with Round four quarter
 # arcs at the corners (the "arc" mesh at scale r).  It never lies under
 # the fill, so a translucent fill keeps its own tint inside it.
+boxBord : unsafe C2 -> List At -> Int -> Int -> Int -> Int -> Int -> C2 .
 boxBord c a x y w h d =
   (has, col) = bordOf a;
   r = roundOf a;
@@ -478,15 +521,19 @@ strips c x y w h d col =
 # ---- the 3x5 font ----------------------------------------------------------
 # 15 bits, row-major from the top-left; bit (r*3+c).  Space = 0.
 
+emitText : unsafe C2 -> String -> Int -> Int -> Int -> (x239, y239, z239) -> Int -> C2 .
 emitText c t x y sc col d = etGo c t 0 (strlen t) x y (sc, col, d).
+etGo : unsafe C2 -> String -> Int -> Int -> Int -> Int -> (Int, (a240, b240, c240), Int) -> C2 .
 etGo c t i n x y st | i >= n = c.
 etGo c t i n x y st =
   (sc, col, d) = st;
   c1 = glyph c (font (charAt t i)) x y sc col d;
   etGo c1 t (i + 1) n (x + 6 * sc) y st.
 
+glyph : unsafe C2 -> Int -> Int -> Int -> Int -> (d240, e240, f240) -> Int -> C2 .
 glyph c 0 x y sc col d = c.
 glyph c bits x y sc col d = glCell c bits 0 x y sc col d.
+glCell : unsafe C2 -> Int -> Int -> Int -> Int -> Int -> (g240, h240, i240) -> Int -> C2 .
 glCell c bits b x y sc col d | b == 40 = c.
 glCell c 0 b x y sc col d = c.
 glCell c bits b x y sc col d =
@@ -498,7 +545,9 @@ glCell c bits b x y sc col d =
 imod a b = a - (a / b) * b.
 
 # dynamics: current text for every slot, clipped to its reservation
+dyns : unsafe List Gfx -> List String -> List j240 .
 dyns slots vals = dynGo (C2 Nil Nil (320, 240)) slots vals.  # vp comes from each Sl
+dynGo : unsafe C2 -> List Gfx -> List String -> List k240 .
 dynGo (C2 es sl vp) Nil vals = rev Nil es.
 dynGo c (Sl i x y sc col cap vp fs :: r) vals =
   s = clip (nth vals i) cap;
@@ -509,6 +558,7 @@ dynGo c (Sl i x y sc col cap vp fs :: r) vals =
 dynGo c (other :: r) vals = error "scene2d.dyns: expected Sl in dynamic slots".
 setVp (C2 es sl old) vp = C2 es sl vp.
 
+nth : unsafe List String -> Int -> String .
 nth Nil i = "".
 nth (v :: r) 0 = v.
 nth (v :: r) i = nth r (i - 1).
@@ -642,7 +692,9 @@ font c = 366041554261.               # unknown: checker
 
 
 # debug helpers (harmless exports)
+entCount : unsafe C2 -> Int .
 entCount (C2 es sl vw) = dbgLen es.
+dbgLen : unsafe List t240 -> Int .
 dbgLen Nil = 0.
 dbgLen (x :: r) = 1 + dbgLen r.
 
@@ -666,7 +718,9 @@ dbgLen (x :: r) = 1 + dbgLen r.
 cvec2 n k = Vec.axpb 0 k (Vec.iota n).
 fbNew cap = cvec2 (cap * 10) 0.
 
+dynsInto : unsafe Vector Int -> List Gfx -> List String -> (Vector Int, Int) .
 dynsInto fb slots vals = diGo fb slots vals 0.
+diGo : unsafe Vector Int -> List Gfx -> List String -> Int -> (Vector Int, Int) .
 diGo fb Nil vals n = (fb, n).
 diGo fb (Sl i x y sc col cap vp fs :: r) vals n =
   s = clip (nth vals i) cap;
@@ -674,7 +728,9 @@ diGo fb (Sl i x y sc col cap vp fs :: r) vals n =
   diGo fb2 r vals n2.
 diGo fb (other :: r) vals n = error "scene2d.dynsInto: expected Sl in dynamic slots".
 
+textInto : unsafe Vector Int -> String -> (Int, Int) -> (Int, Int) -> (Int, (Int, Int, Int), Int) -> Int -> (Vector Int, Int) .
 textInto fb t pos vp st n = tiGo fb t 0 (strlen t) pos vp st n.
+tiGo : unsafe Vector Int -> String -> Int -> Int -> (Int, Int) -> (Int, Int) -> (Int, (Int, Int, Int), Int) -> Int -> (Vector Int, Int) .
 tiGo fb t i m pos vp st n | i >= m = (fb, n).
 tiGo fb t i m pos vp st n =
   (sc, col, d) = st;
@@ -682,8 +738,10 @@ tiGo fb t i m pos vp st n =
   (fb2, n2) = glyphInto fb (font (charAt t i)) pos vp st n;
   tiGo fb2 t (i + 1) m (x + 6 * sc, y) vp st n2.
 
+glyphInto : unsafe Vector Int -> Int -> (Int, Int) -> (Int, Int) -> (Int, (Int, Int, Int), Int) -> Int -> (Vector Int, Int) .
 glyphInto fb 0 pos vp st n = (fb, n).
 glyphInto fb bits pos vp st n = giCell fb bits 0 pos vp st n.
+giCell : unsafe Vector Int -> Int -> Int -> (Int, Int) -> (Int, Int) -> (Int, (Int, Int, Int), Int) -> Int -> (Vector Int, Int) .
 giCell fb bits b pos vp st n | b == 40 = (fb, n).
 giCell fb 0 b pos vp st n = (fb, n).
 giCell fb bits b pos vp st n =

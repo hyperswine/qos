@@ -1,3 +1,4 @@
+profile base, effects.
 # One live owner for app I/O and recovery policy. Jobs take immutable
 # snapshots; updates cannot reset endpoint ownership or recovery counters.
 AC = use "std/actor#2de24bf2bdd5cb87".
@@ -60,14 +61,15 @@ current me owner = if owner == 0 then Ok (Snapshot 0 defaults) else
       Ok answer -> answer | Err why -> Err "app policy unavailable: {why}".
 # Explicit owner 0 is the standalone/default mode. A failed configured
 # service never becomes owner 0 or silently selects defaults.
+start : unsafe Int -> Int -> (Int, Int) .
 start me ns =
-  owner = spawn serve;
+  owner = spawn ownerLoop;
   adapter = spawn (Endpoint.simpleUntil (readPolicy owner) (writePolicy owner));
   _ = claim me ns url adapter;
   _ = claim me ns schemaUrl adapter;
   (owner, adapter).
 claim me ns path owner = case EP.register me ns path owner of Ok u -> Unit | Err why -> error "app policy registration: {why}".
-serve me = _ = Sys.loop (Snapshot 0 defaults) (step me); Unit.
+ownerLoop me = _ = Sys.loop (Snapshot 0 defaults) (step me); Unit.
 step me snapshot =
   message = receive me;
   (from, id, request) = message;
@@ -90,10 +92,12 @@ update until client expected next snapshot =
       Err why -> Err "app policy: derived deadline would overflow"
     | Ok deadline -> if AC.nowMs Unit >= until then Err "app policy: deadline exceeded before update"
         else Ok (Snapshot (rev + 1) p)).
+readPolicy : Int -> Int -> Int -> a -> String -> Result EP.IoV String .
 readPolicy owner until me client path =
   if path == schemaUrl then Ok (EP.IStr schema)
   else if path != url then Err "no such app-policy endpoint"
   else answer (AC.callUntil until me owner (Get until)).
+writePolicy : unsafe Int -> Int -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
 writePolicy owner until me client path value =
   if path != url then Err "app-policy schema is read-only" else
   case value of

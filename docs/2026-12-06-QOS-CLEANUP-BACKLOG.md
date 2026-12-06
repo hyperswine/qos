@@ -46,10 +46,15 @@ Each branches from `main`; none is stacked on another.
   its import closure compiles clean as root. Each function the checker flags
   (recursive, or calling an unsafe-marked function) then gets an explicit
   `name : unsafe <inferred type> .`. A `_` signature is not polymorphic and
-  breaks callers. timedcall, editbuf and dungeonrules are in #60. Most other
-  `unsafe module` files import headerless modules (scrolltext, shelllayout,
-  appview and others), which fail the same lint when the root is base, so they
-  move after those leaves. `core/trusted-modules.txt` is unchanged so far.
+  breaks callers. Nominal types printed as `Name@<hash>` have to be written
+  as `Alias.Name` (or the local name). timedcall, editbuf and dungeonrules
+  are in #60. This batch: `shelllayout`, `scene2d`, `scrolltext` and
+  `apppolicy` (`serve` renamed to `ownerLoop` so it does not clash with the
+  prelude's `serve`). Skipped: `appview` -- compiling it as a root to infer
+  signatures hits an fprisc 0.18.0 crash (`typed layout: no record shape has
+  fields ["focused","down","capture","wheel","dragged"]`); dependents still
+  type-check with headerless appview. `core/trusted-modules.txt` is unchanged
+  so far (none of these four were on it).
   `programs/mods/timedcall.fpr` says to delete it once std/actor parks on
   `receiveFromUntil`; that needs a std/actor repin.
 - Addressed by: **open** (after E). A drops the dead
