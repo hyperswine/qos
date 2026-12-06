@@ -83,9 +83,9 @@ Each branches from `main`; none is stacked on another.
   the qlog v1/v2 on-disk images (buffered storage), the shims and the `svc.fpr`
   migration.
 - `svc.fpr` survey (6 December, after #57): no app calls `Svc.read`/`Svc.write`.
-  Desktop apps and `apps/` don't import svc, and `targets/qos.fpr` (the named
-  entry point that re-exports `Svc`, `Caps` and `IoV`) has no importers. What
-  remains is ABI and wire, not an app surface:
+  Desktop apps and `apps/` don't import svc. `targets/qos.fpr` (the unused
+  named entry point that re-exported `Svc`, `Caps` and `IoV`) is removed.
+  What remains is ABI and wire, not an app surface:
   - `Caps` is System.qa's capability value. `programs/system.fpr` routes its
     URL services through `Svc` (`covered` grant check, `kvScope`, open/op/close
     on the namespace). `tests/svcurl`, `pinurl`, `timerroute` and `uartroute`
@@ -101,9 +101,8 @@ Each branches from `main`; none is stacked on another.
     move in #56. Proposed split: (a) move the storage envelope into
     `std/storage` with all sites repinned; (b) move `Caps` and the `Svc` gate
     into System.qa's own module (`programs/system.fpr`) or a small `sysabi`
-    module; (c) decide whether `targets/qos.fpr` stays as a documented entry
-    point. Then svc can go. **Open**: step (a) follows #56, which touches the
-    same pins.
+    module. `targets/qos.fpr` is gone. Then svc can go. **Open**: step (a)
+    follows #56, which touches the same pins.
 
 ## 3. Pin sprawl
 
