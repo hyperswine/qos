@@ -8,9 +8,10 @@
 #: plugins tests/sysed1.fpr
 #: expect loaderfail: refused=rolled back live=[] bound=no replay=0 HOLDS
 
-FS = use "std/fs#eb554fc5f32fe8fc".
+FS = use "std/fs#ac65f89d6cbd03f1".
 LD = use "std/loader".
 SVC = use "../programs/mods/svc#b4e4e109ca696787".
+SP = use "std/storageprotocol".
 Rpc = SVC.Rpc.
 
 # forwards every request to `fs`, except an append to sys/live
@@ -19,7 +20,7 @@ proxy fs me =
   m = receive me;
   (ret, (until, (tag, url, pay))) = SVC.requestFields m;
   result = if tag == 2 and url == "sys/live" then Err "data partition full" else FS.rpcUntil until me fs tag url pay;
-  _ = SVC.reply ret result;
+  _ = SP.reply ret result;
   proxy fs me.
 
 has s sub = strIndexOf sub s >= 0.

@@ -74,10 +74,10 @@ main =
       _ = check (case bad of Err why -> P.kind why == P.InvalidWire and P.outcome why == P.NotStarted | Ok _ -> False);
       (afterBad, unchanged) = must (FS.snapshot me fs "key");
       _ = check (beforeBad == afterBad and previous == unchanged);
-      _ = must (P.legacyResult (C.request me (C.Log fs) (P.AppendBulk first)));
+      _ = must (P.messageResult (C.request me (C.Log fs) (P.AppendBulk first)));
       _ = must (FS.append me fs "packed" "!");
       _ = must (FS.append me fs "empty-tail" "earlier");
-      _ = must (P.legacyResult (C.request me (C.Log fs) (P.AppendBulk last)));
+      _ = must (P.messageResult (C.request me (C.Log fs) (P.AppendBulk last)));
       Unit
   | Ok v -> check (v == "keep");
   _ = check (case FS.readLatest me fs "partial" of Err why -> why == "no such file" | Ok _ -> False);

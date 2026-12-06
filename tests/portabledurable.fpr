@@ -1,10 +1,14 @@
-# Fresh-process probe for tools/portable-durable-check.py. The script substitutes
+# Fresh-process probe, once driven by the retired tools/portable-durable-check.py. The script substitutes
 # action, leaving all page operations on the routed block-service path.
 unsafe program.
 QL = use "../programs/mods/qlog".
 B = use "std/blockio".
 SVC = use "svc#b4e4e109ca696787".
 Wire = use "std/storage#d3bc6af554583437".
+P = use "std/storageprotocol".
+# one TimedRpc to the qlog actor, and its correlated (id, typed result) reply
+request child me tag key pay = send child (SVC.TimedRpc me (Sys.nextId Unit) (Wire.now Unit + Wire.defaultMs) tag key pay).
+answer me child = case receiveFrom me child of (id, r) -> P.messageResult r.
 action = 0.
 outcome r = case r of Ok s -> "Ok {s}" | Err why -> "Err {why}".
 inspect src h =
@@ -84,7 +88,7 @@ sendBulk child me =
   n = if action == 11 then 1 else if action == 12 then 8 else 2;
   entries = if n == 2 then [("key", oversizedKey), ("new-key", secondChunk)] else chunks n;
   (bytes, count) = QL.bulkPack entries;
-  if count == n then send child (SVC.Rpc me 7 "" bytes) else error "bulk count".
+  if count == n then request child me 7 "" bytes else error "bulk count".
 openGate boss self =
   target = receiveFrom self boss;
   send target True >> Unit.
@@ -94,19 +98,19 @@ gatedWorker boss gate self =
 pairProbe me =
   gate = spawn (openGate me);
   child = Wire.spawn 8 Wire.inboxBytes (gatedWorker me gate);
-  _ = send child (SVC.Rpc me 12 "" "");
-  _ = send child (SVC.Rpc me 2 "pair-probe" "first");
-  _ = send child (SVC.Rpc me 2 "pair-probe" "second");
+  _ = request child me 12 "" "";
+  _ = request child me 2 "pair-probe" "first";
+  _ = request child me 2 "pair-probe" "second";
   _ = send gate child;
-  before = case receiveFrom me child of Ok token -> QL.parseNum token | Err why -> error why;
-  first = receiveFrom me child;
-  second = receiveFrom me child;
-  _ = send child (SVC.Rpc me 3 "pair-probe" "");
-  replay = receiveFrom me child;
-  _ = send child (SVC.Rpc me 1 "pair-probe" "");
-  latest = receiveFrom me child;
-  _ = send child (SVC.Rpc me 12 "" "");
-  after = receiveFrom me child;
+  before = case answer me child of Ok token -> QL.parseNum token | Err why -> error why;
+  first = answer me child;
+  second = answer me child;
+  _ = request child me 3 "pair-probe" "";
+  replay = answer me child;
+  _ = request child me 1 "pair-probe" "";
+  latest = answer me child;
+  _ = request child me 12 "" "";
+  after = answer me child;
   expected = before + 1;
   if after == Ok "{expected}" and first == Ok "" and second == Ok "" and replay == Ok "firstsecond" and latest == Ok "second"
   then "durable: pair acknowledged in order" else error "pair generation, acknowledgement or replay mismatch".
@@ -114,5 +118,5 @@ main =
   me = myself 0;
   if action == 13 then pairProbe me else
     child = spawn (worker me);
-    _ = case action of 5 -> send child (SVC.Rpc me 5 "" "") | 9 -> sendBulk child me | 11 -> sendBulk child me | 12 -> sendBulk child me | other -> Ok Unit;
-    "durable: {outcome (receiveFromRes me child)}".
+    _ = case action of 5 -> request child me 5 "" "" | 9 -> sendBulk child me | 11 -> sendBulk child me | 12 -> sendBulk child me | other -> Ok Unit;
+    "durable: {(if action == 5 or action == 9 or action == 11 or action == 12 then outcome (answer me child) else outcome (receiveFromRes me child))}".

@@ -1,7 +1,10 @@
-# Mixed traffic stays queued; storage send refusal and death are results.
+# Mixed traffic stays queued; storage send refusal and death are results
+# (mods/sysep storeCall, the String path System.qa and the kv syscalls use).
 S = use "../programs/mods/svc#b4e4e109ca696787".
+SP = use "std/storageprotocol".
+SE = use "../programs/mods/sysep".
 Rpc = S.Rpc.
-store me = (ret, _) = S.requestFields (receive me); S.reply ret (Ok "storage reply").
+store me = (ret, _) = S.requestFields (receive me); SP.reply ret (Ok "storage reply").
 event target me = send target (Err "unrelated event").
 gone me = Unit.
 stuck me = _ = Sys.sleepUs 3000000; Unit.
@@ -13,17 +16,16 @@ main =
   other = spawn (event me);
   _ = Sys.sleepUs 20000;
   st = spawn store;
-  caps = S.Caps 0 me 0 Nil "test" {has = True, act = st, uart = 0, timer = 0};
-  reply = S.storeRpc caps 3 "test" "";
+  reply = SE.storeCall me {has = True, act = st} 3 "test" "";
   queued = receiveFrom me other;
   good = case reply of Ok s -> S.strEq s "storage reply" | Err _ -> False;
   dead = spawn gone;
   _ = Sys.sleepUs 20000;
-  no = S.storeRpcAt me {has = True, act = dead} 3 "test" "";
+  no = SE.storeCall me {has = True, act = dead} 3 "test" "";
   full = spawnCap 0 1 stuck;
   _ = fill full 8;
-  refused = S.storeRpcAt me {has = True, act = full} 3 "test" "";
-  missing = S.storeRpcAt me {has = False, act = 0} 3 "test" "";
+  refused = SE.storeCall me {has = True, act = full} 3 "test" "";
+  missing = SE.storeCall me {has = False, act = 0} 3 "test" "";
   case good and isErr queued "unrelated event" and isErr no "storage service: dead actor" and isErr refused "storage service: mailbox full" and isErr missing "no disk" of
     True -> "storerpc: HOLDS"
   | False -> error "storerpc: FAILED".

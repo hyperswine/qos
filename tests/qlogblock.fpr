@@ -1,6 +1,6 @@
 # Routed page requests must not let Qlog continue a partial append with an
 # obsolete in-memory index. Restart rescans/rolls back on the same service.
-FS = use "../std/fs#eb554fc5f32fe8fc".
+FS = use "../std/fs#ac65f89d6cbd03f1".
 B = use "../std/blockio#12684c106eacea7e".
 Native = use "../std/block#ac4ea92ddd273d16".
 QL = use "../programs/mods/qlog#e1cb103459f4bc1d".
