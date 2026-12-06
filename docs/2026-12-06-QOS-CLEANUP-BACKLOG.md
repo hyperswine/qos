@@ -42,6 +42,16 @@ Each branches from `main`; none is stacked on another.
   capabilities for drivers (see
   [driver capabilities intent](2026-12-04-DRIVER-CAPABILITIES-INTENT.md)).
   fp-risc 0.18.0 adds the effects gate, so this waits for the repin.
+- Progress under 0.18.0: a module can move to `profile base, effects.` when
+  its import closure compiles clean as root. Each function the checker flags
+  (recursive, or calling an unsafe-marked function) then gets an explicit
+  `name : unsafe <inferred type> .`. A `_` signature is not polymorphic and
+  breaks callers. timedcall, editbuf and dungeonrules are in #60. Most other
+  `unsafe module` files import headerless modules (scrolltext, shelllayout,
+  appview and others), which fail the same lint when the root is base, so they
+  move after those leaves. `core/trusted-modules.txt` is unchanged so far.
+  `programs/mods/timedcall.fpr` says to delete it once std/actor parks on
+  `receiveFromUntil`; that needs a std/actor repin.
 - Addressed by: **open** (after E). A drops the dead
   `programs/mods/epdeadline.fpr` trust line. C drops the 17 trust lines whose
   store blobs it prunes.
@@ -72,6 +82,28 @@ Each branches from `main`; none is stacked on another.
   (its callers need typed errors), `qed1` (still written for clean sessions),
   the qlog v1/v2 on-disk images (buffered storage), the shims and the `svc.fpr`
   migration.
+- `svc.fpr` survey (6 December, after #57): no app calls `Svc.read`/`Svc.write`.
+  Desktop apps and `apps/` don't import svc, and `targets/qos.fpr` (the named
+  entry point that re-exports `Svc`, `Caps` and `IoV`) has no importers. What
+  remains is ABI and wire, not an app surface:
+  - `Caps` is System.qa's capability value. `programs/system.fpr` routes its
+    URL services through `Svc` (`covered` grant check, `kvScope`, open/op/close
+    on the namespace). `tests/svcurl`, `pinurl`, `timerroute` and `uartroute`
+    test that gate.
+  - `Rpc`/`TimedRpc`, `requestFields`, `reply`, `storeRpc(At)` and `resultKept`
+    are the storage actor's envelope. They are used by std/fs (release v10.3),
+    std/storageclient, qlog, qsys, sysep, system and 15 tests.
+    `loader/process.c` takes the `TimedRpc` tid from a prototype at
+    `Sys.bindStore`, so C does not need the type's home to stay fixed.
+  - So deleting svc means re-homing two nominal types whose identity is
+    `Type@<module hash>`: a major version of std/fs and of every module that
+    exposes them, plus a repin of each consumer, in the same way as the blockio
+    move in #56. Proposed split: (a) move the storage envelope into
+    `std/storage` with all sites repinned; (b) move `Caps` and the `Svc` gate
+    into System.qa's own module (`programs/system.fpr`) or a small `sysabi`
+    module; (c) decide whether `targets/qos.fpr` stays as a documented entry
+    point. Then svc can go. **Open**: step (a) follows #56, which touches the
+    same pins.
 
 ## 3. Pin sprawl
 
@@ -144,7 +176,15 @@ Pinned versions in use outside `.fpr/` and `docs/`, against the latest entry in
   classes header-only. That was wrong: `hal/classes/devices.c` implements their
   primitives for every driver. No action.
 - The gamerun shadow: `native/mods/gamerun.fpr` (from `tools/native-game.sol`)
-  shadows `programs/mods/gamerun.fpr`, and CI type-checks the latter. **Open.**
+  shadows `programs/mods/gamerun.fpr`, and CI type-checks the latter. The shared
+  pure parts (`silent`, `clock`, `agree`) now live in `programs/mods/gameclock.fpr`
+  and both runners use them (#58). The loops stay separate by design: actors
+  and MVU on QOS, one host loop natively.
+- `tools/buildroot`: everything is Sol except
+  `board/qosp/rpi4/overlay/etc/init.d/S05qosp-data`, a BusyBox init hook on the
+  Pi. The image has no Sol runtime, so it stays a shell script, and
+  `sol-only-check.sol` exempts `tools/buildroot/`. The reason is now written in
+  `tools/buildroot/README.md` (#58).
 
 ## 6. Terra II, the ELF toolchain and the repin
 
