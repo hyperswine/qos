@@ -2,7 +2,7 @@
 # rescans committed state; unconfirmed device reset latches storage offline.
 FS = use "../std/fs#ac65f89d6cbd03f1".
 B = use "../std/blockio#2cc92a7438b15e35".
-Native = use "../std/block#ac4ea92ddd273d16".
+Native = use "../std/block#54c05bd3470ec9f1".
 blkTestStallNth : Int -> Int .
 blkTestResetFails : Unit -> Int .
 blkTestReserved : Unit -> Int .
