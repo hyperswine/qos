@@ -47,7 +47,7 @@ fpr_elf_load_t fpr_qaimg_place(const fpr_qaimg_t *q, const unsigned char *img, u
  * word: 8 bytes on rv64 and the 64-bit hosts, 4 on rv32) in the image's
  * file bytes, which gets the placement address added
  * (docs/2026-10-01-PROCESS-IMAGES.md).  The build verified the list
- * (tools/mkqa.py --check-moved); this checks only that every word lies
+ * (tools/qa-moved.sol); this checks only that every word lies
  * inside the bytes that were copied, since a write outside them is not ours
  * to make.  Returns 0, or why not. */
 const char *fpr_qaimg_relocate(unsigned char *dst, uw img_len,

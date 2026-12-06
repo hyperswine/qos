@@ -4,7 +4,7 @@ unsafe program.
 # (tag 2, 4 MiB + 1: refused with a reason, nothing stored).  Each reply
 # must be its own request's: with the old shared 256 KiB reply buffer one
 # actor could read another's (qos/appside/entry.c, qos/native/proc_entry.c;
-# tools/store-race-check.py runs it on Portable and Native).
+# (retired) tools/store-race-check.py runs it on Portable and Native).
 # Messages carry only Ints: each worker builds its own request and its own
 # expectation, and main checks the expectations once more on its own.
 answer tag pay = case Sys.storeReq tag pay of Ok b -> b | Err e -> e.

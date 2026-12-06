@@ -467,7 +467,7 @@ static mesh_t *mesh_slot(const char *name, uw len) {
   return m;
 }
 
-/* the registered tier: a mesh the PROGRAM carries (tools/mkmesh.py from
+/* the registered tier: a mesh the PROGRAM carries (tools/mkmesh.sol from
  * an STL) as text -- whitespace-separated milli ints, 9 per triangle
  * (three corners) -- registered once after glInit through glMesh.  The
  * normal is the triangle's own, so a low-poly model shades as facets.

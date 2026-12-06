@@ -1,4 +1,4 @@
-/* qos_abi.h -- the QOS Portable host <-> app ABI (docs/QOS-PORTABLE.md).
+/* qos_abi.h -- the QOS Portable host <-> app ABI (the retired docs/QOS-PORTABLE.md, removed in 4707a87).
  *
  * Shared by qos/portable (the qosp host, hosted C with libc) and
  * qos/appside (the app-side runtime, freestanding).  This is the
@@ -30,12 +30,12 @@ typedef struct {
  * The host is linked non-PIE (default 0x400000 text); the arena is a
  * fixed mmap well away from it.  The image SLOT is the arena's first
  * QOS_SLOT_SIZE bytes, reserved via buddy_reserve_range -- so unlike
- * build-process-app.sh there is no +wordsize header bias to extract
+ * tools/build-process-app.sol there is no +wordsize header bias to extract
  * from a symbol table: the link address is a CONSTANT, and an app.qa
  * built today loads under any qosp built tomorrow.  Everything after
  * the image is the APP'S OWN arena (v12): the host hands it over in
  * the boot record and the app runs the buddy -- behind its memory
- * actor (docs/MEMORY.md) -- itself; the host allocates nothing there. */
+ * actor (fprisc docs/2026-08-25-MEMORY.md) -- itself; the host allocates nothing there. */
 /* 16 GiB everywhere but macOS, which reserves 0x180000000-0x7000000000 in
  * every process (the dyld shared region, then a no-access block): a hint
  * in there is never honoured, so the Darwin slot is 1 TiB.  App images for
@@ -91,7 +91,7 @@ typedef struct {
    * IMAGE does (docs/2026-10-03-PREEXISTING-FAILURES.md) */
   qos_span_t relsha, rel, imp;
 } qos_plugin_t;
-/* v16: an app's export table (tools/mkexports.py): a count word, then rows
+/* v16: an app's export table (tools/mkexports.sol): a count word, then rows
  * sorted by name.  A plugin's imports are completed from it by name. */
 typedef struct { const char *name; uint64_t addr, size; } qos_export_t;
 #define QOS_SYS_SLEEPUS 6
@@ -186,7 +186,7 @@ typedef struct {
    * blk.c's policy-free contract, table-dispatched (blk_raw.h).  ALL
    * record/log/file policy stays in FPRISC (mods/qlog.fpr): the SAME
    * module System.qa runs over virtio-blk on native runs here over a
-   * host file, and tools/mkdisk.py seeds either.  blk_pages returns 0
+   * host file, and tools/mkdisk.sol seeds either.  blk_pages returns 0
    * when the backing file could not be opened -- the honest no-disk
    * state system.fpr already degrades on; read/write return -1 out of
    * range (the app-side shim panics, matching virt). */
@@ -203,7 +203,7 @@ typedef struct {
 
   /* ---- v8 additions (appended: earlier offsets unchanged) -----------
    * registered meshes: the program carries its own geometry (tools/
-   * mkmesh.py from an STL: milli ints, 9 per triangle) and hands it to
+   * tools/mkmesh.sol from an STL: milli ints, 9 per triangle) and hands it to
    * the walker once after glInit; the name is then an Ent mesh id like
    * cube / plane / sphere.  Returns the triangle count, -1 malformed.
    * NULL without gfx, like the other gfx slots. */

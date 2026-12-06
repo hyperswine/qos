@@ -1,4 +1,4 @@
-# plugbounds.fpr -- attach the plugin its kv store holds (tools/loader-bounds-check.py
+# plugbounds.fpr -- attach the plugin its kv store holds ((retired) tools/loader-bounds-check.py
 # seeds qos-store/plugbounds.kv with one record: a plugin .qa) and call it.
 # A plugin whose LOAD would put r-x pages past its image is refused by the
 # host (qos/portable/host.c qosp_load_plugin); a good one answers 40+2=42.

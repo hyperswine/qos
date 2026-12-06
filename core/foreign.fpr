@@ -62,7 +62,7 @@ hfWrite : Device -> String -> String -> Result String String .
 hfAppend : Device -> String -> String -> Result String String .
 audTone : Device -> Int -> Int -> Int .
 
-# ---- the pin bus  (hal/virt/pins.c; docs/PINS.md)
+# ---- the pin bus  (hal/virt/pins.c; docs/2026-09-19-HAL.md)
 # how many pins the board has (0: no pin bus; pins are 0 .. count - 1)
 Pin.count : Unit -> Int .
 # a pin's direction as Pin.mode set it: 0 in, 1 out

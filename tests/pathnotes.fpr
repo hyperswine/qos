@@ -1,5 +1,5 @@
 # pathnotes.fpr -- the NOTES app on the full value-space iteration
-# stack (docs/PATHS.md): std.MVU + the message port, first-class paths
+# stack (fprisc docs/archive/2026-08-27-PATHS.md): std.MVU + the message port, first-class paths
 # both tiers, and std.livereload -- most app iteration happens LIVE, in
 # value space, while the types stay a fixed skeleton.
 #
@@ -22,8 +22,8 @@
 #     FIFO, drained once per frame -- every mutation of the model,
 #     debug sets included, is an ordinary message.
 #
-#   ./qos.py run tests/pathnotes.fpr        (the line below IS the harness:
-#                                            qos.py builds these as plugin
+#   (retired) ./qos.py run tests/pathnotes.fpr        (the line below IS the harness:
+#                                            (retired) qos.py builds these as plugin
 #                                            modules, seeds a fresh QLOG
 #                                            image, points FPR_DISK at it)
 #: plugins tests/notesed1.fpr tests/notesed2.fpr tests/notesedbad.fpr
