@@ -11,7 +11,7 @@
 #   4. a reset that does not bring the device back takes the disk offline:
 #      the request that tried fails, and a later one is refused at once
 #
-#   tools/disk-harden-check.py builds and boots it
+#   (retired) tools/disk-harden-check.py builds and boots it
 
 blkTestStall : Unit -> Int .
 blkTestResetFails : Unit -> Int .

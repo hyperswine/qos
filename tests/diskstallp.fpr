@@ -11,7 +11,7 @@
 #      REFUSED at once (the queue does not grow behind a stalled worker)
 #   3. once the worker drains, the disk works: a write and a read land
 #
-#   tools/disk-harden-check.py runs it
+#   (retired) tools/disk-harden-check.py runs it
 FS = use "std/fs#eb554fc5f32fe8fc".
 B = use "std/blockio#12684c106eacea7e".
 dsk u = device "blk".

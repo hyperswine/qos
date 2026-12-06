@@ -1,12 +1,12 @@
-/* pins.c -- the virt pin bus (docs/PINS.md): QOS Native's GPIO tier.
+/* pins.c -- the virt pin bus (docs/2026-09-19-HAL.md): QOS Native's GPIO tier.
  *
- * Was part of the compiler tree's hal/virt/hal.c.  A pin bus is a DEVICE, and
+ * Was part of the compiler tree's hal/virt/hal.c (fprisc, before the split).  A pin bus is a DEVICE, and
  * devices are the QOS HAL's: the machine layer under the language keeps only
  * what the runtime itself needs (boot, context switch, a console byte, the
  * doorbell and the timer, register access).  ../../docs/2026-09-19-HAL.md. */
 #include "fpr.h"
 
-/* ---- GPIO pins (the C HAL tier; docs/PINS.md) -----------------------
+/* ---- GPIO pins (the C HAL tier; docs/2026-09-19-HAL.md) -----------------------
  * A 32-pin bank with runtime-settable direction -- the portable
  * contract System.qa serves as /pins/<n> URLs.  THIS backend is the
  * QEMU-virt SIM: out-pin writes latch; an in-pin reads the latch of
@@ -93,7 +93,7 @@ static V h_pin_wire(V av, V bv) { /* SIM ONLY: out-pin a -> in-pin b (a<0 unwire
 }
 /* signal trace: every Pin.write records (pin, value) in order -- the
  * sim's logic analyzer.  Tests decode the captured WAVEFORM back into
- * protocol bytes (see tests/bbspi.fpr), which is how "are the signals
+ * protocol bytes (the retired programs/mods/bbspi.fpr decoded SPI this way), which is how "are the signals
  * generally working" is answerable without silicon. */
 static V h_pin_tclear(V d) { (void)d; pin_trace_n = 0; return V_UNIT; }
 static V h_pin_tlen(V d) { (void)d; return TAG((sw)pin_trace_n); }

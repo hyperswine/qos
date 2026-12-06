@@ -8,7 +8,7 @@
  * is the filesystem's discipline, not the driver's.
  *
  * It is a BLOCK class driver (hal/classes/block.h): virtio_blk_ops below,
- * named in hal/virt/devices.c; the FP-RISC primitives (blkPages, blkRead,
+ * named in bsp/virt/board.json (tools/board.sol); the FP-RISC primitives (blkPages, blkRead,
  * blkWrite, ...) are the class's, in hal/classes/block.c.
  *
  * A page read materializes as a 4096-byte String on the FPRISC heap:

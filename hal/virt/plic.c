@@ -2,7 +2,7 @@
  *
  * On rv64 the driver is plic.fpr: FP-RISC over typed layouts, a raw library
  * unit whose exports are hal_irq_open / hal_irq_claim / hal_irq_ack (virt.mk,
- * docs/LAYOUTS.md) -- the design essay lives there now.  The raw ABI has no
+ * fprisc docs/2026-09-19-LAYOUTS.md) -- the design essay lives there now.  The raw ABI has no
  * rv32 lowering, so an rv32 image keeps this C; on rv64 this file is empty. */
 #include "fpr.h"
 #if __riscv_xlen == 32

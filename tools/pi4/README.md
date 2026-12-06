@@ -1,5 +1,14 @@
 # Physical Pi 4 checks
 
+> **Retired commands.** The Python and shell scripts this page names
+> (`check.py`, `soak.py`, `main-soak.py`, `qlog-memory-check.py`,
+> `update-main-disk*.py`, `build.sh`, `service-check.sh` and
+> `tools/arm64-vm/vm.sh`) were removed from `main` on 13 November 2026
+> ([Sol-only main](../../docs/2026-11-13-SOL-ONLY.md)). They survive in the
+> `legacy-scripts-final-2026-11-13` release. The Sol replacements in this
+> directory are `check.sol`, `soak.sol`, `main-soak.sol`, `hdmi-readback.sol`
+> and `../pi4-build.sol`; the rest have none yet.
+
 These test QOS Portable on the running Buildroot/Linux Pi, and AArch64
 FP-RISC Base executables. They do not boot QOS Native on ARM.
 

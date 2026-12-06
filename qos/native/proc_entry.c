@@ -1,4 +1,4 @@
-/* proc_entry.c -- the process entry point (docs/PROCESS-LOADING.md).
+/* proc_entry.c -- the process entry point (the retired docs/PROCESS-LOADING.md, removed in 4707a87).
  *
  * Compiled into an APP image in place of crt0.S. `fpr_process_entry`
  * is a PLAIN CALLABLE C FUNCTION (link-app.ld's ENTRY() just points

@@ -10,7 +10,7 @@
  * gfx_render_scene takes the scene VALUE as a uint64_t: the walker
  * reads it through fpr.h's layout macros, read-only and allocation-
  * free -- valid across images because host and app share one address
- * space (docs/QOS-PORTABLE.md).  Faults inside (malformed scene,
+ * space (the retired docs/QOS-PORTABLE.md, removed in 4707a87).  Faults inside (malformed scene,
  * missing context) are fpr_cpanic on the co-compiled side and the
  * host's own loud-exit fpr_cpanic definition inside qosp. */
 #ifndef QOS_GFX_RAW_H

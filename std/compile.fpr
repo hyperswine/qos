@@ -2,7 +2,7 @@
 # inside a running QOS Portable app.
 #
 # The compiler itself never runs inside QOS: it is a host process
-# (tools/fprd.py hosting ./fprc behind a unix domain socket),
+# (tools/fprd/QosFprd.hs hosting ./fprc behind a unix domain socket),
 # and Sys.compile is the app's one-call bridge -- the source string
 # goes to qosp's compile worker (the HAL table's compile_* entries, ABI
 # v21; the calling actor parks meanwhile and holds no hart), qosp's C

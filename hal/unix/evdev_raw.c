@@ -16,7 +16,7 @@
 #include <linux/input.h>
 #else
 /* Not Linux: no evdev bus, but the RECORD FORMAT still works -- the fd
- * FPR_EVDEV names is a tools/kbdsim.py FIFO or a pre-baked event file
+ * FPR_EVDEV names is a (retired) tools/kbdsim.py FIFO or a pre-baked event file
  * carrying these same fixed-layout records.  Defining the wire struct
  * locally makes the simulated-keyboard/replay tier portable (macOS
  * included); only the /dev/input/eventN real-device shape is Linux. */
