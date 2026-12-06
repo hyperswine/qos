@@ -3,7 +3,6 @@
 # machine/tangnano20k), `atomic.c` and the target's sources at their usual
 # places; TARGET is probe, idle, uart, sd, vfs or boot. SIMPLE_RISC names the
 # Simple-Risc checkout (sd, vfs, boot); EXTRA adds compiler flags.
-unsafe program.
 S = use "spectre-build".
 B = use "sol/lib/build".
 >! case args Unit of

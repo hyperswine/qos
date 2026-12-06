@@ -7,7 +7,6 @@
 #                           [--skip-runtime] [--skip-bench] [--skip-soak]
 # The forwarded four-peer binary TCP case (nettransport) of the retired
 # check.py is not run: it needs concurrent socket clients on this side.
-unsafe program.
 R = use "remote".
 J = use "../lib/json".
 CLI = use "sol/lib/cli".

@@ -24,9 +24,9 @@ trimEnd t = Str.trim t.
 dropChars n t = Str.slice t n (Str.len t).
 
 Sort = use "sort".
-sortBy : unsafe (a -> String) -> List a -> List a .
+sortBy : (a -> String) -> List a -> List a .
 sortBy key xs = Sort.sortBy key xs.
-sortText : unsafe List String -> List String .
+sortText : List String -> List String .
 sortText xs = Sort.sortText xs.
 lines text = List.filter (fn s -> s != "") (Str.split 10 text).
 
@@ -55,7 +55,7 @@ suffix p =
   | _ -> "".
 
 # the regular files under dir, relative and sorted (links are not followed)
-files : unsafe String -> List String .
+files : String -> List String .
 files dir = sortText (List.map (fn p -> dropChars (Str.len dir + 1) p) (lines (command ["/usr/bin/find", dir, "-type", "f"]))).
 
 sha256 path = need (D.sha256File path).
@@ -80,13 +80,13 @@ writeText path text =
 writeJson path value = writeText path "{J.pretty value}\n".
 
 # { relative path: sha256 } of every file under root, except the inventory itself
-inventory : unsafe String -> J.Json .
+inventory : String -> J.Json .
 inventory root = J.JObj (List.map (fn name -> (name, J.JStr (sha256 "{root}/{name}")))
   (List.filter (fn name -> baseName name != "files.sha256.json") (files root))).
 
 # One hash over the platform inventory, as qos build computes it:
 # sha256 of the sorted lines "SHA  NAME\n".
-platformDigest : unsafe List (String, String) -> String .
+platformDigest : List (String, String) -> String .
 platformDigest pairs = sha256Text (Str.join "" (List.map (fn p -> (name, sha) = p; "{sha}  {name}\n") (sortBy (fn p -> (name, _) = p; name) pairs))).
 
 field key value = need (J.get key value).

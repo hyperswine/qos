@@ -2,7 +2,6 @@
 # boot/build-integrated.sol (the whole image). Every step runs in a scratch
 # root that holds `src` (the pinned FP-RISC runtime and machine sources) and
 # `atomic.c`, as the shell scripts these replace did.
-unsafe program.
 B = use "sol/lib/build".
 cc = "riscv64-unknown-elf-gcc".
 objcopy = "riscv64-unknown-elf-objcopy".

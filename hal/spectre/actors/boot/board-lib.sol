@@ -1,7 +1,6 @@
 # The Spectre prompt from Sol: each command is one run of spectre-uart
 # (hal/spectre/tools/spectre-uart.c), which owns the serial port.
 # SPECTRE_UART names the port, SPECTRE_UART_TOOL the built helper.
-unsafe program.
 B = use "sol/lib/build".
 port = B.setting "SPECTRE_UART" "/dev/cu.usbserial-20250303171".
 tool = B.setting "SPECTRE_UART_TOOL" "spectre-uart".

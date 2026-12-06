@@ -1,7 +1,6 @@
 # One separately compiled app from the prompt, before and after a CPU reset.
 #
 #   sol check-app.sol      in the directory holding hello.sxa
-unsafe program.
 U = use "../board-lib".
 B = use "sol/lib/build".
 ran = ["hello from a separately compiled FP-RISC app","exit 42"].

@@ -3,7 +3,6 @@
 #   sol hal/spectre/actors/boot/timing-inputs.sol BUILD APP      (from the QOS root)
 #
 # BUILD is a build-integrated.sol output; APP is hello, spin, pendulum, ping or pong.
-unsafe program.
 K = use "../../../../tools/sdk/sdk".
 J = use "../../../../tools/lib/json".
 words text = List.filter (fn w -> w != "") (Str.split 32 (Str.trim text)).

@@ -4,7 +4,6 @@
 # KMS CRTC read-only (no master, modeset or pixel write) and writes a PPM.
 # The capture must be a 24-bit PPM of the expected size that is not one flat
 # colour; the file is kept for comparison with earlier captures.
-unsafe program.
 R = use "remote".
 CLI = use "sol/lib/cli".
 options = List.map (fn k -> CLI.Option k "" CLI.One) ["host","tool","output","card","size"].

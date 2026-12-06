@@ -4,7 +4,6 @@
 #   QOS=... SIMPLE_RISC=... FPRISC=... SPECTRE_IMAGE=... sol "$QOS"/hal/spectre/actors/boot/wcet-leaf/stress/progress/run.sol NEW_OUTPUT
 #
 # SPECTRE_IMAGE names the built hal/spectre/tools/spectre-image.
-unsafe program.
 K = use "../../../../../../../tools/sdk/sdk".
 B = use "sol/lib/build".
 # The monitor uses private counter/predictor signals in this archived top.

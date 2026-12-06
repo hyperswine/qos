@@ -2,7 +2,7 @@ K = use "sdk/sdk".
 Programs = use "pi4/build-programs".
 Manifest = use "pi4-bundle-manifest".
 envOr name fallback = case unwrap (Env.get name) of EnvText v -> if v == "" then fallback else v | EnvMissing -> fallback.
-buildBundle : unsafe String -> String -> Unit .
+buildBundle : String -> String -> Unit .
 buildBundle qos output =
   host = Str.trim (K.command ["uname","-sm"]);
   _ = K.check "Build this bundle on ARM64 Linux (tools/arm64-vm)." (host == "Linux aarch64");

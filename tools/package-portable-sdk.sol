@@ -28,12 +28,12 @@ triple core = case Str.split 46 core of
   | _ -> False.
 
 # an object's (key, text) pairs, sorted by key
-textPairs : unsafe J.Json -> List (String, String) .
+textPairs : J.Json -> List (String, String) .
 textPairs value = case value of
     J.JObj kvs -> K.sortBy (fn p -> (k, _) = p; k) (List.map (fn p -> (k, v) = p; (k, case v of J.JStr t -> t | _ -> "")) kvs)
   | _ -> [].
 
-inventoryMatches : unsafe String -> J.Json -> Bool .
+inventoryMatches : String -> J.Json -> Bool .
 inventoryMatches sdk recorded = textPairs (K.inventory sdk) == textPairs recorded.
 
 # relative path a, inside dir, with the recorded hash

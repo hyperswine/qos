@@ -14,7 +14,6 @@
 # and driver C files to link, one absolute path a line) and OUTDIR/board.mk
 # (the same list as QOS_BOARD_SOURCES, for hal/virt/qos-virt.mk).
 
-unsafe program.
 
 B = use "sol/lib/build".
 J = use "lib/json".

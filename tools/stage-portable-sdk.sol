@@ -34,7 +34,7 @@ system u = case K.trimEnd (K.command ["/usr/bin/uname", "-s"]) of
 
 # Library sources and committed blobs: .fpr, .txt and versions.db files.
 # No .git, .hs, makefiles or runtime C build is installed.
-modules : unsafe String -> String -> Unit .
+modules : String -> String -> Unit .
 modules from to = if K.pathExists from then
     List.fold (fn u name -> K.copy "{from}/{name}" "{to}/{name}") Unit
       (List.filter (fn name -> K.suffix name == ".fpr" or K.suffix name == ".txt" or K.baseName name == "versions.db") (K.files from))
@@ -44,7 +44,7 @@ modules from to = if K.pathExists from then
 # hashed, never a public interface. Installed path -> source path. The runtime
 # C and context switch come from the same FP-RISC tree as the compiler, so an
 # image never mixes two releases.
-platformSources : unsafe String -> String -> List (String, String) .
+platformSources : String -> String -> List (String, String) .
 platformSources root fprisc =
   List.map (fn n -> ("appside/{n}", "{root}/qos/appside/{n}")) ["entry.c", "hal.c", "support.c", "qos_abi.h", "link-qosapp-a64.ld"]
   + [("store_abi.h", "{root}/qos/store_abi.h"),
@@ -81,7 +81,7 @@ systemOnly path = List.all (fn l -> Str.startsWith "/usr/lib/" (Str.trim l) or S
 
 # the profile archive (Main alone), checked by the staged `qos inspect` as
 # the packager and installer read it; -> (apps, files), apps always empty
-profile : unsafe String -> String -> (List String, List (String, String, String)) .
+profile : String -> String -> (List String, List (String, String, String)) .
 profile sdk abi = case List.filter (fn n -> n == "main.qa") (K.files "{sdk}/profile") of
   names ->
     checked = List.map (fn name ->
@@ -108,7 +108,7 @@ host root sdk abi name =
   _ = K.copy "{root}/qos/{name}" "{sdk}/runtime/{name}";
   (name, J.JStr (K.sha256 "{sdk}/runtime/{name}")).
 
-withProfile : unsafe String -> String -> String -> String -> String -> String -> J.Json -> J.Json .
+withProfile : String -> String -> String -> String -> String -> String -> J.Json -> J.Json .
 withProfile root compiler fprisc sdk profileDir abi meta0 =
   _ = K.copy "{profileDir}/main.qa" "{sdk}/profile/main.qa";
   (apps, files) = profile sdk abi;

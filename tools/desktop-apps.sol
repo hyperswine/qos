@@ -22,10 +22,10 @@ field path key = case List.filter (fn line -> Str.startsWith "{key} = " line) (L
   | _ -> error "{path} needs one {key} field".
 
 # the app directories, sorted by name
-apps : unsafe String -> List String .
+apps : String -> List String .
 apps root = List.map (fn rel -> K.parent rel) (List.filter (fn rel -> K.baseName rel == "app.toml") (K.files "{root}/desktop")).
 
-build : unsafe String -> String -> Unit .
+build : String -> String -> Unit .
 build root output =
   _ = K.mkdirs output; out = K.realpath output;
   fpr = K.realpath (setting "FPRISC_ROOT" (if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path") else "{root}/../fprisc"));
@@ -42,7 +42,7 @@ build root output =
       execute root env (runner + ["{root}/tools/build-checkout-app.sol","desktop","{root}/desktop/{name}/{entry}","{out}/{name}.qa","{out}/build-{name}",field toml "name"])) names;
   print "desktop-apps: built {List.len names} apps in {out}: {Str.join ", " (List.map (fn n -> "{n}.qa") names)}".
 
-disk : unsafe String -> String -> String -> String -> Unit .
+disk : String -> String -> String -> String -> Unit .
 disk root image output size =
   runner = K.solCommand root;
   archives = List.filter (fn n -> K.suffix n == ".qa" and Str.contains "/" n == False) (K.files output);

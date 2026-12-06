@@ -1,6 +1,5 @@
 # The VFS probe on the board: sol run.sol image.bin PORT --read-existing|--initialize-test-slice
 # --initialize-test-slice WRITES the first filesystem slice of the SD card before reading it back.
-unsafe program.
 R = use "../rom-lib".
 pass image port mode =
   out = R.uart port ["upload",image,"300","0","expect","MODE?\n","8","send-hex",(if mode == "W" then "57" else "52"),"expect","DONE","25"];

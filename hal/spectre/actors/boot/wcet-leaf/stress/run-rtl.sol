@@ -1,7 +1,6 @@
 # Run the controller test bench against the archived SDRAM sources.
 #
 #   SIMPLE_RISC=... sol run-rtl.sol       in a directory holding controller_tb.v
-unsafe program.
 B = use "sol/lib/build".
 >! board = B.setting "SIMPLE_RISC" "";
   _ = (if board == "" then error "set SIMPLE_RISC to the Simple-Risc checkout" else Unit);

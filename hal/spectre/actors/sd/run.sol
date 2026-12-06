@@ -2,7 +2,6 @@
 # Reads sector 131072, keeps a backup beside this run, WRITES a random test
 # record there, reads it back before and after a CPU reset, and restores the
 # original sector. The backup is spectre-sd-*/CID-131072.hex (the sector as hex).
-unsafe program.
 R = use "../rom-lib".
 B = use "sol/lib/build".
 K = use "../../../../tools/sdk/sdk".

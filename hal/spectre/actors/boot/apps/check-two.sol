@@ -3,7 +3,6 @@
 #   sol check-two.sol [--mailbox]      in the directory holding the built .sxa packages
 #
 # On a freshly booted board with the earlier hello app and notes/spectre.txt present.
-unsafe program.
 U = use "../board-lib".
 B = use "sol/lib/build".
 image here app = Str.trim (readPath "{here}/{app}.sxa").

@@ -3,7 +3,6 @@
 #   sol check-writable.sol warm     create a file, read it back, record it in created-file.json
 #   sol check-writable.sol cold     arm, wait for the USB cable to go and come back, expect the
 #                                   SD boot marker and the recorded file
-unsafe program.
 U = use "board-lib".
 B = use "sol/lib/build".
 K = use "../../../../tools/sdk/sdk".

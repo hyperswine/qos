@@ -1,7 +1,6 @@
 # A looping app as a background job: progress, busy, stop, slot reuse.
 #
 #   sol check-job.sol      in the directory holding spin.sxa (apps/hello.sxa installed)
-unsafe program.
 U = use "../board-lib".
 B = use "sol/lib/build".
 check line row = U.expectRow 12 line row.

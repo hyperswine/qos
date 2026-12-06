@@ -15,7 +15,6 @@
 # rv32 builds the kernel with XLEN=32 for bsp/virt32 and runs it on
 # qemu-system-riscv32. FPRISC_ROOT names the FP-RISC checkout (default
 # ../fprisc). Prints PASS/FAIL per check and fails if any did.
-unsafe program.
 B = use "sol/lib/build".
 K = use "sdk/sdk".
 image root work env xlen src id =

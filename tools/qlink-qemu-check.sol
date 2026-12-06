@@ -10,7 +10,6 @@
 #             answered through qhost, then the app launcher draws
 # FPRISC_ROOT names the FP-RISC checkout (default ../fprisc). Prints PASS/FAIL
 # per check and fails if either did.
-unsafe program.
 B = use "sol/lib/build".
 q s = "'{s}'".
 # boot a kernel with UART0 on a socket, run qhost against it, stop QEMU

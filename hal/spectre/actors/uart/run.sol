@@ -1,5 +1,4 @@
 # The UART actor probe on the board: sol run.sol uart.bin PORT
-unsafe program.
 R = use "../rom-lib".
 >! case args Unit of
     [image, port] ->
