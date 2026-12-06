@@ -194,10 +194,14 @@ Pinned versions in use outside `.fpr/` and `docs/`, against the latest entry in
   `tests/gfxshare`) stayed on v3.0 `decd41e2` because `external/qos-guishell`
   pinned it; qos-guishell#2 repinned it and the submodule was bumped, so epclient
   is now v4.0 `e843297b` everywhere. The blockio move needs blockep v7.0 `1d1c839a` (major: its reply types name the
-  blockio `Reply` type). Still **open**: leaseslots keeps two identities
-  (`files` pins the store-only `36e69a22`); committing it as v5.0 is refused
-  under 0.18.0 because it uses the deprecated `intMax`, and the replacement
-  changed internals that editorcontrol and preferencecontrol call. The helper
+  blockio `Reply` type). leaseslots is now one identity, v5.0 `78d60059`
+  (major): `intMax Unit` became a named `handleMax` (the same value,
+  2^62 - 1) so 0.18.0 commits it. v4.0 `0eba6525` predated the single
+  clock read per request, so its `dispatch` took no `now`;
+  editorcontrol and preferencecontrol now read the clock once and pass it.
+  `files` moved from the store-only `36e69a22` to v5.0 and was committed
+  as v8.1 `8ac40a18` (patch); `tests/storagedeadlines` is repinned. The
+  `36e69a22` blob stays because files v6.0 to v8.0 in the store pin it. The helper
   dedupe (`strEq`, `startsWith`, `parseNum`, `pad2`) is **open**.
 
 ## 4. Stale docs and dangling references
