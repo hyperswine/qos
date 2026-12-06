@@ -1,5 +1,5 @@
 # apps.fpr -- TWO APP IMAGES FROM THE DISK, running side by side under
-# their own pids (docs/MEMORY.md, stage 2).  The shell spawns Files and
+# their own pids (fprisc docs/2026-08-25-MEMORY.md, stage 2).  The shell spawns Files and
 # the Loader, then LAUNCHES appa and appb: each is an apps/<id>.qa
 # record the loader attaches (relocated into the shell's heap, its imports
 # bound by name) and runs by
@@ -12,7 +12,7 @@
 # the actors' own retained blocks (ACB arena, recycled stacks) -- an
 # absolute bound, not the 97% of a 4 GiB arena this once accepted.
 #
-#   ./qos.py run tests/apps.fpr
+#   (retired) ./qos.py run tests/apps.fpr
 #: plugins tests/appa.fpr tests/appb.fpr
 #: expect apps: appa pid 1 ran (helper pid 1) = 9006000; appb pid 2 ran (helper pid 2) = 42; shell pid 0; APPS HOLD
 

@@ -74,7 +74,7 @@ shaGate m img = if QI.sha m == ""
     then Unit
     else if QI.sha m == Host.sha256 img
       then Unit
-      else die "IMAGE sha256 mismatch (corrupt archive)".   # the wording check-all.sh names
+      else die "IMAGE sha256 mismatch (corrupt archive)".   # the wording (retired) check-all.sh names
 # `relsha <hex>`: the sha-256 of RELOC and IMPORT together, which change what
 # the image does as surely as IMAGE does (docs/2026-10-03-PREEXISTING-FAILURES.md)
 relShaGate m qa rel = if QI.relsha m == ""

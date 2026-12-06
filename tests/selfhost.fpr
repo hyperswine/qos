@@ -19,12 +19,12 @@
 #      convention, exactly as with disk-seeded versions
 #
 #
-#   ./qos.py run tests/selfhost.fpr     (the directive below starts the
+#   (retired) ./qos.py run tests/selfhost.fpr     (the directive below starts the
 #                                        compiler daemon for the run)
 #: fprd
 #: expect selfhost: v1 one | v2 hot self-compiled Two | bad: refused | still v2: Three ver=self.v2
 #
-#   by hand: python3 tools/fprd.py &  then the usual qos-app + qosp run
+#   by hand: qos-fprd &     then the usual qos-app + qosp run
 
 CP = use "std/compile".
 FS = use "std/fs#eb554fc5f32fe8fc".

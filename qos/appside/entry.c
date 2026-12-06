@@ -1,6 +1,6 @@
 /* entry.c (qosapp) -- qos_app_entry: proc_entry.c's hosted sibling.
  *
- * Same job as fpr_process_entry on virt (docs/PROCESS-LOADING.md):
+ * Same job as fpr_process_entry on virt (the retired docs/PROCESS-LOADING.md, removed in 4707a87):
  * turn a granted arena into a running single-hart FPRISC world and
  * hand back the main actor's result.  The differences are exactly the
  * platform's:
@@ -110,7 +110,7 @@ int fpr_hal_sleep_us(uintptr_t us) {
 /* No shared reply buffer: one used to be a static 256 KiB buffer, written
  * by the host after it released store_mu and read back by the caller, so
  * two actors of one app on different harts could read each other's reply
- * (tools/store-race-check.py reproduced it: mismatched replies under load).
+ * ((retired) tools/store-race-check.py reproduced it: mismatched replies under load).
  * Each call now brings its own buffer (QOS_STORE_SCRATCH, from its own heap)
  * and grows past it (qos/store_abi.h -6). */
 #define QOS_STORE_SCRATCH (64u * 1024)
@@ -120,7 +120,7 @@ int fpr_hal_sleep_us(uintptr_t us) {
  * places it in a block of its OWN heap, like any other memory, moves its
  * address words by where the block is (RELOC), and completes its imports
  * of the runtime BY NAME from this image's export table (IMPORT,
- * qos_exports: tools/mkimports.py and tools/mkexports.py).  Then it asks
+ * qos_exports: tools/mkimports.sol and tools/mkexports.sol).  Then it asks
  * the host to make the code executable (tag 4), registers the block as an
  * image (its cells are statics: fpr_in_heap) and its module table (mod.c).
  * No slot, no address chosen at build time, no tie to one shell build: a
@@ -128,7 +128,7 @@ int fpr_hal_sleep_us(uintptr_t us) {
  * missing when one does not. */
 int fpr_mod_attach(const uw *tab);
 void fpr_mod_detach(const uw *tab);
-/* defined by tools/mkexports.py's table, absent in the FIRST link (which
+/* defined by tools/mkexports.sol's table, absent in the FIRST link (which
  * ignores unresolved symbols: qos-app.mk).  Not weak: a weak extern is
  * reached through the GOT, whose slot the image's relocation list cannot
  * move (mkqa refuses R_AARCH64_*_GOT_* by name), and a relocatable image
@@ -468,7 +468,7 @@ int64_t qos_app_entry(const qos_boot_t *boot, char *result_out,
    * The host mapped it and loaded us at its start; everything past the
    * image is handed over raw, and this image's buddy runs over it --
    * the same lower allocator a machine boot has, behind the same
-   * memory actor (docs/MEMORY.md); plugins are placed in its blocks
+   * memory actor (fprisc docs/2026-08-25-MEMORY.md); plugins are placed in its blocks
    * too.  Hart 0's first slab is an ordinary block, taken directly (no
    * actor exists yet). */
   {

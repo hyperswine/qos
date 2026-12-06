@@ -27,10 +27,10 @@
 # a restock is a NEW line that names what it corrects; a committed sale
 # is never rewritten.
 #
-#   ./qos.py run programs/pos1.fpr            open http://127.0.0.1:8123/
+#   (retired) ./qos.py run programs/pos1.fpr            open http://127.0.0.1:8123/
 #   login ana / 1234 (or ben / 2222)
 #
-# qos/tests-host/pos1-check.py drives it as websocket registers, the
+# (retired) qos/tests-host/pos1-check.py drives it as websocket registers, the
 # well-behaved and the adversarial (the last-unit race, a void twice, a
 # crash across a checkout, a thousand receipts, delta-not-reshape edits).
 # ============================================================================

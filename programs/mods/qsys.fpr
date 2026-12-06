@@ -648,7 +648,7 @@ appsHit r path a = case a of App aid anm ati ->
     else appsText r path.
 
 # ---- disk enumeration: apps/index -> attach each ------------------------------
-# Installing an app = appending its records (mkdisk.py or, later, a
+# Installing an app = appending its records (tools/mkdisk.sol or, later, a
 # runtime installer).  A missing or partial .qa is logged and skipped;
 # the boot continues -- absence is data.
 

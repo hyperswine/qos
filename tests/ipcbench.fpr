@@ -3,7 +3,7 @@
 # Raw actor traffic only: no namespace, no endpoint, no module import, so
 # the same file builds for the hosted FP-RISC runtime and runs on QOS:
 #
-#   ./qos.py run tests/ipcbench.fpr --harts 2
+#   (retired) ./qos.py run tests/ipcbench.fpr --harts 2
 #   ../fprisc/fpr build tests/ipcbench.fpr --harts 2 -o /tmp/ipcbench && /tmp/ipcbench
 #
 # Each line is nanoseconds per ROUND TRIP (a request and its reply) unless it

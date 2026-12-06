@@ -213,7 +213,7 @@ main =
   _ = check "editor safety finding on its definition" (case s4.diags of (1, 1, what) :: Nil -> E.startsWith "spin is unsafe" what | other -> False);
   (stale, _) = ED.update (AW.Arrived s3.token (Err "/t/qedcheck.fpr:1:1:\nunexpected x")) {s3 | version = 79};
   _ = check "editor drops a stale check" (stale.diags == Nil and not stale.checking);
-  (off, _) = ED.update (AW.Arrived s3.token (Err "no compiler server (start tools/fprd.py)")) s3;
+  (off, _) = ED.update (AW.Arrived s3.token (Err "no compiler server (start qos-fprd daemon)")) s3;
   _ = check "editor stops checking without a compiler" (not off.checker and off.diags == Nil);
   (again, _) = ED.update (AW.Key 4048) off;
   _ = check "^B turns the checks back on" again.checker;

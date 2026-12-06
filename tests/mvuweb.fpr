@@ -5,7 +5,7 @@
 #   make qos-app PROG=tests/mvuweb.fpr
 #   (cd qos && make portable && FPR_PORT=8123 ./qosp --yes ../app.qa)
 #
-# then from another shell (qos/tests-host/mvuweb-check.sh automates it):
+# then from another shell ((retired) qos/tests-host/mvuweb-check.sh automates it):
 #   curl http://127.0.0.1:8123/                    -> the page: CSS, __LV__
 #                                                     seed, livejs, poll script
 #   POST /live/event {"msg":"bump","arg":"5"}      -> {"d":{...}}   (delta)

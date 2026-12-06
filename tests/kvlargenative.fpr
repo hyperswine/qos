@@ -2,7 +2,7 @@ unsafe program.
 # Test kernel: tests/kvlarge.fpr as a relocatable native process against
 # the real disk-backed storage actor; its replays pass the old 256 KiB
 # reply buffer, which the kernel trampoline used to truncate silently.
-# tools/kv-large-check.py builds and boots it.
+# (retired) tools/kv-large-check.py builds and boots it.
 FS = use "std/fs#eb554fc5f32fe8fc".
 S = use "../programs/mods/svc#b4e4e109ca696787".
 NI = use "nativeimage".

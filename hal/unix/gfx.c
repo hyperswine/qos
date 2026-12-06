@@ -67,7 +67,7 @@
 #ifndef FPR_DESKTOP_GL
 #include "drm_scanout.h"
 #endif
-#include "font_sdf.h" /* the text face: an SDF atlas baked by tools/mkfont.py */
+#include "font_sdf.h" /* the text face: an SDF atlas baked by (retired) tools/mkfont.py */
 
 /* Opt-in mechanism timestamps. Application input-to-frame correlation lives
  * in the FP-RISC diagnostic model and the external report tool. No frame

@@ -4,8 +4,8 @@
 # that the spin costs nothing between arrivals and does not hurt latency when
 # it always misses, not that it catches replies.
 #
-#   ./qos.py run tests/bench-sparse.fpr --harts 2
-#   QOSCFLAGS_EXTRA=-DQOS_BLOCK_SPIN_NS=0 ./qos.py run tests/bench-sparse.fpr --harts 2
+#   (retired) ./qos.py run tests/bench-sparse.fpr --harts 2
+#   QOSCFLAGS_EXTRA=-DQOS_BLOCK_SPIN_NS=0 (retired) ./qos.py run tests/bench-sparse.fpr --harts 2
 #
 # The clock is read around each round trip, so the reported mean carries the
 # cost of two clock reads; the same bias applies to both arms. max and the
