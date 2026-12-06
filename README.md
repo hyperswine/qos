@@ -55,3 +55,9 @@ The Main profile builds its GUI shell from the pinned
 After cloning QOS, run `git submodule update --init` before building the Main
 profile or staging the Portable SDK. Make shell changes in the standalone
 repository first, then advance the submodule pin and test the Main build.
+
+The ELF reader, relocation rules and QAR2 writer used by `tools/qos` and the
+Sol packaging tools (`tools/qa-pack.sol`, `mkimports.sol`, `mkexports.sol`)
+are the [`elfqar`](https://github.com/hyperswine/elfqar) package, pinned in
+`fpr-pkg.lock`. After cloning, run `fpr pkg install` (it fills `.fpr/deps/`,
+which is not committed) before building or packaging apps.
