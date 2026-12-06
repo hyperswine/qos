@@ -14,6 +14,7 @@
 
 S2 = use "scene2d".
 AK = use "appkit".
+Core = use "coreutil".
 Box = S2.Box. Lbl = S2.Lbl. Slot = S2.Slot.
 Row = S2.Row. Col = S2.Col. Pad = S2.Pad. Gap = S2.Gap.
 W = S2.W. H = S2.H. Grow = S2.Grow. Sc = S2.Sc.
@@ -99,13 +100,8 @@ clPs u =
 
 # ---- strings ---------------------------------------------------------------
 
-strEqS a b | strlen a == strlen b = strEqGo a b 0 (strlen a).
-strEqS a b = False.
-strEqGo a b i n | i >= n = True.
-strEqGo a b i n | charAt a i == charAt b i = strEqGo a b (i + 1) n.
-strEqGo a b i n = False.
 strEq : unsafe String -> String -> Bool .
-strEq a b = strEqS a b.
+strEq a b = Core.strEq a b.
 
 clWord s = clWordGo s 0.
 clWordGo s i | i >= strlen s = s.

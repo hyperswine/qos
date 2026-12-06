@@ -6,6 +6,9 @@ and2 a b = case a of True -> b | False -> False.
 or2 a b = case a of True -> True | False -> b.
 not1 a = case a of True -> False | False -> True.
 
+# Two-digit zero padding for clock and money fields (n >= 0).
+pad2 n = if n < 10 then "0{n}" else "{n}".
+
 strEq : unsafe String -> String -> Bool .
 strEq a b = case strlen a == strlen b of
     True -> strEqGo a b 0 (strlen a)
