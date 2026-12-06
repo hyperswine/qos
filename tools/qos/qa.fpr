@@ -247,7 +247,9 @@ imageChecks parts f want =
   |> R.andThen (fn u -> require (strlen rel - (strlen rel / 4) * 4 == 0) "invalid RELOC byte length")
   |> R.andThen (fn u ->
       offsets = relocOffsets rel 0 (strlen rel) Nil;
-      relocChecks offsets image (num f "memsz") (0 - 1)
+      # x86 instruction immediates may start at any byte in executable code.
+      byteAlignedEnd = if want.architecture == "x86_64" then num f "execsz" else 0;
+      relocChecks offsets image (num f "memsz") byteAlignedEnd 0
       |> R.andThen (fn u2 -> importSpans imp image)
       |> R.andThen (fn sp ->
           sortedSpans = L.sortWith (Ord.by (fn p -> (x, _) = p; x) Ord.int) sp;
@@ -261,14 +263,14 @@ relocOffsets rel i rem acc =
   if rem <= 0 then L.reverse acc
   else relocOffsets rel (i + 4) (rem - 4) (E.u32 rel i :: acc).
 
-relocChecks : (offs : List Int | measure offs) -> String -> Int -> Int -> Result Unit String .
-relocChecks offs image memsz prev = case offs of
+relocChecks : (offs : List Int | measure offs) -> String -> Int -> Int -> Int -> Result Unit String .
+relocChecks offs image memsz byteAlignedEnd previousEnd = case offs of
     Nil -> Ok Unit
   | at :: rest ->
-      if at <= prev then Err "duplicate/unsorted RELOC offsets"
-      else if at - (at / 8) * 8 != 0 or at + 8 > strlen image then Err "out-of-range/unaligned RELOC word"
+      if at < previousEnd then Err "unsorted or overlapping RELOC words"
+      else if (at - (at / 8) * 8 != 0 and at + 8 > byteAlignedEnd) or at + 8 > strlen image then Err "out-of-range/unaligned RELOC word"
       else case E.u64 image at of
-          Ok p -> if p <= memsz then relocChecks rest image memsz at else Err "RELOC pointer outside image"
+          Ok p -> if p <= memsz then relocChecks rest image memsz byteAlignedEnd (at + 8) else Err "RELOC pointer outside image"
         | Err _ -> Err "RELOC pointer outside image".
 
 importSpans imp image = spanGo (S.lines imp) image Nil.
