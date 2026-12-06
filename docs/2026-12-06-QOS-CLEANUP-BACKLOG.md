@@ -1,8 +1,10 @@
 # QOS cleanup backlog (6 December 2026)
 
-Kind: working note / backlog. Revision: `main` at `0121251`, fprisc pin
-`2936a9b9` (fp-risc 0.17.0). Counts were taken from that tree on 6 December and
-will drift; re-run the commands named below before relying on them.
+Kind: working note / backlog. The survey counts below were taken from
+`main` at `0121251` (fprisc pin `2936a9b9`, fp-risc 0.17.0) on 6 December and
+will drift; re-run the commands named below before relying on them. Later
+updates in this file are against current `main` (after #65: `7b139a1`,
+fprisc 0.18.0).
 
 This records the result of a read-only survey of QOS and the decisions taken on
 it, and says which cleanup pull request (A-E) addresses each item. Items marked
@@ -36,8 +38,11 @@ Each branches from `main`; none is stacked on another.
   `unsafe module` (tests 128, programs 28, desktop 6, models 4, native 4,
   docs 4, hal 2, tools 1). 11 files use `profile builtin.` (hal/virt and the
   spectre boot actors).
-- `core/trusted-modules.txt` has 53 path entries, 19 of them exact
-  `../.fpr/store/<hash>.fpr` blobs.
+- `core/trusted-modules.txt` had 53 path entries in the early-Dec survey
+  (19 of them exact `../.fpr/store/<hash>.fpr` blobs). After the 0.18.0
+  repin and later cleanups it was 35 entries (33 source paths + the
+  svc `b4e4e109` and actor `2de24bf2` store blobs). Shrink to 10: see
+  the progress note below.
 - Target: the base profile for ordinary modules, effects for I/O, and
   capabilities for drivers (see
   [driver capabilities intent](2026-12-04-DRIVER-CAPABILITIES-INTENT.md)).
@@ -53,13 +58,47 @@ Each branches from `main`; none is stacked on another.
   prelude's `serve`). Skipped: `appview` -- compiling it as a root to infer
   signatures hits an fprisc 0.18.0 crash (`typed layout: no record shape has
   fields ["focused","down","capture","wheel","dragged"]`); dependents still
-  type-check with headerless appview. `core/trusted-modules.txt` is unchanged
-  so far (none of these four were on it).
+  type-check with headerless appview. None of those four were on
+  `core/trusted-modules.txt`.
   `programs/mods/timedcall.fpr` says to delete it once std/actor parks on
   `receiveFromUntil`; that needs a std/actor repin.
-- Addressed by: **open** (after E). A drops the dead
-  `programs/mods/epdeadline.fpr` trust line. C drops the 17 trust lines whose
-  store blobs it prunes.
+- `core/trusted-modules.txt` shrink (item 3, from `7b139a1`): fprisc 0.18.0
+  still uses the list for **import trust** (safety taint in `Safety.hs` /
+  `Compile.hs`), not only `| trusted pure`. There is no `| trusted pure`
+  anywhere in the QOS tree, so that gate does not justify any QOS entry.
+  Trust is by canonical file path, then by the unit hash of a matching
+  path: `use "std/actor#2de24bf2"` resolves to `.fpr/store/2de24bf2....fpr`,
+  not `std/actor.fpr` (already in `approvedLibraries`). CI typecheck of
+  `unsafe program` / `unsafe module` roots (desktop apps, hello_proc,
+  gamerun/qsys/guishell wrappers) does **not** need the QOS list -- the
+  root's blanket `$module` marks every bind. What still needs it is
+  `sol tools/release-modules.sol check` (`fpr commit` of headerless
+  release modules as root) and as-root typecheck of profile-base /
+  headerless libraries. A leave-one-out plus a combined drop (those
+  two checks, plus sysabi as-root not growing new safety errors) went
+  from **35 entries to 11**. Dropped 24, including
+  `../std/livereload.fpr` (redundant with `approvedLibraries` when
+  `FPR_HOME` is the QOS root) and the svc store blob `b4e4e109` (the
+  trusted `svc.fpr` source is enough). Remaining 11, and why:
+  `fontm.fpr` (scene2d / scrolltext / editbuf as-root need blessed
+  `wGo`); `ep.fpr` (sysabi as-root wraps `EP.strEq` / `EP.covered`;
+  typecheck loads the in-tree source for the pin -- without this
+  line, two extra safety errors appear on top of sysabi's
+  pre-existing as-root failures); `svc.fpr`, `timefmt.fpr`,
+  `timer.fpr`, `tui.fpr`, `uart.fpr`, `std/fs.fpr`, `std/storage.fpr`,
+  `epservice.fpr` (release-modules / dependent as-root typechecks); and
+  `.fpr/store/2de24bf2bdd5cb87.fpr` (pinned actor v4.0 -- 13 release
+  modules and several profile-base roots fail without it). Further
+  shrinkage needs explicit `unsafe` signatures on those remaining
+  libraries, or blessing via approvedLibraries-style path coverage
+  of the store blobs. Pre-existing as-root failures, unrelated to
+  this shrink: `coreutil` (`parseDigits` type error) and `fontm` as
+  root (the list blesses imported hashed units, not the unhashed
+  root; `wGo` is still unmarked there).
+- Addressed by: the shrink above; remaining profile-base moves and
+  further trust-list cuts are **open**. A dropped the dead
+  `programs/mods/epdeadline.fpr` trust line. C dropped the 17 trust
+  lines whose store blobs it pruned.
 
 ## 2. Compatibility layers
 

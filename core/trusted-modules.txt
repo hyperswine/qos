@@ -1,56 +1,28 @@
 # Explicit transitional trust for QOS library schemes and service plumbing.
 # These source entries are not proof certificates. New entries need review.
-../programs/mods/appkit.fpr
-../programs/mods/arcsvc.fpr
-../programs/mods/cliapp.fpr
-../programs/mods/coreutil.fpr
+#
+# fprisc 0.18.0 still uses this list for import trust (safety taint), not
+# only `| trusted pure` (unused in this tree). Trust is by canonical path.
+# A pin may load the in-tree source, the `.fpr/store/<hash>....fpr` blob,
+# or both; the store path is not the same as approvedLibraries'
+# `std/actor.fpr`. CI typecheck of `unsafe program` roots does not
+# need this list (the root's blanket marks every bind). Headerless release
+# modules compiled as root by `fpr commit` / release-modules, and
+# profile-base libraries typechecked as root, still do.
+
 ../programs/mods/fontm.fpr
-../programs/mods/fprlive.fpr
-../programs/mods/glsvc.fpr
-../programs/mods/manifest.fpr
-../programs/mods/matrixkpd.fpr
-../programs/mods/qaimg.fpr
-../programs/mods/qar.fpr
-../programs/mods/qlog.fpr
-../programs/mods/qsys.fpr
 ../programs/mods/svc.fpr
+# Loaded as source for `use "ep#d65056c9"` (sysabi as-root).
+../programs/mods/ep.fpr
 ../programs/mods/timefmt.fpr
 ../programs/mods/timer.fpr
 ../programs/mods/tui.fpr
 ../programs/mods/uart.fpr
-../std/compile.fpr
 ../std/fs.fpr
-../std/livereload.fpr
-../std/loader.fpr
-../std/timer.fpr
-../std/uart.fpr
-
-# Endpoint and system-owned service schemes added after the original list.
-../programs/mods/ep.fpr
-../programs/mods/sysep.fpr
-../programs/mods/services.fpr
-../programs/mods/files.fpr
-../programs/mods/graphics.fpr
-
-# Deadline-aware storage wire and endpoint client contracts.
+# Deadline-aware storage wire.
 ../std/storage.fpr
 # Reviewed Files endpoint lease owner and deadline-aware callback loop.
 ../programs/mods/epservice.fpr
-
-# Current Svc snapshot, byte-identical to the trusted source above.
-../.fpr/store/b4e4e109ca696787.fpr
-
-# Exact current actor library (v3.0, pinned throughout), byte-identical to
-# fprisc std/actor.fpr at dcf9fbc (2026-10-13), an allow-listed std module.
+# Pinned std/actor v4.0 store blob (not the same path as approvedLibraries'
+# std/actor.fpr).
 ../.fpr/store/2de24bf2bdd5cb87.fpr
-
-# The loop an app the Editor runs lives in (docs/2026-10-17-PROGRAMS.md):
-# the persistent host loop and its effect interpreter (perform).
-# Finite local traversals carry checked structural measures. The host owns
-# a linear timer pool and releases it before returning a failure or quit.
-# An app's own update and view stay under the safe/unsafe line.
-../std/hosted.fpr
-# Reviewed timer mechanism: persistent parked worker/owner-death loop;
-# sync/add/arm acquire bounded actors for the host above. Finite owner-chain
-# traversals are measured. No application callback runs in a timer worker.
-../std/hostedtimers.fpr
