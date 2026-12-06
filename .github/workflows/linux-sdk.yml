@@ -29,7 +29,7 @@ jobs:
           path: packaging-tools
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.PLATFORM == 'linux-x86_64' && '0fd89935e963b79019e5c7770498210b59bd4f65' || 'desktop-v0.6.5' }}
+          ref: ${{ env.PLATFORM == 'linux-x86_64' && '2b55bb5d680e2e8f1af4559f931109dfb19e7dc3' || 'desktop-v0.6.5' }}
           submodules: true
           path: qos
       - uses: actions/checkout@v4
