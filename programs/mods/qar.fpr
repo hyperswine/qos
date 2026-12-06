@@ -1,13 +1,10 @@
 # qar.fpr -- QAR2 container parsing shared by system and qsys.
 # Manifest interpretation and loading policy stay with their callers.
 
+Core = use "coreutil".
+
 strEq : unsafe String -> String -> Bool .
-strEq a b | strlen a == strlen b = eqGo a b 0 (strlen a).
-strEq a b = False.
-eqGo : unsafe String -> String -> Int -> Int -> Bool .
-eqGo a b i n | i >= n = True.
-eqGo a b i n | charAt a i == charAt b i = eqGo a b (i + 1) n.
-eqGo a b i n = False.
+strEq a b = Core.strEq a b.
 
 tableEnd : unsafe String -> Int -> Int .
 tableEnd qa i | i + 1 >= strlen qa = 0 - 1.

@@ -1,14 +1,23 @@
-name: Linux ARM64 SDK 0.6.5
+name: Linux SDK 0.6.5
 on:
   workflow_dispatch:
+    inputs:
+      architecture:
+        type: choice
+        options: [arm64, x86_64]
+        required: true
   push:
-    branches: [release/linux-arm64-0.6.5, verify/linux-arm64-0.6.5]
+    branches: [release/linux-arm64-0.6.5, verify/linux-arm64-0.6.5, release/linux-x86_64-0.6.5, verify/linux-x86_64-0.6.5]
+env:
+  PLATFORM: ${{ (contains(github.ref_name, 'linux-x86_64') || inputs.architecture == 'x86_64') && 'linux-x86_64' || 'linux-arm64' }}
+  COMPILER_SHA: ${{ (contains(github.ref_name, 'linux-x86_64') || inputs.architecture == 'x86_64') && '53e063d148bd011873e23f97a5e9578cb79126c62f7b8ca7e6cfbf397d660000' || '7ff181d8284c4fb8993ad374c2fe22f53643b7226f604f65358ff4660d7dacc6' }}
+  MANAGER_SHA: ${{ (contains(github.ref_name, 'linux-x86_64') || inputs.architecture == 'x86_64') && '3d2b6930607d36bf2106edecf9eedec9de42494f5b61b0011af101bb96a747ca' || '9020bc46a1371bbb049a58ff25d22358a60dc6f1b66221cd6d5641772474a66d' }}
 permissions:
   contents: read
 jobs:
   build:
-    if: github.ref_name != 'verify/linux-arm64-0.6.5'
-    runs-on: ubuntu-24.04-arm
+    if: "!startsWith(github.ref_name, 'verify/')"
+    runs-on: ${{ (contains(github.ref_name, 'linux-x86_64') || inputs.architecture == 'x86_64') && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     container: debian:trixie
     steps:
       - name: Install host build tools
@@ -20,7 +29,7 @@ jobs:
           path: packaging-tools
       - uses: actions/checkout@v4
         with:
-          ref: desktop-v0.6.5
+          ref: ${{ env.PLATFORM == 'linux-x86_64' && '2b55bb5d680e2e8f1af4559f931109dfb19e7dc3' || 'desktop-v0.6.5' }}
           submodules: true
           path: qos
       - uses: actions/checkout@v4
@@ -37,10 +46,10 @@ jobs:
           for tree in "$PWD" "$FPRISC_ROOT" "$PWD/external/qos-guishell"; do git config --global --add safe.directory "$tree"; done
           test "$(jq -r .revision fprisc.lock.json)" = "$(git -C "$FPRISC_ROOT" rev-parse HEAD)"
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -O https://github.com/hyperswine/fprisc/releases/download/v0.17.0/fprisc-0.17.0-linux-arm64.tar.gz
-          echo '7ff181d8284c4fb8993ad374c2fe22f53643b7226f604f65358ff4660d7dacc6  fprisc-0.17.0-linux-arm64.tar.gz' | sha256sum -c -
-          tar xzf fprisc-0.17.0-linux-arm64.tar.gz
-          compiler="$PWD/fprisc-0.17.0-linux-arm64/libexec/fprisc"
+          curl -fsSL --retry 3 -O https://github.com/hyperswine/fprisc/releases/download/v0.17.0/fprisc-0.17.0-$PLATFORM.tar.gz
+          echo "$COMPILER_SHA  fprisc-0.17.0-$PLATFORM.tar.gz" | sha256sum -c -
+          tar xzf fprisc-0.17.0-$PLATFORM.tar.gz
+          compiler="$PWD/fprisc-0.17.0-$PLATFORM/libexec/fprisc"
           cp "$compiler/fpr" "$FPRISC_ROOT/fpr"
           ln -s "$FPRISC_ROOT/fpr" "$RUNNER_TEMP/sol"
           export SOL="$RUNNER_TEMP/sol"
@@ -56,9 +65,9 @@ jobs:
         run: |
           set -eu
           cd assets
-          sha256sum -c SHA256SUMS-linux-arm64
-          tar xzf qos-portable-0.6.5-linux-arm64.tar.gz -C "$RUNNER_TEMP"
-          sdk="$RUNNER_TEMP/qos-portable-0.6.5-linux-arm64"
+          sha256sum -c SHA256SUMS-$PLATFORM
+          tar xzf qos-portable-0.6.5-$PLATFORM.tar.gz -C "$RUNNER_TEMP"
+          sdk="$RUNNER_TEMP/qos-portable-0.6.5-$PLATFORM"
           cd "$RUNNER_TEMP"
           "$sdk/bin/qos" --version
           "$sdk/bin/qos" new check-sdk
@@ -67,7 +76,7 @@ jobs:
           "$sdk/bin/qos" disk add test.disk check-sdk/build/check-sdk.qa
       - uses: actions/upload-artifact@v4
         with:
-          name: qos-linux-arm64
+          name: qos-${{ env.PLATFORM }}
           path: assets/*
           if-no-files-found: error
   publish:
@@ -78,15 +87,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: qos-linux-arm64
+          name: qos-${{ env.PLATFORM }}
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum -c SHA256SUMS-linux-arm64
-          gh release upload desktop-v0.6.5 --repo "$GITHUB_REPOSITORY" qos-portable-0.6.5-linux-arm64.tar.gz release-linux-arm64.json SHA256SUMS-linux-arm64
+          sha256sum -c SHA256SUMS-$PLATFORM
+          gh release upload desktop-v0.6.5 --repo "$GITHUB_REPOSITORY" qos-portable-0.6.5-$PLATFORM.tar.gz release-$PLATFORM.json SHA256SUMS-$PLATFORM
   fresh-install:
-    if: github.ref_name == 'verify/linux-arm64-0.6.5'
-    runs-on: ubuntu-24.04-arm
+    if: startsWith(github.ref_name, 'verify/')
+    runs-on: ${{ (contains(github.ref_name, 'linux-x86_64') || inputs.architecture == 'x86_64') && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     container: debian:trixie
     steps:
       - name: Install from the public signed index and build an app
@@ -96,9 +105,9 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl openssh-client clang lld libgit2-1.9 libarchive13t64 libegl1 libgl1 libglfw3 libasound2t64
           cd "$RUNNER_TEMP"
-          curl -fsSLO https://github.com/hyperswine/fprisc/releases/download/fprmeta-v0.3.0/fprmeta-0.3.0-linux-arm64.tar.gz
-          echo '9020bc46a1371bbb049a58ff25d22358a60dc6f1b66221cd6d5641772474a66d  fprmeta-0.3.0-linux-arm64.tar.gz' | sha256sum -c -
-          tar xzf fprmeta-0.3.0-linux-arm64.tar.gz
+          curl -fsSLO https://github.com/hyperswine/fprisc/releases/download/fprmeta-v0.3.0/fprmeta-0.3.0-$PLATFORM.tar.gz
+          echo "$MANAGER_SHA  fprmeta-0.3.0-$PLATFORM.tar.gz" | sha256sum -c -
+          tar xzf fprmeta-0.3.0-$PLATFORM.tar.gz
           manager=$(find "$PWD" -path '*/bin/fprmeta' -type f -print -quit)
           mkdir launchers
           for name in qosmeta qos; do ln -s "$manager" "launchers/$name"; done

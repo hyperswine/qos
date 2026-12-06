@@ -62,6 +62,7 @@ AppsEP  = use "mods/appsep".
 AC      = use "std/actor#2de24bf2bdd5cb87".
 QAR     = use "mods/qar".
 Manifest = use "mods/manifest".
+Core = use "mods/coreutil".
 QaImg   = use "mods/qaimg".
 Caps    = SVCM.Caps.
 Rpc     = SVCM.Rpc.
@@ -106,17 +107,8 @@ nth xs i = case xs of Nil -> Err "nth" | x :: r -> if i <= 0 then Ok x else nth 
 # byte value of char i (0-based); 0 if out of range
 byteAt s i = if or2 (i < 0) (i >= strlen s) then 0 else charAt s i.
 
-strEqGo : unsafe String -> String -> Int -> Int -> Bool .
-strEqGo a b i n =
-  if i >= n
-    then True
-    else if charAt a i == charAt b i
-      then strEqGo a b (i + 1) n
-      else False.
 strEq : unsafe String -> String -> Bool .
-strEq a b = if strlen a == strlen b
-    then strEqGo a b 0 (strlen a)
-    else False.
+strEq a b = Core.strEq a b.
 
 # substring s[i..j] inclusive, 0-based -- ON the O(1) runtime prim
 # (`substr s off len`).  The old FPRISC-level subGo copied char by char:

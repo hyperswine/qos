@@ -36,10 +36,11 @@
 unsafe module.
 
 G = use "std/game".
+GC = use "../../programs/mods/gameclock".
 H = use "../gamehost".
 Program = use "std/program".
 
-silent name variation = 0.
+silent name variation = GC.silent name variation.
 # one voice of the host's sound tier (hal/unix/snd_raw.h)
 tone wave f0 f1 ms vol delay = H.tone wave f0 f1 ms vol delay.
 
@@ -94,12 +95,7 @@ taken config app dir w t = case t of
   | Taken i -> (case G.step app i w.game of (m2, es) -> perform config app dir es { w | game = m2 }).
 
 # the one tick period of a model's subscriptions, 0 for none
-clock ps = case ps of
-    Nil -> 0
-  | p :: more -> agree p more.
-agree p ps = case ps of
-    Nil -> p
-  | q :: more -> (if q == p then agree p more else error "gamerun: a model's tick subscriptions must share one period").
+clock ps = GC.clock ps.
 
 ticks config app dir w now n =
   period = clock (G.periods (G.subscriptions app w.game));

@@ -156,3 +156,11 @@ Pinned versions in use outside `.fpr/` and `docs/`, against the latest entry in
   `qa-imports`, `mkimports` and `mkexports`, including the relocation tables.
   **PR D.**
 - Repin to fp-risc 0.18.0 or later: **E**, after A-D merge.
+
+## 7. HAL table generation
+
+- Generating `qos_hal_t`'s device members from the driver JSON is a versioned
+  ABI change, so it gets a plan only:
+  [2026-12-06-HAL-TABLE-GENERATION-PLAN.md](2026-12-06-HAL-TABLE-GENERATION-PLAN.md).
+  It recommends finishing the Native class adapters first and then moving to
+  per-class sub-tables in one ABI bump. No code changed.
