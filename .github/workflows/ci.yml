@@ -108,6 +108,10 @@ jobs:
           export FPR_HOME="$GITHUB_WORKSPACE"
           export FPR_PATH="$GITHUB_WORKSPACE/programs:$GITHUB_WORKSPACE/fprisc"
           sol tools/release-modules.sol check
+      - name: fpr.lock matches the tree's pins
+        run: |
+          export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
+          sol tools/fpr-lock.sol check
       # The rv64 kernel compiles the HAL's raw FP-RISC units (hal/virt/*.fpr),
       # which nothing above does: their primitives were removed from the
       # compiler (fprisc 9200fec3) without any check here noticing.
