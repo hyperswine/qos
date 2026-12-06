@@ -2,8 +2,8 @@
 unsafe program.
 # Test kernel: execute actual relocatable process images against a full,
 # dead and killed-during-request storage actor. Then serve a real request.
-FS = use "std/fs#ac65f89d6cbd03f1".
-S = use "../programs/mods/svc#b4e4e109ca696787".
+FS = use "std/fs#e8a32ddb62eb1b7d".
+S = use "std/storage#24a767bd78d9c48c".
 NI = use "nativeimage".
 Sys.bindStore : Int -> S.Rpc -> Unit .
 Sys.bindApp : String -> Unit .

@@ -47,8 +47,7 @@ Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
 Lifecycle = use "std/lifecycle".
 AK  = use "appkit".
-BlockEP = use "blockep#1d1c839a4e2ae8dd".
-SVC = use "svc#b4e4e109ca696787".
+BlockEP = use "blockep#b77fe15d0d2fdfd2".
 EP  = use "ep#d65056c9d7dc9c18".
 Core = use "coreutil".
 QAR = use "qar".
@@ -59,13 +58,13 @@ Slots = use "leaseslots#78d60059b4496df9".
 AC = use "std/actor#2de24bf2bdd5cb87".
 GX = use "graphics".
 GL = use "glsvc".
-Wire = use "std/storage#d3bc6af554583437".
+Wire = use "std/storage#24a767bd78d9c48c".
 FP = use "filepolicy".
 Preferences = use "preferencestore".
 
 glHas : Int -> Int .
 
-Rpc     = SVC.Rpc.
+Rpc     = Wire.Rpc.
 LogAdd  = AK.LogAdd.
 LogSnap = AK.LogSnap.
 Open = EP.Open. Read = EP.Read. Write = EP.Write. Close = EP.Close.

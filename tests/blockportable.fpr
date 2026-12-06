@@ -1,7 +1,7 @@
 # This contract exercises raw block-device and service operations.
 unsafe program.
-B = use "../std/blockio#2cc92a7438b15e35".
-FS = use "../std/fs#ac65f89d6cbd03f1".
+B = use "../std/blockio#aeabd3b6704bc433".
+FS = use "../std/fs#e8a32ddb62eb1b7d".
 text r = case r of Ok value -> value | Err why -> "error".
 unsupported r = case r of Err why -> why == "block: native budgets unsupported" | Ok v -> False.
 main : unsafe String .

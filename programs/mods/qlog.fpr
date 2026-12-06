@@ -78,15 +78,14 @@ unsafe module.
 # ============================================================================
 
 # ---- format helpers over the shared pure core -------------------------------
-SVC = use "svc#b4e4e109ca696787".
 Core = use "./coreutil#b215e7bf4b116aa9".
-Rpc = SVC.Rpc.
-Wire = use "std/storage#d3bc6af554583437".
-P = use "std/storageprotocol#8de39d5ab4d7e7e3".
+Rpc = Wire.Rpc.
+Wire = use "std/storage#24a767bd78d9c48c".
+P = use "std/storageprotocol#1f8b1c625d7c3509".
 
 # Page-source choice is explicit. Raw access is for standalone tools/tests;
 # all storage actors and native bootstrap use a routed block service.
-B = use "std/blockio#2cc92a7438b15e35".
+B = use "std/blockio#aeabd3b6704bc433".
 AC = use "std/actor#2de24bf2bdd5cb87".
 PageSource = Type (Direct Device | Routed Int | Bounded Int Int).
 baseSource source = case source of Bounded service until -> Routed service | other -> other.
@@ -1583,7 +1582,7 @@ aAgain me fresh =
   (((dev, head, idx), cache), tidy) = fresh;
   borrowed = receive me;
   case borrowed of
-      SVC.TimedRpc from id until tag url pay -> aTimed (baseSource dev) me head idx cache tidy borrowed (from, id, True) until tag url pay
+      Wire.TimedRpc from id until tag url pay -> aTimed (baseSource dev) me head idx cache tidy borrowed (from, id, True) until tag url pay
     | stale -> _ = drop borrowed; aAgain me fresh.
 usesRequestKey tag = tag == 1 or tag == 2 or tag == 3 or tag == 4 or tag == 5 or tag == 9 or tag == 10 or tag == 11.
 usesRequestPayload tag = tag == 2 or tag == 7 or tag == 9 or tag == 11 or tag == 13.
@@ -1602,7 +1601,7 @@ aTimed dev me head idx cache tidy message ret until tag url pay =
         if tag == 2 then case receiveNow me of
             Err empty -> aServe (withDeadline dev until) me head idx cache tidy ret tag key bytes
           | Ok queued -> (case queued of
-                SVC.TimedRpc from id due op k v -> queueAfter dev me head idx cache tidy ret until key bytes queued (from, id, True) due op k v
+                Wire.TimedRpc from id due op k v -> queueAfter dev me head idx cache tidy ret until key bytes queued (from, id, True) due op k v
               | stale -> _ = drop queued; aServe (withDeadline dev until) me head idx cache tidy ret tag key bytes)
         else aServe (withDeadline dev until) me head idx cache tidy ret tag key bytes.
 queueAfter dev me head idx cache tidy first until key bytes queued second due op k v =

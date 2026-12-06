@@ -1,5 +1,5 @@
 # Mixed traffic stays queued; storage send refusal and death are results.
-S = use "../programs/mods/svc#b4e4e109ca696787".
+S = use "std/storage#24a767bd78d9c48c".
 Rpc = S.Rpc.
 store me = (ret, _) = S.requestFields (receive me); S.reply ret (Ok "storage reply").
 event target me = send target (Err "unrelated event").
@@ -7,7 +7,7 @@ gone me = Unit.
 stuck me = _ = Sys.sleepUs 3000000; Unit.
 fill : unsafe Int -> Int -> Unit.
 fill a n = case n == 0 of True -> Unit | False -> send a n >> fill a (n - 1).
-isErr r want = case r of Err e -> S.strEq e want | Ok _ -> False.
+isErr r want = case r of Err e -> e == want | Ok _ -> False.
 main =
   me = myself 0;
   other = spawn (event me);
@@ -15,7 +15,7 @@ main =
   st = spawn store;
   reply = S.storeRpcAt me {has = True, act = st, uart = 0, timer = 0} 3 "test" "";
   queued = receiveFrom me other;
-  good = case reply of Ok s -> S.strEq s "storage reply" | Err _ -> False;
+  good = case reply of Ok s -> s == "storage reply" | Err _ -> False;
   dead = spawn gone;
   _ = Sys.sleepUs 20000;
   no = S.storeRpcAt me {has = True, act = dead} 3 "test" "";

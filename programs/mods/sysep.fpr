@@ -33,9 +33,8 @@
 # ============================================================================
 
 EP = use "ep#d65056c9d7dc9c18".
-SV = use "svc#b4e4e109ca696787".
-SP = use "std/storageprotocol#8de39d5ab4d7e7e3".
-Wire = use "std/storage#d3bc6af554583437".
+SP = use "std/storageprotocol#1f8b1c625d7c3509".
+Wire = use "std/storage#24a767bd78d9c48c".
 UM = use "uart#3eedf3bc88217cb1".
 TM = use "timer".
 Endpoint = use "epservice#436f606333c44f26".
@@ -149,7 +148,7 @@ kvOn st me url pay tag =
 # reply is typed (std/storageprotocol); these callers keep its text.
 storeCall : unsafe Int -> _ -> Int -> String -> String -> Result String String .
 storeCall me st tag url pay =
-  if SV.stHas st then SP.messageResult (SP.call Wire.defaultMs me (SV.stAct st) SV.TimedRpc tag url pay) else Err "no disk".
+  if st.has then SP.messageResult (SP.call Wire.defaultMs me (st.act) Wire.TimedRpc tag url pay) else Err "no disk".
 kvRes r = case r of Ok s -> Ok (IStr s) | Err e -> Err e.
 
 # ---- uart: the service actor behind the url -----------------------------------
@@ -176,7 +175,7 @@ uartRpc me usvc msg = if usvc == 0
     | Ok s -> uartAwait me usvc).
 uartAwait : Int -> Int -> _ .
 uartAwait me usvc = case receiveFromRes me usvc of
-    Ok r -> SV.resultKept r
+    Ok r -> Wire.resultKept r
   | Err e -> UM.UErr "the UART service {e} before answering".
 
 # ---- timer: TFire lands in the CLIENT's mailbox ----------------------------------

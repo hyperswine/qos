@@ -1,8 +1,7 @@
 # Typed facade over the TimedRpc storage wire. Explicit target roles prevent
 # tag 7 from turning bulk bytes into an accidental Files shutdown.
-P = use "std/storageprotocol#8de39d5ab4d7e7e3".
-Wire = use "std/storage#d3bc6af554583437".
-SVC = use "../programs/mods/svc#b4e4e109ca696787".
+P = use "std/storageprotocol#1f8b1c625d7c3509".
+Wire = use "std/storage#24a767bd78d9c48c".
 Target = Type (Owner Int | Log Int | Adapter Int).
 kind (Owner _) = P.FilesOwner.
 kind (Log _) = P.Qlog.
@@ -18,5 +17,5 @@ requestUntil : Int -> Int -> Target -> P.StorageOp -> Result String P.StorageErr
 requestUntil until me target op = case P.encode (kind target) op of
     Err why -> Err why
   | Ok (tag, key, bytes) -> if actor target == 0 then P.failure P.DiskAbsent "no disk" else
-      P.callUntil until me (actor target) SVC.TimedRpc tag key bytes.
+      P.callUntil until me (actor target) Wire.TimedRpc tag key bytes.
 schema target = P.schema (kind target).

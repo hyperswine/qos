@@ -121,7 +121,8 @@ Each branches from `main`; none is stacked on another.
   and `tests/preferencesrecovery.fpr:26`.
 - Small shims: `programs/mods/services.fpr:3`, `endpointstate.fpr:30`,
   `qsys.fpr:407`, `coreutil.fpr:79`.
-- `svc.fpr` is pinned (`b4e4e109ca696787`) and imported by 26 files under a pin.
+- `svc.fpr` was pinned (`b4e4e109ca696787`) and imported by 26 files under a pin;
+  after split (a) it has no importers.
 - `std/storageprotocol` is pinned (`bc38f0b3a5b682a6`) by `files.fpr` and
   `std/storageclient.fpr`, so any change cascades through re-pins.
 - Addressed by: **PR B** removes only the unused `WireVersion` label (with a
@@ -153,9 +154,21 @@ Each branches from `main`; none is stacked on another.
     `Caps` and the `Svc` gate live in `programs/mods/sysabi.fpr`, used by
     `programs/system.fpr` and the Svc-surface tests. They are not declared in
     `system.fpr` itself (a program whose hash would churn the Caps type on
-    every edit). `svc.fpr` still defines the old Caps/Svc and the storage
-    envelope (`Rpc`/`TimedRpc`): a new svc commit would re-identify those
-    types and force the std/fs major, so step (a) stays **open**.
+    every edit). Step (a) landed too: `Rpc`/`TimedRpc`, `requestFields`,
+    `storeRpcAt` and `resultKept` live in std/storage v2.1 `24a767bd`
+    (`reply` was already there). Every former svc importer (std/fs,
+    storageclient, qlog, qsys, sysep, system and 16 tests) uses std/storage
+    instead. sysep reads `st.act`/`st.has` directly. The type move re-identifies
+    everything that names the envelope, so this was one cascade of majors,
+    each repinned at every site: blockio v9.0 `aeabd3b6`, blockep v8.0
+    `b77fe15d`, block v9.0 `d369463e`, storageprotocol v3.0 `1f8b1c62`,
+    qlog v29.0 `8900d5c8`, fs v11.0 `e8a32ddb`, lifecycle v12.0 `1a354a9e`,
+    storageclient v3.0 `16b77565` and files v9.0 `d7773564`. svc is
+    re-slimmed to the Caps/Svc gate (v7.0 `01e3502f`), which duplicates
+    `programs/mods/sysabi.fpr` and has **no importers**. Retiring it
+    (`release.toml`, the trust-list line, the file) is a follow-up. Not
+    touched here: the pre-existing stale pins of coreutil and epservice
+    `436f6063`.
 
 ## 3. Pin sprawl
 

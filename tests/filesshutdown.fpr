@@ -1,7 +1,7 @@
 # Creator-only quiesce, ordered logical drain, permanent refusal and persistence.
 unsafe program.
-FS = use "../std/fs#ac65f89d6cbd03f1".
-B = use "../std/blockio#2cc92a7438b15e35".
+FS = use "../std/fs#e8a32ddb62eb1b7d".
+B = use "../std/blockio#aeabd3b6704bc433".
 ok (Ok _) = True.
 ok (Err _) = False.
 err text (Err why) = why == text.
