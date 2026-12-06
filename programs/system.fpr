@@ -480,7 +480,7 @@ svcKvReplay caps = kvRes (Svc.read caps "/services/storage/kv").
 kvRes r = case r of IStr s -> Ok s | IErr e -> Err e | _ -> Err "storage: bad shape".
 
 storeRpc caps tag url pay = storeRpc1 (capMe caps) (capSt caps) tag url pay.
-storeRpc1 me st tag url pay = SVCM.storeRpcAt me st tag url pay.
+storeRpc1 me st tag url pay = SysEp.storeCall me st tag url pay.
 
 # /pins/<n>: the raw GPIO tier as capability-gated URLs.  Direction,
 # level, read -- dynamically reconfigurable while running, which is

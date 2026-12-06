@@ -3,6 +3,7 @@ Q = use "../programs/mods/qsys".
 EP = use "../programs/mods/ep#d65056c9d7dc9c18".
 Endpoint = use "../programs/mods/epservice#436f606333c44f26".
 S = use "../programs/mods/svc#b4e4e109ca696787".
+SP = use "std/storageprotocol".
 FS = use "../std/fs".
 ok (Ok v) = v.
 ok (Err why) = error why.
@@ -16,7 +17,7 @@ store count me =
     | 12 -> Ok "1"
     | 11 -> Ok ""
     | other -> Err "unexpected storage operation";
-  _ = S.reply ret answer;
+  _ = SP.reply ret answer;
   store (if tag == 3 then count + 1 else count) me.
 main =
   me = myself 0;

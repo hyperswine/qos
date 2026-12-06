@@ -57,7 +57,7 @@ writeText ns storage until me path text = if strlen text > Wire.maxPayloadBytes 
 migrate until me ns (Editor old) (Editor proposed) recovery =
   path = E.recoveryPath (E.preferences proposed);
   if path == E.recoveryPath (E.preferences old) then Ok Unit else
-  if not (SP.prefix "qed1\n" recovery or SP.prefix "qed2\n" recovery) then Err "changing recoveryPath requires the current Editor recovery snapshot" else
+  if not (SP.prefix "qed2\n" recovery or SP.prefix "qed3\n" recovery) then Err "changing recoveryPath requires the current Editor recovery snapshot" else
   id = Sys.nextId Unit;
   worker = spawn (copyRecovery until me id ns path recovery);
   result = EP.flat (AC.awaitReplyUntil until me worker id);

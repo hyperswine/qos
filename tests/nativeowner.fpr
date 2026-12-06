@@ -1,7 +1,7 @@
 unsafe program.
 # Bind once, then keep using that syscall address across Qlog replacement.
-FS = use "std/fs#eb554fc5f32fe8fc".
-B = use "std/blockio#12684c106eacea7e".
+FS = use "std/fs#ac65f89d6cbd03f1".
+B = use "std/blockio#2cc92a7438b15e35".
 Native = use "std/block#ac4ea92ddd273d16".
 S = use "../programs/mods/svc#b4e4e109ca696787".
 NI = use "nativeimage".

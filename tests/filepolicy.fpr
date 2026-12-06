@@ -10,6 +10,7 @@ AJ = use "../programs/mods/appjobs".
 ES = use "../programs/mods/endpointstate".
 AW = use "../programs/mods/appwire".
 SVC = use "../programs/mods/svc#b4e4e109ca696787".
+SP = use "std/storageprotocol".
 check tag True = Unit.
 check tag False = error "filepolicy: {tag}".
 get tag (Ok value) = value.
@@ -20,7 +21,7 @@ privateManager st ns admin me = QS.filesServe (QS.FilesCtx st ns FP.defaults 0 a
 stalled me = _ = Sys.sleepUs 5000000; Unit.
 store me =
   (ret, _) = SVC.requestFields (receive me);
-  _ = SVC.reply ret (Ok "body"); store me.
+  _ = SP.reply ret (Ok "body"); store me.
 waitPolicy me ns n = case EP.readOnce me ns FP.url of
     Ok value -> value
   | Err why -> if n <= 0 then error "filepolicy: startup: {why}"

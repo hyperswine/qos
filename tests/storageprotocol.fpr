@@ -1,12 +1,13 @@
-# New typed clients and old Rpc/TimedRpc clients share the same owner.
+# The typed TimedRpc wire: typed operations, typed error replies, and the
+# untimed V1 Rpc envelope no longer answered.
 unsafe program.
 P = use "std/storageprotocol".
 List = use "std/list".
 Str = use "std/string".
 C = use "std/storageclient".
 FS = use "std/fs".
-LegacyFS = use "std/fs#eb554fc5f32fe8fc".
-B = use "std/blockio#12684c106eacea7e".
+LegacyFS = use "std/fs#ac65f89d6cbd03f1".
+B = use "std/blockio#2cc92a7438b15e35".
 S = use "../programs/mods/svc#b4e4e109ca696787".
 AC = use "std/actor#2de24bf2bdd5cb87".
 EP = use "../programs/mods/ep#d65056c9d7dc9c18".
@@ -15,7 +16,7 @@ Files = use "../programs/mods/files".
 QS = use "../programs/mods/qsys".
 check yes why = if yes then Unit else error "storageprotocol: {why}".
 ok (Ok value) = value.
-ok (Err why) = error "unexpected legacy failure: {why}".
+ok (Err why) = error "unexpected failure: {why}".
 value (Ok text) = text.
 value (Err why) = error "unexpected typed failure: {P.message why}".
 failed (Err _) = True.
@@ -30,18 +31,18 @@ roundtrip target op =
 codec target =
   ops = [P.ReadLatest "k", P.Append "k" "a\0b", P.Replay "k", P.Delete "k", P.Stats "k", P.Replace "k" "v", P.Generation "k", P.Snapshot "k", P.ReplaceAt "k" 42 "v\nbytes", P.Compact];
   List.all (roundtrip target) ops.
-legacyError text = P.message (P.fromLegacy text) == text.
+lossless text = P.message (P.classify text) == text.
 gone me = Unit.
 hung me = _ = receive me; _ = Sys.sleepUs 3000000; hung me.
 noise target me = send target "unrelated".
 late first me =
   (ret, _) = S.requestFields (receive me);
   _ = if first then Sys.sleepUs 60000 else Unit;
-  _ = S.reply ret (Ok (if first then "old" else "fresh"));
+  _ = P.reply ret (Ok (if first then "old" else "fresh"));
   late False me.
 echo me =
   (ret, (until, (tag, key, bytes))) = S.requestFields (receive me);
-  _ = S.reply ret (Ok "tag={tag} key={key} bytes={bytes}"); Unit.
+  _ = P.reply ret (Ok "tag={tag} key={key} bytes={bytes}"); Unit.
 main =
   me = myself 0;
   _ = check (List.all codec [P.FilesOwner, P.Qlog, P.FilesAdapter]) "wire round trips";
@@ -49,12 +50,13 @@ main =
   _ = check (failed (P.encode P.FilesOwner (P.AppendBulk "bulk")) and failed (P.encode P.Qlog P.Quiesce) and failed (P.encode P.FilesAdapter P.Verify)) "tag 7 confusion";
   _ = check (failed (P.decode P.FilesOwner 99 "" "") and failed (P.decode P.FilesOwner 1 "k" "ignored") and failed (P.decode P.FilesOwner 7 "" "bulk")) "malformed codec accepted";
   errors = ["no such file", "no disk", "storage service: mailbox full", "storage service: dead actor", "storage service: deadline exceeded (outcome unknown)", "storage offline: shutdown", "future diagnostic", "prefix no such file suffix"];
-  full = P.fromLegacy "data partition full";
+  full = P.classify "data partition full";
   _ = check (P.kind full == P.DataPartitionFull and P.outcome full == P.NotStarted and P.message full == "data partition full") "capacity refusal";
-  ambiguous = P.fromLegacy "data partition full (outcome unknown)";
+  ambiguous = P.classify "data partition full (outcome unknown)";
   _ = check (P.kind ambiguous == P.Other and P.uncertain ambiguous) "ambiguous capacity error";
-  _ = check (List.all legacyError errors) "error text not lossless";
-  _ = check (value (P.optional (P.decodeResult (Err "no such file"))) == "" and failed (P.optional (P.decodeResult (Err "no disk"))) and failed (P.optional (P.decodeResult (Err "prefix no such file suffix")))) "missing-only fallback";
+  _ = check (List.all lossless errors) "error text not lossless";
+  _ = check (P.missing (case P.serverResult (Err "no such file") of Err why -> why | Ok _ -> P.classify "")) "a server's missing record is typed";
+  _ = check (value (P.optional (P.serverResult (Err "no such file"))) == "" and failed (P.optional (P.serverResult (Err "no disk"))) and failed (P.optional (P.serverResult (Err "prefix no such file suffix")))) "missing-only fallback";
   _ = check (errorKind (C.request me (C.Owner 0) (P.ReadLatest "k")) == P.DiskAbsent) "disk absence";
   _ = check (errorKind (C.within (-1) me (C.Owner 0) (P.ReadLatest "k")) == P.BadDuration) "negative budget";
   _ = check (errorKind (P.encode P.FilesOwner (P.ReadLatest (Str.repeat 1025 "k"))) == P.KeyLimit) "typed key limit";
@@ -77,10 +79,9 @@ main =
   fs = ok (FS.startBlock me block);
   _ = check (errorKind (C.request me (C.Owner fs) (P.ReadLatest "absent")) == P.MissingRecord) "real missing record";
   _ = value (C.request me (C.Owner fs) (P.Append "typed/value" "a\0b"));
-  _ = check (ok (LegacyFS.readLatest me fs "typed/value") == "a\0b") "old timed client cannot read typed write";
-  _ = send fs (S.Rpc me 2 "typed/value" "legacy");
-  _ = ok (receiveFrom me fs);
-  _ = check (value (C.request me (C.Owner fs) (P.Replay "typed/value")) == "a\0blegacy") "legacy v1 append compatibility";
+  _ = check (ok (LegacyFS.readLatest me fs "typed/value") == "a\0b") "an older TimedRpc client cannot read a typed write";
+  _ = send fs (S.Rpc me 2 "typed/value" "untimed");
+  _ = check (value (C.request me (C.Owner fs) (P.Replay "typed/value")) == "a\0b") "the untimed V1 Rpc was served";
   _ = value (C.request me (C.Owner fs) P.Verify);
   ns = spawn Endpoint.namespace;
   service = spawn (Files.serve fs);

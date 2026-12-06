@@ -9,6 +9,7 @@ LR = use "std/mvureload".
 Plug = use "../programs/mods/plug".
 MV = use "std/mvu".
 SVC = use "../programs/mods/svc#b4e4e109ca696787".
+SP = use "std/storageprotocol".
 AC = use "std/actor#2de24bf2bdd5cb87".
 S = use "std/string".
 Sys.alive : Int -> Bool .
@@ -37,7 +38,7 @@ info from to version = {name = "math", from = from, to = to, version = version}.
 proxy fs mode me =
   m = receive me;
   (ret, (until, (tag, url, bytes))) = SVC.requestFields m;
-  _ = SVC.reply ret (proxyReply fs mode me tag url bytes);
+  _ = SP.reply ret (proxyReply fs mode me tag url bytes);
   proxy fs mode me.
 proxyReply fs mode me tag url bytes = if tag == 13 and (mode == "image" or mode == "journal") then Err "storage: unknown request tag" else case mode of
     "read" -> Err "injected storage read failure"

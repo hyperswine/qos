@@ -67,14 +67,14 @@ unsafe module.
 #                  stream, `append` logs one msg, replay folds them.
 #
 # The ACTOR (spawned by System.qa; single writer, which is what keeps
-# append-only sound with no further ceremony) answers 4-tuples
-# (replyTo, tag, url, payload) with builtin Ok/Err Results:
+# append-only sound with no further ceremony) answers Svc.TimedRpc
+# requests (caller, id, deadline, tag, url, payload) with
+# Result String StorageError replies (std/storageprotocol reply):
 #   tag 1 read-latest   2 append-record   3 replay-concat
 #   tag 4 tombstone     5 stats           6 compact
 #   tag 7 append-bulk (payload = packed chunks)   8 verify-hashes
 #   tag 9 replace a replay value atomically (durable v3 only)
-# Requests and replies are tuples/Strings/Ints only -- the shapes that
-# are stable across separately compiled units by construction.
+# Diagnostics stay text inside qlog; the reply types them on the way out.
 # ============================================================================
 
 # ---- format helpers over the shared pure core -------------------------------
@@ -82,6 +82,7 @@ SVC = use "svc#b4e4e109ca696787".
 Core = use "./coreutil#b215e7bf4b116aa9".
 Rpc = SVC.Rpc.
 Wire = use "std/storage#d3bc6af554583437".
+P = use "std/storageprotocol#8de39d5ab4d7e7e3".
 
 # Page-source choice is explicit. Raw access is for standalone tools/tests;
 # all storage actors and native bootstrap use a routed block service.
@@ -1583,18 +1584,16 @@ aAgain me fresh =
   borrowed = receive me;
   case borrowed of
       SVC.TimedRpc from id until tag url pay -> aTimed (baseSource dev) me head idx cache tidy borrowed (from, id, True) until tag url pay
-    | SVC.Rpc replyTo tag url pay -> case Wire.deadline Wire.defaultMs of
-          Err why -> stop why
-        | Ok until -> aTimed (baseSource dev) me head idx cache tidy borrowed (replyTo, 0, False) until tag url pay.
+    | stale -> _ = drop borrowed; aAgain me fresh.
 usesRequestKey tag = tag == 1 or tag == 2 or tag == 3 or tag == 4 or tag == 5 or tag == 9 or tag == 10 or tag == 11.
 usesRequestPayload tag = tag == 2 or tag == 7 or tag == 9 or tag == 11 or tag == 13.
 aTimed dev me head idx cache tidy message ret until tag url pay =
   if Wire.expired until then
     _ = drop message;
-    _ = Wire.reply ret (Err "storage: deadline exceeded before execution");
+    _ = P.reply ret (Err "storage: deadline exceeded before execution");
     aLoop dev me head idx cache tidy
   else case Wire.validate url pay of
-      Err why -> _ = drop message; _ = Wire.reply ret (Err why); aLoop dev me head idx cache tidy
+      Err why -> _ = drop message; _ = P.reply ret (Err why); aLoop dev me head idx cache tidy
     | Ok u ->
         # Block calls can receive again. Retain only fields the operation uses.
         key = if usesRequestKey tag then keep url else "";
@@ -1604,9 +1603,7 @@ aTimed dev me head idx cache tidy message ret until tag url pay =
             Err empty -> aServe (withDeadline dev until) me head idx cache tidy ret tag key bytes
           | Ok queued -> (case queued of
                 SVC.TimedRpc from id due op k v -> queueAfter dev me head idx cache tidy ret until key bytes queued (from, id, True) due op k v
-              | SVC.Rpc from op k v -> (case Wire.deadline Wire.defaultMs of
-                    Err why -> stop why
-                  | Ok due -> queueAfter dev me head idx cache tidy ret until key bytes queued (from, 0, False) due op k v))
+              | stale -> _ = drop queued; aServe (withDeadline dev until) me head idx cache tidy ret tag key bytes)
         else aServe (withDeadline dev until) me head idx cache tidy ret tag key bytes.
 queueAfter dev me head idx cache tidy first until key bytes queued second due op k v =
   checked = Wire.validate k v;
@@ -1625,17 +1622,17 @@ queueAfter dev me head idx cache tidy first until key bytes queued second due op
   case pair of
     Ok (mid, end, cache2) ->
       updated = ordinaryEntry nextKey mid nextPay :: ordinaryEntry key head bytes :: idx;
-      _ = Wire.reply first (Ok "");
-      _ = Wire.reply second (Ok "");
+      _ = P.reply first (Ok "");
+      _ = P.reply second (Ok "");
       aLoop dev me end updated cache2 tidy
   | Err ignored ->
       result = appendCached (withDeadline dev until) head "QREC" key bytes cache;
       (newHead, updated, cache2) = case result of
-          Err why -> Wire.reply first (Err why) >> (head, idx, cache)
-        | Ok (end, c2) -> Wire.reply first (Ok "") >> (end, ordinaryEntry key head bytes :: idx, c2);
-      if Wire.expired due then Wire.reply second (Err "storage: deadline exceeded before execution") >> aLoop dev me newHead updated cache2 tidy
+          Err why -> P.reply first (Err why) >> (head, idx, cache)
+        | Ok (end, c2) -> P.reply first (Ok "") >> (end, ordinaryEntry key head bytes :: idx, c2);
+      if Wire.expired due then P.reply second (Err "storage: deadline exceeded before execution") >> aLoop dev me newHead updated cache2 tidy
       else case checked of
-          Err why -> Wire.reply second (Err why) >> aLoop dev me newHead updated cache2 tidy
+          Err why -> P.reply second (Err why) >> aLoop dev me newHead updated cache2 tidy
         | Ok u -> aServe (withDeadline dev due) me newHead updated cache2 tidy second op nextKey nextPay.
 ordinaryEntry key page bytes =
   size = strlen bytes;
@@ -1653,25 +1650,25 @@ collectIndexNames idx seen acc = case idx of
 aServe : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> Int -> String -> String -> zz .
 aServe dev me head idx cache tidy replyTo tag url pay =
   case tag of
-    1 -> pageProbe dev >> Wire.reply replyTo (latestNewest dev idx url) >> aLoop dev me head idx cache tidy
-  | 14 -> pageProbe dev >> Wire.reply replyTo (Ok (indexNames idx Nil "")) >> aLoop dev me head idx cache tidy
+    1 -> pageProbe dev >> P.reply replyTo (latestNewest dev idx url) >> aLoop dev me head idx cache tidy
+  | 14 -> pageProbe dev >> P.reply replyTo (Ok (indexNames idx Nil "")) >> aLoop dev me head idx cache tidy
   | 2 -> aAppend dev me head idx cache tidy replyTo "QREC" url pay
   | 3 -> aReplay dev me head idx cache tidy replyTo url
   | 4 -> aAppend dev me head idx cache tidy replyTo "QDEL" url ""
-  | 5 -> Wire.reply replyTo (Ok (aStatsCached dev head idx url cache)) >> aLoop dev me head idx cache tidy
+  | 5 -> P.reply replyTo (Ok (aStatsCached dev head idx url cache)) >> aLoop dev me head idx cache tidy
   | 6 -> aCompact dev me head tidy replyTo
   | 7 -> aAppendBulk dev me head idx cache tidy replyTo pay
   | 13 -> aAppendBulk dev me head idx cache tidy replyTo pay
-  | 8 -> Wire.reply replyTo (verifyLog dev head)               >> aLoop dev me head idx cache tidy
+  | 8 -> P.reply replyTo (verifyLog dev head)               >> aLoop dev me head idx cache tidy
   | 9 -> aReplace dev me head idx cache tidy replyTo url pay
-  | 12 -> Wire.reply replyTo (saveGenerationCached dev cache) >> aLoop dev me head idx cache tidy
-  | 10 -> Wire.reply replyTo (snapshotNewestCached dev idx url cache) >> aLoop dev me head idx cache tidy
+  | 12 -> P.reply replyTo (saveGenerationCached dev cache) >> aLoop dev me head idx cache tidy
+  | 10 -> P.reply replyTo (snapshotNewestCached dev idx url cache) >> aLoop dev me head idx cache tidy
   | 11 -> (case transactionSealCached dev cache of
-      Err why -> Wire.reply replyTo (Err why) >> aLoop dev me head idx cache tidy
+      Err why -> P.reply replyTo (Err why) >> aLoop dev me head idx cache tidy
     | Ok (seal, pages) -> (case payloadAtSeal seal pay of
-        Err why -> Wire.reply replyTo (Err why) >> aLoop dev me head idx cache tidy
+        Err why -> P.reply replyTo (Err why) >> aLoop dev me head idx cache tidy
       | Ok bytes -> replaceReply dev me head idx cache tidy replyTo url bytes (replaceSealedCached dev head url bytes seal pages)))
-  | _ -> Wire.reply replyTo (Err "storage: unknown request tag") >> aLoop dev me head idx cache tidy.
+  | _ -> P.reply replyTo (Err "storage: unknown request tag") >> aLoop dev me head idx cache tidy.
 # Snapshot and conditional replacement share the durable log-wide generation.
 # The sole writer processes validation and publication in the same turn.
 # A save handle needs only the current token. Buffered images explicitly
@@ -1739,13 +1736,13 @@ generationLineEnd pay i end =
 aReplace dev me head idx cache tidy replyTo url bytes =
   replaceReply dev me head idx cache tidy replyTo url bytes (replaceCached dev head url bytes cache).
 replaceReply dev me head idx cache tidy replyTo url bytes result = case result of
-    Err why -> Wire.reply replyTo (Err why) >> aLoop dev me head idx cache tidy
+    Err why -> P.reply replyTo (Err why) >> aLoop dev me head idx cache tidy
   | Ok (end, cache2) -> aAppendOk dev me (head + 1) (dropUrlE idx url) cache2 tidy replyTo "QREC" url bytes end.
 aReplay : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> zz .
 aReplay dev me head idx cache tidy replyTo url =
   _ = pageProbe dev;
   (bytes, idx2) = replayFill True True "" dev idx idx url Nil Nil 0 (0 - 1) "";
-  _ = Wire.reply replyTo (Ok bytes);
+  _ = P.reply replyTo (Ok bytes);
   aLoop dev me head idx2 cache tidy.
 aStats dev head idx url = aStats2 head idx url (metaOr dev head).
 aStatsCached dev head idx url cache =
@@ -1760,7 +1757,7 @@ aStats2 head idx url m =
 aAppend : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> String -> String -> zz .
 aAppend dev me head idx cache tidy replyTo tag url pay =
   case appendCached dev head tag url pay cache of
-    Err e -> Wire.reply replyTo (Err e) >> aLoop dev me head idx cache tidy
+    Err e -> P.reply replyTo (Err e) >> aLoop dev me head idx cache tidy
   | Ok (h2, cache2) -> aAppendOk dev me head idx cache2 tidy replyTo tag url pay h2.
 aAppendOk : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> String -> String -> Int -> zz .
 aAppendOk dev me head idx cache tidy replyTo tag url pay h2 =
@@ -1770,7 +1767,7 @@ aAppendOk dev me head idx cache tidy replyTo tag url pay h2 =
   idx2 = case strEq tag "QDEL" of
            True -> dropUrlE idx url
          | False -> Ent url head size 0 size (cacheable pay) :: idx;
-  _ = Wire.reply replyTo (Ok "");
+  _ = P.reply replyTo (Ok "");
   aLoop dev me h2 idx2 cache tidy.
 aAppendBulk : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> zz .
 aAppendBulk dev me head idx cache tidy replyTo pay =
@@ -1778,16 +1775,16 @@ aAppendBulk dev me head idx cache tidy replyTo pay =
   count = packedCount pay 0 pl 0;
   admitted = if count < 0 then Err "invalid bulk framing" else writeCountedPackCached dev head pay pl count cache;
   case admitted of
-    Err e -> Wire.reply replyTo (Err e) >> aLoop dev me head idx cache tidy
+    Err e -> P.reply replyTo (Err e) >> aLoop dev me head idx cache tidy
   | Ok (h2, cache2) -> aAppendBulkOk dev me head idx cache2 tidy replyTo pay h2.
 aAppendBulkOk : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> Int -> zz .
 aAppendBulkOk dev me head idx cache tidy replyTo pay h2 =
   # Parsed keys belong to the storage actor.
   idx2 = packedEntriesRev pay head (strlen pay) 0 (strlen pay) idx;
-  _ = Wire.reply replyTo (Ok "");
+  _ = P.reply replyTo (Ok "");
   aLoop dev me h2 idx2 cache tidy.
 aCompact : unsafe PageSource -> Int -> Int -> AC.Tidy -> (Int, Int, Bool) -> zz .
 aCompact dev me head tidy replyTo =
   case compactRes dev head of
-    Err why -> Wire.reply replyTo (Err why) >> aLoop dev me head (scanEntriesRev dev head 1 Nil) CacheNone tidy
-  | Ok h2 -> Wire.reply replyTo (Ok "compacted head={h2}") >> aLoop dev me h2 (scanEntriesRev dev h2 1 Nil) (loadCache dev) tidy.
+    Err why -> P.reply replyTo (Err why) >> aLoop dev me head (scanEntriesRev dev head 1 Nil) CacheNone tidy
+  | Ok h2 -> P.reply replyTo (Ok "compacted head={h2}") >> aLoop dev me h2 (scanEntriesRev dev h2 1 Nil) (loadCache dev) tidy.

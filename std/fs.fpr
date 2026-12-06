@@ -16,17 +16,19 @@
 #   h  = FS.append me fs "sys/live" manifest;   # Ok head  | Err e
 #   t  = FS.replay me fs "notes/log";           # all live records, joined
 #
-# The wire is qlog's Rpc protocol (one tag per op); replies are the
-# storage actor's own Result values, forwarded verbatim.  Binary
-# payloads are first-class -- records are length-carried end to end.
+# The wire is TimedRpc (one tag per op, std/storageprotocol); servers
+# reply Result String StorageError and this module's String API keeps the
+# diagnostic text (P.messageResult).  Binary payloads are first-class --
+# records are length-carried end to end.
 # ============================================================================
 
-QL = use "../programs/mods/qlog#730a3e3a9f482c58".
+QL = use "../programs/mods/qlog#1b682750284c1bc8".
 SVC = use "../programs/mods/svc#b4e4e109ca696787".
 AC = use "std/actor#2de24bf2bdd5cb87".
 B = use "std/blockio#2cc92a7438b15e35".
 EP = use "../programs/mods/ep#d65056c9d7dc9c18".
 Wire = use "std/storage#d3bc6af554583437".
+P = use "std/storageprotocol#8de39d5ab4d7e7e3".
 ED = use "../programs/mods/epclient#e843297bdf07a846".
 
 # spawn the service on a device the caller opened; the returned actor
@@ -59,7 +61,6 @@ ownerStep hart block admin me state =
   request = receive me;
   case request of
     SVC.TimedRpc caller id until tag key payload -> ownerDispatch hart block admin me state request
-  | SVC.Rpc caller tag key payload -> ownerDispatch hart block admin me state request
   | stale -> _ = drop request; (True, state).
 ownerDispatch hart block admin me state request =
   (child, offline, attempts) = state;
@@ -84,7 +85,7 @@ ownerDispatch hart block admin me state request =
           ownedPayload = keep payload;
           _ = drop request;
           ownerBudgetUntil until hart block child offline attempts me (if tag == 13 then 7 else tag) ownedKey ownedPayload;
-  _ = Wire.reply ret answer;
+  _ = P.reply ret answer;
   (True, (next, reason, used)).
 # Send while the incoming envelope owns its fields. Release it before the
 # selective receive, which may itself retire earlier mailbox roots.
@@ -99,7 +100,7 @@ forwardRunning until me child tag key payload request =
       Err why -> ownerAnswer child (Err why)
     | Ok u -> (case AC.awaitReplyUntil until me child id of
           Err why -> ownerAnswer child (Err "storage service: {Wire.uncertain tag why}")
-        | Ok result -> (child, "", result)).
+        | Ok result -> (child, "", P.messageResult result)).
 ownerBudgetUntil until hart block child offline attempts me tag key payload =
   if offline != "" then (0, offline, attempts, Err "storage offline: {offline}") else
   if child == 0 and attempts >= 3 then
@@ -176,7 +177,10 @@ ownerPrepared ready me tag key payload = case Wire.deadline Wire.defaultMs of
   | Ok until -> ownerPreparedUntil until ready me tag key payload.
 ownerPreparedUntil until ready me tag key payload = case ready of
     Err why -> (0, why, Err why)
-  | Ok child -> ownerAnswer child (Wire.callRawUntil until me child SVC.TimedRpc tag key payload).
+  | Ok child -> ownerAnswer child (messageRaw (P.callRawUntil until me child SVC.TimedRpc tag key payload)).
+messageRaw reply = case reply of
+    Ok answer -> Ok (P.messageResult answer)
+  | Err why -> Err (P.message why).
 ownerAnswer : unsafe Int -> Result (Result String String) String -> (Int, String, Result String String) .
 ownerAnswer child reply = case reply of
     Ok answer -> (child, "", answer)
@@ -189,9 +193,9 @@ ownerAnswer child reply = case reply of
 # waiting (std/actor sendAwait: the storage actor sends its callers nothing
 # but replies, so the next message from it IS the answer)
 rpc : unsafe Int -> Int -> Int -> String -> String -> Result String String .
-rpc me fs tag url pay = Wire.call Wire.defaultMs me fs SVC.TimedRpc tag url pay.
-rpcUntil until me fs tag url pay = Wire.callUntil until me fs SVC.TimedRpc tag url pay.
-rpcWithin ms me fs tag url pay = Wire.call ms me fs SVC.TimedRpc tag url pay.
+rpc me fs tag url pay = P.messageResult (P.call Wire.defaultMs me fs SVC.TimedRpc tag url pay).
+rpcUntil until me fs tag url pay = P.messageResult (P.callUntil until me fs SVC.TimedRpc tag url pay).
+rpcWithin ms me fs tag url pay = P.messageResult (P.call ms me fs SVC.TimedRpc tag url pay).
 missing why = Wire.missing why.
 
 readLatest : unsafe Int -> Int -> String -> Result String String .
@@ -228,12 +232,11 @@ forward ns self =
   msg = receive self;
   case msg of
     SVC.TimedRpc caller id until tag key payload -> forwardRequest ns self msg
-  | SVC.Rpc caller tag key payload -> forwardRequest ns self msg
   | stale -> _ = drop msg; forward ns self.
 forwardRequest ns self msg =
   (ret, (until, (tag, key, payload))) = requestFields msg;
   answer = if Wire.expired until then Err "storage: deadline exceeded before execution" else viaNamespaceUntil until self ns tag key payload;
-  _ = Wire.reply ret answer;
+  _ = P.reply ret answer;
   _ = drop answer;
   _ = drop msg;
   _ = Sys.poolReset 0;
@@ -254,9 +257,10 @@ fileReply (Ok (EP.IStr bytes)) = Ok bytes.
 fileReply (Ok _) = Err "Files.qa returned non-bytes".
 fileReply (Err why) = Err why.
 
+# Both callers match TimedRpc first; the second arm only keeps the case total.
 requestFields message = case message of
     SVC.TimedRpc caller id until tag key payload -> ((caller, id, True), (until, (tag, key, payload)))
-  | SVC.Rpc caller tag key payload -> ((caller, 0, False), (Wire.now Unit + Wire.defaultMs, (tag, key, payload))).
+  | other -> ((0, 0, False), (0, (0, "", ""))).
 
 viaNamespaceUntil until me ns 1 key _ = fileReply (ED.readOnceUntil until me ns "/services/files/{key}/latest").
 viaNamespaceUntil until me ns 2 key bytes = fileReply (ED.writeOnceUntil until me ns "/services/files/{key}/append" (EP.IStr bytes)).

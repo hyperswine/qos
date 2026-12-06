@@ -60,8 +60,8 @@ executeWith io me ns storage AW.ListRoot state =
   result = EP.flat (AC.callWithin (CP.readMs io) me ns (EP.NsList "/"));
   (case result of Ok text -> Ok (AW.Lines (AK.lines text) "") | Err why -> Err why, state).
 executeWith io me ns storage AW.Disk state =
-  result = SP.legacyResult (Storage.within (CP.readMs io) me (Storage.Owner storage) (SP.Stats ""));
-  (case result of Ok text -> Ok (AW.Lines (AK.lines text) "STORAGE STATS") | Err why -> Err why, state).
+  result = Storage.within (CP.readMs io) me (Storage.Owner storage) (SP.Stats "");
+  (case result of Ok text -> Ok (AW.Lines (AK.lines text) "STORAGE STATS") | Err why -> Err (SP.message why), state).
 # the file namespaces: an append is open "write"/write/close, a replace the
 # same with the "replace" mode, a delete an
 # open in the "delete" mode that the manager answers by removing the file
