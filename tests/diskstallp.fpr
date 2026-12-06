@@ -12,8 +12,8 @@
 #   3. once the worker drains, the disk works: a write and a read land
 #
 #   (retired) tools/disk-harden-check.py runs it
-FS = use "std/fs#ac65f89d6cbd03f1".
-B = use "std/blockio#2cc92a7438b15e35".
+FS = use "std/fs#e8a32ddb62eb1b7d".
+B = use "std/blockio#aeabd3b6704bc433".
 dsk u = device "blk".
 reader : Int -> Int -> Int -> Unit .
 reader boss p self = send boss (substr (blkRead (dsk 0) p) 0 5) >> Unit.

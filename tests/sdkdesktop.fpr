@@ -1,13 +1,13 @@
 # Prebuilt acceptance driver for the installed durable counter.
 # Run twice against one disk: the second process must load the first's state.
 unsafe program.
-QL = use "../programs/mods/qlog#1b682750284c1bc8".
+QL = use "../programs/mods/qlog#8900d5c885616cd2".
 Plug = use "../programs/mods/plug".
 AP = use "../programs/mods/appclient".
 AW = use "../programs/mods/appwire".
 S = use "../programs/mods/scene2d".
-FS = use "std/fs#ac65f89d6cbd03f1".
-B = use "std/blockio#2cc92a7438b15e35".
+FS = use "std/fs#e8a32ddb62eb1b7d".
+B = use "std/blockio#aeabd3b6704bc433".
 Str = use "std/string".
 AC = use "std/actor#2de24bf2bdd5cb87".
 get (Ok value) = value.

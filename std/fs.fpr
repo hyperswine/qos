@@ -22,13 +22,12 @@
 # records are length-carried end to end.
 # ============================================================================
 
-QL = use "../programs/mods/qlog#1b682750284c1bc8".
-SVC = use "../programs/mods/svc#b4e4e109ca696787".
+QL = use "../programs/mods/qlog#8900d5c885616cd2".
 AC = use "std/actor#2de24bf2bdd5cb87".
-B = use "std/blockio#2cc92a7438b15e35".
+B = use "std/blockio#aeabd3b6704bc433".
 EP = use "../programs/mods/ep#d65056c9d7dc9c18".
-Wire = use "std/storage#d3bc6af554583437".
-P = use "std/storageprotocol#8de39d5ab4d7e7e3".
+Wire = use "std/storage#24a767bd78d9c48c".
+P = use "std/storageprotocol#1f8b1c625d7c3509".
 ED = use "../programs/mods/epclient#e843297bdf07a846".
 
 # spawn the service on a device the caller opened; the returned actor
@@ -60,7 +59,7 @@ owner hart block admin me =
 ownerStep hart block admin me state =
   request = receive me;
   case request of
-    SVC.TimedRpc caller id until tag key payload -> ownerDispatch hart block admin me state request
+    Wire.TimedRpc caller id until tag key payload -> ownerDispatch hart block admin me state request
   | stale -> _ = drop request; (True, state).
 ownerDispatch hart block admin me state request =
   (child, offline, attempts) = state;
@@ -92,7 +91,7 @@ ownerDispatch hart block admin me state request =
 forwardRunning until me child tag key payload request =
   id = Sys.nextId Unit;
   admission = if Wire.expired until then Err "storage service: deadline exceeded before admission"
-    else case send child (SVC.TimedRpc me id until tag key payload) of
+    else case send child (Wire.TimedRpc me id until tag key payload) of
         Err why -> Err "storage service: {why}"
       | Ok u -> Ok Unit;
   _ = drop request;
@@ -177,7 +176,7 @@ ownerPrepared ready me tag key payload = case Wire.deadline Wire.defaultMs of
   | Ok until -> ownerPreparedUntil until ready me tag key payload.
 ownerPreparedUntil until ready me tag key payload = case ready of
     Err why -> (0, why, Err why)
-  | Ok child -> ownerAnswer child (messageRaw (P.callRawUntil until me child SVC.TimedRpc tag key payload)).
+  | Ok child -> ownerAnswer child (messageRaw (P.callRawUntil until me child Wire.TimedRpc tag key payload)).
 messageRaw reply = case reply of
     Ok answer -> Ok (P.messageResult answer)
   | Err why -> Err (P.message why).
@@ -193,9 +192,9 @@ ownerAnswer child reply = case reply of
 # waiting (std/actor sendAwait: the storage actor sends its callers nothing
 # but replies, so the next message from it IS the answer)
 rpc : unsafe Int -> Int -> Int -> String -> String -> Result String String .
-rpc me fs tag url pay = P.messageResult (P.call Wire.defaultMs me fs SVC.TimedRpc tag url pay).
-rpcUntil until me fs tag url pay = P.messageResult (P.callUntil until me fs SVC.TimedRpc tag url pay).
-rpcWithin ms me fs tag url pay = P.messageResult (P.call ms me fs SVC.TimedRpc tag url pay).
+rpc me fs tag url pay = P.messageResult (P.call Wire.defaultMs me fs Wire.TimedRpc tag url pay).
+rpcUntil until me fs tag url pay = P.messageResult (P.callUntil until me fs Wire.TimedRpc tag url pay).
+rpcWithin ms me fs tag url pay = P.messageResult (P.call ms me fs Wire.TimedRpc tag url pay).
 missing why = Wire.missing why.
 
 readLatest : unsafe Int -> Int -> String -> Result String String .
@@ -231,7 +230,7 @@ forward : unsafe Int -> Int -> a .
 forward ns self =
   msg = receive self;
   case msg of
-    SVC.TimedRpc caller id until tag key payload -> forwardRequest ns self msg
+    Wire.TimedRpc caller id until tag key payload -> forwardRequest ns self msg
   | stale -> _ = drop msg; forward ns self.
 forwardRequest ns self msg =
   (ret, (until, (tag, key, payload))) = requestFields msg;
@@ -259,7 +258,7 @@ fileReply (Err why) = Err why.
 
 # Both callers match TimedRpc first; the second arm only keeps the case total.
 requestFields message = case message of
-    SVC.TimedRpc caller id until tag key payload -> ((caller, id, True), (until, (tag, key, payload)))
+    Wire.TimedRpc caller id until tag key payload -> ((caller, id, True), (until, (tag, key, payload)))
   | other -> ((0, 0, False), (0, (0, "", ""))).
 
 viaNamespaceUntil until me ns 1 key _ = fileReply (ED.readOnceUntil until me ns "/services/files/{key}/latest").

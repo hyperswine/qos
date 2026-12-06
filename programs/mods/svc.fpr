@@ -19,12 +19,13 @@
 # structurally impossible for a routed caller.
 #
 # The value moved is IoV, one shape both directions (mods/ep.fpr).  The
-# Rpc envelope and storeRpcAt stay: they are the storage actor's own
-# protocol, which System.qa's trampoline speaks from C.
+# storage actor's envelope (Rpc/TimedRpc, requestFields, storeRpcAt) moved
+# to std/storage (svc split (a)); System.qa's own Caps and gate live in
+# mods/sysabi.fpr (split (b)).  Nothing in the tree imports this module
+# any more; it stays as a release module until it is retired.
 # ============================================================================
 
 EP = use "ep#d65056c9d7dc9c18".
-Wire = use "std/storage#d3bc6af554583437".
 
 IoV = EP.IoV.
 IUnit = EP.IUnit. IInt = EP.IInt. IStr = EP.IStr. IFn = EP.IFn. IErr = EP.IErr.
@@ -48,9 +49,6 @@ parseNum s = EP.parseNum s.
 # compiled separately -- agrees on the tag.
 
 Caps = Type (Caps con me clk granted aid st).
-
-# the RPC envelope the storage actor speaks: (replyTo, tag, url, payload)
-Rpc = Type (Rpc Int Int String String | TimedRpc Int Int Int Int String String).
 
 capCon (Caps c _ _ _ _ _) = c.
 capMe  (Caps _ m _ _ _ _) = m.
@@ -104,24 +102,7 @@ viaOp me ep want v =
     Ok out -> out
   | Err e -> IErr e.
 
-# ---- the storage actor's own protocol ----------------------------------------
-# the actor-backed RPC: the send is checked and the wait answers (a dead
-# storage actor is Err); the reply is the storage actor's bare Result
-storeRpc caps tag url pay = storeRpcAt (capMe caps) (capSt caps) tag url pay.
-storeRpcAt me st tag url pay =
-  if stHas st then Wire.call Wire.defaultMs me (stAct st) TimedRpc tag url pay else Err "no disk".
-
-resultKept reply =
-  r = keep reply;
-  _ = drop reply;
-  r.
-
 Svc = Struct {
   read  = fn caps url -> route caps url "read" IUnit,
   write = fn caps url v -> route caps url "write" v
 }.
-
-requestFields message = case message of
-    TimedRpc caller id until tag key payload -> ((caller, id, True), (until, (tag, key, payload)))
-  | Rpc caller tag key payload -> ((caller, 0, False), (Wire.now Unit + Wire.defaultMs, (tag, key, payload))).
-reply ret answer = Wire.reply ret answer.

@@ -3,11 +3,10 @@
 unsafe program.
 QL = use "../programs/mods/qlog".
 B = use "std/blockio".
-SVC = use "svc#b4e4e109ca696787".
-Wire = use "std/storage#d3bc6af554583437".
+Wire = use "std/storage#24a767bd78d9c48c".
 P = use "std/storageprotocol".
 # one TimedRpc to the qlog actor, and its correlated (id, typed result) reply
-request child me tag key pay = send child (SVC.TimedRpc me (Sys.nextId Unit) (Wire.now Unit + Wire.defaultMs) tag key pay).
+request child me tag key pay = send child (Wire.TimedRpc me (Sys.nextId Unit) (Wire.now Unit + Wire.defaultMs) tag key pay).
 answer me child = case receiveFrom me child of (id, r) -> P.messageResult r.
 action = 0.
 outcome r = case r of Ok s -> "Ok {s}" | Err why -> "Err {why}".

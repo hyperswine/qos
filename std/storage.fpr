@@ -45,6 +45,24 @@ sendUntil until me target make tag key bytes =
           Err why -> Err "storage service: {uncertain tag why}"
         | Ok result -> Ok result.
 uncertain tag why = if mutates tag and strIndexOf "outcome unknown" why < 0 then "{why} (outcome unknown)" else why.
+# The storage actor's request envelope (moved here from mods/svc.fpr, svc
+# split (a)). Rpc caller tag key payload is the untimed V1 form; TimedRpc
+# caller id until tag key payload is the correlated, deadline-carrying form
+# `call` sends. loader/process.c takes the TimedRpc tid from a prototype at
+# Sys.bindStore, so this type's home is not fixed in C.
+Rpc = Type (Rpc Int Int String String | TimedRpc Int Int Int Int String String).
+# A request's return address, deadline and (tag, key, payload).
+requestFields message = case message of
+    TimedRpc caller id until tag key payload -> ((caller, id, True), (until, (tag, key, payload)))
+  | Rpc caller tag key payload -> ((caller, 0, False), (now Unit + defaultMs, (tag, key, payload))).
+# One request to the storage actor named in a capability state record
+# ({has, act, ...}); a dead storage actor is Err, no disk is Err "no disk".
+storeRpcAt me st tag url pay =
+  if st.has then call defaultMs me st.act TimedRpc tag url pay else Err "no disk".
+resultKept reply =
+  r = keep reply;
+  _ = drop reply;
+  r.
 # Return address (actor, id, correlated); legacy id is unused.
 reply (from, id, correlated) result =
   if correlated then AC.reply (from, id) result else send from result.
