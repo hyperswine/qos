@@ -64,8 +64,9 @@ Across the initial movement check, randomized test and loaded runs, no board
 crashes, resets or signs of underpower were reported. This is observed
 behavior for the tested setups. Supply voltage and current were not measured.
 
-UART logs: [rack-and-pinion](alternate-board.log),
-[repeat](alternate-repeat.log), [lead screw](leadscrew-board.log).
+The three UART logs were byte-identical, since the probe prints only the
+commands it sends: [UART transcript](alternate-60s.log) (one copy for all
+three runs).
 
 ## CoScad dual-SG90 lift test, 21 November 2026
 
@@ -100,12 +101,14 @@ on it for identification. The other three remain suspect:
 - One stayed silent and stationary. The MB-V2 LED dimmed when its power
   leads were connected. [30-second diagnostic](diagnostic-board.log)
 - One made an internal gear or mechanism buzz without visible output
-  motion. [One-minute retest](rack-regime-retest.log)
+  motion. [One-minute retest](alternate-60s.log)
 - The replacement stayed stationary and the MB-V2 LED dimmed.
-  [Replacement test](replacement-rack.log)
+  [Replacement test](alternate-60s.log)
 
 UART confirmed the programmed command sequences and final PWM disable
-on the three logged runs. The observed symptoms leave power delivery,
+on the three logged runs. The retest and replacement logs, like the final
+check below, were byte-identical to the loaded-run transcript, so they link
+the same alternate-60s.log. The observed symptoms leave power delivery,
 wiring, and internal servo faults as possible causes. The user had
 previously identified 9 V adapters in the four-servo setup, so overvoltage
 damage is also possible. No internal failure was confirmed.
@@ -115,7 +118,7 @@ damage is also possible. No internal failure was confirmed.
 Two servos are now confirmed working and are marked with **W** stickers.
 The other units are marked **X**. The final servo moved normally throughout
 the one-minute test. UART recorded all 60 alternating commands and the final
-PWM disable. [Final test transcript](final-servo.log)
+PWM disable. [Final test transcript](alternate-60s.log)
 
 The user reported varied symptoms among the X units in the same test setup,
 including no movement, internal buzzing, and the MB-V2 indicator dimming.
