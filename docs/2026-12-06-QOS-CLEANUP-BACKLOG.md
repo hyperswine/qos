@@ -108,6 +108,15 @@ Pinned versions in use outside `.fpr/` and `docs/`, against the latest entry in
   blockio v8.0 over std/block v7.0. The blockio, fs, block, qlog, epclient,
   epservice and lifecycle consolidation and the helpers are **open**; the version
   consolidation fits best with the repin (E).
+- Update (6 December, after the 0.18.0 repin): `tests/portableshutdown` and
+  `tests/powercut` now pin lifecycle v11.0 `36e2585e` (#55). `ari/pin-consolidation`
+  moves every remaining site to epclient v4.0, qlog v28.0, fs v10.3 and blockio
+  v8.0, which needs blockep v7.0 `1d1c839a` (major: its reply types name the
+  blockio `Reply` type). Still **open**: leaseslots keeps two identities
+  (`files` pins the store-only `36e69a22`); committing it as v5.0 is refused
+  under 0.18.0 because it uses the deprecated `intMax`, and the replacement
+  changed internals that editorcontrol and preferencecontrol call. The helper
+  dedupe (`strEq`, `startsWith`, `parseNum`, `pad2`) is **open**.
 
 ## 4. Stale docs and dangling references
 
@@ -116,8 +125,9 @@ Pinned versions in use outside `.fpr/` and `docs/`, against the latest entry in
 - 11 pages missing from this index.
 - 15 byte-identical copies of the logs in
   `docs/evidence/2026-10-25-service-checks/combined-logs/`.
-- Addressed by: **PR A**. Still **open**: six identical servo logs in
-  `hal/spectre/actors/servo/`, each linked separately by its README.
+- Addressed by: **PR A**. The identical servo tandem logs were merged into
+  `tandem-60s.log` (#54), and `fpr.lock` is regenerated and checked in CI by
+  `tools/fpr-lock.sol` (#55).
 
 ## 5. Smaller items
 
