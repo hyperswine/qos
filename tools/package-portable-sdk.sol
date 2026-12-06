@@ -72,6 +72,7 @@ compareParts a b = case (a, b) of
 
 linked path = List.drop 1 (K.lines (K.command ["/usr/bin/otool", "-L", path])).
 
+linuxFloor : unsafe String -> String .
 linuxFloor path =
   header = K.command ["readelf", "-h", path];
   _ = K.check "{path}: expected an AArch64 ELF64 binary" (Str.contains "AArch64" header and Str.contains "ELF64" header);
