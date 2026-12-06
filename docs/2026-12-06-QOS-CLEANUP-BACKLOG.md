@@ -92,7 +92,7 @@ Each branches from `main`; none is stacked on another.
     test that gate.
   - `Rpc`/`TimedRpc`, `requestFields`, `reply`, `storeRpc(At)` and `resultKept`
     are the storage actor's envelope. They are used by std/fs (release v10.3),
-    std/storageclient, qlog, qsys, sysep, system and 17 tests.
+    std/storageclient, qlog, qsys, sysep, system and 15 tests.
     `loader/process.c` takes the `TimedRpc` tid from a prototype at
     `Sys.bindStore`, so C does not need the type's home to stay fixed.
   - So deleting svc means re-homing two nominal types whose identity is
