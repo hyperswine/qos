@@ -1,4 +1,4 @@
-# package-portable-sdk.sol -- package a verified, clean staged macOS ARM64 SDK
+# package-portable-sdk.sol -- package a verified, clean staged ARM64 SDK
 # and generate its Homebrew formula.
 #
 #   sol tools/package-portable-sdk.sol --sdk PREFIX --version 0.3.0 \
@@ -72,6 +72,14 @@ compareParts a b = case (a, b) of
 
 linked path = List.drop 1 (K.lines (K.command ["/usr/bin/otool", "-L", path])).
 
+linuxFloor path =
+  header = K.command ["readelf", "-h", path];
+  _ = K.check "{path}: expected an AArch64 ELF64 binary" (Str.contains "AArch64" header and Str.contains "ELF64" header);
+  versions = List.filter (fn v -> tripleOrPair v) (List.map (K.dropChars 6) (List.filter (Str.startsWith "GLIBC_") (Str.words (K.command ["readelf", "-WV", path]))));
+  List.fold (fn best v -> if newer v best then v else best) "0" versions.
+tripleOrPair v = case Str.split 46 v of [a,b] -> digits a and digits b | [a,b,c] -> digits a and digits b and digits c | _ -> False.
+linuxLibraries path = List.filter (Str.contains "(NEEDED)") (K.lines (K.command ["readelf", "-Wd", path])).
+
 package : unsafe String -> String -> String -> String -> String -> Unit .
 package root prefix version output licenses =
   _ = K.check "version must be MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-rcN" (validVersion version);
@@ -84,7 +92,9 @@ package root prefix version output licenses =
   notices = textPairs (K.field "notices" (K.need (J.parse (K.readText "{licenses}/manifest.json"))));
   _ = K.check "compiler license inventory mismatch" (List.all (fn p -> noticeOk licenses p) notices);
   _ = K.check "release SDK must be staged from clean committed repositories" (K.truthy "qosDirty" meta == False and K.truthy "fpriscDirty" meta == False);
-  _ = K.check "release packaging is currently qualified only for macOS ARM64" (K.text "os" meta == "darwin" and K.text "architecture" meta == "aarch64");
+  os = K.text "os" meta;
+  linux = os == "linux";
+  _ = K.check "expected a Linux or macOS ARM64 stage" ((linux or os == "darwin") and K.text "architecture" meta == "aarch64");
   _ = K.check "staged SDK inventory mismatch" (inventoryMatches sdk (K.need (J.parse (K.readText "{sdk}/files.sha256.json"))));
   _ = K.check "release must include Main profile and both hosts" (K.truthy "profileFiles" meta and K.truthy "runtimeFiles" meta);
   # 0.2.0+: the package exports only `qos`; `fpr` belongs to the FP-RISC formula
@@ -92,26 +102,28 @@ package root prefix version output licenses =
   bad = List.filter unexpected (K.files sdk);
   _ = K.check "unexpected release files: {Str.join ", " bad}" (bad == []);
   # 0.3.0+: `qos` is native and the SDK may ship its own ld.lld
-  _ = K.check "stage has no native tools/qos; restage with this tree" (K.isFile "{sdk}/tools/qos" and machO "{sdk}/tools/qos");
+  _ = K.check "stage has no native tools/qos; restage with this tree" (K.isFile "{sdk}/tools/qos" and (linux or machO "{sdk}/tools/qos"));
   shipsLld = K.isFile "{sdk}/toolchain/ld.lld";
   _ = K.check "toolchain/ld.lld does not match sdk.json"
         (shipsLld == False or K.text "ld.lld" (K.field "toolchainFiles" meta) == K.sha256 "{sdk}/toolchain/ld.lld");
   _ = K.check "toolchain/ld.lld ships without the LLVM license" (shipsLld == False or K.isFile "{sdk}/toolchain/LICENSE-LLVM.txt");
   binaries = ["compiler/fpr", "runtime/qosp", "runtime/qosp-gl", "tools/qos"] + (if shipsLld then ["toolchain/ld.lld"] else []);
   # do not advertise older systems than the binaries actually target
-  minimum = List.fold (fn best b -> m = minos "{sdk}/{b}"; if newer m best then m else best) "0" binaries;
-  _ = K.check "review formula minimum macOS before packaging binaries for another OS version" (List.take 1 (Str.split 46 minimum) == ["27"]);
-  libraries = J.JObj (List.map (fn b -> (b, J.JArr (List.map J.JStr (linked "{sdk}/{b}")))) binaries);
+  minimum = List.fold (fn best b -> m = if linux then linuxFloor "{sdk}/{b}" else minos "{sdk}/{b}"; if newer m best then m else best) "0" binaries;
+  _ = K.check "review formula minimum macOS before packaging binaries for another OS version" (linux or List.take 1 (Str.split 46 minimum) == ["27"]);
+  _ = K.check "missing imported glibc versions" (linux == False or minimum != "0");
+  libraries = J.JObj (List.map (fn b -> (b, J.JArr (List.map J.JStr (if linux then linuxLibraries "{sdk}/{b}" else linked "{sdk}/{b}")))) binaries);
   _ = K.check "output must be a fresh directory" (K.pathExists output == False);
   _ = K.mkdirs output;
-  name = "qos-portable-{version}-macos-arm64";
+  platform = if linux then "linux-arm64" else "macos-arm64";
+  name = "qos-portable-{version}-{platform}";
   scratch = tempDir "qos-release";
   bundle = "{scratch}/{name}";
   _ = K.copyTree prefix bundle;
   # staged acceptance makes the input read-only; only the private copy is writable
   _ = K.writable bundle;
   copied = "{bundle}/libexec/qos-portable";
-  released = J.set "nativeLibraries" libraries (J.set "minimumMacOS" (J.JStr minimum) (J.set "release" (J.JStr version) meta));
+  released = J.set "nativeLibraries" libraries (J.set (if linux then "minimumGlibc" else "minimumMacOS") (J.JStr minimum) (J.set "release" (J.JStr version) meta));
   _ = K.writeJson "{copied}/sdk.json" released;
   _ = K.copyTree licenses "{copied}/licenses";
   _ = K.copy "{root}/LICENSE" "{copied}/licenses/QOS-LICENSE";
@@ -121,13 +133,15 @@ package root prefix version output licenses =
   archive = "{output}/{name}.tar.gz";
   _ = K.command ["/usr/bin/tar", "-czf", archive, "-C", scratch, name];
   sha = K.sha256 archive;
-  _ = K.writeText "{output}/SHA256SUMS" "{sha}  {name}.tar.gz\n";
-  _ = K.writeJson "{output}/release.json" released;
+  sums = if linux then "SHA256SUMS-linux-arm64" else "SHA256SUMS";
+  _ = K.writeText "{output}/{sums}" "{sha}  {name}.tar.gz\n";
+  manifest = if linux then "release-linux-arm64.json" else "release.json";
+  _ = K.writeJson "{output}/{manifest}" released;
   template = K.readText "{root}/packaging/homebrew/qos-portable.rb.in";
   lldDependency = if shipsLld then "" else "  depends_on \"lld\"\n";
   formula = Str.replace "__LLD_DEPENDENCY__\n" lldDependency
     (Str.replace "__SHA256__" sha (Str.replace "__ARCHIVE__" "{name}.tar.gz" (Str.replace "__VERSION__" version template)));
-  _ = K.writeText "{output}/qos-portable.rb" formula;
+  _ = if linux then Unit else K.writeText "{output}/qos-portable.rb" formula;
   _ = print archive;
   print "SHA256 {sha}".
 
