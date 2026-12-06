@@ -1,6 +1,6 @@
 # Ready .qa publication through Files/qlog. One publisher owns this journal;
 # no other actor may append its catalog or change its immutable archive keys.
-FS = use "std/fs#eb554fc5f32fe8fc".
+FS = use "std/fs#ac65f89d6cbd03f1".
 Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
 AC = use "std/actor#2de24bf2bdd5cb87".
@@ -17,8 +17,7 @@ journal u = "sys/reload/publications".
 archive info = "live/{info.name}/{info.to}".
 imageKey info = "apps/{archive info}.qa".
 # Only a missing key is an empty catalog; storage errors are never emptiness.
-snapshot me fs = SP.legacyResult (SP.optional (Storage.request me (Storage.Owner fs) (SP.ReadLatest (journal Unit)))).
-missingEmpty r = SP.legacyResult (SP.optional (SP.decodeResult r)).
+snapshot me fs = SP.messageResult (SP.optional (Storage.request me (Storage.Owner fs) (SP.ReadLatest (journal Unit)))).
 serve me fs = case snapshot me fs of
     Err why -> Err why
   | Ok text -> case C.parse text "" 0 of

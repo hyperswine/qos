@@ -34,6 +34,8 @@
 
 EP = use "ep#d65056c9d7dc9c18".
 SV = use "svc#b4e4e109ca696787".
+SP = use "std/storageprotocol#8de39d5ab4d7e7e3".
+Wire = use "std/storage#d3bc6af554583437".
 UM = use "uart#3eedf3bc88217cb1".
 TM = use "timer".
 Endpoint = use "epservice#436f606333c44f26".
@@ -142,7 +144,12 @@ kvOn st me url pay tag =
   id = EP.segAfter url 21;
   if strlen id == 0
     then Err "no storage route: {url}"
-    else kvRes (SV.storeRpcAt me st tag "apps/{id}/{id}.kv" pay).
+    else kvRes (storeCall me st tag "apps/{id}/{id}.kv" pay).
+# A storage call for the String-valued system paths (kv, boot records). The
+# reply is typed (std/storageprotocol); these callers keep its text.
+storeCall : unsafe Int -> _ -> Int -> String -> String -> Result String String .
+storeCall me st tag url pay =
+  if SV.stHas st then SP.messageResult (SP.call Wire.defaultMs me (SV.stAct st) SV.TimedRpc tag url pay) else Err "no disk".
 kvRes r = case r of Ok s -> Ok (IStr s) | Err e -> Err e.
 
 # ---- uart: the service actor behind the url -----------------------------------

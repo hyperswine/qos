@@ -100,9 +100,10 @@ call me a q = AC.call me a q.
 # a storage actor that has ended is an Err, like any storage failure
 rpc : unsafe Int -> Int -> Int -> String -> String -> Result String String .
 rpc me st tag url pay = FS.rpc me st tag url pay.
-# New internal calls carry operations; rpc remains the legacy public adapter.
-storage me st op = SP.legacyResult (Storage.request me (Storage.Owner st) op).
-storageUntil until me st op = SP.legacyResult (Storage.requestUntil until me (Storage.Owner st) op).
+# New internal calls carry operations; rpc remains the String adapter. These
+# callers report the text, so they keep the error's message.
+storage me st op = SP.messageResult (Storage.request me (Storage.Owner st) op).
+storageUntil until me st op = SP.messageResult (Storage.requestUntil until me (Storage.Owner st) op).
 
 hasPrefix : unsafe String -> String -> Bool .
 hasPrefix s pre = EP.startsWith pre s.
@@ -404,7 +405,8 @@ fileWr2 mgr st path me b next hs tidy ret text r = case r of
 # it.  (docs/2026-10-16-EDITOR.md)
 filesIndex = "sys/files".
 filesMgr : unsafe Int -> Int -> List String -> Int -> a .
-# Compatibility entry for callers constructing a private namespace manager.
+# Test entry: a manager without the leased file-policy endpoints, so several
+# can share one namespace (tests/qsysfail, tests/nativesave). Boot uses filesManaged.
 filesMgr st ns known me = filesServe (FilesCtx st ns FP.defaults 0 0 AC.tidySmall) me (filesEntries known).
 FilesCtx = Type (FilesCtx Int Int FP.Policy Int Int AC.Tidy).
 # The normal boot entry exposes a leased endpoint; the manager owns the only

@@ -266,13 +266,18 @@ sw qos_store_call(uw tag, const char *pay, uw plen, char *out, uw outcap) {
     qos_trace_received(owner, (V)me, id, received);
 #endif
     V r = FPR_FLD(message, 1);
-    if (ISINT(r) || TID(r) != T_RESULT || ISINT(FPR_FLD(r, 0)) || TID(FPR_FLD(r, 0)) != T_STR) {
+    /* Ok carries the bytes; Err carries a StorageError (std/storageprotocol:
+     * kind, outcome, message), whose message is what the process sees */
+    V payload = ISINT(r) || TID(r) != T_RESULT ? 0 : FPR_FLD(r, 0);
+    if (payload && ((hdr_t *)r)->var != 0 && ISPTR(payload) && TID(payload) != T_STR)
+      payload = FPR_FLD(payload, 2);
+    if (!payload || ISINT(payload) || TID(payload) != T_STR) {
       fpr_arc_decref(message);
       return store_refused(tag == 2 ? "storage: invalid reply value (outcome unknown)" :
                            "storage: invalid reply value", out, outcap);
     }
     hdr_t *h = (hdr_t *)r;
-    str_t *s = (str_t *)FPR_FLD(r, 0);
+    str_t *s = (str_t *)payload;
     if (h->var == 0 && s->len > outcap) {
       /* a reply larger than the caller's buffer: name the size it needs
        * (-6, store_abi.h) instead of truncating it into an Ok */
