@@ -1,0 +1,113 @@
+name: Linux ARM64 SDK 0.6.5
+on:
+  workflow_dispatch:
+  push:
+    branches: [release/linux-arm64-0.6.5, verify/linux-arm64-0.6.5]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref_name != 'verify/linux-arm64-0.6.5'
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    steps:
+      - name: Install host build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl clang lld gcc make pkg-config libglfw3-dev libgl-dev libegl-dev libasound2-dev libgit2-dev libarchive-dev libcurl4-openssl-dev binutils jq
+      - uses: actions/checkout@v4
+        with:
+          path: packaging-tools
+      - uses: actions/checkout@v4
+        with:
+          ref: desktop-v0.6.5
+          submodules: true
+          path: qos
+      - uses: actions/checkout@v4
+        with:
+          repository: hyperswine/fprisc
+          ref: 57ac732a3500196fb9beb698aa95ca35f9e28e38
+          path: fprisc
+      - name: Build both hosts, Main, and the SDK command
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd qos
+          export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc" FPR_HOME="$PWD" FPR_PATH="$PWD/programs:$GITHUB_WORKSPACE/fprisc" FPR_FOREIGN="$PWD/core/foreign.fpr"
+          for tree in "$PWD" "$FPRISC_ROOT" "$PWD/external/qos-guishell"; do git config --global --add safe.directory "$tree"; done
+          test "$(jq -r .revision fprisc.lock.json)" = "$(git -C "$FPRISC_ROOT" rev-parse HEAD)"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -O https://github.com/hyperswine/fprisc/releases/download/v0.17.0/fprisc-0.17.0-linux-arm64.tar.gz
+          echo '7ff181d8284c4fb8993ad374c2fe22f53643b7226f604f65358ff4660d7dacc6  fprisc-0.17.0-linux-arm64.tar.gz' | sha256sum -c -
+          tar xzf fprisc-0.17.0-linux-arm64.tar.gz
+          compiler="$PWD/fprisc-0.17.0-linux-arm64/libexec/fprisc"
+          cp "$compiler/fpr" "$FPRISC_ROOT/fpr"
+          ln -s "$FPRISC_ROOT/fpr" "$RUNNER_TEMP/sol"
+          export SOL="$RUNNER_TEMP/sol"
+          cd "$FPR_HOME"
+          "$SOL" tools/build-host.sol plain
+          "$SOL" tools/build-host.sol gl
+          mkdir -p "$RUNNER_TEMP/profile"
+          "$SOL" tools/build-checkout-app.sol app external/qos-guishell/src/main.fpr "$RUNNER_TEMP/profile/main.qa" "$RUNNER_TEMP/main-build" ""
+          "$SOL" tools/stage-portable-sdk.sol --fprisc "$FPRISC_ROOT" --output "$RUNNER_TEMP/stage" --profile "$RUNNER_TEMP/profile"
+          "$SOL" "$GITHUB_WORKSPACE/packaging-tools/tools/package-portable-sdk.sol" --sdk "$RUNNER_TEMP/stage" --compiler-licenses "$compiler/licenses" --version 0.6.5 --output "$GITHUB_WORKSPACE/assets"
+      - name: Test the packaged SDK
+        shell: bash
+        run: |
+          set -eu
+          cd assets
+          sha256sum -c SHA256SUMS-linux-arm64
+          tar xzf qos-portable-0.6.5-linux-arm64.tar.gz -C "$RUNNER_TEMP"
+          sdk="$RUNNER_TEMP/qos-portable-0.6.5-linux-arm64"
+          cd "$RUNNER_TEMP"
+          "$sdk/bin/qos" --version
+          "$sdk/bin/qos" new check-sdk
+          "$sdk/bin/qos" build check-sdk
+          "$sdk/bin/qos" disk create test.disk
+          "$sdk/bin/qos" disk add test.disk check-sdk/build/check-sdk.qa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qos-linux-arm64
+          path: assets/*
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qos-linux-arm64
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS-linux-arm64
+          gh release upload desktop-v0.6.5 --repo "$GITHUB_REPOSITORY" qos-portable-0.6.5-linux-arm64.tar.gz release-linux-arm64.json SHA256SUMS-linux-arm64
+  fresh-install:
+    if: github.ref_name == 'verify/linux-arm64-0.6.5'
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    steps:
+      - name: Install from the public signed index and build an app
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl openssh-client clang lld libgit2-1.9 libarchive13t64 libegl1 libgl1 libglfw3 libasound2t64
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://github.com/hyperswine/fprisc/releases/download/fprmeta-v0.3.0/fprmeta-0.3.0-linux-arm64.tar.gz
+          echo '9020bc46a1371bbb049a58ff25d22358a60dc6f1b66221cd6d5641772474a66d  fprmeta-0.3.0-linux-arm64.tar.gz' | sha256sum -c -
+          tar xzf fprmeta-0.3.0-linux-arm64.tar.gz
+          manager=$(find "$PWD" -path '*/bin/fprmeta' -type f -print -quit)
+          mkdir launchers
+          for name in qosmeta qos; do ln -s "$manager" "launchers/$name"; done
+          export QOSMETA_HOME="$RUNNER_TEMP/empty-manager" PATH="$PWD/launchers:$PATH"
+          qosmeta available
+          qosmeta install 0.6.5
+          qosmeta list
+          qos --version | grep 'QOS Portable 0.6.5'
+          qos new fresh-app
+          qos build fresh-app
+          qos disk create fresh.disk
+          qos disk add fresh.disk fresh-app/build/fresh-app.qa
