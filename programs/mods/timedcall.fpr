@@ -14,9 +14,10 @@
 # the deadline is checked before every wait, so a stream of them cannot hold
 # the caller past its budget; other senders' messages stay queued.
 # Delete with the pin bump: AC.callWithin/callUntil then park on their own.
-unsafe module.
+profile base, effects.
 AC = use "std/actor#2de24bf2bdd5cb87".
 
+callWithin : unsafe Int -> Int -> Int -> w217 -> Result x217 String .
 callWithin ms me a q = case AC.deadlineAfter ms of
     Err why -> Err why
   | Ok deadline -> callUntil deadline me a q.
@@ -33,6 +34,7 @@ awaitReplyUntil deadline me a id =
   case Sys.receiveFromUntil me a deadline of
       Err why -> Err (if why == "deadline" then "deadline exceeded (outcome unknown)" else why)
     | Ok m -> replyUntil deadline me a id m.
+replyUntil : unsafe Int -> Int -> Int -> Int -> (Int, b218) -> Result b218 String .
 replyUntil deadline me a id m =
   (rid, r) = m;
   if rid == id then AC.replyKept m r else
