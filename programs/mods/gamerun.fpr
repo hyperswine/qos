@@ -40,12 +40,13 @@
 # Game.Scroll.  An autorepeat is neither and never reaches the game.
 AC = use "std/actor".
 G = use "std/game".
+GC = use "gameclock".
 MV = use "std/mvu".
 Services = use "mods/services".
 EC = use "mods/epclient#decd41e2d3f54b1b".
 FS = use "std/fs#179a9d1b6e6db75c".
 
-silent name variation = 0.
+silent name variation = GC.silent name variation.
 
 # the runner's own state around the game's model: the capture counter the
 # renderer watches, and whether init already asked to quit
@@ -127,12 +128,8 @@ input app w ev = case ev of
   | MV.ETick -> Taken (G.Elapsed (clock (G.periods (G.subscriptions app w.game))))
   | e -> Nothing.
 
-# the one tick period of a model's subscriptions, 0 for none
-clock Nil = 0.
-clock (p :: more) = agree p more.
-agree p ps = case ps of
-    Nil -> p
-  | q :: more -> (if q == p then agree p more else error "gamerun: a model's tick subscriptions must share one period").
+# the one tick period of a model's subscriptions, 0 for none (mods/gameclock)
+clock ps = GC.clock ps.
 
 sbs app w =
   ss = G.subscriptions app w.game;

@@ -7,6 +7,7 @@
 # record holds the bytes and sys/files gains "+URL". Disks made earlier keep
 # their apps/index catalogue and apps/<id>.qa records, still validated.
 
+B = use "build".
 C = use "common".
 D = use "disk".
 H = use "host".
@@ -27,7 +28,9 @@ compatibleSdk sdk launchingMain =
   |> R.andThen (fn raw -> J.parse raw |> R.mapError (fn e -> "sdk.json: {e}"))
   |> R.andThen (fn meta ->
       files = C.objectField "profileFiles" meta |> O.withDefault (M.empty S.compare) |> C.textMap;
-      C.check (C.textIs "architecture" meta "aarch64") "installed desktop disk workflow currently supports AArch64 only"
+      B.native Unit |> R.andThen (fn host ->
+        (arch, _, _, _) = host;
+        C.check (C.textIs "architecture" meta arch) "SDK Main profile targets a different host architecture")
       |> R.andThen (fn u -> C.check (C.intField "diskLockContract" meta == O.Some 1)
           "SDK has no matching lock-capable Main profile; install the complete SDK")
       |> R.andThen (fn u -> C.check (C.textIs "os" meta (H.system Unit)) "SDK targets a different host OS")

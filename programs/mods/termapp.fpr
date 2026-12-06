@@ -27,6 +27,7 @@ AV = use "appview".
 L = use "shelllayout".
 ST = use "scrolltext".
 AK = use "appkit".
+S = use "std/string".
 AC = use "std/actor#2de24bf2bdd5cb87".
 
 promptRows = 1.
@@ -208,12 +209,11 @@ joinPath segs = strcat "/" (join "/" segs).
 # what is directly under a prefix: folders (deeper paths) end in "/"
 children all dir =
   pre = if dir == "/" then "/" else strcat dir "/";
-  entries = map (fn u -> entryOf u pre) (filter (fn u -> startsWith pre u and strlen u > strlen pre) all);
+  entries = map (fn u -> entryOf u pre) (filter (fn u -> S.startsWith pre u and strlen u > strlen pre) all);
   sort (uniq (sort entries)).
 entryOf u pre = rest = substr u (strlen pre) (strlen u - strlen pre);
   i = strIndexOf "/" rest;
   if i < 0 then rest else strcat (substr rest 0 i) "/".
-startsWith p u = strlen p <= strlen u and substr u 0 (strlen p) == p.
 
 # ---- the model's output and the view --------------------------------------------
 say lines m = kept = append m.out lines; n = count kept;

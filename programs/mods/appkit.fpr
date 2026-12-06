@@ -44,6 +44,7 @@ Ak = Type (LogAdd sev line | LogSnap sev).
 # message read as the reply.
 AC = use "std/actor#2de24bf2bdd5cb87".
 EP = use "ep#d65056c9d7dc9c18".
+Core = use "coreutil".
 call : unsafe Int -> Int -> q -> Result r String .
 call me a q = AC.call me a q.
 
@@ -152,8 +153,7 @@ keyBase c = c.
 
 # ---- time ------------------------------------------------------------------
 imodK a b = a - (a / b) * b.
-pad2 n | n < 10 = "0{n}".
-pad2 n = "{n}".
+pad2 n = Core.pad2 n.
 clockStr mt =
   t = read mt / 10000000;           # 10 MHz clint -> seconds
   "{pad2 (imodK (t / 60) 100)}:{pad2 (imodK t 60)}".

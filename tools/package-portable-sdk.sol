@@ -1,4 +1,4 @@
-# package-portable-sdk.sol -- package a verified, clean staged ARM64 SDK
+# package-portable-sdk.sol -- package a verified, clean staged QOS SDK
 # and generate its Homebrew formula.
 #
 #   sol tools/package-portable-sdk.sol --sdk PREFIX --version 0.3.0 \
@@ -72,10 +72,10 @@ compareParts a b = case (a, b) of
 
 linked path = List.drop 1 (K.lines (K.command ["/usr/bin/otool", "-L", path])).
 
-linuxFloor : unsafe String -> String .
-linuxFloor path =
+linuxFloor : unsafe String -> String -> String .
+linuxFloor machine path =
   header = K.command ["readelf", "-h", path];
-  _ = K.check "{path}: expected an AArch64 ELF64 binary" (Str.contains "AArch64" header and Str.contains "ELF64" header);
+  _ = K.check "{path}: expected a {machine} ELF64 binary" (Str.contains machine header and Str.contains "ELF64" header);
   versions = List.filter (fn v -> tripleOrPair v) (List.map (K.dropChars 6) (List.filter (Str.startsWith "GLIBC_") (Str.words (K.command ["readelf", "-WV", path]))));
   List.fold (fn best v -> if newer v best then v else best) "0" versions.
 tripleOrPair v = case Str.split 46 v of [a,b] -> digits a and digits b | [a,b,c] -> digits a and digits b and digits c | _ -> False.
@@ -95,7 +95,9 @@ package root prefix version output licenses =
   _ = K.check "release SDK must be staged from clean committed repositories" (K.truthy "qosDirty" meta == False and K.truthy "fpriscDirty" meta == False);
   os = K.text "os" meta;
   linux = os == "linux";
-  _ = K.check "expected a Linux or macOS ARM64 stage" ((linux or os == "darwin") and K.text "architecture" meta == "aarch64");
+  arch = K.text "architecture" meta;
+  _ = K.check "unsupported SDK host" ((arch == "aarch64" and (linux or os == "darwin")) or (linux and arch == "x86_64"));
+  machine = if arch == "x86_64" then "Advanced Micro Devices X86-64" else "AArch64";
   _ = K.check "staged SDK inventory mismatch" (inventoryMatches sdk (K.need (J.parse (K.readText "{sdk}/files.sha256.json"))));
   _ = K.check "release must include Main profile and both hosts" (K.truthy "profileFiles" meta and K.truthy "runtimeFiles" meta);
   # 0.2.0+: the package exports only `qos`; `fpr` belongs to the FP-RISC formula
@@ -110,13 +112,13 @@ package root prefix version output licenses =
   _ = K.check "toolchain/ld.lld ships without the LLVM license" (shipsLld == False or K.isFile "{sdk}/toolchain/LICENSE-LLVM.txt");
   binaries = ["compiler/fpr", "runtime/qosp", "runtime/qosp-gl", "tools/qos"] + (if shipsLld then ["toolchain/ld.lld"] else []);
   # do not advertise older systems than the binaries actually target
-  minimum = List.fold (fn best b -> m = if linux then linuxFloor "{sdk}/{b}" else minos "{sdk}/{b}"; if newer m best then m else best) "0" binaries;
+  minimum = List.fold (fn best b -> m = if linux then linuxFloor machine "{sdk}/{b}" else minos "{sdk}/{b}"; if newer m best then m else best) "0" binaries;
   _ = K.check "review formula minimum macOS before packaging binaries for another OS version" (linux or List.take 1 (Str.split 46 minimum) == ["27"]);
   _ = K.check "missing imported glibc versions" (linux == False or minimum != "0");
   libraries = J.JObj (List.map (fn b -> (b, J.JArr (List.map J.JStr (if linux then linuxLibraries "{sdk}/{b}" else linked "{sdk}/{b}")))) binaries);
   _ = K.check "output must be a fresh directory" (K.pathExists output == False);
   _ = K.mkdirs output;
-  platform = if linux then "linux-arm64" else "macos-arm64";
+  platform = if linux then (if arch == "x86_64" then "linux-x86_64" else "linux-arm64") else "macos-arm64";
   name = "qos-portable-{version}-{platform}";
   scratch = tempDir "qos-release";
   bundle = "{scratch}/{name}";
@@ -134,9 +136,9 @@ package root prefix version output licenses =
   archive = "{output}/{name}.tar.gz";
   _ = K.command ["/usr/bin/tar", "-czf", archive, "-C", scratch, name];
   sha = K.sha256 archive;
-  sums = if linux then "SHA256SUMS-linux-arm64" else "SHA256SUMS";
+  sums = if linux then "SHA256SUMS-{platform}" else "SHA256SUMS";
   _ = K.writeText "{output}/{sums}" "{sha}  {name}.tar.gz\n";
-  manifest = if linux then "release-linux-arm64.json" else "release.json";
+  manifest = if linux then "release-{platform}.json" else "release.json";
   _ = K.writeJson "{output}/{manifest}" released;
   template = K.readText "{root}/packaging/homebrew/qos-portable.rb.in";
   lldDependency = if shipsLld then "" else "  depends_on \"lld\"\n";

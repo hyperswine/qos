@@ -108,8 +108,7 @@ wdGo s i n =
   c = charAt s i;
   ok = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122);
   if ok then wdGo s (i + 1) n else False.
-pad2 n | n < 10 = "0{n}".
-pad2 n = "{n}".
+pad2 n = Core.pad2 n.
 money c | c < 0 = "-" + money (0 - c).
 money c = "{c / 100}.{pad2 (c % 100)}".
 # "12.50", "12.5" or "12" -> cents (other characters are skipped)

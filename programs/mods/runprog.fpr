@@ -41,6 +41,7 @@
 unsafe module.
 Plug = use "plug".
 PG = use "std/hosted".
+S = use "std/string".
 AC = use "std/actor#2de24bf2bdd5cb87".
 
 Sys.pidOf : Int -> Int .
@@ -84,13 +85,12 @@ placeGo src i line n = if i >= n then (0, 0) else
   if strlen l == 0 or charAt l 0 == 35 then placeGo src (e + 1) (line + 1) n
   else if header l then (if e < n then e + 1 else n, line + 1) else (0, 0).
 lineEnd src i n = if i >= n or charAt src i == 10 then i else lineEnd src (i + 1) n.
-header l = (startsWith "unsafe " l or startsWith "profile " l) and endsWith "." l
+header l = (S.startsWith "unsafe " l or S.startsWith "profile " l) and S.endsWith "." l
   and strIndexOf "=" l < 0 and strIndexOf ":" l < 0.
 trim s = trimEnd (trimStart s).
 trimStart s = if strlen s > 0 and blank (charAt s 0) then trimStart (substr s 1 (strlen s - 1)) else s.
 trimEnd s = if strlen s > 0 and blank (charAt s (strlen s - 1)) then trimEnd (substr s 0 (strlen s - 1)) else s.
 blank c = c == 32 or c == 9 or c == 13.
-endsWith suffix s = strlen s >= strlen suffix and substr s (strlen s - strlen suffix) (strlen suffix) == suffix.
 
 # a file with a main to run, or an app: a TOP-LEVEL definition of that
 # name. The name is the first token of a non-comment line at column 0,
@@ -104,7 +104,7 @@ hasMain lines = hasDef lines "main".
 hasApp lines = hasDef lines "app".
 hasDef Nil name = False.
 hasDef (l :: rest) name = defAt l rest name or hasDef rest name.
-defAt l rest name = startsWith name l and defTail (substr l (strlen name) (strlen l - strlen name)) rest.
+defAt l rest name = S.startsWith name l and defTail (substr l (strlen name) (strlen l - strlen name)) rest.
 defTail tail rest = if strlen tail == 0 then contDef rest
   else c = charAt tail 0; c == 61 or c == 58 or blank c.
 # `name` alone on its line: a definition iff the next code line opens
@@ -113,7 +113,6 @@ contDef Nil = False.
 contDef (l :: rest) = t = trimStart l;
   if strlen t == 0 or charAt t 0 == 35 then contDef rest
   else charAt t 0 == 61 or charAt t 0 == 58.
-startsWith prefix s = strlen s >= strlen prefix and substr s 0 (strlen prefix) == prefix.
 
 start : String -> (budget : Int | budget > 0) -> a -> Result Proc String .
 start qa budget go = case Plug.attach qa of

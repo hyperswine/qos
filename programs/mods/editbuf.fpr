@@ -11,6 +11,7 @@
 # (`shown`), and widths count them that way.
 profile base, effects.
 Fm = use "fontm".
+S = use "std/string".
 
 Buf = { lines : List String, row : Int, col : Int, goal : Int, marked : Bool, mrow : Int, mcol : Int }.
 
@@ -87,8 +88,8 @@ spaces : unsafe Int -> String .
 spaces n = if n <= 0 then "" else strcat " " (spaces (n - 1)).
 trimEnd : unsafe String -> String .
 trimEnd s = n = strlen s; if n > 0 and isBlank (charAt s (n - 1)) then trimEnd (substr s 0 (n - 1)) else s.
-endsWith suffix s = strlen s >= strlen suffix and substr s (strlen s - strlen suffix) (strlen suffix) == suffix.
-startsWith prefix s = strlen s >= strlen prefix and substr s 0 (strlen prefix) == prefix.
+endsWith suffix s = S.endsWith suffix s.
+startsWith prefix s = S.startsWith prefix s.
 
 # what the view draws for a line, and its width in milli-em
 shown : unsafe String -> String .
