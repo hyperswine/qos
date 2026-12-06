@@ -1,3 +1,4 @@
+profile base, effects.
 # Pure child layout shared by app view and app input handlers.
 AW = use "appwire".
 S2 = use "scene2d".
@@ -9,11 +10,19 @@ layout w h =
   {w = w, h = h, margin = margin, top = top, scale = l.scale,
    metrics = ST.spec (L.max 29 (w - 2 * margin)) (L.max 1 (h - top - margin)) (L.px l 16) (L.px l 26)}.
 metrics m = a = layout m.w m.h; a.metrics.
+# The view fields every app model carries, at rest. Apps add their own
+# fields; this record also gives the compiler a concrete shape for the
+# row-polymorphic updates below when this module is compiled on its own.
+rest w h = {w = w, h = h, focused = True, down = False, capture = 0 - 1, wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False}.
 resize w h m = if L.valid w h then {m | w = w, h = h, down = False, capture = 0 - 1, wheel = 0, dragged = False} else m.
 focus active m = {m | focused = active, down = False, capture = 0 - 1, wheel = 0, dragged = False}.
+scroll : unsafe List a -> Int -> {w : Int, h : Int, scroll : Int | b} -> {w : Int, h : Int, scroll : Int | b} .
 scroll rows delta m = spec = metrics m; {m | scroll = ST.offsetWith spec (ST.count rows) (m.scroll + delta)}.
+seek : unsafe List a -> Int -> {w : Int, h : Int, scroll : Int | b} -> {w : Int, h : Int, scroll : Int | b} .
 seek rows target m = spec = metrics m; {m | scroll = ST.offsetWith spec (ST.count rows) target}.
+wheel : unsafe List a -> Int -> {wheel : Int, w : Int, h : Int, scroll : Int | b} -> {w : Int, h : Int, scroll : Int, wheel : Int | b} .
 wheel rows dy m = amount = m.wheel - dy * 3; scroll rows (amount / 10) {m | wheel = amount % 10}.
+navigate : unsafe List a -> Int -> {w : Int, h : Int, scroll : Int | b} -> {w : Int, h : Int, scroll : Int | b} .
 navigate rows k m | k == AW.keyUp = scroll rows (0 - 1) m.
 navigate rows k m | k == AW.keyDown = scroll rows 1 m.
 navigate rows k m | k == AW.keyPageUp = spec = metrics m; scroll rows (0 - spec.visible) m.
@@ -26,6 +35,7 @@ bar m = a = layout m.w m.h;
 rowAt m x y = a = layout m.w m.h;
   if L.inside (L.rect a.margin a.top a.metrics.w a.metrics.h) x y then
     m.scroll + (y - a.top) / a.metrics.pitch else 0 - 1.
+pointer : unsafe List a -> Int -> Int -> Int -> {w : Int, h : Int, down : Bool, capture : Int, dragged : Bool, dragY : Int, scroll : Int, dragScroll : Int | b} -> {w : Int, h : Int, down : Bool, capture : Int, dragged : Bool, dragY : Int, scroll : Int, dragScroll : Int | b} .
 pointer rows x y buttons m =
   r = bar m;
   area = layout m.w m.h;
@@ -41,12 +51,14 @@ pointer rows x y buttons m =
 label a text color size width = S2.Lbl [S2.Fs (size * a.scale / 1000), S2.Fg color, S2.Ellip width] text.
 header a title subtitle = S2.Box [S2.Col, S2.W (a.w - 2 * a.margin), S2.H (60 * a.scale / 1000), S2.Gap (6 * a.scale / 1000)]
   [label a title (940, 950, 990) 28 (a.w - 2 * a.margin), label a subtitle (380, 800, 980) 14 (a.w - 2 * a.margin)].
+frame : unsafe (Int, Int) -> a -> b -> List c -> Int -> S2.Sn .
 frame vp title subtitle rows off =
   (w, h) = vp; a = layout w h;
   S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad a.margin, S2.Bg (18, 30, 60), S2.Clip]
     [header a title subtitle, S2.Box [S2.H (12 * a.scale / 1000)] Nil, ST.paneWith a.metrics rows off].
 # a text pane over a one-line prompt (the Terminal): the pane gets h less
 # the prompt's row; the model's own h is that pane height
+console : unsafe (Int, Int) -> a -> b -> List c -> Int -> d -> S2.Sn .
 console vp title subtitle rows off prompt =
   (w, h) = vp; a0 = layout w h; ph = 34 * a0.scale / 1000; a = layout w (h - ph);
   S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad a.margin, S2.Bg (18, 30, 60), S2.Clip]
@@ -55,6 +67,7 @@ console vp title subtitle rows off prompt =
      S2.Box [S2.Row, S2.W (w - 2 * a.margin), S2.H (ph - 8 * a.scale / 1000), S2.Pad (6 * a.scale / 1000), S2.Round (6 * a.scale / 1000), S2.Bg (28, 44, 84), S2.Mid]
        [label a prompt (940, 950, 990) 16 (w - 2 * a.margin - 12 * a.scale / 1000)]].
 # the clock, a line under it (the stopwatch) and a few rows (its laps)
+clockWith : unsafe (Int, Int) -> a -> b -> List c -> d -> S2.Sn .
 clockWith vp time under rows foot = (w, h) = vp; a = layout w h;
   S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad a.margin, S2.Bg (18, 30, 60), S2.Clip]
     [header a "Clock" "QOS runtime time: hours, minutes and seconds since boot", S2.Box [S2.Grow] Nil,
@@ -63,6 +76,7 @@ clockWith vp time under rows foot = (w, h) = vp; a = layout w h;
      S2.Box [S2.H (10 * a.scale / 1000)] Nil,
      S2.Box [S2.Col, S2.Gap (4 * a.scale / 1000)] (lapRows a rows),
      S2.Box [S2.Grow] Nil, label a foot (530, 610, 750) 16 (w - 2 * a.margin)].
+lapRows : unsafe {scale : Int, w : Int, margin : Int | a} -> List b -> List S2.Sn .
 lapRows a Nil = Nil.
 lapRows a (r :: rest) = S2.Box [S2.Row, S2.Center] [label a r (530, 610, 750) 16 (a.w - 2 * a.margin)] :: lapRows a rest.
 clock vp time keys = (w, h) = vp; a = layout w h;

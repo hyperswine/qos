@@ -28,7 +28,10 @@ clear slots index width = case slots of
 expired now (Occupied h url client until) = now >= until or not (Sys.alive client).
 expired now _ = False.
 sweep slots i now = if expired now (lookup slots i 32) then clear slots i 32 else slots.
-nextHandle h = if h == intMax Unit then 0 else h + 1.
+# The largest handle: the deprecated `intMax Unit` value (2^62 - 1), named
+# here so fprisc 0.18 can commit this module.
+handleMax = 4611686018427387903.
+nextHandle h = if h == handleMax then 0 else h + 1.
 # Find the first reusable index in [lo, hi), visiting each intersecting
 # subtree once. A missing subtree represents a contiguous run of free slots.
 firstFree slots base size lo hi now = if hi <= base or lo >= base + size then -1 else case slots of
@@ -42,7 +45,7 @@ freeHandle slots h now remaining = if h <= 0 or remaining <= 0 then 0 else
   start = h % 64;
   span = if remaining < 64 then remaining else 64;
   # Cap the offset before adding it to the last representable handle.
-  count = if intMax Unit - h < span - 1 then intMax Unit - h + 1 else span;
+  count = if handleMax - h < span - 1 then handleMax - h + 1 else span;
   end = start + count;
   found = firstFree slots 0 64 start end now;
   if found >= 0 then h + (found - start) else if end <= 64 then 0 else
