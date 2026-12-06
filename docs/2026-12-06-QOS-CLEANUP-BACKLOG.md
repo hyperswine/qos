@@ -55,10 +55,14 @@ Each branches from `main`; none is stacked on another.
   as `Alias.Name` (or the local name). timedcall, editbuf and dungeonrules
   are in #60. This batch: `shelllayout`, `scene2d`, `scrolltext` and
   `apppolicy` (`serve` renamed to `ownerLoop` so it does not clash with the
-  prelude's `serve`). Skipped: `appview` -- compiling it as a root to infer
-  signatures hits an fprisc 0.18.0 crash (`typed layout: no record shape has
-  fields ["focused","down","capture","wheel","dragged"]`); dependents still
-  type-check with headerless appview. None of those four were on
+  prelude's `serve`). `appview` followed: compiled on its own it hit an
+  fprisc 0.18.0 crash (`typed layout: no record shape has fields
+  ["focused","down","capture","wheel","dragged"]`), because it only updates
+  the app model's row-polymorphic view fields and never builds such a
+  record. QOS-side workaround, no compiler change: appview now declares
+  `rest w h`, the view fields at rest, which gives the layout pass a
+  concrete shape. With that it moves to `profile base, effects.` with nine
+  explicit unsafe signatures. None of those four were on
   `core/trusted-modules.txt`.
   `programs/mods/timedcall.fpr` says to delete it once std/actor parks on
   `receiveFromUntil`; that needs a std/actor repin.
