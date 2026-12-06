@@ -114,7 +114,7 @@ Pinned versions in use outside `.fpr/` and `docs/`, against the latest entry in
   epclient v4.0 everywhere except the graphics endpoint chain (graphics,
   services, gamerun, dungeon, `tests/gfxshare`), which stays on v3.0 `decd41e2`
   because `external/qos-guishell` pins v3.0 and receives a graphics
-  `Endpoint` (a qos-guishell repin, then a submodule bump, closes it). It which needs blockep v7.0 `1d1c839a` (major: its reply types name the
+  `Endpoint` (a qos-guishell repin, then a submodule bump, closes it). The blockio move needs blockep v7.0 `1d1c839a` (major: its reply types name the
   blockio `Reply` type). Still **open**: leaseslots keeps two identities
   (`files` pins the store-only `36e69a22`); committing it as v5.0 is refused
   under 0.18.0 because it uses the deprecated `intMax`, and the replacement
