@@ -18,6 +18,7 @@
 # Recursive MVU: viewport, focus and pointer capture are model values.
 unsafe module.
 AW = use "appwire".
+Qsh = use "qshsyntax".
 AS = use "appsession".
 Prefs = use "terminalpreferences".
 History = use "preferencehistory".
@@ -78,7 +79,7 @@ dropGo s i = if i < 0 then "" else if charAt s i >= 128 and charAt s i < 192 the
 submit line m | strlen (trim line) == 0 = (m, Nil).
 submit line m | m.running = (say ["(busy: a command is still running)"] m, Nil).
 submit line m =
-  cmds = split ";" line;
+  cmds = Qsh.commands line;
   next = say ["$ {line}"] {m | hist = take (Prefs.historyEntries m.preferences) (line :: m.hist), queue = cmds};
   startNext next.
 startNext m = case m.queue of
@@ -86,22 +87,9 @@ startNext m = case m.queue of
   | cmd :: rest -> begin (trim cmd) {m | queue = rest, running = True}.
 begin cmd m | strlen cmd == 0 = startNext m.
 begin cmd m =
-  (target, body) = letForm cmd;
-  stages = parse body m.vars;
+  (target, body) = Qsh.letForm cmd;
+  stages = Qsh.parse body m.vars;
   advance Nil {m | stages = stages, target = target, acc = Nil}.
-# `let name = pipeline`
-letForm cmd = ws = words cmd;
-  case ws of
-    "let" :: name :: "=" :: rest -> (name, unwords rest)
-  | other -> ("", cmd).
-parse body vars = filterEmpty (map (fn s -> expand (words (trim s)) vars) (split "|" body)).
-expand Nil vars = Nil.
-expand (w :: rest) vars = if strlen w > 1 and charAt w 0 == 36 then append (lookup (substr w 1 (strlen w - 1)) vars) (expand rest vars)
-  else w :: expand rest vars.
-filterEmpty Nil = Nil.
-filterEmpty (Nil :: rest) = filterEmpty rest.
-filterEmpty (s :: rest) = s :: filterEmpty rest.
-
 # work through the stages left; a stage that needs the namespace issues its
 # job and returns, `arrived` resumes with the rest
 advance : unsafe List String -> _ -> (_, List AW.Cmd) .
@@ -159,15 +147,6 @@ unlines (l :: rest) = strcat (strcat l "\n") (unlines rest).
 # the pure stages
 pure word args input m = case word of
     "help" -> Ok (helpText, m)
-  | "echo" -> Ok ([unwords args], m)
-  | "grep" -> (case args of p :: Nil -> Ok (filter (fn l -> strIndexOf p l >= 0) input, m) | other -> Err "grep <text>")
-  | "head" -> Ok (take (numOr 10 args) input, m)
-  | "tail" -> Ok (reverse (take (numOr 10 args) (reverse input)), m)
-  | "count" -> Ok (["{count input}"], m)
-  | "sort" -> Ok (sort input, m)
-  | "rev" -> Ok (reverse input, m)
-  | "nl" -> Ok (numbered input 1, m)
-  | "uniq" -> Ok (uniq input, m)
   | "pwd" -> Ok ([m.cwd], m)
   | "cd" -> (case args of Nil -> Ok (Nil, {m | cwd = "/home"}) | p :: Nil -> Ok (Nil, {m | cwd = resolve p m.cwd}) | other -> Err "cd <path>")
   | "history" -> Ok (reverse m.hist, m)
@@ -176,7 +155,7 @@ pure word args input m = case word of
   | "logs" -> Ok (Sys.logSnap (sevOf args), m)
   | "uptime" -> Ok ([uptime Unit], m)
   | "clear" -> Ok (Nil, {m | out = Nil})
-  | other -> Err "{word}: no such word (help)".
+  | other -> (case Qsh.textStage word args input of Ok lines -> Ok (lines,m) | Err why -> Err why).
 helpText = [
   "words:  ls [path]   cat <path>   write <path> [text]   append <path> [text]",
   "        touch <path>   mkdir <path>   rm <path>   cd [path]   pwd",
@@ -210,7 +189,7 @@ joinPath segs = strcat "/" (join "/" segs).
 children all dir =
   pre = if dir == "/" then "/" else strcat dir "/";
   entries = map (fn u -> entryOf u pre) (filter (fn u -> S.startsWith pre u and strlen u > strlen pre) all);
-  sort (uniq (sort entries)).
+  Qsh.sort (Qsh.uniq (Qsh.sort entries)).
 entryOf u pre = rest = substr u (strlen pre) (strlen u - strlen pre);
   i = strIndexOf "/" rest;
   if i < 0 then rest else strcat (substr rest 0 i) "/".
@@ -243,36 +222,12 @@ take n xs = if n <= 0 then Nil else (case xs of Nil -> Nil | x :: r -> x :: take
 drop n xs = if n <= 0 then xs else (case xs of Nil -> Nil | x :: r -> drop (n - 1) r).
 nth Nil i d = d.
 nth (x :: r) i d = if i == 0 then x else nth r (i - 1) d.
-lookup k Nil = Nil.
-lookup k ((k2, v) :: r) = if k == k2 then v else lookup k r.
 without k Nil = Nil.
 without k ((k2, v) :: r) = if k == k2 then without k r else (k2, v) :: without k r.
-# The decimal digits at the start of s, as a number (none: 0). The prelude's
-# parseInt reads a whole integer and stops the program on any other text
-# (fprisc docs/2026-12-02-INT-EXACT-SURFACE.md); these callers read a number
-# that more text may follow, or text that may not be a number at all.
-leadInt : String -> Int .
-leadInt s = d = leadDigits s 0 (strlen s); if d == 0 then 0 else parseInt (substr s 0 d).
-leadDigits : String -> Int -> (k : Int | measure k) -> Int .
-leadDigits s i k | k <= 0 = i.
-leadDigits s i k | charAt s i >= 48 and charAt s i <= 57 = leadDigits s (i + 1) (k - 1).
-leadDigits s i k = i.
-numOr d Nil = d.
-numOr d (s :: _) = n = leadInt s; if n <= 0 then d else n.
-numbered Nil i = Nil.
-numbered (l :: r) i = "{i}  {l}" :: numbered r (i + 1).
-uniq Nil = Nil.
-uniq (x :: Nil) = x :: Nil.
-uniq (x :: y :: r) = if x == y then uniq (y :: r) else x :: uniq (y :: r).
-sort Nil = Nil.
-sort (x :: r) = insert x (sort r).
-insert x Nil = x :: Nil.
-insert x (y :: r) = if strCmp x y <= 0 then x :: y :: r else y :: insert x r.
 join sep Nil = "".
 join sep (x :: Nil) = x.
 join sep (x :: r) = strcat (strcat x sep) (join sep r).
 unwords ws = join " " ws.
-words s = filter (fn w -> strlen w > 0) (split " " s).
 trim s = trimEnd (trimStart s).
 trimStart s = if strlen s > 0 and charAt s 0 == 32 then trimStart (substr s 1 (strlen s - 1)) else s.
 trimEnd s = if strlen s > 0 and charAt s (strlen s - 1) == 32 then trimEnd (substr s 0 (strlen s - 1)) else s.

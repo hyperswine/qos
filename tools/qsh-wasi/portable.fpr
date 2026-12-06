@@ -1,0 +1,16 @@
+# QOS Portable command host. Only the host sees the profile disk.
+unsafe program.
+W = use "examples/wasm/wasicommand".
+QL = use "../../programs/mods/qlog".
+R = use "std/result".
+main =
+  disk = QL.direct (device "blk");
+  head = QL.ensure disk;
+  run = QL.readLatest disk head "qsh/module.wasm" |> R.andThen (fn binary ->
+    QL.readLatest disk head "qsh/stdin" |> R.andThen (W.run binary));
+  case run of
+      Err why -> error "qsh-wasi: {why}"
+    | Ok output ->
+        case QL.appendRes disk head "QREC" "qsh/stdout" output of
+            Ok _ -> print output
+          | Err why -> error "qsh-wasi stdout: {why}".

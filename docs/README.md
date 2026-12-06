@@ -233,6 +233,8 @@ Source-adjacent READMEs under `tools/` stay beside the tools they explain.
 - [Capabilities, effects and linear handles for QOS drivers (4 December)](2026-12-04-DRIVER-CAPABILITIES-INTENT.md): intent, no code. MVU apps keep their `Cmd` model; drivers adopt FP-RISC capability coeffects: register windows as `Cap.Mmio` (no `Addr.ofI64` literals), IRQ lines claimed into linear handles, phase-typed DMA buffers (`DmaBuf Cpu`/`DmaBuf Device`), device faults as an effect whose policy System.qa installs, and an `Mmio` effect for fixture-tested and traced builds. Boards supply named hardware via `bsp/<board>/board.json`. Depends on fprisc #144/#145, profile gating and typed actors, plus zero-cost handlers in Builtin (not yet proposed). First target: a virtio-blk actor over `hal/virt/virtio.fpr`.
 - [QOS cleanup backlog (6 December)](2026-12-06-QOS-CLEANUP-BACKLOG.md): working note. Survey items with paths and counts (blanket `unsafe`, compatibility layers, pin sprawl, stale references, small items), the decisions taken, and which cleanup PR (A-E) addresses each.
 - [HAL table generation plan (6 December)](2026-12-06-HAL-TABLE-GENERATION-PLAN.md): plan only. Generating `qos_hal_t`'s device members from the driver declarations; options, the recommended order and the Mac and Pi checks. A versioned ABI change, so no code yet.
+- [Pi 4B Main on HDMI and resource check (7 December)](2026-12-07-PI-MAIN-RESOURCE-CHECK.md): owner-confirmed display, app launches, CPU, memory, I/O and remaining boot issues.
+- [qsh to wasm32 WASI on Portable (7 December)](2026-12-07-QSH-WASM32-WASI.md): compiler, bounded FP-RISC interpreter host and Mac/Pi execution parity.
 
 Pages that were added without an index entry (indexed 6 December 2026):
 
