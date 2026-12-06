@@ -343,17 +343,31 @@ settle p result m = case p.kind of
   | State.RunSource -> started p result m
   | State.CheckSource -> (checked p result m, Nil)
   | State.ProgramRequest -> (answered p result m, Nil).
-# the session record: "qed1", the path, 1 when the text that follows is
-# unsaved work, then that text
+# The session record. "qed2" is unsaved work with the file's original bytes
+# (restoreGuarded); "qed3" is everything else: "qed3\n<path bytes> <flag>\n"
+# then the path, and when flag is 1 the unsaved text of a buffer with no
+# original (a new file). Flag 0 is a clean session: reopen the path.
 restore result m = case result of
-    Ok (AW.Text t) -> if E.startsWith "qed2\n" t then restoreGuarded (substr t 5 (strlen t - 5)) m else (case E.splitLines t of
-        "qed1" :: path :: flag :: rest -> if flag == "1" then
-            _ = print "editor: recovered {(if path == "" then "untitled" else path)}";
-            ({(fresh path (E.fromText (E.joinLines rest)) m) | savedVersion = 0, msg = "Recovered your unsaved changes to {(if path == "" then "untitled" else path)}", warn = False}, Nil)
-          else if strlen path > 0 then openPath path m
-          else (welcome m, Nil)
-      | other -> (welcome m, Nil))
+    Ok (AW.Text t) -> if E.startsWith "qed2\n" t then restoreGuarded (substr t 5 (strlen t - 5)) m
+      else if E.startsWith "qed3\n" t then restoreSession (substr t 5 (strlen t - 5)) m
+      else (welcome m, Nil)
   | other -> (welcome m, Nil).
+restoreSession frame m =
+  stop = strIndexOf "\n" frame;
+  header = substr frame 0 stop;
+  separator = strIndexOf " " header;
+  pathSize = leadInt (substr header 0 separator);
+  flag = substr header (separator + 1) (stop - separator - 1);
+  start = stop + 1;
+  available = strlen frame - start;
+  if stop < 0 or separator < 0 or header != "{pathSize} {flag}" or pathSize < 0 or pathSize > available or not (flag == "0" or flag == "1") or (flag == "0" and available != pathSize) then
+    ({m | msg = "Could not restore the editor recovery record", warn = True}, Nil)
+  else path = substr frame start pathSize;
+    if flag == "1" then
+      _ = print "editor: recovered {(if path == "" then "untitled" else path)}";
+      ({(fresh path (E.fromText (substr frame (start + pathSize) (available - pathSize))) m) | savedVersion = 0, msg = "Recovered your unsaved changes to {(if path == "" then "untitled" else path)}", warn = False}, Nil)
+    else if strlen path > 0 then openPath path m
+    else (welcome m, Nil).
 # Byte counts let paths, original bytes and edits contain newlines.
 restoreGuarded frame m =
   stop = strIndexOf "\n" frame;
@@ -902,6 +916,7 @@ preferencesStep me ctx m adapter = if m.preferenceAdapter == 0 then controlStep 
               (True, (AS.advance ctx ctx.sequence, fresh, adapter)).
 
 recoveryRecord m = case m.baseline of
-    original :: _ -> if dirty m then "qed2\n{strlen m.path} {strlen original}\n{m.path}{original}{E.toText m.buf}" else legacyRecord m
-  | Nil -> legacyRecord m.
-legacyRecord m = "qed1\n{m.path}\n{(if dirty m then "1\n" else "0\n")}{(if dirty m then E.toText m.buf else "")}".
+    original :: _ -> if dirty m then "qed2\n{strlen m.path} {strlen original}\n{m.path}{original}{E.toText m.buf}" else sessionRecord m
+  | Nil -> sessionRecord m.
+# reached only for a clean buffer or one with no original: dirty means new work
+sessionRecord m = "qed3\n{strlen m.path} {(if dirty m then "1" else "0")}\n{m.path}{(if dirty m then E.toText m.buf else "")}".

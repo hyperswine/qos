@@ -251,6 +251,13 @@ main =
     and (case receiveFromNow me stand of Ok b -> _ = drop b; False | Err why -> why == "empty"));
   _ = kill stand;
   (q0, _) = ED.init;
-  (q1, _) = ED.update (AW.Arrived 1 (Ok (AW.Text "qed1\n/home/y.fpr\n1\nhello\nworld"))) q0;
+  (q1, _) = ED.update (AW.Arrived 1 (Ok (AW.Text "qed3\n11 1\n/home/y.fprhello\nworld"))) q0;
   _ = check "editor recovers unsaved work" (E.toText q1.buf == "hello\nworld" and q1.path == "/home/y.fpr" and ED.dirty q1);
+  _ = check "new work keeps a qed3 record" (ED.recoveryRecord q1 == "qed3\n11 1\n/home/y.fprhello\nworld");
+  (q2, _) = ED.update (AW.Arrived 1 (Ok (AW.Text "qed3\n0 0\n"))) q0;
+  _ = check "a clean untitled session restores to the welcome screen" (not (ED.dirty q2) and q2.path == "");
+  (q3, _) = ED.update (AW.Arrived 1 (Ok (AW.Text "qed3\n11 0\n/home/y.fprstray"))) q0;
+  _ = check "a clean record with text is refused" q3.warn;
+  (q4, _) = ED.update (AW.Arrived 1 (Ok (AW.Text "qed1\n/home/y.fpr\n1\nhello"))) q0;
+  _ = check "a retired qed1 record is not read" (not (ED.dirty q4) and q4.path == "");
   "appsession: HOLDS".
