@@ -61,8 +61,14 @@ main =
 intact s = strCmp s "slowproc: intact 36" == 0.
 # the result of ONE process: its root actor's own reply (receiveFromRes), so
 # two processes finishing in either order are told apart, and a root that
-# dies without answering is "failed: dead actor"
-result me root = case receiveFromRes me root of Ok m -> resultOf m | Err e -> "failed: {e}".
+# dies without answering is "failed: dead actor".  The reply is a received
+# root: outside a Sys.loop it lives until main ends, and it pins the 64 KiB
+# message slab (a 128 KiB buddy block) the process packed it into.  Keep the
+# text and drop the root, as prelude par2 does, so the memory check below
+# counts the loader's memory, not replies this actor still holds.
+result me root = case receiveFromRes me root of
+    Ok m -> r = keep (resultOf m); _ = drop m; r
+  | Err e -> "failed: {e}".
 resultOf m = case m of Ok s -> s | Err e -> "failed: {e}".
 
 run : unsafe Int -> String -> String -> String .
