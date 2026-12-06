@@ -13,7 +13,7 @@
 #
 #   tools/disk-harden-check.py runs it
 FS = use "std/fs#eb554fc5f32fe8fc".
-B = use "std/blockio#12684c106eacea7e".
+B = use "std/blockio#2cc92a7438b15e35".
 dsk u = device "blk".
 reader : Int -> Int -> Int -> Unit .
 reader boss p self = send boss (substr (blkRead (dsk 0) p) 0 5) >> Unit.
