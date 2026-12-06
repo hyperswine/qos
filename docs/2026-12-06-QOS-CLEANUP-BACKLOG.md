@@ -76,25 +76,26 @@ Each branches from `main`; none is stacked on another.
   release modules as root) and as-root typecheck of profile-base /
   headerless libraries. A leave-one-out plus a combined drop (those
   two checks, plus sysabi as-root not growing new safety errors) went
-  from **35 entries to 11**. Dropped 24, including
-  `../std/livereload.fpr` (redundant with `approvedLibraries` when
-  `FPR_HOME` is the QOS root) and the svc store blob `b4e4e109` (the
-  trusted `svc.fpr` source is enough). Remaining 11, and why:
-  `fontm.fpr` (scene2d / scrolltext / editbuf as-root need blessed
-  `wGo`); `ep.fpr` (sysabi as-root wraps `EP.strEq` / `EP.covered`;
-  typecheck loads the in-tree source for the pin -- without this
-  line, two extra safety errors appear on top of sysabi's
-  pre-existing as-root failures); `svc.fpr`, `timefmt.fpr`,
+  from **35 entries to 11** (#66). That missed headerless tests: 12 tests
+  and `programs/mods/plug.fpr` stopped type-checking (qar, plugbounds,
+  loaderfail, pathnotes, selfhost, sysdisk, admissionnative, errornative,
+  mailboxnative, placeuaf, qdisk2, qlogblock). A follow-up restored the
+  five entries they need (`manifest`, `qaimg`, `qar`, `qlog`,
+  `std/loader`): **16 entries**. Every tracked `.fpr` outside `.fpr/` and
+  `docs/` (196 tests, 134 other roots) now type-checks exactly as it did
+  with the old 35-entry list. Dropped for good (19): appkit, arcsvc,
+  cliapp, coreutil, fprlive, glsvc, matrixkpd, qsys, std/compile,
+  std/livereload (redundant with `approvedLibraries` when `FPR_HOME` is the
+  QOS root), std/timer, std/uart, sysep, services, files, graphics,
+  std/hosted, std/hostedtimers and the svc store blob `b4e4e109`. The other
+  remaining entries: `fontm.fpr` (scene2d / scrolltext / editbuf as-root
+  need blessed `wGo`); `ep.fpr` (sysabi as-root); `svc.fpr`, `timefmt.fpr`,
   `timer.fpr`, `tui.fpr`, `uart.fpr`, `std/fs.fpr`, `std/storage.fpr`,
   `epservice.fpr` (release-modules / dependent as-root typechecks); and
-  `.fpr/store/2de24bf2bdd5cb87.fpr` (pinned actor v4.0 -- 13 release
-  modules and several profile-base roots fail without it). Further
-  shrinkage needs explicit `unsafe` signatures on those remaining
-  libraries, or blessing via approvedLibraries-style path coverage
-  of the store blobs. Pre-existing as-root failures, unrelated to
-  this shrink: `coreutil` (`parseDigits` type error) and `fontm` as
-  root (the list blesses imported hashed units, not the unhashed
-  root; `wGo` is still unmarked there).
+  `.fpr/store/2de24bf2bdd5cb87.fpr` (pinned actor v4.0). Further cuts need
+  explicit `unsafe` signatures in those modules, or store-path coverage in
+  the compiler's approved list, and must be checked against the whole
+  tree, not only CI's roots.
 - Addressed by: the shrink above; remaining profile-base moves and
   further trust-list cuts are **open**. A dropped the dead
   `programs/mods/epdeadline.fpr` trust line. C dropped the 17 trust

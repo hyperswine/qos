@@ -7,8 +7,8 @@
 # or both; the store path is not the same as approvedLibraries'
 # `std/actor.fpr`. CI typecheck of `unsafe program` roots does not
 # need this list (the root's blanket marks every bind). Headerless release
-# modules compiled as root by `fpr commit` / release-modules, and
-# profile-base libraries typechecked as root, still do.
+# modules compiled as root by `fpr commit` / release-modules, profile-base
+# libraries typechecked as root, and headerless tests still do.
 
 ../programs/mods/fontm.fpr
 ../programs/mods/svc.fpr
@@ -19,6 +19,14 @@
 ../programs/mods/tui.fpr
 ../programs/mods/uart.fpr
 ../std/fs.fpr
+# Imported (not as root) by headerless tests and plug.fpr: tests/qar,
+# plugbounds, loaderfail, pathnotes, selfhost, sysdisk, admissionnative,
+# errornative, mailboxnative, placeuaf, qdisk2, qlogblock fail without them.
+../programs/mods/manifest.fpr
+../programs/mods/qaimg.fpr
+../programs/mods/qar.fpr
+../programs/mods/qlog.fpr
+../std/loader.fpr
 # Deadline-aware storage wire.
 ../std/storage.fpr
 # Reviewed Files endpoint lease owner and deadline-aware callback loop.
