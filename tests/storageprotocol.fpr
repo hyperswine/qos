@@ -24,12 +24,12 @@ errorKind (Err why) = P.kind why.
 errorKind _ = error "expected typed error".
 unknown (Err why) = P.uncertain why.
 unknown _ = False.
-roundtrip wire target op =
-  (tag, key, bytes) = case P.encode wire target op of Ok fields -> fields | Err why -> error (P.message why);
-  case P.decode (P.version wire) target tag key bytes of Ok actual -> actual == op | Err why -> False.
-codec wire target =
+roundtrip target op =
+  (tag, key, bytes) = case P.encode target op of Ok fields -> fields | Err why -> error (P.message why);
+  case P.decode target tag key bytes of Ok actual -> actual == op | Err why -> False.
+codec target =
   ops = [P.ReadLatest "k", P.Append "k" "a\0b", P.Replay "k", P.Delete "k", P.Stats "k", P.Replace "k" "v", P.Generation "k", P.Snapshot "k", P.ReplaceAt "k" 42 "v\nbytes", P.Compact];
-  List.all (roundtrip wire target) ops.
+  List.all (roundtrip target) ops.
 legacyError text = P.message (P.fromLegacy text) == text.
 gone me = Unit.
 hung me = _ = receive me; _ = Sys.sleepUs 3000000; hung me.
@@ -44,10 +44,10 @@ echo me =
   _ = S.reply ret (Ok "tag={tag} key={key} bytes={bytes}"); Unit.
 main =
   me = myself 0;
-  _ = check (List.all (codec P.LegacyV1) [P.FilesOwner, P.Qlog, P.FilesAdapter] and List.all (codec P.DeadlineV2) [P.FilesOwner, P.Qlog, P.FilesAdapter]) "wire round trips";
-  _ = check (roundtrip P.LegacyV1 P.Qlog (P.AppendBulk "bulk") and roundtrip P.DeadlineV2 P.FilesOwner P.Quiesce and roundtrip P.DeadlineV2 P.FilesOwner P.Verify) "target specific round trips";
-  _ = check (failed (P.encode P.DeadlineV2 P.FilesOwner (P.AppendBulk "bulk")) and failed (P.encode P.DeadlineV2 P.Qlog P.Quiesce) and failed (P.encode P.DeadlineV2 P.FilesAdapter P.Verify)) "tag 7 confusion";
-  _ = check (failed (P.decode 3 P.FilesOwner 1 "k" "") and failed (P.decode 2 P.FilesOwner 99 "" "") and failed (P.decode 2 P.FilesOwner 1 "k" "ignored") and failed (P.decode 2 P.FilesOwner 7 "" "bulk")) "malformed codec accepted";
+  _ = check (List.all codec [P.FilesOwner, P.Qlog, P.FilesAdapter]) "wire round trips";
+  _ = check (roundtrip P.Qlog (P.AppendBulk "bulk") and roundtrip P.FilesOwner P.Quiesce and roundtrip P.FilesOwner P.Verify) "target specific round trips";
+  _ = check (failed (P.encode P.FilesOwner (P.AppendBulk "bulk")) and failed (P.encode P.Qlog P.Quiesce) and failed (P.encode P.FilesAdapter P.Verify)) "tag 7 confusion";
+  _ = check (failed (P.decode P.FilesOwner 99 "" "") and failed (P.decode P.FilesOwner 1 "k" "ignored") and failed (P.decode P.FilesOwner 7 "" "bulk")) "malformed codec accepted";
   errors = ["no such file", "no disk", "storage service: mailbox full", "storage service: dead actor", "storage service: deadline exceeded (outcome unknown)", "storage offline: shutdown", "future diagnostic", "prefix no such file suffix"];
   full = P.fromLegacy "data partition full";
   _ = check (P.kind full == P.DataPartitionFull and P.outcome full == P.NotStarted and P.message full == "data partition full") "capacity refusal";
@@ -57,8 +57,8 @@ main =
   _ = check (value (P.optional (P.decodeResult (Err "no such file"))) == "" and failed (P.optional (P.decodeResult (Err "no disk"))) and failed (P.optional (P.decodeResult (Err "prefix no such file suffix")))) "missing-only fallback";
   _ = check (errorKind (C.request me (C.Owner 0) (P.ReadLatest "k")) == P.DiskAbsent) "disk absence";
   _ = check (errorKind (C.within (-1) me (C.Owner 0) (P.ReadLatest "k")) == P.BadDuration) "negative budget";
-  _ = check (errorKind (P.encode P.DeadlineV2 P.FilesOwner (P.ReadLatest (Str.repeat 1025 "k"))) == P.KeyLimit) "typed key limit";
-  _ = check (errorKind (P.encode P.DeadlineV2 P.FilesOwner (P.Append "k" (Str.repeat 4194305 "x"))) == P.PayloadLimit) "typed payload limit";
+  _ = check (errorKind (P.encode P.FilesOwner (P.ReadLatest (Str.repeat 1025 "k"))) == P.KeyLimit) "typed key limit";
+  _ = check (errorKind (P.encode P.FilesOwner (P.Append "k" (Str.repeat 4194305 "x"))) == P.PayloadLimit) "typed payload limit";
   spy = spawn echo;
   _ = check (errorKind (C.request me (C.Owner spy) (P.AppendBulk "bulk")) == P.Unsupported) "bulk sent to owner";
   _ = check (value (C.request me (C.Log spy) (P.AppendBulk "bulk")) == "tag=7 key= bytes=bulk") "wrong bulk envelope";
