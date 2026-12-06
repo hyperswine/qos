@@ -3,7 +3,7 @@ profile base, effects.
 # snapshots; updates cannot reset endpoint ownership or recovery counters.
 AC = use "std/actor#2de24bf2bdd5cb87".
 EP = use "ep#d65056c9d7dc9c18".
-Endpoint = use "leaseslots#0eba65251ebb9450".
+Endpoint = use "leaseslots#78d60059b4496df9".
 Text = use "policytext".
 IoPolicy = Type (IoPolicy Int Int Int Int).
 RecoveryPolicy = Type (RecoveryPolicy Int Int Int Int Int).

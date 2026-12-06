@@ -3,7 +3,7 @@
 unsafe module.
 State = use "editorstate".
 EP = use "ep#d65056c9d7dc9c18".
-Endpoint = use "leaseslots#0eba65251ebb9450".
+Endpoint = use "leaseslots#78d60059b4496df9".
 AC = use "std/actor#2de24bf2bdd5cb87".
 Request = Type (Inspect Int | Change Int Int Int State.Action).
 controlMs = 250.
@@ -55,8 +55,9 @@ step owner watcher session me state =
     (from, id, command) ->
       stopping = case command of EP.Close h -> h == stopHandle and from == watcher | other -> False;
       if stopping then (False, state) else
-        live = Endpoint.sweep handles cursor (AC.nowMs Unit);
-        (after, serial) = Endpoint.dispatch (read owner session) (write owner session) me live next (from, id) from command;
+        now = AC.nowMs Unit;
+        live = Endpoint.sweep handles cursor now;
+        (after, serial) = Endpoint.dispatch (read owner session) (write owner session) me now live next (from, id) from command;
         (True, (after, serial, (cursor + 1) % 64))
   | stale -> (True, state);
   _ = drop message;
