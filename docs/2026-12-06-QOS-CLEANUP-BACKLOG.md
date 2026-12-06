@@ -24,10 +24,10 @@ Each branches from `main`; none is stacked on another.
 
 | PR | Branch | Scope |
 | --- | --- | --- |
-| A | `ari/safe-cleanup` | Dangling references, stale docs index, duplicate evidence logs, orphans, placeholders, CI `python3` |
-| B | `ari/storage-compat-removal` | Storage V1 wire, `fromLegacy`/`legacyResult`, the `qed1` record, small shims; `svc.fpr` migration where feasible |
-| C | `ari/terra2-and-store-prune` | Terra II models and music, store prune, std/blockio pin alignment |
-| D | (library repo + QOS PR) | ELF/QAR2 toolchain as an external library |
+| A (#45) | `ari/safe-cleanup` | Dangling references, stale docs index, duplicate evidence logs, orphans, placeholders, CI `python3` |
+| B (#48) | `ari/storage-compat-removal` | First step only: drops the unused `WireVersion` (`LegacyV1`) label; the rest is listed below |
+| C (#47) | `ari/terra2-and-store-prune` | Terra II models and music, store prune (blockio alignment tried and reverted) |
+| D | not started | ELF/QAR2 toolchain as an external library |
 | E | not opened | fprisc repin; dry-run only until A-D are merged |
 
 ## 1. Blanket `unsafe` and moving to profiles, effects and capabilities
@@ -65,7 +65,13 @@ Each branches from `main`; none is stacked on another.
 - `svc.fpr` is pinned (`b4e4e109ca696787`) and imported by 26 files under a pin.
 - `std/storageprotocol` is pinned (`bc38f0b3a5b682a6`) by `files.fpr` and
   `std/storageclient.fpr`, so any change cascades through re-pins.
-- Addressed by: **PR B**. What B could not finish is listed in that PR.
+- Addressed by: **PR B** removes only the unused `WireVersion` label (with a
+  storageprotocol, storageclient and files re-pin). The rest is **open** because
+  it is still the live protocol: the V1 `Rpc` wire (servers and
+  `loader/process.c`), `fromLegacy` (the string error decoder), `legacyResult`
+  (its callers need typed errors), `qed1` (still written for clean sessions),
+  the qlog v1/v2 on-disk images (buffered storage), the shims and the `svc.fpr`
+  migration.
 
 ## 3. Pin sprawl
 
@@ -97,10 +103,11 @@ Pinned versions in use outside `.fpr/` and `docs/`, against the latest entry in
   and finds 123 unreferenced.
 - Duplicated helpers: `strEq` is defined in 10 files, `startsWith` in 4,
   `parseNum` in 3, `pad2` in 4.
-- Addressed by: **PR C** (prune; blockio alignment for blockep and the tests;
-  the dangling lifecycle pin). The remaining fs/block/qlog/epclient/epservice
-  consolidation and the helpers are **open**; the version consolidation fits
-  best with the repin (E).
+- Addressed by: **PR C** prunes the 123 blobs. Moving blockep and the tests to
+  blockio v8.0 alone was tried and reverted: `tests/blocklifecycle` stalled with
+  blockio v8.0 over std/block v7.0. The blockio, fs, block, qlog, epclient,
+  epservice and lifecycle consolidation and the helpers are **open**; the version
+  consolidation fits best with the repin (E).
 
 ## 4. Stale docs and dangling references
 
