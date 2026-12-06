@@ -11,14 +11,14 @@
 
 unsafe program.
 
-SV = use "../programs/mods/svc#b4e4e109ca696787".
+SysAbi = use "../programs/mods/sysabi".
 EP = use "../programs/mods/ep#d65056c9d7dc9c18".
 SE = use "../programs/mods/sysep".
 UM = use "../programs/mods/uart".
 AC = use "std/actor#2de24bf2bdd5cb87".
 
-Caps = SV.Caps.
-Svc = SV.Svc.
+Caps = SysAbi.Caps.
+Svc = SysAbi.Svc.
 IStr = EP.IStr.
 IInt = EP.IInt.
 IErr = EP.IErr.

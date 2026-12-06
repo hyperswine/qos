@@ -1,4 +1,4 @@
-# svcurl.fpr -- the Svc surface (mods/svc.fpr) on the hosted HAL: every
+# svcurl.fpr -- the Svc surface (mods/sysabi.fpr) on the hosted HAL: every
 # service is `Svc.read caps url` / `Svc.write caps url v`, capability-gated
 # by URL prefix, then an open, one operation and a close through the
 # namespace to the endpoint that claimed the url (mods/sysep.fpr).
@@ -8,12 +8,12 @@
 
 unsafe program.
 
-SVCM = use "../programs/mods/svc#b4e4e109ca696787".
+SysAbi = use "../programs/mods/sysabi".
 EP = use "../programs/mods/ep#d65056c9d7dc9c18".
 SE = use "../programs/mods/sysep".
 AC = use "std/actor#2de24bf2bdd5cb87".
 UM = use "../programs/mods/uart".
-Svc  = SVCM.Svc.
+Svc  = SysAbi.Svc.
 IoV  = EP.IoV.
 IUnit = EP.IUnit.
 IInt = EP.IInt.
@@ -52,7 +52,7 @@ main =
   _ = EP.register me ns "/" (AC.spawnWith (AC.Dynamic 64) (EP.lister ns));
   st = { has = False, act = 0, uart = usvc, timer = 0, ns = ns };
   _ = SE.boot me ns usvc 0 clk st;
-  caps = SVCM.Caps con me clk granted "svctest" st;
+  caps = SysAbi.Caps con me clk granted "svctest" st;
 
   # display: the write verb (and the /line sub-route)
   _ = Svc.write caps "/services/display" (IStr "svc: display route ");

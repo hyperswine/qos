@@ -4,12 +4,12 @@
 # panics the kernel for either), and the endpoint serves on.  The stored keypad
 # map goes through the same pin check.
 unsafe program.
-SVCM = use "../programs/mods/svc#b4e4e109ca696787".
+SysAbi = use "../programs/mods/sysabi".
 EP = use "../programs/mods/ep#d65056c9d7dc9c18".
 SE = use "../programs/mods/sysep".
 MK = use "../programs/mods/matrixkpd".
 AC = use "std/actor#2de24bf2bdd5cb87".
-Svc = SVCM.Svc.
+Svc = SysAbi.Svc.
 IInt = EP.IInt. IStr = EP.IStr. IUnit = EP.IUnit. IErr = EP.IErr.
 check True why = Unit.
 check False why = error why.
@@ -54,7 +54,7 @@ main =
   _ = EP.register me ns "/" (AC.spawnWith (AC.Dynamic 64) (EP.lister ns));
   st = { has = False, act = 0, uart = 0, timer = 0, ns = ns };
   _ = SE.boot me ns 0 0 clk st;
-  caps = SVCM.Caps (reg8 u 5, reg8 u 0) me clk (("/pins", "rw") :: Nil) "pinurl" st;
+  caps = SysAbi.Caps (reg8 u 5, reg8 u 0) me clk (("/pins", "rw") :: Nil) "pinurl" st;
   # no pin of the board, in all three verbs
   _ = each (refused caps) (bad count);
   _ = noRead caps (notPin "") "/pins";

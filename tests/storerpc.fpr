@@ -13,8 +13,7 @@ main =
   other = spawn (event me);
   _ = Sys.sleepUs 20000;
   st = spawn store;
-  caps = S.Caps 0 me 0 Nil "test" {has = True, act = st, uart = 0, timer = 0};
-  reply = S.storeRpc caps 3 "test" "";
+  reply = S.storeRpcAt me {has = True, act = st, uart = 0, timer = 0} 3 "test" "";
   queued = receiveFrom me other;
   good = case reply of Ok s -> S.strEq s "storage reply" | Err _ -> False;
   dead = spawn gone;
