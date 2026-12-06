@@ -1,0 +1,145 @@
+# QOS cleanup backlog (6 December 2026)
+
+Kind: working note / backlog. Revision: `main` at `0121251`, fprisc pin
+`2936a9b9` (fp-risc 0.17.0). Counts were taken from that tree on 6 December and
+will drift; re-run the commands named below before relying on them.
+
+This records the result of a read-only survey of QOS and the decisions taken on
+it, and says which cleanup pull request (A-E) addresses each item. Items marked
+**open** have no PR yet.
+
+## Decisions (Jack, 6 December)
+
+- The ELF/QAR2 toolchain is lifted out into its own external library, the way
+  `hdl` was (standalone repo, published to `hyperswine/fpr-registry`, consumed
+  with `fpr pkg`).
+- Old storage and the other compatibility layers can go.
+- Unreferenced `.fpr/store` blobs are pruned.
+- All Terra II files inside the QOS tree are removed.
+- The fprisc repin (to 0.18.0 or later) happens after the cleanups are merged.
+
+## Cleanup pull requests
+
+Each branches from `main`; none is stacked on another.
+
+| PR | Branch | Scope |
+| --- | --- | --- |
+| A (#45) | `ari/safe-cleanup` | Dangling references, stale docs index, duplicate evidence logs, orphans, placeholders, CI `python3` |
+| B (#48) | `ari/storage-compat-removal` | First step only: drops the unused `WireVersion` (`LegacyV1`) label; the rest is listed below |
+| C (#47) | `ari/terra2-and-store-prune` | Terra II models and music, store prune (blockio alignment tried and reverted) |
+| D | not started | ELF/QAR2 toolchain as an external library |
+| E | not opened | fprisc repin; dry-run only until A-D are merged |
+
+## 1. Blanket `unsafe` and moving to profiles, effects and capabilities
+
+- 177 of the 343 `.fpr` files outside `.fpr/` open with `unsafe program` or
+  `unsafe module` (tests 128, programs 28, desktop 6, models 4, native 4,
+  docs 4, hal 2, tools 1). 11 files use `profile builtin.` (hal/virt and the
+  spectre boot actors).
+- `core/trusted-modules.txt` has 53 path entries, 19 of them exact
+  `../.fpr/store/<hash>.fpr` blobs.
+- Target: the base profile for ordinary modules, effects for I/O, and
+  capabilities for drivers (see
+  [driver capabilities intent](2026-12-04-DRIVER-CAPABILITIES-INTENT.md)).
+  fp-risc 0.18.0 adds the effects gate, so this waits for the repin.
+- Addressed by: **open** (after E). A drops the dead
+  `programs/mods/epdeadline.fpr` trust line. C drops the 17 trust lines whose
+  store blobs it prunes.
+
+## 2. Compatibility layers
+
+- `std/storageprotocol.fpr`: `WireVersion = Type (LegacyV1 | DeadlineV2)`.
+  `fromLegacy` still decodes the string error wire for `decodeResult` and
+  `std/storageclient.fpr`.
+- `legacyResult` callers: `std/qpublication.fpr:20-21`,
+  `programs/mods/qsys.fpr:104-105`, `programs/mods/appjobs.fpr:63`,
+  `tests/qlogreplace.fpr`.
+- The V1 `Rpc` wire is still served by qlog, fs, svc and `programs/system.fpr`,
+  and used from C by `loader/process.c` (`storeRpcAt`).
+- `qed1`: `programs/mods/editapp.fpr:346-350` (read) and `:905-907`
+  (`legacyRecord`, written for a clean buffer); accepted by
+  `programs/mods/preferencestore.fpr:60`; used by `tests/appsession.fpr:254`
+  and `tests/preferencesrecovery.fpr:26`.
+- Small shims: `programs/mods/services.fpr:3`, `endpointstate.fpr:30`,
+  `qsys.fpr:407`, `coreutil.fpr:79`.
+- `svc.fpr` is pinned (`b4e4e109ca696787`) and imported by 26 files under a pin.
+- `std/storageprotocol` is pinned (`bc38f0b3a5b682a6`) by `files.fpr` and
+  `std/storageclient.fpr`, so any change cascades through re-pins.
+- Addressed by: **PR B** removes only the unused `WireVersion` label (with a
+  storageprotocol, storageclient and files re-pin). The rest is **open** because
+  it is still the live protocol: the V1 `Rpc` wire (servers and
+  `loader/process.c`), `fromLegacy` (the string error decoder), `legacyResult`
+  (its callers need typed errors), `qed1` (still written for clean sessions),
+  the qlog v1/v2 on-disk images (buffered storage), the shims and the `svc.fpr`
+  migration.
+
+## 3. Pin sprawl
+
+Pinned versions in use outside `.fpr/` and `docs/`, against the latest entry in
+`.fpr/versions.db`:
+
+| Module | Latest | Pinned identities (sites) |
+| --- | --- | --- |
+| std/fs | v10.2 `0732c436` | `eb554fc5` (45), `0732c436` (1), `179a9d1b` (1), `84826bc9` (1) |
+| std/blockio | v8.0 `2cc92a74` | `12684c10` v7.0 (20), `2cc92a74` v8.0 (5) |
+| std/block | v8.0 `54c05bd3` | `ac4ea92d` v7.0 (6) |
+| qlog | v27.0 `730a3e3a` | `e1cb1034` v26.0 (7), `730a3e3a` (1) |
+| epclient | v4.0 `e843297b` | `decd41e2` (11), `e843297b` (2) |
+| epservice | v5.0 `7d698506` | `436f6063` (18) |
+| std/storage | v2.0 `d3bc6af5` | `d3bc6af5` (14), `a8f7ee14` (1) |
+| leaseslots | v4.0 `0eba6525` | `0eba6525` (6), `36e69a22` (1) |
+| std/actor | v4.0 `2de24bf2` | `2de24bf2` (85), `201a0e9b` (1) |
+| std/lifecycle | v10.0 `b484b7c9` | `1f9abfd0` (2), an identity absent from the store and from `versions.db` |
+
+- The std/blockio double pin: `std/fs.fpr`, `std/block.fpr`,
+  `std/lifecycle.fpr` and `programs/mods/qlog.fpr` use v8.0 while
+  `programs/mods/blockep.fpr` and 20 tests use v7.0. The committed fs v10.0,
+  block v7.0 and qlog v26.0 that most code pins still use v7.0, so full
+  alignment needs those consumers moved to the latest versions too.
+- `fpr.lock` is stale (it records std/blockio v7.0 for the modules that now pin
+  v8.0) and the pinned compiler does not regenerate it.
+- `.fpr/store` holds 168 blobs (3,157,573 bytes). A closure from `fpr.lock`,
+  every 16-hex source pin and the latest `versions.db` entry per module keeps 45
+  and finds 123 unreferenced.
+- Duplicated helpers: `strEq` is defined in 10 files, `startsWith` in 4,
+  `parseNum` in 3, `pad2` in 4.
+- Addressed by: **PR C** prunes the 123 blobs. Moving blockep and the tests to
+  blockio v8.0 alone was tried and reverted: `tests/blocklifecycle` stalled with
+  blockio v8.0 over std/block v7.0. The blockio, fs, block, qlog, epclient,
+  epservice and lifecycle consolidation and the helpers are **open**; the version
+  consolidation fits best with the repin (E).
+
+## 4. Stale docs and dangling references
+
+- Mentions of retired `.py`/`.sh` tools, `docsdata.fpr`, the moved `devices.c`
+  path and missing pages (MEMORY, LAYOUTS, PATHS, PINS, PROCESS-LOADING).
+- 11 pages missing from this index.
+- 15 byte-identical copies of the logs in
+  `docs/evidence/2026-10-25-service-checks/combined-logs/`.
+- Addressed by: **PR A**. Still **open**: six identical servo logs in
+  `hal/spectre/actors/servo/`, each linked separately by its README.
+
+## 5. Smaller items
+
+- `apps/TUINotes.toml` and `apps/TUIClock.toml` placeholders: **PR A**.
+- Orphans `programs/mods/bbspi.fpr` and `programs/liveboard.fpr`: **PR A**.
+  `timefmt` stays; it is the only runtime module under `/services/modules`, a
+  release module, and pinned.
+- CI's `python3` step for the compiler pin: **PR A** (now `jq`; Sol is not yet
+  built at that step).
+- HAL classes: an earlier survey note called the audio, clock, hostfs and input
+  classes header-only. That was wrong: `hal/classes/devices.c` implements their
+  primitives for every driver. No action.
+- The gamerun shadow: `native/mods/gamerun.fpr` (from `tools/native-game.sol`)
+  shadows `programs/mods/gamerun.fpr`, and CI type-checks the latter. **Open.**
+
+## 6. Terra II, the ELF toolchain and the repin
+
+- Terra II: `models/` (hq, infantry, tank, truck meshes, two music tracks and
+  `models/build.sol`) and `tests/music.fpr`; `tests/gfxmesh.fpr` moves to an
+  inline fixture. **PR C.**
+- ELF/QAR2: `tools/qos/elf.fpr` and `tools/qos/qa.fpr` duplicate the Sol tools
+  `elf-symbols`, `elf-image`, `qa-pack`, `qa-relocations`, `qa-moved`,
+  `qa-imports`, `mkimports` and `mkexports`, including the relocation tables.
+  **PR D.**
+- Repin to fp-risc 0.18.0 or later: **E**, after A-D merge.
