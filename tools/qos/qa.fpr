@@ -87,7 +87,7 @@ sectionName n =
 part m name = M.getOr "" name m.
 
 # the manifest of a QAR2 archive, without the other checks (qos run)
-manifestOf : unsafe String -> Result J.Value String .
+manifestOf : String -> Result J.Value String .
 manifestOf raw = sections raw |> R.andThen (fn m -> T.parse (part m "MANIFEST")).
 
 text v k = J.stringField k v.
