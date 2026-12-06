@@ -3,9 +3,9 @@
  * prelude, its modules), and its module table -- linked at PLUG_BASE = 0
  * with --emit-relocs.  The app places it in a block of its own heap, moves
  * its address words (RELOC) and completes its imports of the runtime by
- * name from its export table (IMPORT; tools/mkimports.py made the stubs).
+ * name from its export table (IMPORT; tools/mkimports.sol made the stubs).
  *
- * ENTRY is the MODULE TABLE, not code: mkqa.py records e_entry in the
+ * ENTRY is the MODULE TABLE, not code: tools/qa-pack.sol records e_entry in the
  * LOAD section, the host hands it back from tag 4, and fpr_mod_attach
  * registers it -- the table's address IS the plugin's identity.
  *

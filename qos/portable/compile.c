@@ -53,7 +53,7 @@
 /* qos-fprd answers within its own deadlines: a publication is a commit
  * (120 s) then a plugin build (300 s), its longest; a server that has
  * said nothing for longer than that is not going to (-3).  (A test build
- * shortens it: qos/tests-host/compile-check.sh.) */
+ * shortens it: (retired) qos/tests-host/compile-check.sh.) */
 #ifndef QOSP_COMPILE_WAIT_S
 #define QOSP_COMPILE_WAIT_S 450
 #endif

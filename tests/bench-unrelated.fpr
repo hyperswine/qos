@@ -3,8 +3,8 @@
 # hart 2. The counter never blocks, so it needs its own hart; the gate asks
 # whether the block spin's CPU cost comes out of unrelated runnable work.
 #
-#   ./qos.py run tests/bench-unrelated.fpr --harts 3
-#   QOSCFLAGS_EXTRA=-DQOS_BLOCK_SPIN_NS=0 ./qos.py run tests/bench-unrelated.fpr --harts 3
+#   (retired) ./qos.py run tests/bench-unrelated.fpr --harts 3
+#   QOSCFLAGS_EXTRA=-DQOS_BLOCK_SPIN_NS=0 (retired) ./qos.py run tests/bench-unrelated.fpr --harts 3
 #
 # The busy actor reports ns per 1000 iterations and then signals main, so the
 # program ends only after the counter has finished. The ping loop's clock is

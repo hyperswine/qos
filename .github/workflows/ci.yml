@@ -134,7 +134,7 @@ jobs:
           submodules: true
       - name: Read compiler pin
         id: pin
-        run: python3 -c 'import json,os; open(os.environ["GITHUB_OUTPUT"],"a").write("revision="+json.load(open("fprisc.lock.json"))["revision"]+"\n")'
+        run: echo "revision=$(jq -r .revision fprisc.lock.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: hyperswine/fprisc

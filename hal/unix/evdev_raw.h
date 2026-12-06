@@ -8,7 +8,7 @@
  * the real wire format is that ONE reader serves every source:
  *
  *   FPR_EVDEV=/dev/input/event3   a real keyboard (Pi console target)
- *   FPR_EVDEV=/tmp/kbd.fifo       a live simulated device (tools/kbdsim.py)
+ *   FPR_EVDEV=/tmp/kbd.fifo       a live simulated device ((retired) tools/kbdsim.py)
  *   FPR_EVDEV=script.evd          a pre-baked deterministic event file
  *   FPR_EVDEV=auto                every real keyboard, discovered (what a
  *                                 windowed host does with it unset; on a
