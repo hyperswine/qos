@@ -142,11 +142,11 @@ Pinned versions in use outside `.fpr/` and `docs/`, against the latest entry in
   consolidation fits best with the repin (E).
 - Update (6 December, after the 0.18.0 repin): `tests/portableshutdown` and
   `tests/powercut` now pin lifecycle v11.0 `36e2585e` (#55). `ari/pin-consolidation`
-  moves every remaining site to qlog v28.0, fs v10.3 and blockio v8.0, and
-  epclient v4.0 everywhere except the graphics endpoint chain (graphics,
-  services, gamerun, dungeon, `tests/gfxshare`), which stays on v3.0 `decd41e2`
-  because `external/qos-guishell` pins v3.0 and receives a graphics
-  `Endpoint` (a qos-guishell repin, then a submodule bump, closes it). The blockio move needs blockep v7.0 `1d1c839a` (major: its reply types name the
+  moves every remaining site to qlog v28.0, fs v10.3 and blockio v8.0. For
+  epclient the graphics endpoint chain (graphics, services, gamerun, dungeon,
+  `tests/gfxshare`) stayed on v3.0 `decd41e2` because `external/qos-guishell`
+  pinned it; qos-guishell#2 repinned it and the submodule was bumped, so epclient
+  is now v4.0 `e843297b` everywhere. The blockio move needs blockep v7.0 `1d1c839a` (major: its reply types name the
   blockio `Reply` type). Still **open**: leaseslots keeps two identities
   (`files` pins the store-only `36e69a22`); committing it as v5.0 is refused
   under 0.18.0 because it uses the deprecated `intMax`, and the replacement
