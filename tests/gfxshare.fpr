@@ -2,7 +2,7 @@
 # headless: the backend is a stub that reports every frame it is asked to
 # draw, so the policy -- sessions, focus, input routing, lifetimes -- is
 # checked without a display.  The GL backend is the same service under
-# Xvfb (the Terra II and dungeon legs, one program each).
+# Xvfb (the retired game and dungeon legs, one program each).
 #
 #   1. a and b open sessions and run std.MVU game loops; a, opened first,
 #      is focused: its frames are drawn, b's are answered (0, 0) undrawn
@@ -17,7 +17,7 @@
 #      display
 #   6. the control handle lists the sessions
 #
-#   ./qos.py run tests/gfxshare.fpr
+#   (retired) ./qos.py run tests/gfxshare.fpr
 #: expect gfxshare: HOLDS
 
 unsafe program.

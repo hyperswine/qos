@@ -495,7 +495,7 @@ static V g_sys_place_image_at(V qastr, V extv, V numsv, V capsv, V pidv, V diges
              sw (*)(uw, const char *, uw, char *, uw), void *))r.entry;
   entry(r.image_end, 0, loader_grow_memory, cs->bytes, cs->len, qos_store_call, &pi->sb);
 #ifdef QOS_PROCESS_TEST
-  /* tools/placement-uaf-check.py: let the root run and end first */
+  /* (retired) tools/placement-uaf-check.py: let the root run and end first */
   if (g_test_place_delay_us) fpr_actor_sleep_us(g_test_place_delay_us);
 #endif
   /* The entry spawned the root, and on another hart the root may already

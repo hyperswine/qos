@@ -38,7 +38,11 @@ stage qos fpr sdk kind py =
   _ = command ["ln","-s","../fprisc","{sdk}/qos/toolchain"];
   _ = stageFiles qos "{sdk}/qos" "qos/appside" ["qos_abi.h","link-qosplug.ld"];
   _ = stageFiles qos "{sdk}/qos" "hal/virt" ["qos-virt.mk"];
-  _ = stageFiles qos "{sdk}/qos" "tools" ["qa-pack.sol","elf-image.sol","qa-relocations.sol","qa-moved.sol","qa-imports.sol","mkimports.sol","elf-symbols.sol","app-manifest.sol"];
+  _ = stageFiles qos "{sdk}/qos" "tools" ["qa-pack.sol","mkimports.sol","app-manifest.sol"];
+  # qa-pack and mkimports use the elfqar package (fpr-pkg.lock; fpr pkg install)
+  _ = command ["mkdir","-p","{sdk}/qos/.fpr/deps"];
+  _ = command ["cp","-pLR","{qos}/.fpr/deps/elfqar","{sdk}/qos/.fpr/deps/elfqar"];
+  _ = stageFiles qos "{sdk}/qos" "." ["fpr-pkg.lock"];
   _ = stageFiles qos "{sdk}/qos" "tools/sdk" ["sort.sol"];
   _ = stageFiles fpr "{sdk}/fprisc" "compiler" ["Main.hs","Codegen.hs"];
   _ = command ["cp","-pL","{qos}/tools/pi4/compiler-sdk-run.sol","{sdk}/run.sol"];

@@ -1,7 +1,7 @@
 unsafe program.
 # kv replays past the old 256 KiB reply buffer (qos/store_abi.h): the app
 # grows its log to 200 KB, exactly 256 KiB and 300 KB and must read every
-# byte back.  Runs as a portable app (tools/kv-large-check.py) and as a
+# byte back.  Runs as a portable app ((retired) tools/kv-large-check.py) and as a
 # native process (tests/kvlargenative.fpr) -- the same Sys.storeReq.
 rep : unsafe Int -> String .
 rep n = if n == 0 then "" else (if n == 1 then "x" else twice (rep (n / 2)) (n - 2 * (n / 2))).

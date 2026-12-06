@@ -262,7 +262,7 @@ saveAs path m =
 name m = if m.path == "" then "untitled" else baseName m.path.
 
 # ---- the compiler ---------------------------------------------------------------
-# ^B: the buffer through the host compiler daemon (tools/fprd.py, reached by
+# ^B: the buffer through the host compiler daemon (tools/fprd/QosFprd.hs, reached by
 # Sys.compile); one build at a time
 build m = if m.building then ({m | msg = "Already building", warn = False}, Nil)
   else if not (colored m) then ({m | msg = "Only FP-RISC (.fpr) files build", warn = True}, Nil) else

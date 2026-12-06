@@ -1,7 +1,7 @@
 /* link-qosapp.ld -- the fixed-slot linker script for QOS-x86_64 app
- * images (link-app.ld's hosted sibling; docs/QOS-PORTABLE.md).
+ * images (link-app.ld's hosted sibling; the retired docs/QOS-PORTABLE.md, removed in 4707a87).
  *
- * Unlike build-process-app.sh's flow, QOS_SLOT_BASE is a published
+ * Unlike tools/build-process-app.sol's flow, QOS_SLOT_BASE is a published
  * CONSTANT (qos_abi.h), not an address fished out of a system.elf
  * symbol table: the host reserves exactly this range in its arena via
  * buddy_reserve_range, so an app.qa built today loads under any qosp
@@ -11,7 +11,7 @@
  * Fixed-slot means the same thing it means on virt: no relocation is
  * performed at load; internal references survive because nothing
  * moves, and there ARE no external references -- every host call goes
- * through the boot record's table pointers (docs/PROCESS-LOADING.md's
+ * through the boot record's table pointers (the retired docs/PROCESS-LOADING.md, removed in 4707a87's
  * limit section explains why this is the honest scope).
  *
  * ENTRY(qos_app_entry): a plain callable function; e_entry just tells

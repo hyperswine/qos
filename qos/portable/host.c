@@ -381,7 +381,7 @@ int64_t qosp_unload_plugin(const qos_unload_t *u, char *err, uint64_t errcap) {
 }
 
 /* v12: no grow callback.  The app owns the arena past its image and
- * runs its own buddy behind its memory actor (docs/MEMORY.md); the
+ * runs its own buddy behind its memory actor (fprisc docs/2026-08-25-MEMORY.md); the
  * host's buddy, the grow mutex, and the grow trace went with it. */
 
 /* ---- multi-hart (ABI v2) --------------------------------------------

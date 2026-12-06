@@ -32,8 +32,8 @@ app ns tester prefix other me =
 main =
   me = myself 0;
   hub = Services.boot;
-  a = Services.launch me hub (Services.filesGrants "terra2") (app hub.ns me "terra2" "pos");
-  b = Services.launch me hub (Services.filesGrants "pos") (app hub.ns me "pos" "terra2");
+  a = Services.launch me hub (Services.filesGrants "game") (app hub.ns me "game" "pos");
+  b = Services.launch me hub (Services.filesGrants "pos") (app hub.ns me "pos" "game");
   first = receive me;
   second = receive me;
   (_, (ok1, length1)) = first;
@@ -44,7 +44,7 @@ main =
   (owner, opened) = EC.owner status;
   _ = kill owner;
   _ = EC.close me opened;               # its owner is dead: answered, not held
-  dead = FS.readLatest me client "terra2/log";
+  dead = FS.readLatest me client "game/log";
   case and2 (and2 ok1 ok2) (refused dead) of
     True -> "filessvc: HOLDS"
   | False -> error "filessvc: FAILED".

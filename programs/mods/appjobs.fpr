@@ -98,7 +98,7 @@ bufferedSave io me ns path baseline text =
     Ok (AW.Text current) -> if current == baseline then writePathWith io me ns path "save" text ready else (Err "file changed since open", ready)
   | Ok other -> (Err "endpoint did not return text", ready)
   | Err why -> (Err why, ready).
-# the host compiler (tools/fprd.py through Sys.compile): this actor parks
+# the host compiler (tools/fprd/QosFprd.hs through Sys.compile): this actor parks
 # while the host's worker compiles, and holds no hart
 executeWith io me ns storage (AW.Compile profile src) state =
   (case Sys.compile profile src of Ok out -> Ok (AW.Text out) | Err why -> Err why, state).

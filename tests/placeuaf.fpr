@@ -4,7 +4,7 @@
 # ENDS first; its quiet must not free the block (the launcher still reads
 # the record, and the entry's epilogue is image code).  A freed record is
 # poisoned in test builds, so a read after the free returns garbage.
-# tools/placement-uaf-check.py builds and boots it.
+# (retired) tools/placement-uaf-check.py builds and boots it.
 FS = use "std/fs#ac65f89d6cbd03f1".
 QAR = use "../programs/mods/qar".
 QI = use "../programs/mods/qaimg".

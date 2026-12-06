@@ -47,6 +47,9 @@ jobs:
             sleep 20
           done
           make fpr
+      # elfqar (tools/qos, qa-pack, mkimports, mkexports) is pinned in fpr-pkg.lock
+      - name: Install fpr packages
+        run: fprisc/fpr pkg install
       - name: Sol policy, host and bundle smoke
         env:
           SOL: /usr/local/bin/sol
@@ -134,7 +137,7 @@ jobs:
           submodules: true
       - name: Read compiler pin
         id: pin
-        run: python3 -c 'import json,os; open(os.environ["GITHUB_OUTPUT"],"a").write("revision="+json.load(open("fprisc.lock.json"))["revision"]+"\n")'
+        run: echo "revision=$(jq -r .revision fprisc.lock.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: hyperswine/fprisc
@@ -159,6 +162,8 @@ jobs:
           rm -f cabal.project.freeze
           cabal update
           make fpr
+      - name: Install fpr packages
+        run: fprisc/fpr pkg install
       - name: Stage Portable SDK
         env:
           # Same roots as sol-native: the stager lives in this tree (sdk/sdk,

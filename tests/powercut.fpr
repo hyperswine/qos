@@ -1,5 +1,5 @@
-# powercut.fpr -- the appliance's storage under power cuts (tools/buildroot/
-# powercut-check.py).  On every boot: replay the log, report how many records
+# powercut.fpr -- the appliance's storage under power cuts (the retired
+# tools/buildroot/powercut-check.py).  On every boot: replay the log, report how many records
 # it holds and the last value (they must agree: no gaps, nothing from before
 # a committed record missing), publish readiness, then append one numbered
 # record every 50 ms and report each commit.  The check kills the machine at

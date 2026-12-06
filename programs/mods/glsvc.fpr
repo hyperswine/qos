@@ -11,7 +11,7 @@
 #
 # A program that is alone (a test under Xvfb, a standalone game):
 #
-#   gl = spawnOn 0 (GL.serve 960 600 "terra2" models);
+#   gl = spawnOn 0 (GL.serve 960 600 "game" models);
 #   cfg = { env = 0, mt = mt, tick = 160000, input = gl, render = gl };
 #   MV.game me cfg (App init update subs view)
 #

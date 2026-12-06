@@ -23,7 +23,7 @@
 #
 # A raw library unit: its exports ARE the C symbols actors.c calls
 # (hal_irq_open / hal_irq_claim / hal_irq_ack), it allocates nothing, and
-# every access is one aligned 32-bit load or store.  docs/LAYOUTS.md.
+# every access is one aligned 32-bit load or store.  fprisc docs/2026-09-19-LAYOUTS.md.
 profile builtin.
 
 # one context's control block, at base + 0x200000 + 0x1000 * context

@@ -42,8 +42,8 @@ or semantics and are not automatically current because they remain indexed.
 and original contents as machine-readable split/archive evidence. They are not
 active documentation pages or workflows. The dated README under `history/` is
 an archived snapshot; its original monorepo-relative links are historical paths.
-The embedded historical help text in `programs/mods/docsdata.fpr` also retains
-its original paths: editing those string values would change a module identity.
+`programs/mods/docsdata.fpr`, which embedded historical help text with its
+original paths, was removed on 1 December 2026 (`b8694bc`).
 Source-adjacent READMEs under `tools/` stay beside the tools they explain.
 
 ## Pages
@@ -231,3 +231,18 @@ Source-adjacent READMEs under `tools/` stay beside the tools they explain.
 - [QOS Native builds again: the HAL without Word (30 November)](2026-11-30-NATIVE-WORD.md): the four raw rv64 HAL units move from FP-RISC's retired `Word` to `I64`/`I32`; `hal/virt/rtshim.c` supplies the I32 adapters and `strlen` fprisc 0.17.0's `machine/virt` lacks; `plic`, `virtio` and `netpolicy` are native fixtures and CI builds and boots rv64 kernels. rv32 builds but stops at storage admission (older fault).
 - [A native runner for std/game apps (2 December)](2026-12-02-NATIVE-GAME-RUNNER.md): `tools/native-game.sol` builds a std/game app as a plain executable with no QOS; `native/mods/gamerun.fpr` is the runner (one frame loop, file-backed storage) over the host gfx and sound tiers; Dungeon runs unchanged; Linux, sound and Terra II not done.
 - [Capabilities, effects and linear handles for QOS drivers (4 December)](2026-12-04-DRIVER-CAPABILITIES-INTENT.md): intent, no code. MVU apps keep their `Cmd` model; drivers adopt FP-RISC capability coeffects: register windows as `Cap.Mmio` (no `Addr.ofI64` literals), IRQ lines claimed into linear handles, phase-typed DMA buffers (`DmaBuf Cpu`/`DmaBuf Device`), device faults as an effect whose policy System.qa installs, and an `Mmio` effect for fixture-tested and traced builds. Boards supply named hardware via `bsp/<board>/board.json`. Depends on fprisc #144/#145, profile gating and typed actors, plus zero-cost handlers in Builtin (not yet proposed). First target: a virtio-blk actor over `hal/virt/virtio.fpr`.
+- [QOS cleanup backlog (6 December)](2026-12-06-QOS-CLEANUP-BACKLOG.md): working note. Survey items with paths and counts (blanket `unsafe`, compatibility layers, pin sprawl, stale references, small items), the decisions taken, and which cleanup PR (A-E) addresses each.
+
+Pages that were added without an index entry (indexed 6 December 2026):
+
+- [qos.toml: the project manifest (29 October)](2026-10-29-QOS-TOML.md): the implemented subset of `qos.toml`.
+- [Pi 4 string-scan compiler upgrade (31 October)](2026-10-31-PI-STRING-SCAN-UPGRADE.md): deployment record.
+- [QOS Portable SDK 0.3.1 release (2 November)](2026-11-02-PORTABLE-SDK-0.3.1-RELEASE.md): release record.
+- [QOS Portable SDK 0.4.0 (2 November)](2026-11-02-PORTABLE-SDK-0.4.0-RELEASE.md): release record.
+- [Pi 4 compact-runtime compiler upgrade (4 November)](2026-11-04-PI-COMPACT-RUNTIME-UPGRADE.md): deployment record.
+- [Replaced-script cleanup (13 November)](2026-11-13-REPLACED-SCRIPT-CLEANUP.md): superseded by the Sol-only cutover below; keeps the removed-script to replacement table.
+- [Sol-only main branch (13 November)](2026-11-13-SOL-ONLY.md): the cutover that removed every repository Python and shell script, and what has no Sol replacement yet.
+- [QOS overhead elimination plan (24 November)](2026-11-24-OVERHEAD-CLEANUP-PLAN.md): the plan behind the overhead cleanup passes.
+- [Deadline receives for QOS (24 November)](2026-11-24-TIMED-RECEIVE.md): `Sys.receiveUntil`, `Sys.receiveFromUntil` and `Sys.waitInbox`.
+- [Release modules commit cleanly again (25 November)](2026-11-25-FPR-COMMIT-CLEAN.md): `tools/release-modules.sol` and the CI check.
+- [QOS simplification review (27 November)](2026-11-27-SIMPLIFICATION-REVIEW.md): architectural review and batches; batch 1 landed.

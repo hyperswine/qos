@@ -19,7 +19,7 @@
 #   launch "TUIAppLauncher"  --perm flow-->  launcher_main caps
 #     |                                         |  grid of app icons + header
 #     v                                         v
-#   pick "TUINotes" -> launch  --perm flow-->  tuinotes_main caps
+#   pick "HelloProc" -> launch  --perm flow-->  a loaded process
 #
 # Services are URL strings; a capability is a granted (url, mode) the app
 # may exercise through System.qa's `svc*` helpers. The app never sees a
@@ -121,7 +121,7 @@ strEq a b = if strlen a == strlen b
 # substring s[i..j] inclusive, 0-based -- ON the O(1) runtime prim
 # (`substr s off len`).  The old FPRISC-level subGo copied char by char:
 # quadratic, one allocation per byte, and it SHADOWED the prim -- the
-# exact trap docs/PROCESS-LOADING.md recorded for ELF payloads.
+# exact trap the retired docs/PROCESS-LOADING.md, removed in 4707a87 recorded for ELF payloads.
 slice s i j = substr s i (j - i + 1).
 
 isSpace c = or2 (c == 32) (c == 9).
@@ -173,7 +173,7 @@ linesGo s i n cur acc =
 
 # The interpretation itself is mods/manifest.fpr: ONE implementation, shared
 # with the host tools (tools/qainfo.fpr) and held against the portable
-# host's C parser by tools/qainfo-parity.sh.  `lines` stays here for the
+# host's C parser by (retired) tools/qainfo-parity.sh.  `lines` stays here for the
 # config reader below.
 Io4 = Type (Io4 con me clk st).
 
@@ -807,7 +807,7 @@ pad2 n = if n < 10 then strcat "0" (showInt n) else showInt n.
 #   +--------------------------------------------------------------+
 #   | QOS  12:34            Apps 1-6 / 6                    page 1  |
 #   +--------------------------------------------------------------+
-#   |  [1] TUINotes      [2] TUIClock      [3] ...                  |
+#   |  [1] HelloProc     [2] ...                                       |
 #   |  [4] ...                                                      |
 #   +--------------------------------------------------------------+
 #   |  1-9 launch   n/p page   q quit                              |
@@ -1050,7 +1050,7 @@ main =
   cl = device "clint";
   clk = reg32 cl 49144;                  # CLINT mtime low word
 
-  _ = Sys.init Unit; # buddy_init the process arena -- see docs/PROCESS-LOADING.md
+  _ = Sys.init Unit; # buddy_init the process arena -- see the retired docs/PROCESS-LOADING.md, removed in 4707a87
 
   # ---- the services first: the console itself is one of them ----------------
   # UART.qa owns the UART (opened, armed, shared); Timer.qa the CLINT

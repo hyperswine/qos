@@ -17,6 +17,9 @@ hal/.DS_Store
 *.project.local
 ROUNDS.md
 
+# fpr pkg installs (fpr-pkg.lock pins them; run `fpr pkg install`)
+.fpr/deps/
+
 # local build outputs
 /build/.fpr-host-Linux-*
 /build/ck-proc.*
@@ -46,7 +49,7 @@ qos/qos-store/*.kv
 tests/_cksuf.fpr
 dist/
 
-# the workspace: every run's artifacts (qos.py), never the tree
+# the workspace: every run's artifacts ((retired) qos.py), never the tree
 .qos/
 
 # Build outputs and Python bytecode.
@@ -55,7 +58,7 @@ dist/
 **/__pycache__/
 .DS_Store
 
-# where the fprisc checkout is on THIS machine (`./qos.py fprisc DIR`)
+# where the fprisc checkout is on THIS machine (`(retired) ./qos.py fprisc DIR`)
 fprisc.path
 
 NOTES.txt
