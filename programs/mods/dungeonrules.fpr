@@ -19,7 +19,7 @@
 # programs/dungeon.fpr is the shell: MVU wiring, the 3D scene, the HUD.
 # ============================================================================
 
-unsafe module.
+profile base, effects.
 
 # ---- the world's vocabulary -------------------------------------------------------------
 # One type for everything that sits on a tile.  The Java version had a
@@ -87,9 +87,11 @@ goal0 = GAll (GAny (GAll (GTreasure :: GBoulders :: Nil) :: GEnemies :: Nil)
 # ---- reading the level into the model ---------------------------------------------------
 charAtOf s i = charAt s i.
 
+rowsOf : unsafe List String -> Int -> (List Ob, List En, Int, Int, Int) -> (List Ob, List En, Int, Int, Int) .
 rowsOf Nil y acc = acc.
 rowsOf (r :: rest) y acc = rowsOf rest (y + 1) (cellsOf r 0 y acc).
 
+cellsOf : unsafe String -> Int -> d275 -> (List Ob, List En, Int, d275, Int) -> (List Ob, List En, Int, d275, Int) .
 cellsOf r i y acc | i >= strlen r = acc.
 cellsOf r i y acc = cellsOf r (i + 1) y (cellOf (charAt r i) i y acc).
 
@@ -126,6 +128,7 @@ kindOf c | c == 85 = Taunt :: Nil.                  # U
 kindOf c | c == 69 = Exit :: Nil.                   # E
 kindOf c = Nil.
 
+initModel : unsafe {w : Int, h : Int, obs : List Ob, ens : List En, px : Int, py : Int, dir : Int, hp : Int, inv : List k275, swings : Int, invT : Int, auraT : Int, took : Int, turn : Int, screen : Int, log : List l275, keys : List m275, camx : Int, camz : Int, ms : Int, snap : Int, over : Int, quit : Int, msg : String} .
 initModel =
   (obs, ens, px, py, nid) = rowsOf level0 0 (Nil, Nil, 1, 1, 1);
   { w = levelW, h = levelH,
@@ -143,10 +146,12 @@ initModel =
 
 # ---- pure queries over the board --------------------------------------------------------
 # What the Java `DungeonProbe` did with getEntityAtCoords, as folds.
+atOf : unsafe List Ob -> o275 -> p275 -> List n275 .
 atOf Nil x y = Nil.
 atOf (Ob k ox oy :: r) x y | ox == x and oy == y = k :: atOf r x y.
 atOf (Ob k ox oy :: r) x y = atOf r x y.
 
+hasKind : unsafe List Th -> Th -> Bool .
 hasKind Nil k = False.
 hasKind (a :: r) k = if sameKind a k then True else hasKind r k.
 
@@ -166,14 +171,17 @@ sameKind (Key a) (Key b) = a == b.
 sameKind a b = False.
 
 # a tile the player or an enemy may stand on
+blocked : unsafe {w : Int, h : Int, obs : List Ob | q275} -> Int -> Int -> Bool .
 blocked m x y | x < 0 or y < 0 or x >= m.w or y >= m.h = True.
 blocked m x y = blockedBy (atOf m.obs x y).
+blockedBy : unsafe List Th -> Bool .
 blockedBy Nil = False.
 blockedBy (Wall :: r) = True.
 blockedBy (Boulder :: r) = True.
 blockedBy (Door i :: r) = True.
 blockedBy (k :: r) = blockedBy r.
 
+enemyAt : unsafe List En -> r275 -> s275 -> List En .
 enemyAt Nil x y = Nil.
 enemyAt (En i ex ey hp :: r) x y | ex == x and ey == y = En i ex ey hp :: Nil.
 enemyAt (En i ex ey hp :: r) x y = enemyAt r x y.
@@ -203,18 +211,22 @@ stanceName m = case stanceOf m of
 
 # ---- the goal tree, folded ---------------------------------------------------------------
 # The composite's `isComplete()` recursion, as one function over a value.
+goalMet : unsafe {over : Int, ens : List w275, obs : List Ob | x275} -> Goal -> Bool .
 goalMet m GExit = m.over == 1.
 goalMet m GEnemies = lenOf m.ens == 0.
 goalMet m GTreasure = countKind m.obs Treasure == 0.
 goalMet m GBoulders = allSwitchesOn m m.obs.
 goalMet m (GAll gs) = allMet m gs.
 goalMet m (GAny gs) = anyMet m gs.
+allMet : unsafe {over : Int, ens : List y275, obs : List Ob | z275} -> List Goal -> Bool .
 allMet m Nil = True.
 allMet m (g :: r) = if goalMet m g then allMet m r else False.
+anyMet : unsafe {over : Int, ens : List a276, obs : List Ob | b276} -> List Goal -> Bool .
 anyMet m Nil = False.
 anyMet m (g :: r) = if goalMet m g then True else anyMet m r.
 
 # every switch carries a boulder
+allSwitchesOn : unsafe {obs : List Ob | c276} -> List Ob -> Bool .
 allSwitchesOn m Nil = True.
 allSwitchesOn m (Ob Switch x y :: r) =
   if hasKind (atOf m.obs x y) Boulder
@@ -222,15 +234,19 @@ allSwitchesOn m (Ob Switch x y :: r) =
     else False.
 allSwitchesOn m (o :: r) = allSwitchesOn m r.
 
+countKind : unsafe List Ob -> Th -> Int .
 countKind Nil k = 0.
 countKind (Ob a x y :: r) k =
   if sameKind a k then 1 + countKind r k else countKind r k.
 
+lenOf : unsafe List d276 -> Int .
 lenOf Nil = 0.
 lenOf (x :: r) = 1 + lenOf r.
 
 # the goal tree rendered as the Java version's checklist, one line a leaf
+goalLines : unsafe {over : Int, ens : List e276, obs : List Ob, took : Int | f276} -> Goal -> List (Int, String, String) .
 goalLines m g = goalGo m g 0.
+goalGo : unsafe {over : Int, ens : List g276, obs : List Ob, took : Int | h276} -> Goal -> Int -> List (Int, String, String) .
 goalGo m g d = case g of
     GAll gs -> line d (mark m g) "all of:" :: goalKids m gs (d + 1)
   | GAny gs -> line d (mark m g) "any of:" :: goalKids m gs (d + 1)
@@ -238,8 +254,10 @@ goalGo m g d = case g of
   | GEnemies -> line d (mark m g) "no enemies left ({lenOf m.ens})" :: Nil
   | GBoulders -> line d (mark m g) "boulders on switches" :: Nil
   | GTreasure -> line d (mark m g) "all treasure ({m.took}/{m.took + countKind m.obs Treasure})" :: Nil.
+goalKids : unsafe {over : Int, ens : List i276, obs : List Ob, took : Int | j276} -> List Goal -> Int -> List (Int, String, String) .
 goalKids m Nil d = Nil.
 goalKids m (g :: r) d = goalGo m g d + goalKids m r d.
+mark : unsafe {over : Int, ens : List k276, obs : List Ob | l276} -> Goal -> String .
 mark m g = if goalMet m g then "[x]" else "[ ]".
 line d s t = (d, s, t).
 
@@ -254,6 +272,7 @@ dxOf d = (1, 0).
 
 # walk: face that way, then move if the tile allows it; walking into an
 # enemy is an attack, which is how the original played too
+walk : unsafe {px : Int, py : Int, dir : Int, ens : List En, invT : Int, auraT : Int, swings : Int, msg : String, log : List String, turn : Int, w : Int, h : Int, obs : List Ob, hp : Int, screen : Int, over : Int, took : Int, inv : List Th | q276} -> Int -> {screen : Int, over : Int, ens : List En, obs : List Ob, msg : String, turn : Int, w : Int, h : Int, px : Int, py : Int, invT : Int, auraT : Int, swings : Int, log : List String, hp : Int, dir : Int, took : Int, inv : List Th | q276} .
 walk m d =
   (dx, dy) = dxOf d;
   nx = m.px + dx;
@@ -266,15 +285,19 @@ walk m d =
         else endTurn (arrive { m1 | px = nx, py = ny })).
 
 # stepping onto a tile: portals move you on, floor items are picked up
+arrive : unsafe {obs : List Ob, px : s276, py : r276, msg : String, log : List String, took : Int, swings : Int, inv : List Th | t276} -> {px : s276, py : r276, msg : String, log : List String, obs : List Ob, took : Int, swings : Int, inv : List Th | t276} .
 arrive m =
   ks = atOf m.obs m.px m.py;
   m1 = takeAll m ks;
   portalOf m1 (atOf m1.obs m1.px m1.py).
+portalOf : unsafe {px : u276, py : v276, msg : String, log : List String, obs : List Ob | w276} -> List Th -> {px : u276, py : v276, msg : String, log : List String, obs : List Ob | w276} .
 portalOf m Nil = m.
 portalOf m (Portal i :: r) = jump m i.
 portalOf m (k :: r) = portalOf m r.
 # the paired portal with the same id, anywhere else on the board
+jump : unsafe {px : y276, py : z276, msg : String, log : List String, obs : List Ob | a277} -> x276 -> {px : y276, py : z276, msg : String, log : List String, obs : List Ob | a277} .
 jump m i = jumpTo m i m.obs.
+jumpTo : unsafe {px : c277, py : b277, msg : String, log : List String | e277} -> d277 -> List Ob -> {px : c277, py : b277, msg : String, log : List String | e277} .
 jumpTo m i Nil = m.
 jumpTo m i (Ob (Portal j) x y :: r) | j == i and (x != m.px or y != m.py) =
   say { m | px = x, py = y } "the portal pulls you through".
@@ -282,8 +305,10 @@ jumpTo m i (o :: r) = jumpTo m i r.
 
 # picking things up: treasure counts, a sword arms you, the rest goes in
 # the bag.  Each is removed from the board, which is a list filter.
+takeAll : unsafe {msg : String, log : List String, obs : List Ob, px : f277, py : g277, took : Int, swings : Int, inv : List Th | h277} -> List Th -> {msg : String, log : List String, obs : List Ob, px : f277, py : g277, took : Int, swings : Int, inv : List Th | h277} .
 takeAll m Nil = m.
 takeAll m (k :: r) = takeAll (takeOne m k) r.
+takeOne : unsafe {obs : List Ob, px : i277, py : j277, took : Int, msg : String, log : List String, swings : Int, inv : List Th | k277} -> Th -> {msg : String, log : List String, obs : List Ob, px : i277, py : j277, took : Int, swings : Int, inv : List Th | k277} .
 takeOne m Treasure =
   say { m | obs = without m.obs Treasure m.px m.py, took = m.took + 1 } "treasure".
 takeOne m Sword =
@@ -293,9 +318,11 @@ takeOne m Nuke = bag m Nuke "a nuke".
 takeOne m Taunt = bag m Taunt "a taunt".
 takeOne m (Key i) = bag m (Key i) "key {i}".
 takeOne m k = m.
+bag : unsafe {obs : List Ob, px : m277, py : n277, inv : List Th, msg : String, log : List String | o277} -> Th -> l277 -> {msg : String, log : List String, obs : List Ob, px : m277, py : n277, inv : List Th | o277} .
 bag m k what =
   say { m | obs = without m.obs k m.px m.py, inv = m.inv + (k :: Nil) } "picked up {what}".
 
+without : unsafe List Ob -> Th -> p277 -> q277 -> List Ob .
 without Nil k x y = Nil.
 without (Ob a ox oy :: r) k x y | ox == x and oy == y and sameKind a k = without r k x y.
 without (Ob a ox oy :: r) k x y = Ob a ox oy :: without r k x y.
@@ -303,11 +330,13 @@ without (Ob a ox oy :: r) k x y = Ob a ox oy :: without r k x y.
 # ---- interacting with the tile you face --------------------------------------------------
 # The Java `interactWithEntityFacing`: one method per subclass, here one
 # `case` over the things on that tile.
+interact : unsafe {dir : Int, px : Int, py : Int, msg : String, log : List String, w : Int, h : Int, obs : List Ob, ens : List En, inv : List Th, over : Int, turn : Int, invT : Int, auraT : Int, swings : Int, hp : Int, screen : Int | r277} -> {screen : Int, over : Int, ens : List En, obs : List Ob, msg : String, turn : Int, w : Int, h : Int, px : Int, py : Int, invT : Int, auraT : Int, swings : Int, log : List String, hp : Int, dir : Int, inv : List Th | r277} .
 interact m =
   (dx, dy) = dxOf m.dir;
   x = m.px + dx;
   y = m.py + dy;
   endTurn (actOn m (atOf m.obs x y) x y).
+actOn : unsafe {msg : String, log : List String, dir : Int, w : Int, h : Int, obs : List Ob, ens : List En, inv : List Th, over : Int | s277} -> List Th -> Int -> Int -> {msg : String, log : List String, dir : Int, w : Int, h : Int, obs : List Ob, ens : List En, inv : List Th, over : Int | s277} .
 actOn m Nil x y = say m "nothing there".
 actOn m (Boulder :: r) x y = push m x y.
 actOn m (Door i :: r) x y = unlock m i x y.
@@ -316,6 +345,7 @@ actOn m (k :: r) x y = actOn m r x y.
 
 # a boulder moves one tile further in the same direction, if that tile is
 # clear -- and a switch under it is what the BOULDERS goal reads
+push : unsafe {dir : Int, w : Int, h : Int, obs : List Ob, ens : List En, msg : String, log : List String | t277} -> Int -> Int -> {msg : String, log : List String, dir : Int, w : Int, h : Int, obs : List Ob, ens : List En | t277} .
 push m x y =
   (dx, dy) = dxOf m.dir;
   nx = x + dx;
@@ -323,6 +353,7 @@ push m x y =
   if blocked m nx ny or lenOf (enemyAt m.ens nx ny) > 0
     then say m "the boulder will not budge"
     else say { m | obs = moveOb m.obs Boulder x y nx ny } "you heave the boulder".
+moveOb : unsafe List Ob -> Th -> u277 -> v277 -> w277 -> x277 -> List Ob .
 moveOb Nil k x y nx ny = Nil.
 moveOb (Ob a ox oy :: r) k x y nx ny | ox == x and oy == y and sameKind a k =
   Ob a nx ny :: moveOb r k x y nx ny.
@@ -330,24 +361,29 @@ moveOb (Ob a ox oy :: r) k x y nx ny = Ob a ox oy :: moveOb r k x y nx ny.
 
 # a door opens only to the key with its id; the key stays in the bag,
 # exactly as the Java version kept it
+unlock : unsafe {inv : List Th, obs : List Ob, msg : String, log : List String | b278} -> y277 -> z277 -> a278 -> {msg : String, log : List String, inv : List Th, obs : List Ob | b278} .
 unlock m i x y = if hasKind m.inv (Key i)
     then say { m | obs = without m.obs (Door i) x y } "key {i} turns the lock"
     else say m "locked -- you need key {i}".
 
 # ---- using an inventory slot -------------------------------------------------------------
+useSlot : unsafe {inv : List Th, msg : String, log : List String, invT : Int, ens : List En, px : Int, py : Int, turn : Int, auraT : Int, w : Int, h : Int, obs : List Ob, swings : Int, hp : Int, screen : Int, over : Int | c278} -> Int -> {msg : String, log : List String, inv : List Th, invT : Int, ens : List En, px : Int, py : Int, turn : Int, auraT : Int, w : Int, h : Int, obs : List Ob, swings : Int, hp : Int, screen : Int, over : Int | c278} .
 useSlot m n =
   case nth m.inv n of
     Nil -> say m "nothing in slot {n + 1}"
   | k :: _ -> endTurn (useItem m k n).
+nth : unsafe List d278 -> Int -> List d278 .
 nth Nil n = Nil.
 nth (x :: r) 0 = x :: Nil.
 nth (x :: r) n = nth r (n - 1).
+dropAt : unsafe List e278 -> Int -> List e278 .
 dropAt Nil n = Nil.
 dropAt (x :: r) 0 = r.
 dropAt (x :: r) n = x :: dropAt r (n - 1).
 
 # 7, not 6: endTurn decrements on the turn the potion is drunk, so this
 # is what makes "six turns" the number the player actually gets
+useItem : unsafe {inv : List f278, invT : Int, msg : String, log : List String, ens : List En, px : Int, py : Int | g278} -> Th -> Int -> {msg : String, log : List String, inv : List f278, invT : Int, ens : List En, px : Int, py : Int | g278} .
 useItem m Potion n =
   say { m | inv = dropAt m.inv n, invT = 7 } "invincible for six turns".
 useItem m Nuke n =
@@ -358,6 +394,7 @@ useItem m Taunt n =
 useItem m k n = say m "that is not something you use".
 
 # every enemy further than r from (x,y) survives
+farFrom : unsafe List En -> Int -> Int -> Int -> List En .
 farFrom Nil x y r = Nil.
 farFrom (En i ex ey hp :: rest) x y r | absOf (ex - x) <= r and absOf (ey - y) <= r =
   farFrom rest x y r.
@@ -366,6 +403,7 @@ absOf n | n < 0 = 0 - n.
 absOf n = n.
 
 # ---- combat ------------------------------------------------------------------------------
+hitEnemy : unsafe {invT : Int, auraT : Int, swings : Int, ens : List En, msg : String, log : List String | k278} -> h278 -> i278 -> j278 -> {msg : String, log : List String, invT : Int, auraT : Int, swings : Int, ens : List En | k278} .
 hitEnemy m i x y =
   (dmg, taken, rad) = statsOf m;
   m1 = spend m;
@@ -375,6 +413,7 @@ hitEnemy m i x y =
   if gone
     then say m2 "the enemy falls"
     else say m2 "you hit for {dmg}".
+damage : unsafe List En -> l278 -> Int -> List En .
 damage Nil i dmg = Nil.
 damage (En j x y hp :: r) i dmg | j == i and hp <= dmg = damage r i dmg.
 damage (En j x y hp :: r) i dmg | j == i = En j x y (hp - dmg) :: damage r i dmg.
@@ -389,8 +428,10 @@ spend m = m.
 # neighbour with the lower distance, or the higher one while the player
 # is untouchable (the original sent them to the opposite corner; running
 # away is the same intent and reads better on screen).
+enemyTurn : unsafe {turn : Int, w : Int, h : Int, obs : List Ob, px : Int, py : Int, invT : Int, auraT : Int, swings : Int, ens : List En, msg : String, log : List String, hp : Int, screen : Int | n278} -> {turn : Int, w : Int, h : Int, obs : List Ob, px : Int, py : Int, invT : Int, auraT : Int, swings : Int, ens : List En, msg : String, log : List String, hp : Int, screen : Int | n278} .
 enemyTurn m | m.turn % 2 != 0 = m.
 enemyTurn m = enemyStep m.
+enemyStep : unsafe {w : Int, h : Int, obs : List Ob, px : Int, py : Int, invT : Int, auraT : Int, swings : Int, ens : List En, msg : String, log : List String, hp : Int, screen : Int | o278} -> {ens : List En, msg : String, log : List String, invT : Int, auraT : Int, swings : Int, hp : Int, screen : Int, w : Int, h : Int, obs : List Ob, px : Int, py : Int | o278} .
 enemyStep m =
   dist = bfs m ((m.px, m.py) :: Nil) ((idxOf m m.px m.py, 0) :: Nil) 1;
   flee = case stanceOf m of Untouchable -> True | s -> False;
@@ -399,10 +440,12 @@ enemyStep m =
 idxOf m x y = y * m.w + x.
 
 # a frontier-at-a-time BFS over the passable tiles
+bfs : unsafe {w : Int, h : Int, obs : List Ob | q278} -> List (Int, Int) -> List (Int, Int) -> Int -> List (Int, Int) .
 bfs m Nil dist d = dist.
 bfs m frontier dist d =
   (nf, nd) = expand m frontier dist d Nil;
   bfs m nf nd (d + 1).
+expand : unsafe {w : Int, h : Int, obs : List Ob | s278} -> List (Int, Int) -> List (Int, r278) -> r278 -> List (Int, Int) -> (List (Int, Int), List (Int, r278)) .
 expand m Nil dist d acc = (acc, dist).
 expand m ((x, y) :: r) dist d acc =
   (a1, d1) = try m (x - 1) y dist d acc;
@@ -410,28 +453,34 @@ expand m ((x, y) :: r) dist d acc =
   (a3, d3) = try m x (y - 1) d2 d a2;
   (a4, d4) = try m x (y + 1) d3 d a3;
   expand m r d4 d a4.
+try : unsafe {w : Int, h : Int, obs : List Ob | u278} -> Int -> Int -> List (Int, t278) -> t278 -> List (Int, Int) -> (List (Int, Int), List (Int, t278)) .
 try m x y dist d acc | blocked m x y = (acc, dist).
 try m x y dist d acc =
   i = idxOf m x y;
   case lookupI dist i of
     Nil -> ((x, y) :: acc, (i, d) :: dist)
   | v :: _ -> (acc, dist).
+lookupI : unsafe List (w278, v278) -> w278 -> List v278 .
 lookupI Nil i = Nil.
 lookupI ((j, d) :: r) i | j == i = d :: Nil.
 lookupI ((j, d) :: r) i = lookupI r i.
 # unreachable tiles read as very far away, so a cornered enemy holds still
+distAt : unsafe {w : Int, h : Int, obs : List Ob | x278} -> List (Int, Int) -> Int -> Int -> Int .
 distAt m dist x y | blocked m x y = 9999.
 distAt m dist x y = case lookupI dist (idxOf m x y) of
     Nil -> 9999
   | d :: _ -> d.
 
+moveEnemies : unsafe {ens : List En, msg : String, log : List String, invT : Int, auraT : Int, swings : Int, hp : Int, screen : Int, w : Int, h : Int, obs : List Ob, px : Int, py : Int | y278} -> List En -> List (Int, Int) -> Bool -> List En -> {ens : List En, msg : String, log : List String, invT : Int, auraT : Int, swings : Int, hp : Int, screen : Int, w : Int, h : Int, obs : List Ob, px : Int, py : Int | y278} .
 moveEnemies m Nil dist flee acc = { m | ens = revEn acc Nil }.
 moveEnemies m (e :: r) dist flee acc =
   (m1, e2) = moveOne m e dist flee;
   moveEnemies m1 r dist flee (e2 :: acc).
+revEn : unsafe List z278 -> List z278 -> List z278 .
 revEn Nil acc = acc.
 revEn (x :: r) acc = revEn r (x :: acc).
 
+moveOne : unsafe {w : Int, h : Int, obs : List Ob, ens : List En, px : Int, py : Int, invT : Int, auraT : Int, swings : Int, msg : String, log : List String, hp : Int, screen : Int | a279} -> En -> List (Int, Int) -> Bool -> ({msg : String, log : List String, invT : Int, auraT : Int, swings : Int, hp : Int, screen : Int, w : Int, h : Int, obs : List Ob, ens : List En, px : Int, py : Int | a279}, En) .
 moveOne m (En i x y hp) dist flee =
   (nx, ny) = bestStep m dist x y flee;
   if nx == m.px and ny == m.py
@@ -439,6 +488,7 @@ moveOne m (En i x y hp) dist flee =
     else (m, En i nx ny hp).
 
 # the neighbour that improves the distance most (or least, when fleeing)
+bestStep : unsafe {w : Int, h : Int, obs : List Ob, ens : List En | b279} -> List (Int, Int) -> Int -> Int -> Bool -> (Int, Int) .
 bestStep m dist x y flee =
   here = distAt m dist x y;
   c1 = (x - 1, y);
@@ -449,7 +499,9 @@ bestStep m dist x y flee =
   b2 = pick m dist b1 (scoreOf m dist b1 flee) c2 flee;
   b3 = pick m dist b2 (scoreOf m dist b2 flee) c3 flee;
   pick m dist b3 (scoreOf m dist b3 flee) c4 flee.
+scoreOf : unsafe {w : Int, h : Int, obs : List Ob | d279} -> List (Int, Int) -> (Int, Int) -> c279 -> Int .
 scoreOf m dist p flee = (x, y) = p; distAt m dist x y.
+pick : unsafe {w : Int, h : Int, obs : List Ob, ens : List En | e279} -> List (Int, Int) -> (Int, Int) -> Int -> (Int, Int) -> Bool -> (Int, Int) .
 pick m dist best bs (cx, cy) flee | blocked m cx cy = best.
 pick m dist best bs (cx, cy) flee | lenOf (enemyAt m.ens cx cy) > 0 = best.
 pick m dist best bs (cx, cy) flee =
@@ -460,10 +512,12 @@ pick m dist best bs (cx, cy) flee =
   if better then (cx, cy) else best.
 
 # an enemy reaching you: the potion kills it, otherwise it bites
+bite : unsafe {invT : Int, auraT : Int, swings : Int, msg : String, log : List String, hp : Int, screen : Int | f279} -> {msg : String, log : List String, invT : Int, auraT : Int, swings : Int, hp : Int, screen : Int | f279} .
 bite m = case stanceOf m of
     Untouchable -> say m "it burns itself on you"
   | s -> hurt m 2.
 died m = { m | hp = 0, screen = scLost, msg = "you died" }.
+hurt : unsafe {hp : Int, screen : Int, msg : String, log : List String | h279} -> Int -> {hp : Int, screen : Int, msg : String, log : List String | h279} .
 hurt m n =
   hp = m.hp - n;
   if hp <= 0
@@ -471,6 +525,7 @@ hurt m n =
     else say { m | hp = hp } "it bites you for {n}".
 
 # ---- ending a turn -----------------------------------------------------------------------
+endTurn : unsafe {turn : Int, invT : Int, auraT : Int, w : Int, h : Int, obs : List Ob, px : Int, py : Int, swings : Int, ens : List En, msg : String, log : List String, hp : Int, screen : Int, over : Int | i279} -> {screen : Int, over : Int, ens : List En, obs : List Ob, msg : String, turn : Int, w : Int, h : Int, px : Int, py : Int, invT : Int, auraT : Int, swings : Int, log : List String, hp : Int | i279} .
 endTurn m =
   m1 = { m | turn = m.turn + 1 };
   m2 = { m1 | invT = down m1.invT, auraT = down m1.auraT };
@@ -478,6 +533,7 @@ endTurn m =
   win m3.
 down n | n > 0 = n - 1.
 down n = 0.
+win : unsafe {screen : Int, over : Int, ens : List j279, obs : List Ob, msg : String | k279} -> {screen : Int, over : Int, ens : List j279, obs : List Ob, msg : String | k279} .
 win m | m.screen != scPlay = m.
 win m = if goalMet m goal0
     then won m
@@ -486,9 +542,11 @@ won m = { m | screen = scWon, msg = "the dungeon is yours" }.
 
 # pure: the message is recorded, never printed.  The shell prints when
 # it changes, which is what keeps these rules callable from a test.
+say : unsafe {msg : m279, log : List m279 | n279} -> m279 -> {msg : m279, log : List m279 | n279} .
 say m s = { m | msg = s, log = firstN (s :: m.log) 6 }.
 # NOT `keep`: that is a runtime builtin, and a helper of the same name
 # silently joins its clause group
+firstN : unsafe List o279 -> Int -> List o279 .
 firstN Nil n = Nil.
 firstN (x :: r) 0 = Nil.
 firstN (x :: r) n = x :: firstN r (n - 1).
@@ -504,9 +562,11 @@ tickMs = 40.
 # queue per tick, which is what gives `follow` frames to ease over and
 # what makes a replayed key file play back as a game rather than as a
 # single blur of state.
+tick : unsafe {ms : Int, px : Int, w : Int, py : Int, h : Int, camx : Int, camz : Int, keys : List Int, quit : Int, snap : Int, screen : Int, obs : List Ob, ens : List En, dir : Int, hp : Int, inv : List Th, swings : Int, invT : Int, auraT : Int, took : Int, turn : Int, log : List String, over : Int, msg : String} -> {keys : List Int, quit : Int, snap : Int, screen : Int, ms : Int, w : Int, h : Int, obs : List Ob, ens : List En, px : Int, py : Int, dir : Int, hp : Int, inv : List Th, swings : Int, invT : Int, auraT : Int, took : Int, turn : Int, log : List String, camx : Int, camz : Int, over : Int, msg : String} .
 tick m =
   m1 = { m | ms = m.ms + tickMs };
   take (follow m1).
+take : unsafe {keys : List Int, quit : Int, snap : Int, screen : Int, ms : Int, w : Int, h : Int, obs : List Ob, ens : List En, px : Int, py : Int, dir : Int, hp : Int, inv : List Th, swings : Int, invT : Int, auraT : Int, took : Int, turn : Int, log : List String, camx : Int, camz : Int, over : Int, msg : String} -> {keys : List Int, quit : Int, snap : Int, screen : Int, ms : Int, w : Int, h : Int, obs : List Ob, ens : List En, px : Int, py : Int, dir : Int, hp : Int, inv : List Th, swings : Int, invT : Int, auraT : Int, took : Int, turn : Int, log : List String, camx : Int, camz : Int, over : Int, msg : String} .
 take m = case m.keys of
     Nil -> m
   | k :: r -> key { m | keys = r } k.
@@ -529,6 +589,7 @@ follow m =
   tz = clampI (m.py * cell) (camMzN * cell) ((m.h - 1 - camMzS) * cell);
   { m | camx = m.camx + (tx - m.camx) / 6, camz = m.camz + (tz - m.camz) / 6 }.
 
+key : unsafe {quit : Int, snap : Int, screen : Int, ms : Int, keys : List r279, w : Int, h : Int, obs : List Ob, ens : List En, px : Int, py : Int, dir : Int, hp : Int, inv : List Th, swings : Int, invT : Int, auraT : Int, took : Int, turn : Int, log : List String, camx : Int, camz : Int, over : Int, msg : String} -> Int -> {quit : Int, snap : Int, screen : Int, ms : Int, keys : List r279, w : Int, h : Int, obs : List Ob, ens : List En, px : Int, py : Int, dir : Int, hp : Int, inv : List Th, swings : Int, invT : Int, auraT : Int, took : Int, turn : Int, log : List String, camx : Int, camz : Int, over : Int, msg : String} .
 key m k | k == 16 = { m | quit = 1 }.                         # q
 key m k | k == 25 = { m | snap = m.snap + 1 }.                # p: any screen
 key m k | m.screen == scTitle = start m.
@@ -550,6 +611,8 @@ key m 5 = useSlot m 3.
 key m 19 = start m.                                           # r
 key m 35 = { m | screen = scHelp }.                           # h
 key m k = m.
+restartKey : unsafe {snap : Int, ms : Int, keys : List u279, w : Int, h : Int, obs : List Ob, ens : List En, px : Int, py : Int, dir : Int, hp : Int, inv : List s279, swings : Int, invT : Int, auraT : Int, took : Int, turn : Int, screen : Int, log : List t279, camx : Int, camz : Int, over : Int, quit : Int, msg : String} -> Int -> {w : Int, h : Int, obs : List Ob, ens : List En, px : Int, py : Int, dir : Int, hp : Int, inv : List s279, swings : Int, invT : Int, auraT : Int, took : Int, turn : Int, screen : Int, log : List t279, keys : List u279, camx : Int, camz : Int, ms : Int, snap : Int, over : Int, quit : Int, msg : String} .
 restartKey m k | k == 19 = start m.
 restartKey m k = m.
+start : unsafe {snap : Int, ms : Int, keys : List x279 | y279} -> {w : Int, h : Int, obs : List Ob, ens : List En, px : Int, py : Int, dir : Int, hp : Int, inv : List v279, swings : Int, invT : Int, auraT : Int, took : Int, turn : Int, screen : Int, log : List w279, keys : List x279, camx : Int, camz : Int, ms : Int, snap : Int, over : Int, quit : Int, msg : String} .
 start m = { initModel | screen = scPlay, snap = m.snap, ms = m.ms, keys = m.keys }.
