@@ -318,10 +318,10 @@ reachable cfg = do
         [cfCompiler cfg]
           ++ map (home </>)
             [ "qos/appside/qos_abi.h", "qos-app.mk", "tools/app-manifest.sol", "tools/qa-pack.sol",
-              "tools/elf-image.sol", "tools/qa-relocations.sol", "tools/qa-moved.sol", "tools/qa-imports.sol",
-              "tools/mkimports.sol", "tools/sdk/sort.sol", "tools/elf-symbols.sol", "core/foreign.fpr",
-              "core/trusted-modules.txt"
+              "tools/mkimports.sol", "tools/sdk/sort.sol", "core/foreign.fpr", "core/trusted-modules.txt"
             ]
+          -- qa-pack and mkimports run the elfqar package (fpr-pkg.lock)
+          ++ map (home </>) ("fpr-pkg.lock" : map (".fpr/deps/elfqar/" ++) ["elfqar.fpr", "elf.fpr", "reloc.fpr", "asm.fpr", "qar.fpr", "solio.sol"])
   links <- filter (\f -> "link-qosplug" `isPrefixOf` f && ".ld" `isSuffixOf` f) <$> listOr (home </> "qos/appside")
   mods <- concat <$> mapM (\d -> walk ".fpr" d) [home </> "std", home </> "programs/mods", root </> "std", root </> "core"]
   let files = fixed ++ map ((home </> "qos/appside") </>) (sort links) ++ mods

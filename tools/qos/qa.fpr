@@ -1,8 +1,10 @@
-# qa.fpr -- QAR2 app archives (docs/2026-07-19-QA-FORMAT.md): written from a
-# manifest and an ELF as tools/mkqa.py writes them, byte for byte, and read
-# back with tools/qos_archive.py's checks.
+# qa.fpr -- QAR2 app archives (docs/2026-07-19-QA-FORMAT.md): written by the
+# elfqar library (ELF reading, relocation rules, the archive writer), and read
+# back with the checks the desktop SDK applies before it installs or runs one.
 
-E = use "elf".
+Asm = use "elfqar/asm".
+Qar = use "elfqar/qar".
+StrIo = use "elfqar/strio".
 H = use "host".
 T = use "std/toml".
 J = use "std/json".
@@ -12,98 +14,30 @@ O = use "std/option".
 R = use "std/result".
 Ord = use "std/order".
 S = use "std/string".
-B = use "std/binary".
 
 # ---- shared helpers -----------------------------------------------------------------
 
 require = R.check.
 allChars pred s i = S.dropLeft i s |> S.allChars pred.
 
+# elfqar's byte primitives over String, with the host's digest, zero fill and
+# difference scan
+io : unsafe Unit -> { len : String -> Int, at : String -> Int -> Int, slice : String -> Int -> Int -> String,
+  concat : List String -> String, text : String -> String, str : String -> Int -> Int -> String, nul : String -> Int -> Int,
+  u32le : Int -> String, zeros : Int -> String, sha256 : String -> String, differences : String -> String -> List Int } .
+io u = StrIo.io H.sha256 H.zeros H.differences.
+
+u16 s o = charAt s o + charAt s (o + 1) * 256.
+u32 s o = u16 s o + u16 s (o + 2) * 65536.
+# a 64-bit field; values at or above 2^62 do not fit an Int and are refused
+u64 s o | u32 s (o + 4) >= 1073741824 = Err "a 64-bit field at {o} is too large".
+u64 s o = Ok (u32 s o + u32 s (o + 4) * 4294967296).
+
 # ---- writing ------------------------------------------------------------------------
 # opts: { relocatable : Bool, moved : O.Option String, delta : Int, imports : Bool }
 write : unsafe String -> String -> { relocatable : Bool, moved : O.Option String, delta : Int, imports : Bool } -> Result String String .
 write manifest elf opts =
-  E.flatten elf
-  |> R.andThen (fn img ->
-      E.architecture (E.machine elf)
-      |> R.andThen (declared manifest)
-      |> R.andThen (fn man ->
-          if not opts.relocatable then Ok (assemble man img False "" False "")
-          else require (img.base == 0) "mkqa: --relocatable expects an image linked at 0"
-            |> R.andThen (fn u -> E.relocations elf img.base (strlen img.image))
-            |> R.andThen (fn relocs ->
-                importsOf opts elf img.base
-                |> R.andThen (fn imps ->
-                    movedOk opts img.image relocs
-                    |> R.map (fn u ->
-                        relocBytes = relocs |> L.map B.putU32le |> strJoin "";
-                        impBytes = imps |> L.map (fn r -> strcat r "\n") |> strJoin "";
-                        assemble man img True relocBytes opts.imports impBytes))))).
-
-importsOf opts elf base | opts.imports = E.importRows elf base.
-importsOf _ _ _ = Ok Nil.
-
-movedOk : unsafe { relocatable : Bool, moved : O.Option String, delta : Int, imports : Bool } -> String -> List Int -> Result Unit String .
-movedOk opts image relocs = case opts.moved of
-    O.None -> Ok Unit
-  | O.Some other -> E.flatten other |> R.andThen (fn o -> E.checkMoved image relocs o.image opts.delta).
-
-# The architecture is a packaging fact from the ELF: a manifest that states
-# it must agree, one that does not gets it as its first line.
-declared manifest arch =
-  found = manifest
-    |> S.split "\n"
-    |> L.takeWhile (fn l -> not (tableLine l 0 (strlen l)))
-    |> L.filter archLine;
-  case found of
-      Nil -> Ok (strcat "architecture = \"{arch}\"\n" manifest)
-    | l :: Nil ->
-        if archValue l == arch then Ok manifest
-        else Err "mkqa: manifest architecture differs from the ELF image"
-    | _ -> Err "mkqa: manifest architecture differs from the ELF image".
-
-tableLine : String -> Int -> (rem : Int | measure rem) -> Bool .
-tableLine m i rem =
-  if rem <= 0 then False
-  else
-    c = charAt m i;
-    if c == 32 or c == 9 or c == 13 then tableLine m (i + 1) (rem - 1)
-    else c == 91.
-
-archLine l = S.startsWith "architecture" l and archEq l 12 (strlen l - 12).
-archEq : String -> Int -> (rem : Int | measure rem) -> Bool .
-archEq l i rem =
-  if rem <= 0 then False
-  else
-    c = charAt l i;
-    if c == 32 or c == 9 then archEq l (i + 1) (rem - 1)
-    else c == 61.
-
-# `architecture = "x"` exactly, with optional spaces; anything else is no value
-archValue l =
-  rest = substr l (strIndexOf "=" l + 1) (strlen l) |> S.trim;
-  if strlen rest >= 2 and charAt rest 0 == 34 and charAt rest (strlen rest - 1) == 34
-    then substr rest 1 (strlen rest - 2)
-    else "".
-
-assemble : unsafe String -> { base : Int, entry : Int, execsz : Int, rwoff : Int, image : String, memsz : Int } -> Bool -> String -> Bool -> String -> String .
-assemble man img relocatable reloc withImports imports =
-  load = S.concat [
-    "base {img.base}\nentry {img.entry}\nexecsz {img.execsz}\n",
-    "rwoff {img.rwoff}\nimagesz {strlen img.image}\nmemsz {img.memsz}\n",
-    "sha {H.sha256 img.image}\n",
-    if relocatable then "relsha {H.sha256 (strcat reloc imports)}\n" else ""];
-  parts = L.concat [
-    [("MANIFEST", man), ("LOAD", load), ("IMAGE", img.image)],
-    if relocatable then [("RELOC", reloc)] else Nil,
-    if withImports then [("IMPORT", imports)] else Nil];
-  table = tableRows parts 0 Nil;
-  strJoin "" ("QAR2\n" :: S.join "\n" table :: "\n\n" :: L.map (fn p -> (_, b) = p; b) parts).
-
-tableRows : (parts : List (String, String) | measure parts) -> Int -> List String -> List String .
-tableRows parts off acc = case parts of
-    Nil -> L.reverse acc
-  | (name, blob) :: rest -> tableRows rest (off + strlen blob) ("{name} {off} {strlen blob}" :: acc).
+  Qar.write (io Unit) manifest elf { relocatable = opts.relocatable, moved = opts.moved, delta = opts.delta, imports = opts.imports, extra = "" }.
 
 # ---- reading ------------------------------------------------------------------------
 
@@ -259,7 +193,7 @@ imageChecks parts f want =
 relocOffsets : String -> Int -> (rem : Int | measure rem) -> List Int -> List Int .
 relocOffsets rel i rem acc =
   if rem <= 0 then L.reverse acc
-  else relocOffsets rel (i + 4) (rem - 4) (E.u32 rel i :: acc).
+  else relocOffsets rel (i + 4) (rem - 4) (u32 rel i :: acc).
 
 relocChecks : (offs : List Int | measure offs) -> String -> Int -> Int -> Result Unit String .
 relocChecks offs image memsz prev = case offs of
@@ -267,7 +201,7 @@ relocChecks offs image memsz prev = case offs of
   | at :: rest ->
       if at <= prev then Err "duplicate/unsorted RELOC offsets"
       else if at - (at / 8) * 8 != 0 or at + 8 > strlen image then Err "out-of-range/unaligned RELOC word"
-      else case E.u64 image at of
+      else case u64 image at of
           Ok p -> if p <= memsz then relocChecks rest image memsz at else Err "RELOC pointer outside image"
         | Err _ -> Err "RELOC pointer outside image".
 
@@ -281,7 +215,7 @@ spanGo rows image acc = case rows of
         else
           a = toNat at;
           n = toNat size;
-          expected = E.dataSize name;
+          expected = Asm.dataSize name;
           validKind = (kind == "c" and n == 8 and O.isNone expected) or (kind == "d" and O.withDefault (0 - 1) expected == n);
           if not validKind then Err "invalid IMPORT object kind/size"
           else if a - (a / 8) * 8 != 0 or n <= 0 or a + n > strlen image then Err "out-of-range IMPORT slot"
@@ -290,7 +224,7 @@ spanGo rows image acc = case rows of
 
 importName n =
   S.startsWith "fpr_" n and strlen n > 4
-  and allChars (fn c -> E.symStart c or S.isDigit c or c == 46 or c == 36) n 4.
+  and allChars (fn c -> Asm.symStart c or S.isDigit c or c == 46 or c == 36) n 4.
 
 spansApart sp offsets =
   if overlapping sp then Err "overlapping IMPORT slots"
@@ -311,7 +245,7 @@ words image at count =
 wordGo : String -> Int -> (count : Int | measure count) -> List Int -> Result (List Int) String .
 wordGo image at count acc =
   if count <= 0 then Ok (L.reverse acc)
-  else E.u64 image at
+  else u64 image at
     |> R.mapError (fn u -> "module table pointer outside IMAGE")
     |> R.andThen (fn w -> wordGo image (at + 8) (count - 1) (w :: acc)).
 

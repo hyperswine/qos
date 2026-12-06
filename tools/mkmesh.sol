@@ -1,9 +1,18 @@
-E = use "elf-symbols".
+# little-endian unsigned fields of a byte string, and the file reader
+number bytes little off width =
+  part = Bytes.toList (unwrap (Bytes.slice off width bytes));
+  List.fold (fn acc b -> acc * 256 + b) 0 (if little then List.rev part else part).
+indices count = if count <= 0 then [] else List.range 0 (count - 1).
+readFile path =
+  r = unwrap (Stream.openRead path 65536);
+  (chunks,next) = Stream.foldChunks (fn xs b -> b :: xs) [] r;
+  _ = unwrap (Stream.closeRead next);
+  Bytes.concat (List.rev (unwrap chunks)).
 
 # STL vertices are little-endian IEEE binary32. Decode exactly into a double.
 coordinate : Bytes -> Int -> F64 .
 coordinate bytes offset =
-  bits = E.number bytes True offset 4;
+  bits = number bytes True offset 4;
   exponent = (bits / 8388608) % 256;
   fraction = bits % 8388608;
   sign = if bits >= 2147483648 then -1 else 1;
@@ -28,8 +37,8 @@ asciiVertex line =
   | _ -> [].
 
 vertices path =
-  bytes = E.readFile path; size = Bytes.len bytes;
-  count = if size >= 84 then E.number bytes True 80 4 else 0;
+  bytes = readFile path; size = Bytes.len bytes;
+  count = if size >= 84 then number bytes True 80 4 else 0;
   binary = size >= 84 and (size == 84 + 50 * count or Str.lower (case Utf8.decode (unwrap (Bytes.slice 0 5 bytes)) of Ok s -> s | Err _ -> "") != "solid");
 
   if binary then
@@ -40,7 +49,7 @@ vertices path =
         (List.map (fn i ->
             start = 96 + 50 * i;
             [vertex bytes start, vertex bytes (start + 12), vertex bytes (start + 24)])
-          (E.indices count))
+          (indices count))
   else
     rows = List.concat (List.map asciiVertex (Str.lines (unwrap (Utf8.decode bytes))));
     List.take (3 * (List.len rows / 3)) rows.

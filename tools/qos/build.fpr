@@ -1,7 +1,7 @@
 # build.fpr -- builds desktop plugins and standalone apps into QAR2 archives.
 
 C = use "common".
-E = use "elf".
+Asm = use "elfqar/asm".
 H = use "host".
 P = use "project".
 Q = use "qa".
@@ -244,7 +244,7 @@ buildDesktop sdk meta fpr p verbose (arch, target, importsArch, triple) stamp =
           |> R.andThen (fn objects ->
               C.run log (L.concat [common, ["--defsym=PLUG_BASE=0", "--unresolved-symbols=ignore-all"], objects, ["-o", first]]) ""
               |> R.andThen (fn u -> C.readFile first)
-              |> R.andThen (E.importStubs importsArch)
+              |> R.andThen (Asm.importStubs (Q.io Unit) importsArch)
               |> R.andThen (C.writeFile stub)
               |> R.andThen (fn u ->
                   _ = C.logWrite log "mkimports: wrote {stub}\n";
@@ -440,7 +440,7 @@ buildApp sdk meta fpr p verbose (arch, target, _, triple) stamp =
                           # plugins import from by name is generated, and the real link has it
                           C.run log (L.concat [common, ["--defsym=QOS_SLOT_BASE=0", "--unresolved-symbols=ignore-all"], program, platform, ["-o", first]]) ""
                           |> R.andThen (fn u2 -> C.readFile first)
-                          |> R.andThen E.exportTable
+                          |> R.andThen (Asm.exportTable (Q.io Unit))
                           |> R.andThen (C.writeFile exports)
                           |> R.andThen (fn u2 ->
                               _ = C.logWrite log "mkexports: wrote {exports}\n";
