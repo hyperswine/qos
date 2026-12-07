@@ -32,13 +32,13 @@ IUnit = EP.IUnit. IInt = EP.IInt. IStr = EP.IStr. IFn = EP.IFn. IErr = EP.IErr.
 
 # ---- module-local helpers ---------------------------------------------------
 
-strEq : unsafe String -> String -> Bool .
+strEq : String -> String -> Bool .
 strEq a b = EP.strEq a b.
-prefixOf : unsafe String -> String -> Bool .
+prefixOf : String -> String -> Bool .
 prefixOf p u = EP.prefixOf p u.
-segAfter : unsafe String -> Int -> String .
+segAfter : String -> Int -> String .
 segAfter url start = EP.segAfter url start.
-parseNum : unsafe String -> Int .
+parseNum : String -> Int .
 parseNum s = EP.parseNum s.
 
 # ---- the caps value (System.qa's ABI) ---------------------------------------
@@ -66,7 +66,7 @@ stTimer st = st.timer.
 stNs st = st.ns.
 
 # is url covered by any granted (prefix, mode)?
-covered : unsafe List (String, String) -> String -> String -> Bool .
+covered : List (String, String) -> String -> String -> Bool .
 covered g url want = EP.covered g url want.
 
 capBug url = error (strcat "capability fault: app used ungranted url " url).
@@ -75,24 +75,24 @@ capBug url = error (strcat "capability fault: app used ungranted url " url).
 
 # the one gate: the grant, checked against the url the app named; then
 # open (the namespace resolves and authorizes), one operation, close.
-route : unsafe Caps -> String -> String -> IoV -> IoV .
+route : Caps -> String -> String -> IoV -> IoV .
 route caps url want v =
   case covered (capGranted caps) url want of
     False -> capBug url
   | True -> viaNs caps (kvScope caps url) want v.
 
 # the app-scoped kv url: fixed by the capability's id
-kvScope : unsafe Caps -> String -> String .
+kvScope : Caps -> String -> String .
 kvScope caps url = case strEq url "/services/storage/kv" of
     True -> "/services/storage/kv/{capId caps}"
   | False -> url.
 
-viaNs : unsafe Caps -> String -> String -> IoV -> IoV .
+viaNs : Caps -> String -> String -> IoV -> IoV .
 viaNs caps url want v =
   case EP.open (capMe caps) (stNs (capSt caps)) url want of
     Err e -> IErr e
   | Ok ep -> viaOp (capMe caps) ep want v.
-viaOp : unsafe Int -> (Int, Int) -> String -> IoV -> IoV .
+viaOp : Int -> (Int, Int) -> String -> IoV -> IoV .
 viaOp me ep want v =
   r = case strEq want "write" of
       True -> EP.write me ep v

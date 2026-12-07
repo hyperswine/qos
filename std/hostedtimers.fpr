@@ -46,7 +46,7 @@ contains ms msg chain = case chain of
       else (found, tail) = contains ms msg rest;
         (found, Armed token period value repeating actor tail).
 
-sync : unsafe (Int -> event) -> Int -> Int -> List (Int, msg) -> Pool msg -> (Result Unit String, Pool msg) .
+sync : (Int -> event) -> Int -> Int -> List (Int, msg) -> Pool msg -> (Result Unit String, Pool msg) .
 sync wake owner checkMs specs pool = case retain specs pool of
     (Err why, held) -> (Err why, held)
   | (Ok u, held) -> add wake owner checkMs specs held.
@@ -61,7 +61,7 @@ retain specs pool = Pool limit used chain = pool;
       (removed, retained) = trim specs chain;
       (Ok Unit, Pool limit (used - removed) retained).
 
-add : unsafe (Int -> event) -> Int -> Int -> (specs : List (Int, msg) | measure specs) -> Pool msg -> (Result Unit String, Pool msg) .
+add : (Int -> event) -> Int -> Int -> (specs : List (Int, msg) | measure specs) -> Pool msg -> (Result Unit String, Pool msg) .
 add wake owner checkMs specs pool = case specs of
     Nil -> (Ok Unit, pool)
   | (ms, msg) :: rest ->
@@ -75,7 +75,7 @@ add wake owner checkMs specs pool = case specs of
 # A timer's quota remains charged while its notification waits in the host.
 # After and Every share the quota; failure hands back the entire owner so
 # that the caller can release partial initialization before reporting it.
-arm : unsafe (Int -> event) -> Int -> Int -> Bool -> Int -> msg -> Pool msg -> (Result Unit String, Pool msg) .
+arm : (Int -> event) -> Int -> Int -> Bool -> Int -> msg -> Pool msg -> (Result Unit String, Pool msg) .
 arm wake owner checkMs repeating ms msg pool = Pool limit used chain = pool;
   if not (Time.validDelay ms) or (repeating and ms == 0) then
     (Err "timer duration is outside its checked range", Pool limit used chain)
@@ -132,7 +132,7 @@ chainTokens chain = case chain of
 # Only these loops are persistent. Waiting is a parked sleep; owner death
 # is checked at most checkMs of scheduled sleeping apart, including long
 # durations. Once a notification is queued, receiveFromRes watches death.
-worker : unsafe (Int -> event) -> Int -> Int -> Bool -> Int -> Int -> Int -> Unit .
+worker : (Int -> event) -> Int -> Int -> Bool -> Int -> Int -> Int -> Unit .
 worker wake owner checkMs repeating ms token self =
   _ = Sys.loop Unit (fn state ->
     again = if not (waitOwner owner checkMs ms) then False else
@@ -144,9 +144,13 @@ worker wake owner checkMs repeating ms token self =
               | Ok borrowed -> _ = drop borrowed; True;
     (again, Unit));
   Unit.
-waitOwner : unsafe Int -> Int -> Int -> Bool .
-waitOwner owner checkMs left = if not (Sys.alive owner) then False
-  else if left <= 0 then True
-  else nap = Time.slice checkMs left;
-    _ = Sys.sleepUs (Time.microseconds nap);
-    waitOwner owner checkMs (left - nap).
+waitOwner : Int -> Int -> Int -> Bool .
+waitOwner owner checkMs left0 =
+  case Sys.loop (False, left0) (fn st -> case st of (_, left) ->
+    if not (Sys.alive owner) then (False, (False, left))
+    else if left <= 0 then (False, (True, left))
+    else
+      nap = Time.slice checkMs left;
+      _ = Sys.sleepUs (Time.microseconds nap);
+      (True, (False, left - nap))) of
+    (ok, _) -> ok.

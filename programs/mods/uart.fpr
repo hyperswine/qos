@@ -74,12 +74,12 @@ St = Type (St dev owner cap txq rxs sub fl armed irq).
 # A hand-written receive recursion kept every turn's garbage: an idle
 # System.qa lost about 100 KB/s here while the keyboard polled UGet
 # (docs/2026-11-19-SPECTRE-SYSTEM.md).
-actor : unsafe Int -> Unit .
+actor : Int -> Unit .
 actor me = actorOn "con0" uartIrq me.
-actorOn : unsafe String -> Int -> Int -> Unit .
+actorOn : String -> Int -> Int -> Unit .
 actorOn nm irq me = _ = Sys.loop (St (device nm) 0 4096 "" "" 0 0 0 irq) (turn me); Unit.
 
-turn : unsafe Int -> St -> (Bool, St) .
+turn : Int -> St -> (Bool, St) .
 turn me st =
   m = receive me;
   case m of
@@ -88,7 +88,7 @@ turn me st =
     # ^ anything else is the bound source firing (a bare Int); the source
     #   to acknowledge is the one this actor bound, kept in the state
 
-dispatch : unsafe Int -> St -> Int -> UMsg -> (Bool, St) .
+dispatch : Int -> St -> Int -> UMsg -> (Bool, St) .
 dispatch me st from req =
   St dev owner cap txq rxs sub fl armed irq = st;
   case req of
@@ -105,13 +105,13 @@ dispatch me st from req =
 
 # take the rx buffer; the POLL drain first covers the portable tier
 # (no irqs there -- LSR.DR is only ever noticed inside a service call)
-doGet : unsafe Int -> St -> Int -> (Bool, St) .
+doGet : Int -> St -> Int -> (Bool, St) .
 doGet me st from =
   St dev owner cap txq rxs sub fl armed irq = st;
   case ownerOk owner from of
     False -> reply me from (UErr "not the owner") st
   | True -> doGet2 me st from.
-doGet2 : unsafe Int -> St -> Int -> (Bool, St) .
+doGet2 : Int -> St -> Int -> (Bool, St) .
 doGet2 me st from =
   st2 = rxDrain st;
   St dev owner cap txq rxs sub fl armed irq = st2;
@@ -120,23 +120,23 @@ doGet2 me st from =
 # owner -1 = shared: any caller may move data (never reconfigure)
 ownerOk o from = case o == from of True -> True | False -> o == 0 - 1.
 
-doShare : unsafe Int -> St -> Int -> (Bool, St) .
+doShare : Int -> St -> Int -> (Bool, St) .
 doShare me st from =
   St dev owner cap txq rxs sub fl armed irq = st;
   case owner == from of
     False -> reply me from (UErr "not the owner") st
   | True -> reply me from UOk (St dev (0 - 1) cap txq rxs sub fl armed irq).
 
-reply : unsafe Int -> Int -> URep -> St -> (Bool, St) .
+reply : Int -> Int -> URep -> St -> (Bool, St) .
 reply me from r st = _ = send from r; (True, st).
 
-doOpen : unsafe Int -> St -> Int -> (Bool, St) .
+doOpen : Int -> St -> Int -> (Bool, St) .
 doOpen me st from =
   St dev owner cap txq rxs sub fl armed irq = st;
   case owner == 0 of
     False -> reply me from (UErr "uart is claimed") st
   | True -> doOpen2 me st from.
-doOpen2 : unsafe Int -> St -> Int -> (Bool, St) .
+doOpen2 : Int -> St -> Int -> (Bool, St) .
 doOpen2 me st from =
   St dev owner cap txq rxs sub fl armed irq = st;
   # line settings and interrupts off until UArm (the driver must not
@@ -147,18 +147,18 @@ doOpen2 me st from =
 # the console class has no line settings: a 16550's divisor, a qlink
 # channel's rate are the driver's and the board manifest's.  Refused, not
 # ignored, so a caller that needs a rate finds out.
-doParams : unsafe Int -> St -> Int -> Int -> (Bool, St) .
+doParams : Int -> St -> Int -> Int -> (Bool, St) .
 doParams me st from d = reply me from (UErr "uart: line settings belong to the console driver") st.
 
 # go live: bind the PLIC source to THIS actor, enable RDA (rx); THRE
 # joins whenever tx bytes are pending (see irqSet)
-doArm : unsafe Int -> St -> Int -> (Bool, St) .
+doArm : Int -> St -> Int -> (Bool, St) .
 doArm me st from =
   St dev owner cap txq rxs sub fl armed irq = st;
   case owner == from of
     False -> reply me from (UErr "not the owner") st
   | True -> doArm2 me st from.
-doArm2 : unsafe Int -> St -> Int -> (Bool, St) .
+doArm2 : Int -> St -> Int -> (Bool, St) .
 doArm2 me st from =
   St dev owner cap txq rxs sub fl armed irq = st;
   _ = Sys.irqBind irq me;
@@ -168,7 +168,7 @@ doArm2 me st from =
 
 # the interrupt follows the state: received data always (armed), room to
 # transmit while tx pends
-irqSet : unsafe St -> Unit .
+irqSet : St -> Unit .
 irqSet st =
   St dev owner cap txq rxs sub fl armed irq = st;
   case armed == 1 of
@@ -177,7 +177,7 @@ irqSet st =
 
 # enqueue-and-kick: the DMA-shaped write.  The kick moves what the
 # device takes now; the rest drains on interrupts.
-doWrite : unsafe Int -> St -> Int -> String -> (Bool, St) .
+doWrite : Int -> St -> Int -> String -> (Bool, St) .
 doWrite me st from s =
   St dev owner cap txq rxs sub fl armed irq = st;
   case ownerOk owner from of
@@ -185,7 +185,7 @@ doWrite me st from s =
   | True -> case strlen txq + strlen s > cap of
       True -> reply me from (UOkI 0) st
     | False -> doWrite2 me st from s.
-doWrite2 : unsafe Int -> St -> Int -> String -> (Bool, St) .
+doWrite2 : Int -> St -> Int -> String -> (Bool, St) .
 doWrite2 me st from s =
   St dev owner cap txq rxs sub fl armed irq = st;
   st2 = txDrain (St dev owner cap (strcat txq s) rxs sub fl armed irq);
@@ -194,46 +194,45 @@ doWrite2 me st from s =
 
 # hand the device what it takes now and keep the unsent remainder,
 # sliced once
-txDrain : unsafe St -> St .
+txDrain : St -> St .
 txDrain st =
   St dev owner cap txq rxs sub fl armed irq = st;
   n = strlen txq;
   case n == 0 of
     True -> st
   | False -> txLeft st (conWrite dev txq) n.
-txLeft : unsafe St -> Int -> Int -> St .
+txLeft : St -> Int -> Int -> St .
 txLeft st took n =
   St dev owner cap txq rxs sub fl armed irq = st;
   case took >= n of
     True -> St dev owner cap "" rxs sub fl armed irq
   | False -> St dev owner cap (substr txq took (n - took)) rxs sub fl armed irq.
 
-doFlush : unsafe Int -> St -> Int -> (Bool, St) .
+doFlush : Int -> St -> Int -> (Bool, St) .
 doFlush me st from =
   st0 = st;
   St dev owner cap txq rxs sub fl armed irq = st0;
   case ownerOk owner from of
     False -> reply me from (UErr "not the owner") st0
   | True -> doFlush2 me st0 from.
-doFlush2 : unsafe Int -> St -> Int -> (Bool, St) .
+doFlush2 : Int -> St -> Int -> (Bool, St) .
 doFlush2 me st from =
-  st2 = txDrain st;
-  St dev owner cap txq rxs sub fl armed irq = st2;
-  case strlen txq == 0 of
-    True -> reply me from UOk st2
-  | False -> case armed == 1 of
-      True -> (True, (St dev owner cap txq rxs sub from armed irq))
-                     # ^ parked: answered from the irq path when empty
-    | False -> doFlush2 me st2 from.
-                     # ^ unarmed (no tx interrupt will come): spin
-                     #   the drain -- the device's progress bounds it
+  Sys.loop (True, st) (fn pair ->
+    (_, cur) = pair;
+    st2 = txDrain cur;
+    St dev owner cap txq rxs sub fl armed irq = st2;
+    case strlen txq == 0 of
+      True -> (False, reply me from UOk st2)
+    | False -> case armed == 1 of
+        True -> (False, (True, St dev owner cap txq rxs sub from armed irq))
+      | False -> (True, (True, st2))).
 
-doClose : unsafe Int -> St -> Int -> (Bool, St) .
+doClose : Int -> St -> Int -> (Bool, St) .
 doClose me st from =
   St dev owner cap txq rxs sub fl armed irq = st;
   _ = irqOff st;
   reply me from UOk (St dev 0 cap "" "" 0 0 0 irq).
-irqOff : unsafe St -> Unit .
+irqOff : St -> Unit .
 irqOff st =
   St dev owner cap txq rxs sub fl armed irq = st;
   case armed == 1 of True -> _ = conArm dev 0 0; Unit | False -> Unit.
@@ -242,7 +241,7 @@ irqOff st =
 # One Int message per claimed-and-masked source: service the device
 # fully (rx drain + tx refill), re-arm, deliver downstream.
 
-onIrq : unsafe Int -> St -> (Bool, St) .
+onIrq : Int -> St -> (Bool, St) .
 onIrq me st =
   st2 = txDrain (rxDrain st);
   _ = irqSet st2;
@@ -255,7 +254,7 @@ onIrq me st =
 and2 a b = case a of True -> b | False -> False.
 
 # push freshly received bytes to the subscriber, then keep looping
-irqPush : unsafe Int -> St -> (Bool, St) .
+irqPush : Int -> St -> (Bool, St) .
 irqPush me st =
   St dev owner cap txq rxs sub fl armed irq = st;
   case and2 (sub > 0) (strlen rxs > 0) of
@@ -264,15 +263,14 @@ irqPush me st =
 
 # take everything the device holds (conRead hands over at most 512
 # bytes a call, so loop until it comes back empty)
-rxDrain : unsafe St -> St .
+rxDrain : St -> St .
 rxDrain st =
-  St dev owner cap txq rxs sub fl armed irq = st;
-  case owner == 0 of
-    True -> st
-  | False -> rxMore st (conRead dev).
-rxMore : unsafe St -> String -> St .
-rxMore st got =
-  St dev owner cap txq rxs sub fl armed irq = st;
-  case strlen got == 0 of
-    True -> st
-  | False -> rxDrain (St dev owner cap txq (strcat rxs got) sub fl armed irq).
+  Sys.loop st (fn cur ->
+    St dev owner cap txq rxs sub fl armed irq = cur;
+    case owner == 0 of
+      True -> (False, cur)
+    | False ->
+        got = conRead dev;
+        case strlen got == 0 of
+          True -> (False, cur)
+        | False -> (True, St dev owner cap txq (strcat rxs got) sub fl armed irq)).

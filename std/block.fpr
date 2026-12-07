@@ -5,10 +5,10 @@ IO = use "std/blockio#aeabd3b6704bc433".
 blkBudgetGet : Unit -> (Int, Int, Int, Int) .
 blkBudgetSet : (Int, Int, Int, Int) -> Int .
 
-serve : unsafe Int -> Device -> Int .
+serve : Int -> Device -> Int .
 serve admin dev = IO.serveWith admin dev query update.
 
-serveOn : unsafe Int -> Int -> Device -> Int .
+serveOn : Int -> Int -> Device -> Int .
 serveOn hart admin dev = IO.serveWithOn hart admin dev query update.
 
 call me service q = IO.call me service q.

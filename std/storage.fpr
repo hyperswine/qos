@@ -27,11 +27,11 @@ validate key bytes = if strlen key > maxKeyBytes then Err "storage: key too larg
 call ms me target make tag key bytes = case deadline ms of
     Err why -> Err why
   | Ok until -> callUntil until me target make tag key bytes.
-callUntil : unsafe Int -> Int -> Int -> (Int -> Int -> Int -> Int -> String -> String -> q) -> Int -> String -> String -> Result String String .
+callUntil : Int -> Int -> Int -> (Int -> Int -> Int -> Int -> String -> String -> q) -> Int -> String -> String -> Result String String .
 callUntil until me target make tag key bytes = case callRawUntil until me target make tag key bytes of
     Err why -> Err why
   | Ok result -> result.
-callRawUntil : unsafe Int -> Int -> Int -> (Int -> Int -> Int -> Int -> String -> String -> q) -> Int -> String -> String -> Result (Result String String) String .
+callRawUntil : Int -> Int -> Int -> (Int -> Int -> Int -> Int -> String -> String -> q) -> Int -> String -> String -> Result (Result String String) String .
 callRawUntil until me target make tag key bytes =
   case validate key bytes of
     Err why -> Err why

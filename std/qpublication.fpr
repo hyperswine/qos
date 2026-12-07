@@ -25,19 +25,20 @@ serve me fs = case snapshot me fs of
     | Ok parsed -> Ok (AC.spawnWith (AC.Dynamic 64) (publisher fs text)).
 publish me actor info bytes = flat (AC.call me actor (Publish info bytes)).
 flat result = case result of Ok inner -> inner | Err why -> Err "publisher: {why}".
-publisher : unsafe Int -> String -> Int -> Unit .
-publisher fs text me =
-  msg = receive me;
-  (from, rid, borrowed) = msg;
-  request = keep borrowed;
-  _ = drop msg;
-  Publish info bytes = request;
-  result = publishOne me fs text info bytes;
-  next = case result of Ok updated -> updated | Err why -> text;
-  _ = AC.reply (from, rid) (case result of Ok updated -> Ok (archive info) | Err why -> Err why);
-  fresh = AC.boundary me (fs, next);
-  publisherNext fresh me.
-publisherNext pair me = (fs, text) = pair; publisher fs text me.
+publisher : Int -> String -> Int -> Unit .
+publisher fs0 text0 me =
+  _ = Sys.loop (fs0, text0) (fn pair ->
+    (fs, text) = pair;
+    msg = receive me;
+    (from, rid, borrowed) = msg;
+    request = keep borrowed;
+    _ = drop msg;
+    Publish info bytes = request;
+    result = publishOne me fs text info bytes;
+    next = case result of Ok updated -> updated | Err why -> text;
+    _ = AC.reply (from, rid) (case result of Ok updated -> Ok (archive info) | Err why -> Err why);
+    (True, AC.boundary me (fs, next)));
+  Unit.
 # Reject delimiter injection, empty identities, stale publishers and collisions.
 validField s = strlen s > 0 and not (S.contains "\t" s) and not (S.contains "\n" s) and not (S.contains "\r" s).
 validName s = validField s and not (S.contains "/" s) and not (S.contains " " s) and s != "." and s != "..".
@@ -80,7 +81,7 @@ publishPreparedSeparate me fs key bytes log next = case FS.append me fs key byte
 writeMissing me fs info bytes text = case FS.append me fs (imageKey info) bytes of
     Ok u -> Ok text
   | Err why -> Err "publication image: {why}".
-latest : unsafe List C.Candidate -> String -> String .
+latest : (candidates : List C.Candidate | measure candidates) -> String -> String .
 latest candidates acc = case candidates of
     Nil -> acc
   | c :: rest -> info = C.identity c; latest rest info.to.
@@ -97,25 +98,26 @@ start me fs = case snapshot me fs of Err why -> Err why | Ok text -> catalogSize
 catalogSize r = case r of Err why -> Err why | Ok pair -> (cursor, candidates) = pair; Ok cursor.
 # Caller may pass this starter directly to MV.runWatched; runner owns worker.
 watchFrom fs name cursor me port = Ok (AC.spawnWith (AC.Dynamic 64) (watch fs name cursor port)).
-watch : unsafe Int -> String -> Int -> Int -> Int -> Unit .
-watch fs name cursor port me =
-  _ = Sys.sleepUs 300000;
-  result = poll me fs name cursor;
-  next = case result of Err why -> cursor | Ok pair -> deliver me port pair;
-  fresh = AC.boundary me {fs = fs, name = name, cursor = next, port = port};
-  watch fresh.fs fresh.name fresh.cursor fresh.port me.
+watch : Int -> String -> Int -> Int -> Int -> Unit .
+watch fs0 name0 cursor0 port0 me =
+  _ = Sys.loop {fs = fs0, name = name0, cursor = cursor0, port = port0} (fn cur ->
+    _ = Sys.sleepUs 300000;
+    result = poll me cur.fs cur.name cur.cursor;
+    next = case result of Err why -> cur.cursor | Ok pair -> deliver me cur.port pair;
+    (True, AC.boundary me {fs = cur.fs, name = cur.name, cursor = next, port = cur.port}));
+  Unit.
 deliver me port pair =
   (cursor, candidates) = pair;
   _ = forward me port candidates;
   cursor.
-forward : unsafe Int -> Int -> List C.Candidate -> Unit .
+forward : Int -> Int -> (candidates : List C.Candidate | measure candidates) -> Unit .
 forward me port candidates = case candidates of
     Nil -> Unit
   | c :: rest -> info = C.identity c; _ = AC.sendOrDie port (MV.EReload (MV.copyReload info)); forward me port rest.
 imageFor me fs name hash = case poll me fs name 0 of
     Err why -> Err why
   | Ok pair -> (cursor, candidates) = pair; findImage hash candidates.
-findImage : unsafe String -> List C.Candidate -> Result String String .
+findImage : String -> (candidates : List C.Candidate | measure candidates) -> Result String String .
 findImage hash candidates = case candidates of
     Nil -> Err "publication: image not published"
   | c :: rest -> info = C.identity c; if info.to == hash then Ok (C.image c) else findImage hash rest.

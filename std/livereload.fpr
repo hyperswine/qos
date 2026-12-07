@@ -86,32 +86,32 @@ LRMsg = Type (LiveReload url).
 # module table), and GATE it against the previously newest table --
 # refuse (Err) rather than let an incompatible swap through.  Ok n =
 # the attached table's index (n-1 tables existed before it).
-load : unsafe _ -> Int -> String -> Result Int String .
+load : _ -> Int -> String -> Result Int String .
 load dsk head id =
   before = Mod.plugs 0;
   bytes = QL.readLatest (QL.direct dsk) head ("apps/" + id + ".qa");
   case bytes of
     Err e -> Err ("store: " + e)
   | Ok b -> loadAttach before b.
-loadAttach : unsafe Int -> String -> Result Int String .
+loadAttach : Int -> String -> Result Int String .
 loadAttach before b =
   r = Plug.attach b;
   case r of
     Err e -> Err e
   | Ok u -> loadGate before.
-loadGate : unsafe Int -> Result Int String .
+loadGate : Int -> Result Int String .
 loadGate before =
   after = Mod.plugs 0;
   if before == 0
     then Ok (after - 1)          # first version: nothing to gate against
     else loadGate2 before after.
-loadGate2 : unsafe Int -> Int -> Result Int String .
+loadGate2 : Int -> Int -> Result Int String .
 loadGate2 before after =
   (ok, why) = Mod.compatAt (before - 1) (after - 1);
   if ok == 1
     then Ok (after - 1)
     else loadRefuse why.
-loadRefuse : unsafe String -> Result Int String .
+loadRefuse : String -> Result Int String .
 loadRefuse why =
   # DETACH the just-attached table: a refused swap must leave every
   # binding exactly as it was (newest-wins would otherwise resolve
@@ -121,7 +121,7 @@ loadRefuse why =
   Err ("incompatible module refused: " + why).
 
 # tell every worker to re-bind; workers answer nothing (fire-and-forget)
-broadcast : unsafe List Int -> String -> Unit .
+broadcast : (workers : List Int | measure workers) -> String -> Unit .
 broadcast workers url = case workers of
     Nil -> Unit
   | w :: r -> send w (LiveReload url) >> broadcast r url.

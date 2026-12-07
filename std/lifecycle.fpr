@@ -17,9 +17,9 @@ network (Context admin net block files) = net.
 block (Context admin net block files) = block.
 files (Context admin net block files) = files.
 
-start : unsafe Int -> Result Context String .
+start : Int -> Result Context String .
 start caller = startWith caller defaultBlock.
-startWith : unsafe Int -> (Int -> Int -> Device -> Int) -> Result Context String .
+startWith : Int -> (Int -> Int -> Device -> Int) -> Result Context String .
 startWith caller makeBlock =
   hart = if Sys.harts Unit > 1 then 1 else 0;
   admin = AC.spawnWithOn hart (AC.Static 16) (actor caller hart makeBlock);
@@ -27,10 +27,10 @@ startWith caller makeBlock =
       Err why -> Err "lifecycle: startup failed: {why}"
     | Ok borrowed -> answer = keep borrowed; _ = drop borrowed; answer.
 
-defaultBlock : unsafe Int -> Int -> Device -> Int .
+defaultBlock : Int -> Int -> Device -> Int .
 defaultBlock hart admin dev = IO.serveWithOn hart admin dev unsupported unsupported.
 unsupported q = Err "block: native budgets unsupported".
-actor : unsafe Int -> Int -> (Int -> Int -> Device -> Int) -> Int -> Unit .
+actor : Int -> Int -> (Int -> Int -> Device -> Int) -> Int -> Unit .
 actor caller hart makeBlock me =
   net = case Net.start me of Ok a -> a | Err why -> _ = Sys.logAt 2 "network: offline ({why})"; 0;
   dev = device "blk";

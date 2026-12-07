@@ -39,41 +39,50 @@ nums m = base m :: entry m :: execsz m :: rwoff m :: memsz m :: Nil.
 
 # ---- one line ---------------------------------------------------------------
 # the index of the newline ending the line at i, or n (0-based)
-lineStop : unsafe String -> Int -> Int -> Int .
-lineStop s i n = if i >= n then n else if charAt s i == 10 then i else lineStop s (i + 1) n.
+lineStop : String -> Int -> Int -> Int .
+lineStop s i n = lineStopGo s i n (n - i).
+lineStopGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int .
+lineStopGo s i n rem = if rem <= 0 then n else if charAt s i == 10 then i else lineStopGo s (i + 1) n (rem - 1).
 
 # the first space in [i, e), or e
-spaceIn : unsafe String -> Int -> Int -> Int .
-spaceIn s i e = if i >= e then e else if charAt s i == 32 then i else spaceIn s (i + 1) e.
+spaceIn : String -> Int -> Int -> Int .
+spaceIn s i e = spaceInGo s i e (e - i).
+spaceInGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int .
+spaceInGo s i e rem = if rem <= 0 then e else if charAt s i == 32 then i else spaceInGo s (i + 1) e (rem - 1).
 
 isDigit c = and2 (c >= 48) (c <= 57).
 
 # the decimal starting at i (before e): (value, digits read); 0 digits = no number
-decimal : unsafe String -> Int -> Int -> Int -> Int -> (Int, Int) .
-decimal s i e acc k = if i >= e
-    then (acc, k)
-    else decimalAt s i e acc k (charAt s i).
-decimalAt : unsafe String -> Int -> Int -> Int -> Int -> Int -> (Int, Int) .
-decimalAt s i e acc k c = if isDigit c
-    then decimal s (i + 1) e (acc * 10 + (c - 48)) (k + 1)
-    else (acc, k).
+decimal : String -> Int -> Int -> Int -> Int -> (Int, Int) .
+decimal s i e acc k = decimalGo s i (e - i) (acc, k).
+decimalGo : String -> Int -> (rem : Int | measure rem) -> (Int, Int) -> (Int, Int) .
+decimalGo s i rem st =
+  if rem <= 0 then st
+  else
+    c = charAt s i;
+    if isDigit c then
+      (acc, k) = st;
+      decimalGo s (i + 1) (rem - 1) (acc * 10 + (c - 48), k + 1)
+    else st.
 
 # ---- the fold ---------------------------------------------------------------
-go : unsafe String -> Int -> Int -> Img -> Img .
-go s i n m = if i >= n
-    then m
-    else goLine s i n m (lineStop s i n).
-
-goLine : unsafe String -> Int -> Int -> Img -> Int -> Img .
-goLine s i n m e = go s (e + 1) n (line s i e (spaceIn s i e) m).
+go : String -> Int -> Int -> Img -> Img .
+go s i n m = goStep s i n (n - i) m.
+goStep : String -> Int -> Int -> (rem : Int | measure rem) -> Img -> Img .
+goStep s i n rem m =
+  if rem <= 0 then m
+  else if i >= n then m
+  else
+    e = lineStop s i n;
+    goStep s (e + 1) n (rem - 1) (line s i e (spaceIn s i e) m).
 
 # [i, sp) is the key, (sp, e) its value; a line without a space is not ours
-line : unsafe String -> Int -> Int -> Int -> Img -> Img .
+line : String -> Int -> Int -> Int -> Img -> Img .
 line s i e sp m = if sp >= e
     then m
     else put (substr s i (sp - i)) s (sp + 1) e m.
 
-put : unsafe String -> String -> Int -> Int -> Img -> Img .
+put : String -> String -> Int -> Int -> Img -> Img .
 put key s v e m = if key == "sha"
     then putSha s v e m
     else (if key == "relsha"
@@ -116,7 +125,7 @@ setNum key x m =
 complete m = and2 (base m >= 0) (and2 (entry m >= 0) (and2 (execsz m >= 0) (and2 (rwoff m >= 0) (and2 (imagesz m >= 0) (memsz m >= 0))))).
 
 # the LOAD section's text -> Img, or why not
-parse : unsafe String -> Result Img String .
+parse : String -> Result Img String .
 parse load =
   m = go load 0 (strlen load) (Img (0 - 1) (0 - 1) (0 - 1) (0 - 1) (0 - 1) (0 - 1) "" "");
   if complete m
@@ -138,7 +147,7 @@ check m imgLen = if memsz m == 0
     else Ok m))).
 
 # parse, then check against the IMAGE that came with it
-load : unsafe String -> String -> Result Img String .
+load : String -> String -> Result Img String .
 load loadText img = case parse loadText of
     Err e -> Err e
   | Ok m -> check m (strlen img).
@@ -149,56 +158,60 @@ load loadText img = case parse loadText of
 # block) and the two plane contract versions the image was compiled against
 # (fprisc docs/2026-10-08-PLANE-TABLES.md). -1 = not declared, or declared
 # badly; the loader refuses each by name.
-nativeNums : unsafe Img -> String -> List Int .
+nativeNums : Img -> String -> List Int .
 nativeNums m load =
   (abi, actors, memory) = declarations load 0 (strlen load) (0 - 1, 0 - 1, 0 - 1);
   nativeNumsWith m (version abi) (version actors) (version memory).
 # Preserve invalid declarations across later lines; the public ABI uses -1
 # for both absent and invalid fields.
 version v = if v < 0 then 0 - 1 else v.
-recordVersion : unsafe String -> Int -> Int -> Int -> Int .
+recordVersion : String -> Int -> Int -> Int -> Int .
 recordVersion s start end seen = if seen != (0 - 1) or end <= start or end - start > 9 then 0 - 2 else
   (value, digits) = decimal s start end 0 0;
   if digits == end - start then value else 0 - 2.
-declarations : unsafe String -> Int -> Int -> (Int, Int, Int) -> (Int, Int, Int) .
-declarations s i n state = if i >= n then state else
-  end = lineStop s i n;
-  space = spaceIn s i end;
-  (abi, actors, memory) = state;
-  next = if space == end then state else case substr s i (space - i) of
-      "nativeabi" -> (recordVersion s (space + 1) end abi, actors, memory)
-    | "planeactors" -> (abi, recordVersion s (space + 1) end actors, memory)
-    | "planememory" -> (abi, actors, recordVersion s (space + 1) end memory)
-    | other -> state;
-  declarations s (end + 1) n next.
+declarations : String -> Int -> Int -> (Int, Int, Int) -> (Int, Int, Int) .
+declarations s i n state = declGo s i n (n - i) state.
+declGo : String -> Int -> Int -> (rem : Int | measure rem) -> (Int, Int, Int) -> (Int, Int, Int) .
+declGo s i n rem state =
+  if rem <= 0 then state
+  else if i >= n then state
+  else
+    end = lineStop s i n;
+    space = spaceIn s i end;
+    (abi, actors, memory) = state;
+    next = if space == end then state else case substr s i (space - i) of
+        "nativeabi" -> (recordVersion s (space + 1) end abi, actors, memory)
+      | "planeactors" -> (abi, recordVersion s (space + 1) end actors, memory)
+      | "planememory" -> (abi, actors, recordVersion s (space + 1) end memory)
+      | other -> state;
+    declGo s (end + 1) n (rem - 1) next.
 nativeNumsWith : Img -> Int -> Int -> Int -> List Int .
 nativeNumsWith m abi actors memory = base m :: entry m :: execsz m :: rwoff m :: memsz m :: abi :: actors :: memory :: Nil.
 
-nativeAbi : unsafe String -> Int .
+nativeAbi : String -> Int .
 nativeAbi s = declared s "nativeabi ".
-planeActorsAbi : unsafe String -> Int .
+planeActorsAbi : String -> Int .
 planeActorsAbi s = declared s "planeactors ".
-planeMemoryAbi : unsafe String -> Int .
+planeMemoryAbi : String -> Int .
 planeMemoryAbi s = declared s "planememory ".
 
 # `key <decimal>` declared exactly once, 1..9 digits; -1 otherwise
-declared : unsafe String -> String -> Int .
-declared s key = abiGo s key (strlen key) 0 (strlen s) (0 - 1).
-abiGo : unsafe String -> String -> Int -> Int -> Int -> Int -> Int .
-abiGo s key kl i n seen | i >= n = seen.
-abiGo s key kl i n seen = abiLine s key i n seen (lineStop s i n).
-# abiLine/abiValue take six arguments at most (the key length is re-read
-# with strlen, which is O(1)): the X64 backend lowers only the six SysV
-# register arguments, and a seventh failed the x86-64 portable build.
-abiLine : unsafe String -> String -> Int -> Int -> Int -> Int -> Int .
-abiLine s key i n seen e = if substr s i (strlen key) == key
-    then (if seen >= 0
-      then 0 - 1
-      else (if e - i - strlen key > 0 and e - i - strlen key <= 9
-        then abiValue s key e n (decimal s (i + strlen key) e 0 0) (e - i - strlen key)
-        else 0 - 1))
-    else abiGo s key (strlen key) (e + 1) n seen.
-abiValue : unsafe String -> String -> Int -> Int -> (Int, Int) -> Int -> Int .
-abiValue s key e n r digits = case r of (value, k) -> if k > 0 and k == digits
-    then abiGo s key (strlen key) (e + 1) n value
-    else 0 - 1.
+declared : String -> String -> Int .
+declared s key = abiGo s key (strlen s) (strlen s) (0, 0 - 1).
+abiGo : String -> String -> Int -> (rem : Int | measure rem) -> (Int, Int) -> Int .
+abiGo s key n rem st =
+  (i, seen) = st;
+  if rem <= 0 then seen
+  else if i >= n then seen
+  else
+    e = lineStop s i n;
+    kl = strlen key;
+    if substr s i kl == key then
+      if seen >= 0 then 0 - 1
+      else
+        digits = e - i - kl;
+        if digits > 0 and digits <= 9 then
+          (value, k) = decimal s (i + kl) e 0 0;
+          if k > 0 and k == digits then abiGo s key n (rem - 1) (e + 1, value) else 0 - 1
+        else 0 - 1
+    else abiGo s key n (rem - 1) (e + 1, seen).

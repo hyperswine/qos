@@ -63,19 +63,19 @@ serveWith fs ns = AC.spawnWith (AC.Dynamic 64) (loaderNs fs ns).
 
 # std/actor's correlated request/reply: a loader that refused the request
 # or has ended is an Err, like any refusal of the loader's own
-load : unsafe Int -> Int -> String -> Result Int String .
+load : Int -> Int -> String -> Result Int String .
 load me ld id = flat (AC.call me ld (LLoad id)).
 
-replay : unsafe Int -> Int -> Result Int String .
+replay : Int -> Int -> Result Int String .
 replay me ld = flat (AC.call me ld (LReplay 0)).
 
-list : unsafe Int -> Int -> String .
+list : Int -> Int -> String .
 list me ld = case AC.call me ld (LList 0) of
     Ok s -> s
   | Err e -> "(loader unavailable: {e})".
 
 # run an app image from the disk under its own pid: Ok <its root actor>
-launch : unsafe Int -> Int -> String -> Result Int String .
+launch : Int -> Int -> String -> Result Int String .
 launch me ld id = flat (AC.call me ld (LLaunch id)).
 
 flat r = case r of
@@ -94,44 +94,46 @@ bind name =
 # Loop state: the attach CHAIN, newest first (ids only; table indices
 # are attach order, which replay reproduces exactly).
 
-loaderNs : unsafe Int -> Int -> Int -> a .
+loaderNs : Int -> Int -> Int -> Unit .
 loaderNs fs ns me = lLoop fs ns me Nil.
-lLoop : unsafe Int -> Int -> Int -> List String -> a .
-lLoop fs ns me chain =
-  m = receive me;
-  (from, rid, q) = m;
-  lServe fs ns me chain (from, rid) q.
+lLoop : Int -> Int -> Int -> List String -> Unit .
+lLoop fs ns me chain0 =
+  _ = Sys.loop chain0 (fn chain ->
+    m = receive me;
+    (from, rid, q) = m;
+    (True, lServe fs ns me chain (from, rid) q));
+  Unit.
 
-lServe : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> LMsg -> a .
+lServe : Int -> Int -> Int -> List String -> (Int, Int) -> LMsg -> List String .
 lServe fs ns me chain from q = case q of
     LLoad id -> lLoad fs ns me chain from id 1
-  | LList u -> AC.reply from (lRender chain "") >> lLoop fs ns me chain
+  | LList u -> _ = AC.reply from (lRender chain ""); chain
   | LReplay u -> lReplay fs ns me chain from
   | LLaunch id -> lLaunch fs ns me chain from id.
 
 # one launch: record -> the host gate -> its `app` export -> a fresh pid
-lLaunch : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> a .
+lLaunch : Int -> Int -> Int -> List String -> (Int, Int) -> String -> List String .
 lLaunch fs ns me chain from id =
   r = FS.readLatest me fs "apps/{id}.qa";
   case r of
-    Err e -> AC.reply from (Err "launch {id}: {e}") >> lLoop fs ns me chain
+    Err e -> _ = AC.reply from (Err "launch {id}: {e}"); chain
   | Ok qa -> lLaunch2 fs ns me chain from id r qa.
-lLaunch2 : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> _ -> String -> a .
+lLaunch2 : Int -> Int -> Int -> List String -> (Int, Int) -> String -> _ -> String -> List String .
 lLaunch2 fs ns me chain from id r qa =
   ar = Plug.attach qa;
   _ = drop r;                        # the image is in its window now
   case ar of
-    Err e -> AC.reply from (Err "launch {id}: {e}") >> lLoop fs ns me chain
+    Err e -> _ = AC.reply from (Err "launch {id}: {e}"); chain
   | Ok n -> lStart fs ns me chain from id (lGrants qa).
-lStart : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> List (String, String) -> a .
+lStart : Int -> Int -> Int -> List String -> (Int, Int) -> String -> List (String, String) -> List String .
 lStart fs ns me chain from id gs =
   (ok, f) = Mod.findAt (Mod.plugs 0 - 1) "app";
   _ = Mod.detachLast Unit;           # the registry is the module chain; the
                                      # app's code stays in its window
   if ok == 1
     then lRun fs ns me chain from id gs f
-    else AC.reply from (Err "launch {id}: no `app` export") >> lLoop fs ns me chain.
-lRun : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> List (String, String) -> _ -> a .
+    else _ = AC.reply from (Err "launch {id}: no `app` export"); chain.
+lRun : Int -> Int -> Int -> List String -> (Int, Int) -> String -> List (String, String) -> _ -> List String .
 lRun fs ns me chain from id gs f =
   h = Sys.spawnApp f;
   _ = if ns == 0
@@ -139,141 +141,126 @@ lRun fs ns me chain from id gs f =
       else EP.grant me ns (Sys.pidOf h) gs; # under its pid, before it is told anything
   _ = AC.sendOrDie h (retActor from); # its first message: who launched it
   _ = AC.reply from (Ok h);
-  lLoop fs ns me chain.
+  chain.
 
 # one load: record -> gates -> attach -> the new chain -> sys/live
-lLoad : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> a .
+lLoad : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> List String .
 lLoad fs ns me chain from id wm =
   r = FS.readLatest me fs "apps/{id}.qa";
   case r of
-    Err e -> AC.reply from (Err "loader {id}: {e}") >> lLoop fs ns me chain
+    Err e -> _ = AC.reply from (Err "loader {id}: {e}"); chain
   | Ok qa -> lAttach fs ns me chain from id 1 r qa wm.
-lAttach : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> _ -> String -> Int -> a .
+lAttach : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> _ -> String -> Int -> List String .
 lAttach fs ns me chain from id u r qa wm =
   before = Mod.plugs 0;
   ar = Plug.attach qa;
   _ = drop r;                        # the record's bytes are in the window now
   case ar of
-    Err e -> AC.reply from (Err "loader {id}: {e}") >> lLoop fs ns me chain
+    Err e -> _ = AC.reply from (Err "loader {id}: {e}"); chain
   | Ok n -> lGate fs ns me chain from id before wm.
-lGate : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> Int -> a .
+lGate : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> Int -> List String .
 lGate fs ns me chain from id before wm =
   if before == 0
     then lLive fs ns me chain from id wm      # first attachment: nothing to gate
     else lGate2 fs ns me chain from id before wm.
-lGate2 : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> Int -> a .
+lGate2 : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> Int -> List String .
 lGate2 fs ns me chain from id before wm =
   (ok, why) = Mod.compatAt (before - 1) before;
   if ok == 1
     then lLive fs ns me chain from id wm
     else lRefuse fs ns me chain from id why.
-lRefuse : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> String -> a .
+lRefuse : Int -> Int -> Int -> List String -> (Int, Int) -> String -> String -> List String .
 lRefuse fs ns me chain from id why =
   # a refused version must leave every binding as it was: detach the
   # just-attached table, do NOT touch sys/live
   _ = Mod.detachLast Unit;
   _ = AC.reply from (Err "loader {id}: incompatible, refused: {why}");
-  lLoop fs ns me chain.
+  chain.
 # The load is live only once sys/live says so: the reply and the new chain
 # follow the record.  An append that fails is a failed load -- the table is
 # detached, the chain stays as it was, and the caller hears why -- so the
 # log and the running set never disagree (a reboot replays exactly this).
-lLive : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> a .
+lLive : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> List String .
 lLive fs ns me chain from id wm =
   chain2 = id :: chain;
   case wm of
     1 -> lRecorded fs ns me chain from id chain2 (lManifest me fs chain2)
   | w -> lAdopt fs ns me from chain2.
-lRecorded : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> List String -> Result String String -> a .
+lRecorded : Int -> Int -> Int -> List String -> (Int, Int) -> String -> List String -> Result String String -> List String .
 lRecorded fs ns me chain from id chain2 h = case h of
     Ok u -> lAdopt fs ns me from chain2
   | Err e -> lUnrecorded fs ns me chain from id e.
-lAdopt : unsafe Int -> Int -> Int -> (Int, Int) -> List String -> a .
+lAdopt : Int -> Int -> Int -> (Int, Int) -> List String -> List String .
 lAdopt fs ns me from chain2 =
   _ = AC.reply from (Ok (Mod.plugs 0 - 1));
-  lLoop fs ns me chain2.
-lUnrecorded : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> String -> a .
+  chain2.
+lUnrecorded : Int -> Int -> Int -> List String -> (Int, Int) -> String -> String -> List String .
 lUnrecorded fs ns me chain from id e =
   _ = Mod.detachLast Unit;
   _ = AC.reply from (Err "loader {id}: sys/live not recorded ({e}); the load was rolled back");
-  lLoop fs ns me chain.
-lManifest : unsafe Int -> Int -> List String -> Result String String .
+  chain.
+lManifest : Int -> Int -> List String -> Result String String .
 lManifest me fs chain2 = FS.append me fs "sys/live" (lRenderNl (lRev chain2 Nil) "").
 
 # boot: read sys/live, re-attach the chain in order (each load passes
 # the same gates again -- replay is not a bypass)
-lReplay : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> a .
+lReplay : Int -> Int -> Int -> List String -> (Int, Int) -> List String .
 lReplay fs ns me chain from =
   r = FS.readLatest me fs "sys/live";
   case r of
-    Err e -> AC.reply from (if FS.missing e then Ok 0 else Err "boot replay failed: {e}") >> lLoop fs ns me chain
+    Err e -> _ = AC.reply from (if FS.missing e then Ok 0 else Err "boot replay failed: {e}"); chain
   | Ok mf -> lRep fs ns me chain from (splitNl mf 0 0 Nil) 0.
-lRep : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> List String -> Int -> a .
+lRep : Int -> Int -> Int -> List String -> (Int, Int) -> (ids : List String | measure ids) -> Int -> List String .
 lRep fs ns me chain from ids n = case ids of
-    Nil -> AC.reply from (Ok n) >> lLoop fs ns me chain
-  | id :: rest -> lRep1 fs ns me chain from rest n id.
-lRep1 : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> List String -> Int -> String -> a .
-lRep1 fs ns me chain from rest n id =
-  r = FS.readLatest me fs "apps/{id}.qa";
-  case r of
-    Err e -> AC.reply from (Err "replay {id}: {e}") >> lLoop fs ns me chain
-  | Ok qa -> lRepAtt fs ns me chain from rest n id r qa.
-lRepAtt : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> List String -> Int -> String -> _ -> String -> a .
-lRepAtt fs ns me chain from rest n id r qa =
-  before = Mod.plugs 0;
-  ar = Plug.attach qa;
-  _ = drop r;
-  case ar of
-    Err e -> AC.reply from (Err "replay {id}: {e}") >> lLoop fs ns me chain
-  | Ok u -> lRepGate fs ns me chain from rest n id before.
-lRepGate : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> List String -> Int -> String -> Int -> a .
-lRepGate fs ns me chain from rest n id before =
-  if before == 0
-    then lRep fs ns me (id :: chain) from rest (n + 1)
-    else lRepGate2 fs ns me chain from rest n id before.
-lRepGate2 : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> List String -> Int -> String -> Int -> a .
-lRepGate2 fs ns me chain from rest n id before =
-  (ok, why) = Mod.compatAt (before - 1) before;
-  if ok == 1
-    then lRep fs ns me (id :: chain) from rest (n + 1)
-    else lRepBad fs ns me chain from id why.
-lRepBad : unsafe Int -> Int -> Int -> List String -> (Int, Int) -> String -> String -> a .
-lRepBad fs ns me chain from id why =
-  _ = Mod.detachLast Unit;
-  _ = AC.reply from (Err "replay {id}: incompatible, refused: {why}");
-  lLoop fs ns me chain.
+    Nil -> _ = AC.reply from (Ok n); chain
+  | id :: rest ->
+      r = FS.readLatest me fs "apps/{id}.qa";
+      case r of
+        Err e -> _ = AC.reply from (Err "replay {id}: {e}"); chain
+      | Ok qa ->
+          before = Mod.plugs 0;
+          ar = Plug.attach qa;
+          _ = drop r;
+          case ar of
+            Err e -> _ = AC.reply from (Err "replay {id}: {e}"); chain
+          | Ok u ->
+              if before == 0 then lRep fs ns me (id :: chain) from rest (n + 1)
+              else
+                (ok, why) = Mod.compatAt (before - 1) before;
+                if ok == 1 then lRep fs ns me (id :: chain) from rest (n + 1)
+                else _ = Mod.detachLast Unit; _ = AC.reply from (Err "replay {id}: incompatible, refused: {why}"); chain.
 
 # the caller in a request's return address (from, id)
 retActor from = case from of (a, i) -> a.
 
 # an app's grants: its manifest's required and optional permissions (no
 # prompt on this tier: installing the archive is the consent)
-lGrants : unsafe String -> List (String, String) .
+lGrants : String -> List (String, String) .
 lGrants qa = case Manifest.parseQa qa of
     Ok m -> lCat (Manifest.req m) (Manifest.opt m)
   | Err e -> Nil.
-lCat : unsafe List a -> List a -> List a .
+lCat : (l : List a | measure l) -> List a -> List a .
 lCat l b = case l of Nil -> b | x :: r -> x :: lCat r b.
 
 # ---- small string helpers ---------------------------------------------------
 
-lRev : unsafe List a -> List a -> List a .
+lRev : (l : List a | measure l) -> List a -> List a .
 lRev l acc = case l of Nil -> acc | x :: r -> lRev r (x :: acc).
-lRender : unsafe List String -> String -> String .
+lRender : (l : List String | measure l) -> String -> String .
 lRender l acc = case l of
     Nil -> acc
   | s :: r -> lRender r (lJoin acc s).
 lJoin acc s = if strlen acc == 0 then s else "{acc} {s}".
-lRenderNl : unsafe List String -> String -> String .
+lRenderNl : (l : List String | measure l) -> String -> String .
 lRenderNl l acc = case l of Nil -> acc | s :: r -> lRenderNl r "{acc}{s}\n".
-splitNl : unsafe String -> Int -> Int -> List String -> List String .
-splitNl s i st acc = if i >= strlen s
+splitNl : String -> Int -> Int -> List String -> List String .
+splitNl s i st acc = splitNlGo s i st (strlen s - i) acc.
+splitNlGo : String -> Int -> Int -> (rem : Int | measure rem) -> List String -> List String .
+splitNlGo s i st rem acc = if rem <= 0
     then lRev acc Nil
-    else splitNl2 s i st acc.
-splitNl2 : unsafe String -> Int -> Int -> List String -> List String .
-splitNl2 s i st acc = if charAt s i == 10
-    then splitNl s (i + 1) (i + 1) (splitPush s st i acc)
-    else splitNl s (i + 1) st acc.
+    else if charAt s i == 10
+      then splitNlGo s (i + 1) (i + 1) (rem - 1) (splitPush s st i acc)
+      else splitNlGo s (i + 1) st (rem - 1) acc.
 splitPush s st i acc = if i > st
     then substr s st (i - st) :: acc
     else acc.

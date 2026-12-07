@@ -22,7 +22,7 @@ netPolicyEncode : Int -> Int -> String -> String -> String .
 netPolicyClose : Int -> Int -> String -> String .
 netPolicySegment : Int -> Int .
 
-start : unsafe Int -> Result Int String .
+start : Int -> Result Int String .
 start me =
   prior = netOwner Unit;
   owner = if prior != 0 then prior else install me (AC.spawnWithOn (if Sys.harts Unit > 1 then 1 else 0) (AC.Static 64) (actor me));
@@ -68,7 +68,7 @@ close id = case checked (Close id) of Closed -> Unit | other -> fail "invalid cl
 
 # Lazy initialization: only the CAS winner receives requests and touches NIC
 # setup or protocol storage. Losing startup candidates are killed uninitialized.
-actor : unsafe Int -> Int -> Unit .
+actor : Int -> Int -> Unit .
 actor admin me =
   borrowed = receive me; request = keep borrowed; _ = drop borrowed;
   mode = netFrameMode Unit; _ = device "net";
@@ -76,33 +76,32 @@ actor admin me =
   mac = if mode == 1 then netMac Unit else "";
   begin admin mode arena mac me request.
 
-begin : unsafe Int -> Int -> Int -> String -> Int -> (Int, Int, Request) -> Unit .
+begin : Int -> Int -> Int -> String -> Int -> (Int, Int, Request) -> Unit .
 begin admin mode arena mac me request =
   (from, id, q) = request;
   (cursor, open, answer) = handle admin mode arena mac 0 True from q;
   _ = AC.reply (from, id) answer;
   fresh = AC.boundary me (mac, (cursor, open));
-  again admin mode arena fresh me.
+  loop admin mode arena fresh me.
 
-again : unsafe Int -> Int -> Int -> (String, (Int, Bool)) -> Int -> Unit .
-again admin mode arena state me = (mac, (cursor, open)) = state; loop admin mode arena mac cursor open me.
-
-loop : unsafe Int -> Int -> Int -> String -> Int -> Bool -> Int -> Unit .
 # With frames to pump (frame mode and an open connection) the loop polls
 # every millisecond; otherwise it blocks in receive: polling with nothing to
 # pump spent about 2 MB/s of allocation and a hart's idle time for nothing.
-loop admin mode arena mac cursor open me =
-  polling = mode == 1 and open;
-  _ = if polling then pump arena mac 32 else Unit;
-  next = case (if polling then receiveNow me else Ok (receive me)) of
-      Err why -> _ = Sys.sleepUs 1000; (cursor, open)
-    | Ok borrowed -> (from, id, q) = keep borrowed; _ = drop borrowed;
-                     (rr, live, answer) = handle admin mode arena mac cursor open from q;
-                     _ = AC.reply (from, id) answer; (rr, live);
-  fresh = AC.boundary me (mac, next);
-  again admin mode arena fresh me.
+loop : Int -> Int -> Int -> (String, (Int, Bool)) -> Int -> Unit .
+loop admin mode arena state0 me =
+  _ = Sys.loop state0 (fn state ->
+    (mac, (cursor, open)) = state;
+    polling = mode == 1 and open;
+    _ = if polling then pump arena mac 32 else Unit;
+    next = case (if polling then receiveNow me else Ok (receive me)) of
+        Err why -> _ = Sys.sleepUs 1000; (cursor, open)
+      | Ok borrowed -> (from, id, q) = keep borrowed; _ = drop borrowed;
+                       (rr, live, answer) = handle admin mode arena mac cursor open from q;
+                       _ = AC.reply (from, id) answer; (rr, live);
+    (True, AC.boundary me (mac, next)));
+  Unit.
 
-pump : unsafe Int -> String -> Int -> Unit .
+pump : Int -> String -> (remaining : Int | measure remaining) -> Unit .
 pump arena mac remaining = if remaining <= 0 then netKick Unit else
   frame = netRxFrame Unit;
   if strlen frame == 0 then netKick Unit else
@@ -113,13 +112,13 @@ pump arena mac remaining = if remaining <= 0 then netKick Unit else
 transmit : String -> Unit .
 transmit bytes = if strlen bytes == 0 then Unit else netTxFrame bytes.
 
-handle : unsafe Int -> Int -> Int -> String -> Int -> Bool -> Int -> Request -> (Int, Bool, Result Reply String) .
+handle : Int -> Int -> Int -> String -> Int -> Bool -> Int -> Request -> (Int, Bool, Result Reply String) .
 handle admin mode arena mac cursor open caller q = case q of
     Status -> (cursor, open, Ok (Info mode open))
   | Stop -> if caller == admin then (cursor, False, Ok Stopped) else (cursor, open, Err "net: stop requires administrator")
   | other -> if open then operation mode arena mac cursor q else (cursor, False, Err "net: stopped").
 
-operation : unsafe Int -> Int -> String -> Int -> Request -> (Int, Bool, Result Reply String) .
+operation : Int -> Int -> String -> Int -> Request -> (Int, Bool, Result Reply String) .
 operation mode arena mac cursor q = case q of
     Poll -> id = if mode == 1 then netPolicyPoll arena cursor else netPoll 0; (if id == 0 then cursor else id, True, Ok (Peer id))
   | Read id -> bytes = if mode == 1 then netPolicyRead arena id else netRead id; _ = if mode == 1 and strlen bytes == 0 then transmit (netPolicyClose arena id mac) else Unit; (cursor, True, Ok (Bytes bytes))
@@ -127,10 +126,13 @@ operation mode arena mac cursor q = case q of
   | Close id -> _ = if mode == 1 then transmit (netPolicyClose arena id mac) else netClose id; (cursor, True, Ok Closed)
   | other -> (cursor, True, Err "net: invalid operation").
 
-segments : unsafe Int -> Int -> String -> Int -> String -> Result Int String .
-segments arena id bytes off mac = if off >= strlen bytes then Ok off else
-  n = netPolicySegment (strlen bytes - off);
-  frame = netPolicyEncode arena id (substr bytes off n) mac;
-  if strlen frame == 0 then Err "net: connection closed" else
-  _ = netTxFrame frame;
-  segments arena id bytes (off + n) mac.
+segments : Int -> Int -> String -> Int -> String -> Result Int String .
+segments arena id bytes off0 mac =
+  case Sys.loop (Ok off0, off0) (fn st -> case st of (_, off) ->
+    if off >= strlen bytes then (False, (Ok off, off))
+    else
+      n = netPolicySegment (strlen bytes - off);
+      frame = netPolicyEncode arena id (substr bytes off n) mac;
+      if strlen frame == 0 then (False, (Err "net: connection closed", off))
+      else _ = netTxFrame frame; (True, (Ok (off + n), off + n))) of
+    (res, _) -> res.

@@ -15,15 +15,17 @@ published me publisher from package =
   case P.publish me publisher info package.qa of Err why -> Err why | Ok archive -> Ok info.
 
 watchFrom publisher name known me port = Ok (AC.spawnWith (AC.Dynamic 64) (watch publisher name known port "")).
-watch : unsafe Int -> String -> String -> Int -> String -> Int -> Unit .
-watch publisher name known port lastError me =
-  _ = Sys.sleepUs 300000;
-  step = poll me publisher name known port;
-  state = case step of
-      Ok next -> {known = next, why = ""}
-    | Err why -> _ = if why == lastError then Unit else print "development reload refused: {why}"; {known = known, why = why};
-  fresh = AC.boundary me {publisher = publisher, name = name, known = state.known, port = port, why = state.why};
-  watch fresh.publisher fresh.name fresh.known fresh.port fresh.why me.
+watch : Int -> String -> String -> Int -> String -> Int -> Unit .
+watch publisher0 name0 known0 port0 lastError0 me =
+  _ = Sys.loop {publisher = publisher0, name = name0, known = known0, port = port0, why = lastError0} (fn cur ->
+    _ = Sys.sleepUs 300000;
+    step = poll me cur.publisher cur.name cur.known cur.port;
+    state = case step of
+        Ok next -> {known = next, why = ""}
+      | Err why -> _ = if why == cur.why then Unit else print "development reload refused: {why}"; {known = cur.known, why = why};
+    fresh = AC.boundary me {publisher = cur.publisher, name = cur.name, known = state.known, port = cur.port, why = state.why};
+    (True, fresh));
+  Unit.
 poll me publisher name known port = case CP.watchVersion name known of
     Err why -> Err why
   | Ok CP.Same -> Ok known

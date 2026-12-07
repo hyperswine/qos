@@ -1,4 +1,3 @@
-unsafe module.
 # ============================================================================
 # qlog.fpr -- the append-only page log, as a separately compiled module,
 #             plus the STORAGE ACTOR System.qa spawns to own it.
@@ -158,7 +157,7 @@ pgsz = 4096.
 hprime = 1000000007.
 hFix h = case h == 0 of True -> 1 | False -> h.
 hashStr s = hFix (hGo s 0 (strlen s) 7).
-hGo : unsafe String -> Int -> Int -> Int -> Int .
+hGo : String -> Int -> Int -> Int -> Int .
 # Split the residue at floor(p/31). 31*split == p-(p mod 31);
 # both products below fit a tagged RV32 Int, preserving the disk hash.
 hashByte acc byte =
@@ -171,8 +170,13 @@ hGo s i n acc = if i >= n then acc else blkHashSlice s i (n - i) acc.
 # interior merkle node over two child hashes, (a * 1000003 + b + 17) mod p
 # without forming a value past p (p < 2^30): RV32's tagged Int is 31 bits
 addMod a b = if a >= hprime - b then a - (hprime - b) else a + b.
-mulMod : unsafe Int -> Int -> Int -> Int .
-mulMod a k r = if k == 0 then r else mulMod (addMod a a) (k / 2) (if k % 2 == 1 then addMod r a else r).
+mulMod : Int -> Int -> Int -> Int .
+mulMod a k r =
+  (_, _, out) = Sys.loop (a, k, r) (fn st ->
+    (curA, curK, curR) = st;
+    if curK == 0 then (False, st)
+    else (True, (addMod curA curA, curK / 2, if curK % 2 == 1 then addMod curR curA else curR)));
+  out.
 hCombine a b = hFix (addMod (addMod (mulMod a 1000003 0) b) 17).
 
 # ---- headers ---------------------------------------------------------------
@@ -227,15 +231,18 @@ sbMeta2 s n i1 =
   (head, i2) = numericWord s i1 n;
   initial = Meta head 1 0 1 0 0 0;
   if charAt s (i2 - 1) == 10 then Ok initial else Ok (sbFields s i2 n initial).
-sbFields : unsafe String -> Int -> Int -> Meta -> Meta .
+sbFields : String -> Int -> Int -> Meta -> Meta .
 sbFields s i n m =
-  if i >= n then m else
-    end = Core.wordEnd s i n;
-    next = if end - i < 2 then m else sbPut2 m (charAt s i) (Core.parseDigitsGo s (i + 1) end 0);
-    if end >= n then next else if charAt s end == 10 then next else sbFields s (end + 1) n next.
-sbF2 : unsafe String -> Int -> Meta -> (String, Int) -> Meta .
+  (_, out) = Sys.loop (i, m) (fn st ->
+    (curI, curM) = st;
+    if curI >= n then (False, st) else
+      end = Core.wordEnd s curI n;
+      next = if end - curI < 2 then curM else sbPut2 curM (charAt s curI) (Core.parseDigitsGo s (curI + 1) end 0);
+      if end >= n then (False, (end, next)) else if charAt s end == 10 then (False, (end, next)) else (True, (end + 1, next)));
+  out.
+sbF2 : String -> Int -> Meta -> (String, Int) -> Meta .
 sbF2 s n m wp = case wp of (w, i2) -> sbF3 s n (sbPut m w) i2.
-sbF3 : unsafe String -> Int -> Meta -> Int -> Meta .
+sbF3 : String -> Int -> Meta -> Int -> Meta .
 sbF3 s n m2 i2 = case charAt s (i2 - 1) == 10 of True -> m2 | False -> sbFields s i2 n m2.
 sbPut m w = case strlen w >= 2 of False -> m | True -> sbPut2 m (charAt w 0) (fieldNum w).
 sbPut2 m c val =
@@ -263,17 +270,22 @@ sealPrefix m gen stage =
 sealLine m gen stage =
   prefix = sealPrefix m gen stage;
   "{prefix} x{hashStr prefix}\n".
-lineLen : unsafe String -> Int -> Int -> Int .
-lineLen s i n = case i >= n of True -> n | False -> case charAt s i == 10 of True -> i + 1 | False -> lineLen s (i + 1) n.
+lineLen : String -> Int -> Int -> Int .
+lineLen s i n =
+  Sys.loop i (fn cur ->
+    if cur >= n then (False, n) else if charAt s cur == 10 then (False, cur + 1) else (True, cur + 1)).
 firstLine s = substr s 0 (lineLen s 0 (strlen s)).
-sealTrailer : unsafe String -> Int -> Int -> Int -> Int -> (Int, Int) .
+sealTrailer : String -> Int -> Int -> Int -> Int -> (Int, Int) .
 sealTrailer s i n gen stage =
-  if i >= n then (gen, stage) else
-    end = Core.wordEnd s i n;
-    key = charAt s i;
-    if key == 103 then sealTrailer s (end + 1) n (Core.parseDigitsGo s (i + 1) end 0) stage
-    else if key == 106 then (gen, Core.parseDigitsGo s (i + 1) end 0)
-    else sealTrailer s (end + 1) n gen stage.
+  (_, outGen, outStage) = Sys.loop (i, gen, stage) (fn st ->
+    (curI, curGen, curStage) = st;
+    if curI >= n then (False, st) else
+      end = Core.wordEnd s curI n;
+      key = charAt s curI;
+      if key == 103 then (True, (end + 1, Core.parseDigitsGo s (curI + 1) end 0, curStage))
+      else if key == 106 then (False, (end + 1, curGen, Core.parseDigitsGo s (curI + 1) end 0))
+      else (True, (end + 1, curGen, curStage)));
+  (outGen, outStage).
 sealParse s np = case sbMeta s of Err e -> Err e | Ok m -> sealParsePrefix s (lineLen s 0 (strlen s)) np m.
 sealParseM s np m = sealParsePrefix s (strlen s) np m.
 sealParsePrefix s n np m =
@@ -374,22 +386,31 @@ ensureStorage dev durable =
         else stop "durable image requires a flush-capable block service".
 openLegacyStorage dev durable m = if durable then migrate dev m else ensureCk dev m.
 ensureLegacyDurable dev legacy = case legacy of Ok m -> migrate dev m | Err why -> freshOnly dev True.
-allZero : unsafe String -> Int -> Int -> Bool .
-allZero s i n = case i >= n of True -> True | False -> case charAt s i == 0 of True -> allZero s (i + 1) n | False -> False.
+allZero : String -> Int -> Int -> Bool .
+allZero s i n =
+  (_, ok) = Sys.loop (i, True) (fn st ->
+    (cur, _) = st;
+    if cur >= n then (False, (cur, True))
+    else if charAt s cur == 0 then (True, (cur + 1, True))
+    else (False, (cur, False)));
+  ok.
 zeroPage s = allZero s 0 (strlen s).
 fullBlankPage s = strlen s == pgsz and zeroPage s.
 freshOnly dev durable =
   np = pageCount dev;
   case np <= 0 of True -> stop "no disk" | False -> case blankDisk dev 0 np of True -> formatFresh dev durable | False -> stop "invalid nonzero metadata; refusing to format".
-blankDisk : unsafe PageSource -> Int -> Int -> Bool .
+blankDisk : PageSource -> Int -> Int -> Bool .
 blankDisk dev p np =
-  if p >= np then True else
-    pages = minI 8 (np - p);
-    size = pages * pgsz;
-    blank = Sys.arena (fn unused ->
-      bytes = if pages == 1 then pageRead dev p else rangePrefix dev p pages size;
-      strlen bytes == size and zeroPage bytes);
-    if blank then blankDisk dev (p + pages) np else False.
+  (_, ok) = Sys.loop (p, True) (fn st ->
+    (curP, _) = st;
+    if curP >= np then (False, (curP, True)) else
+      pages = minI 8 (np - curP);
+      size = pages * pgsz;
+      blank = Sys.arena (fn unused ->
+        bytes = if pages == 1 then pageRead dev curP else rangePrefix dev curP pages size;
+        strlen bytes == size and zeroPage bytes);
+      if blank then (True, (curP + pages, True)) else (False, (curP, False)));
+  ok.
 formatFresh dev durable = case durable of True -> initDurable dev (Meta 1 3 0 1 (durableEnd (pageCount dev) 1) (durableEnd (pageCount dev) 1) 0) | False -> ensureFmt dev.
 durableEnd np h =
   d0 = fmtDataEnd np;
@@ -507,15 +528,18 @@ writeRun dev page first rest = case dev of
     Routed service -> writeReply (B.call (myself 0) service (B.WriteRecord page first rest))
   | Bounded service until -> writeReply (B.callUntil until (myself 0) service (B.WriteRecord page first rest))
   | Direct disk -> _ = blkWriteRecord disk page first rest; Unit.
-writeRemaining : unsafe PageSource -> Int -> String -> Int -> Int -> Unit .
+writeRemaining : PageSource -> Int -> String -> Int -> Int -> Unit .
 writeRemaining dev page bytes offset size =
-  if offset >= size then Unit else
-    take = minI (size - offset) (8 * pgsz);
-    firstSize = minI take pgsz;
-    first = substr bytes offset firstSize;
-    _ = if take == firstSize then pageWrite dev page first
-        else writeRun dev page first (substr bytes (offset + firstSize) (take - firstSize));
-    writeRemaining dev (page + 8) bytes (offset + take) size.
+  _ = Sys.loop (page, offset) (fn st ->
+    (curPage, curOff) = st;
+    if curOff >= size then (False, st) else
+      take = minI (size - curOff) (8 * pgsz);
+      firstSize = minI take pgsz;
+      first = substr bytes curOff firstSize;
+      _ = if take == firstSize then pageWrite dev curPage first
+          else writeRun dev curPage first (substr bytes (curOff + firstSize) (take - firstSize));
+      (True, (curPage + 8, curOff + take)));
+  Unit.
 writeRecordSeparate dev head hdr s pl =
   _ = pageWrite dev head hdr;
   writePages dev (head + 1) s 0 pl.
@@ -578,12 +602,20 @@ replaceSealed dev head url pay seal =
 # v1 surface: on a full data partition the head simply does not move
 appendRec dev head tag url s =
   case appendRes dev head tag url s of Ok h2 -> h2 | Err _ -> head.
-writePages : unsafe PageSource -> Int -> String -> Int -> Int -> Unit .
+writePages : PageSource -> Int -> String -> Int -> Int -> Unit .
 writePages dev p s i pl =
-  case i >= pl of
-    True -> Unit
-  | False -> writeOne dev p s i pl.
-writeOne : unsafe PageSource -> Int -> String -> Int -> Int -> Unit .
+  _ = Sys.loop (p, i) (fn st ->
+    (curP, curI) = st;
+    if curI >= pl then (False, st) else
+      take = minI pgsz (pl - curI);
+      if curI == 0 and take == strlen s and take == pl then
+        _ = pageWrite dev curP s;
+        (False, st)
+      else
+        _ = pageWrite dev curP (substr s curI take);
+        (True, (curP + 1, curI + pgsz)));
+  Unit.
+writeOne : PageSource -> Int -> String -> Int -> Int -> Unit .
 writeOne dev p s i pl =
   take = minI pgsz (pl - i);
   if i == 0 and take == strlen s and take == pl then pageWrite dev p s
@@ -597,9 +629,9 @@ writeOne dev p s i pl =
 bulkPack prs = packParts prs Nil 0.
 bpGo prs acc cnt = packParts prs (acc :: Nil) cnt.
 bpOne r acc cnt e = bpGo (e :: r) acc cnt.
-packParts : unsafe List (String, String) -> List String -> Int -> (String, Int) .
+packParts : List (String, String) -> List String -> Int -> (String, Int) .
 packParts prs parts cnt = packPartsWithKeys False prs parts cnt.
-packPartsWithKeys : unsafe Bool -> List (String, String) -> List String -> Int -> (String, Int) .
+packPartsWithKeys : Bool -> (prs : List (String, String) | measure prs) -> List String -> Int -> (String, Int) .
 packPartsWithKeys checkKeys prs parts cnt = case prs of
     Nil -> (strJoin "" (Core.revS parts Nil), cnt)
   | (url, pay) :: rest ->
@@ -632,67 +664,86 @@ matchPackedKey pay start n url =
   size = end - start;
   matches = if size == strlen url then matchBytesAt pay start url 0 size else False;
   (matches, if end < n then end + 1 else end).
-matchBytesAt : unsafe String -> Int -> String -> Int -> Int -> Bool .
+matchBytesAt : String -> Int -> String -> Int -> Int -> Bool .
 matchBytesAt pay start url i size =
-  if i >= size then True else if charAt pay (start + i) != charAt url i then False
-  else matchBytesAt pay start url (i + 1) size.
+  (_, ok) = Sys.loop (i, True) (fn st ->
+    (cur, _) = st;
+    if cur >= size then (False, (cur, True))
+    else if charAt pay (start + cur) != charAt url cur then (False, (cur, False))
+    else (True, (cur + 1, True)));
+  ok.
 
-bulkLast : unsafe String -> String -> Result String String -> Result String String .
+bulkLast : String -> String -> Result String String -> Result String String .
 bulkLast pay url best = lastPackedSlice pay url 0 (strlen pay) (0 - 1) 0 best.
-lastPackedSlice : unsafe String -> String -> Int -> Int -> Int -> Int -> Result String String -> Result String String .
+lastPackedSlice : String -> String -> Int -> Int -> Int -> Int -> Result String String -> Result String String .
 lastPackedSlice pay url i n off size best =
-  if i >= n then (if off < 0 then best else Ok (substr pay off size))
-  else
-    (len, next) = numericWord pay i n;
-    (matches, start) = matchPackedKey pay next n url;
-    if matches then lastPackedSlice pay url (start + len) n start len best
-    else lastPackedSlice pay url (start + len) n off size best.
+  (_, outOff, outSize) = Sys.loop (i, off, size) (fn st ->
+    (curI, curOff, curSize) = st;
+    if curI >= n then (False, st)
+    else
+      (len, next) = numericWord pay curI n;
+      (matches, start) = matchPackedKey pay next n url;
+      if matches then (True, (start + len, start, len))
+      else (True, (start + len, curOff, curSize)));
+  if outOff < 0 then best else Ok (substr pay outOff outSize).
 
-bulkCat : unsafe String -> String -> String -> String .
+bulkCat : String -> String -> String -> String .
 bulkCat pay url acc = packedParts pay url 0 (strlen pay) Nil acc.
-packedParts : unsafe String -> String -> Int -> Int -> List String -> String -> String .
+packedParts : String -> String -> Int -> Int -> List String -> String -> String .
 packedParts pay url i n parts acc =
   gathered = collectPackedParts pay url i n parts;
   case gathered of
     Nil -> acc
   | one :: Nil -> if strlen acc == 0 then one else strJoin "" (acc :: one :: Nil)
   | _ -> strJoin "" (acc :: Core.revS gathered Nil).
-collectPackedParts : unsafe String -> String -> Int -> Int -> List String -> List String .
+collectPackedParts : String -> String -> Int -> Int -> List String -> List String .
 collectPackedParts pay url i n parts =
-  if i >= n then parts
-  else
-    (len, next) = numericWord pay i n;
-    (matches, start) = matchPackedKey pay next n url;
-    if len > 0 and matches then collectPackedParts pay url (start + len) n (substr pay start len :: parts)
-    else collectPackedParts pay url (start + len) n parts.
+  (_, out) = Sys.loop (i, parts) (fn st ->
+    (curI, curParts) = st;
+    if curI >= n then (False, st)
+    else
+      (len, next) = numericWord pay curI n;
+      (matches, start) = matchPackedKey pay next n url;
+      if len > 0 and matches then (True, (start + len, substr pay start len :: curParts))
+      else (True, (start + len, curParts)));
+  out.
 
-bulkCnt : unsafe String -> String -> Int .
+bulkCnt : String -> String -> Int .
 bulkCnt pay url = bnGo pay url 0 (strlen pay) 0.
-bnGo : unsafe String -> String -> Int -> Int -> Int -> Int .
+bnGo : String -> String -> Int -> Int -> Int -> Int .
 bnGo pay url i n c =
-  if i >= n then c else
-    (len, next) = numericWord pay i n;
-    (matches, start) = matchPackedKey pay next n url;
-    bnGo pay url (start + len) n (if matches then c + 1 else c).
+  (_, out) = Sys.loop (i, c) (fn st ->
+    (curI, curC) = st;
+    if curI >= n then (False, st) else
+      (len, next) = numericWord pay curI n;
+      (matches, start) = matchPackedKey pay next n url;
+      (True, (start + len, if matches then curC + 1 else curC)));
+  out.
 
-bulkCntAll : unsafe String -> Int .
+bulkCntAll : String -> Int .
 bulkCntAll pay = baGo pay 0 (strlen pay) 0.
-baGo : unsafe String -> Int -> Int -> Int -> Int .
+baGo : String -> Int -> Int -> Int -> Int .
 baGo pay i n c =
-  if i >= n then c else
-    (len, next) = numericWord pay i n;
-    end = Core.wordEnd pay next n;
-    start = if end < n then end + 1 else end;
-    baGo pay (start + len) n (c + 1).
+  (_, out) = Sys.loop (i, c) (fn st ->
+    (curI, curC) = st;
+    if curI >= n then (False, st) else
+      (len, next) = numericWord pay curI n;
+      end = Core.wordEnd pay next n;
+      start = if end < n then end + 1 else end;
+      (True, (start + len, curC + 1)));
+  out.
 
-bulkUrls : unsafe String -> List String .
+bulkUrls : String -> List String .
 bulkUrls pay = Core.revS (packedKeysRev pay 0 (strlen pay) Nil) Nil.
-packedKeysRev : unsafe String -> Int -> Int -> List String -> List String .
+packedKeysRev : String -> Int -> Int -> List String -> List String .
 packedKeysRev pay i n keys =
-  if i >= n then keys else
-    (len, j) = numericWord pay i n;
-    (key, start) = takeWord pay j n;
-    packedKeysRev pay (start + len) n (key :: keys).
+  (_, out) = Sys.loop (i, keys) (fn st ->
+    (curI, curKeys) = st;
+    if curI >= n then (False, st) else
+      (len, j) = numericWord pay curI n;
+      (key, start) = takeWord pay j n;
+      (True, (start + len, key :: curKeys)));
+  out.
 
 # ---- reads -------------------------------------------------------------------
 # payload of the record whose header is at page p (paylen pl)
@@ -706,16 +757,20 @@ pagePrefix dev p take =
   if strlen bytes == take then bytes else substr bytes 0 take.
 # Gather once and join once: no successively larger prefixes. Only the
 # resulting String escapes; routed page replies die with the scratch arena.
-rpParts : unsafe PageSource -> Int -> Int -> List String -> List String .
+rpParts : PageSource -> Int -> Int -> List String -> List String .
 rpParts dev p left acc =
-  case left <= 0 of
-    True -> acc
-  | False ->
-      pages = minI 8 (ceilDiv left pgsz);
-      if pages == 1 then rpSingle dev p left acc else
-        take = minI left (pages * pgsz);
-        bytes = rangePrefix dev p pages take;
-        rpParts dev (p + pages) (left - take) (bytes :: acc).
+  (_, _, out) = Sys.loop (p, left, acc) (fn st ->
+    (curP, curLeft, curAcc) = st;
+    if curLeft <= 0 then (False, st) else
+      pages = minI 8 (ceilDiv curLeft pgsz);
+      if pages == 1 then
+        take = minI pgsz curLeft;
+        (True, (curP + 1, curLeft - take, pagePrefix dev curP take :: curAcc))
+      else
+        take = minI curLeft (pages * pgsz);
+        bytes = rangePrefix dev curP pages take;
+        (True, (curP + pages, curLeft - take, bytes :: curAcc)));
+  out.
 rpSingle dev p left acc =
   take = minI pgsz left;
   rpParts dev (p + 1) (left - take) (pagePrefix dev p take :: acc).
@@ -728,12 +783,15 @@ rangePrefix dev p pages take =
   received = pages * pgsz;
   if strlen bytes != received then stop "block: short range reply" else
     if take == received then bytes else substr bytes 0 take.
-rpGo : unsafe PageSource -> Int -> Int -> String -> String .
+rpGo : PageSource -> Int -> Int -> String -> String .
 rpGo dev p left acc =
-  case left <= 0 of
-    True -> acc
-  | False -> rpOne dev p left acc.
-rpOne : unsafe PageSource -> Int -> Int -> String -> String .
+  (_, _, out) = Sys.loop (p, left, acc) (fn st ->
+    (curP, curLeft, curAcc) = st;
+    if curLeft <= 0 then (False, st) else
+      s = pageRead dev curP;
+      (True, (curP + 1, curLeft - pgsz, strcat curAcc (substr s 0 (minI pgsz curLeft)))));
+  out.
+rpOne : PageSource -> Int -> Int -> String -> String .
 rpOne dev p left acc =
   s = pageRead dev p;
   rpGo dev (p + 1) (left - pgsz) (strcat acc (substr s 0 (minI pgsz left))).
@@ -746,37 +804,43 @@ latestResult dev best = case best of
     LatestMissing -> Err "no such file"
   | LatestPage p pl -> Ok (readPayload dev p pl)
   | LatestBytes bytes -> Ok bytes.
-latestScan : unsafe PageSource -> Int -> String -> Int -> LatestCandidate -> Result String String .
+latestScan : PageSource -> Int -> String -> Int -> LatestCandidate -> Result String String .
 latestScan dev head url p best =
-  if p >= head then latestResult dev best else case parseHdrH (pageRead dev p) of
-    Err _ -> latestResult dev best
-  | Ok (RecH tag np pl key hh) ->
-      next = p + 1 + np;
-      if strEq tag "QBLK" then
-        hit = bulkLast (readPayload dev p pl) url (Err "no such file");
-        latestScan dev head url next (case hit of Ok bytes -> LatestBytes bytes | Err _ -> best)
-      else if strEq key url then
-        latestScan dev head url next (if strEq tag "QDEL" then LatestMissing else LatestPage p pl)
-      else latestScan dev head url next best.
+  (_, outBest) = Sys.loop (p, best) (fn st ->
+    (curP, curBest) = st;
+    if curP >= head then (False, st) else case parseHdrH (pageRead dev curP) of
+      Err _ -> (False, st)
+    | Ok (RecH tag np pl key hh) ->
+        next = curP + 1 + np;
+        if strEq tag "QBLK" then
+          hit = bulkLast (readPayload dev curP pl) url (Err "no such file");
+          (True, (next, case hit of Ok bytes -> LatestBytes bytes | Err _ -> curBest))
+        else if strEq key url then
+          (True, (next, if strEq tag "QDEL" then LatestMissing else LatestPage curP pl))
+        else (True, (next, curBest)));
+  latestResult dev outBest.
 
 # replayAll: concatenate EVERY live record for url, log order (the
 # event-source read; a QDEL resets the stream -- "forget my history").
 replayAll dev head url = replayParts dev head url 1 Nil.
-replayParts : unsafe PageSource -> Int -> String -> Int -> List String -> String .
+replayParts : PageSource -> Int -> String -> Int -> List String -> String .
 replayParts dev head url p parts =
-  if p >= head then joinReplayParts parts
-  else case parseHdrH (pageRead dev p) of
-    Err _ -> joinReplayParts parts
-  | Ok (RecH tag np pl key hh) ->
-      next = p + 1 + np;
-      if strEq tag "QBLK" then
-        pay = readPayload dev p pl;
-        replayParts dev head url next (collectPackedParts pay url 0 (strlen pay) parts)
-      else if strEq key url then
-        if strEq tag "QDEL" then replayParts dev head url next Nil
-        else if pl > 0 then replayParts dev head url next (readPayload dev p pl :: parts)
-        else replayParts dev head url next parts
-      else replayParts dev head url next parts.
+  (_, outParts) = Sys.loop (p, parts) (fn st ->
+    (curP, curParts) = st;
+    if curP >= head then (False, st)
+    else case parseHdrH (pageRead dev curP) of
+      Err _ -> (False, st)
+    | Ok (RecH tag np pl key hh) ->
+        next = curP + 1 + np;
+        if strEq tag "QBLK" then
+          pay = readPayload dev curP pl;
+          (True, (next, collectPackedParts pay url 0 (strlen pay) curParts))
+        else if strEq key url then
+          if strEq tag "QDEL" then (True, (next, Nil))
+          else if pl > 0 then (True, (next, readPayload dev curP pl :: curParts))
+          else (True, (next, curParts))
+        else (True, (next, curParts)));
+  joinReplayParts outParts.
 
 joinReplayParts parts = case parts of
     Nil -> ""
@@ -785,29 +849,36 @@ joinReplayParts parts = case parts of
 
 # count live records for url (replay length without the bytes)
 countRecs dev head url = crGo dev head url 1 0.
-crGo : unsafe PageSource -> Int -> String -> Int -> Int -> Int .
+crGo : PageSource -> Int -> String -> Int -> Int -> Int .
 crGo dev head url p n =
-  case p >= head of
-    True -> n
-  | False -> crStep dev head url p n (parseHdrH (pageRead dev p)).
-crStep : unsafe PageSource -> Int -> String -> Int -> Int -> Result RecH String -> Int .
+  (_, outN) = Sys.loop (p, n) (fn st ->
+    (curP, curN) = st;
+    if curP >= head then (False, st) else case parseHdrH (pageRead dev curP) of
+      Err _ -> (False, st)
+    | Ok (RecH tag np pl u hh) ->
+        next = curP + 1 + np;
+        if strEq tag "QBLK" then (True, (next, curN + bulkCnt (readPayload dev curP pl) url))
+        else if strEq u url then (True, (next, if strEq tag "QDEL" then 0 else curN + 1))
+        else (True, (next, curN)));
+  outN.
+crStep : PageSource -> Int -> String -> Int -> Int -> Result RecH String -> Int .
 crStep dev head url p n h =
   case h of
     Err _ -> n
   | Ok rec -> crHit dev head url p n rec.
-crHit : unsafe PageSource -> Int -> String -> Int -> Int -> RecH -> Int .
+crHit : PageSource -> Int -> String -> Int -> Int -> RecH -> Int .
 crHit dev head url p n rec =
   RecH tag np pl u hh = rec;
   case strEq tag "QBLK" of
     True -> crGo dev head url (p + 1 + np) (n + bulkCnt (readPayload dev p pl) url)
   | False -> crHit2 dev head url p n rec.
-crHit2 : unsafe PageSource -> Int -> String -> Int -> Int -> RecH -> Int .
+crHit2 : PageSource -> Int -> String -> Int -> Int -> RecH -> Int .
 crHit2 dev head url p n rec =
   RecH tag np pl u hh = rec;
   case strEq u url of
     True -> crTake dev head url p n (strEq tag "QDEL") np
   | False -> crGo dev head url (p + 1 + np) n.
-crTake : unsafe PageSource -> Int -> String -> Int -> Int -> Bool -> Int -> Int .
+crTake : PageSource -> Int -> String -> Int -> Int -> Bool -> Int -> Int .
 crTake dev head url p n dead np =
   case dead of
     True -> crGo dev head url (p + 1 + np) 0
@@ -821,14 +892,26 @@ verifyLog dev head = case verifiedScan False dev head of
     Err why -> Err why
   | Ok (cnt, entries) -> Ok "verified {cnt} records".
 verifiedScan build dev head = if head >= 1 and head <= pageCount dev then vGo build dev head 1 0 Nil else Err "invalid committed head".
-vGo : unsafe Bool -> PageSource -> Int -> Int -> Int -> List Ent -> Result (Int, List Ent) String .
+VState = Type (VRun Int Int (List Ent) | VDone (Result (Int, List Ent) String)).
+vGo : Bool -> PageSource -> Int -> Int -> Int -> List Ent -> Result (Int, List Ent) String .
 vGo build dev head p cnt entries =
-  if p == head then Ok (cnt, entries) else if p > head then Err "record crosses committed head" else
-    page = pageRead dev p;
-    n = lineLen page 0 (strlen page);
-    case parseHeaderPrefix page n of
-      Err why -> Err "invalid record header at page {p}"
-    | Ok rec -> if headerPrefixCanonical page n rec then vBounds build dev head p cnt entries rec else Err "invalid record encoding at page {p}".
+  out = Sys.loop (VRun p cnt entries) (fn st -> case st of
+      VDone res -> (False, st)
+    | VRun curP curCnt curEntries ->
+        if curP == head then (False, VDone (Ok (curCnt, curEntries)))
+        else if curP > head then (False, VDone (Err "record crosses committed head"))
+        else
+          page = pageRead dev curP;
+          n = lineLen page 0 (strlen page);
+          case parseHeaderPrefix page n of
+            Err why -> (False, VDone (Err "invalid record header at page {curP}"))
+          | Ok rec ->
+              if headerPrefixCanonical page n rec then
+                case vStep build dev head curP curCnt curEntries rec of
+                  VDone res -> (False, VDone res)
+                | VRun np2 nc2 ne2 -> (True, VRun np2 nc2 ne2)
+              else (False, VDone (Err "invalid record encoding at page {curP}")));
+  case out of VDone res -> res | VRun _ curCnt curEntries -> Ok (curCnt, curEntries).
 headerCanonical line rec = headerPrefixCanonical line (strlen line) rec.
 headerPrefixCanonical line n rec =
   RecH tag np pl u hh = rec;
@@ -837,84 +920,115 @@ headerPrefixCanonical line n rec =
   and2 encoded (validKey u).
 sameHeaderBytes line n expected = if strlen expected != n then False else matchBytesAt line 0 expected 0 n.
 validKey u = case strlen u > 0 of False -> False | True -> keyChars u 0 (strlen u).
-keyChars : unsafe String -> Int -> Int -> Bool .
+keyChars : String -> Int -> Int -> Bool .
 keyChars u i n =
-  if i >= n then True else
-    ch = charAt u i;
-    if ch <= 32 or ch == 127 then False else keyChars u (i + 1) n.
-vBounds build dev head p cnt entries rec =
+  (_, ok) = Sys.loop (i, True) (fn st ->
+    (cur, _) = st;
+    if cur >= n then (False, (cur, True)) else
+      ch = charAt u cur;
+      if ch <= 32 or ch == 127 then (False, (cur, False)) else (True, (cur + 1, True)));
+  ok.
+vStep build dev head p cnt entries rec =
   RecH tag np pl u hh = rec;
   bounds = and2 (np >= 0) (and2 (np <= head - p - 1) (and2 (pl >= 0) (pl <= np * pgsz)));
   if bounds then
-    if recordShape rec then vHit build dev head p cnt entries rec else Err "invalid record shape at page {p}"
-  else Err "invalid record bounds at page {p}".
+    if recordShape rec then vHitStep build dev head p cnt entries rec else VDone (Err "invalid record shape at page {p}")
+  else VDone (Err "invalid record bounds at page {p}").
+vBounds build dev head p cnt entries rec =
+  case vStep build dev head p cnt entries rec of
+    VDone res -> res
+  | VRun next nextCnt nextEntries -> vGo build dev head next nextCnt nextEntries.
 recordShape rec =
   RecH tag np pl u hh = rec;
   pages = np == ceilDiv pl pgsz;
   tombstone = case strEq tag "QDEL" of True -> and2 (np == 0) (pl == 0) | False -> True;
   bulk = case strEq tag "QBLK" of True -> strEq u "{parseNum u}" | False -> True;
   and2 pages (and2 tombstone bulk).
-vHit build dev head p cnt entries rec =
+vHitStep build dev head p cnt entries rec =
   RecH tag np pl key hh = rec;
   next = p + 1 + np;
   if strEq tag "QBLK" then
     pay = readPayload dev p pl;
-    if hh != 0 and hh != hashStr pay then Err "hash mismatch at page {p}"
+    if hh != 0 and hh != hashStr pay then VDone (Err "hash mismatch at page {p}")
     else if bulkWellFormed pay 0 (strlen pay) (parseNum key) then
       updated = if build then packedEntriesRev pay p pl 0 (strlen pay) entries else entries;
-      vGo build dev head next (cnt + 1) updated
-    else Err "invalid bulk framing at page {p}"
+      VRun next (cnt + 1) updated
+    else VDone (Err "invalid bulk framing at page {p}")
   else if build and hh != 0 and np == 1 then
     pay = Sys.arena (fn u ->
       bytes = pageRead dev (p + 1);
       if strlen bytes != pgsz then stop "short payload page during verification"
       else if pl == pgsz then bytes else substr bytes 0 pl);
-    if hh != hashStr pay then Err "hash mismatch at page {p}"
-    else vGo build dev head next (cnt + 1) (Ent key p pl 0 pl (Cached pay) :: entries)
-  else if hh != 0 and hh != hashPayload dev (p + 1) pl 7 then Err "hash mismatch at page {p}"
+    if hh != hashStr pay then VDone (Err "hash mismatch at page {p}")
+    else VRun next (cnt + 1) (Ent key p pl 0 pl (Cached pay) :: entries)
+  else if hh != 0 and hh != hashPayload dev (p + 1) pl 7 then VDone (Err "hash mismatch at page {p}")
   else
     updated = if build then (if strEq tag "QDEL" then dropUrlE entries key else Ent key p pl 0 pl Uncached :: entries) else entries;
-    vGo build dev head next (cnt + 1) updated.
-hashPayload : unsafe PageSource -> Int -> Int -> Int -> Int .
+    VRun next (cnt + 1) updated.
+vHit build dev head p cnt entries rec =
+  case vHitStep build dev head p cnt entries rec of
+    VDone res -> res
+  | VRun next nextCnt nextEntries -> vGo build dev head next nextCnt nextEntries.
+hashPayload : PageSource -> Int -> Int -> Int -> Int .
 hashPayload dev p left acc =
-  case left <= 0 of
-    True -> hFix acc
-  | False ->
-      pages = minI 8 (ceilDiv left pgsz);
+  (_, _, outAcc) = Sys.loop (p, left, acc) (fn st ->
+    (curP, curLeft, curAcc) = st;
+    if curLeft <= 0 then (False, st) else
+      pages = minI 8 (ceilDiv curLeft pgsz);
       capacity = pages * pgsz;
-      take = minI capacity left;
+      take = minI capacity curLeft;
       next = Sys.arena (fn u ->
-        bytes = if pages == 1 then pageRead dev p else rangePrefix dev p pages capacity;
+        bytes = if pages == 1 then pageRead dev curP else rangePrefix dev curP pages capacity;
         if strlen bytes != capacity then stop "short payload page during verification"
-        else hGo bytes 0 take acc);
-      hashPayload dev (p + pages) (left - take) next.
-bulkWellFormed : unsafe String -> Int -> Int -> Int -> Bool .
+        else hGo bytes 0 take curAcc);
+      (True, (curP + pages, curLeft - take, next)));
+  hFix outAcc.
+bulkWellFormed : String -> Int -> Int -> Int -> Bool .
 bulkWellFormed pay i n remaining = remaining >= 0 and packedCount pay i n 0 == remaining.
-packedCount : unsafe String -> Int -> Int -> Int -> Int .
+packedCount : String -> Int -> Int -> Int -> Int .
 packedCount pay i n count =
-  if i == n then count else if i < 0 or i > n then (0 - 1)
-  else packedLength pay i i n count 0.
-packedLength : unsafe String -> Int -> Int -> Int -> Int -> Int -> Int .
-packedLength pay start i n count len =
-  if i >= n then (0 - 1) else
-    ch = charAt pay i;
-    if ch == 32 then
-      if i == start then (0 - 1) else packedKey pay (i + 1) (i + 1) n count len
-    else if ch < 48 or ch > 57 then (0 - 1)
-    else if i > start and len == 0 then (0 - 1)
+  (_, out) = Sys.loop (i, count) (fn st ->
+    (curI, curCnt) = st;
+    if curI == n then (False, (curI, curCnt))
+    else if curI < 0 or curI > n then (False, (curI, 0 - 1))
     else
-      digit = ch - 48;
-      if digit > n or len > (n - digit) / 10 then (0 - 1)
-      else packedLength pay start (i + 1) n count (len * 10 + digit).
-packedKey : unsafe String -> Int -> Int -> Int -> Int -> Int -> Int .
+      (lenEnd, len) = scanPackedLen pay curI n;
+      if len < 0 then (False, (curI, 0 - 1))
+      else
+        keyEnd = scanPackedKey pay (lenEnd + 1) n;
+        if keyEnd < 0 or len > n - keyEnd - 1 then (False, (curI, 0 - 1))
+        else (True, (keyEnd + 1 + len, curCnt + 1)));
+  out.
+scanPackedLen pay start n =
+  (endI, outLen) = Sys.loop (start, 0) (fn st ->
+    (curI, curLen) = st;
+    if curI >= n then (False, (curI, 0 - 1)) else
+      ch = charAt pay curI;
+      if ch == 32 then
+        if curI == start then (False, (curI, 0 - 1)) else (False, (curI, curLen))
+      else if ch < 48 or ch > 57 then (False, (curI, 0 - 1))
+      else if curI > start and curLen == 0 then (False, (curI, 0 - 1))
+      else
+        digit = ch - 48;
+        if digit > n or curLen > (n - digit) / 10 then (False, (curI, 0 - 1))
+        else (True, (curI + 1, curLen * 10 + digit)));
+  (endI, outLen).
+scanPackedKey pay start n =
+  (_, outEnd) = Sys.loop (start, 0 - 1) (fn st ->
+    (curI, _) = st;
+    if curI >= n then (False, (curI, 0 - 1)) else
+      ch = charAt pay curI;
+      if ch == 10 then
+        if curI == start then (False, (curI, 0 - 1)) else (False, (curI, curI))
+      else if ch <= 32 or ch == 127 then (False, (curI, 0 - 1))
+      else (True, (curI + 1, 0 - 1)));
+  outEnd.
+packedLength : String -> Int -> Int -> Int -> Int -> Int -> Int .
+packedLength pay start i n count len = packedCount pay start n count.
+packedKey : String -> Int -> Int -> Int -> Int -> Int -> Int .
 packedKey pay start i n count len =
-  if i >= n then (0 - 1) else
-    ch = charAt pay i;
-    if ch == 10 then
-      if i == start or len > n - i - 1 then (0 - 1)
-      else packedCount pay (i + 1 + len) n (count + 1)
-    else if ch <= 32 or ch == 127 then (0 - 1)
-    else packedKey pay start (i + 1) n count len.
+  keyEnd = scanPackedKey pay start n;
+  if keyEnd < 0 or len > n - keyEnd - 1 then (0 - 1) else packedCount pay (keyEnd + 1 + len) n (count + 1).
 verifyDurable dev head =
   Meta h v w c d sw mr = metaOr dev head;
   case v == 3 of True -> (case verifyLog dev head of Ok s -> Unit | Err why -> stop why) | False -> Unit.
@@ -951,14 +1065,17 @@ swapRead dev p = pageRead dev p.
 RI = Type (RI page np del urls).
 
 scanRIs dev head = reverseRecords (scanRecordsRev dev head 1 Nil) Nil.
-scanRecordsRev : unsafe PageSource -> Int -> Int -> List RI -> List RI .
+scanRecordsRev : PageSource -> Int -> Int -> List RI -> List RI .
 scanRecordsRev dev head p records =
-  if p >= head then records else case parseHdrH (pageRead dev p) of
-      Err _ -> records
-    | Ok rec ->
-        RecH tag np pl key hh = rec;
-        record = RI p np (strEq tag "QDEL") (riUrls dev tag p pl key);
-        scanRecordsRev dev head (p + 1 + np) (record :: records).
+  (_, out) = Sys.loop (p, records) (fn st ->
+    (curP, curRecs) = st;
+    if curP >= head then (False, st) else case parseHdrH (pageRead dev curP) of
+        Err _ -> (False, st)
+      | Ok rec ->
+          RecH tag np pl key hh = rec;
+          record = RI curP np (strEq tag "QDEL") (riUrls dev tag curP pl key);
+          (True, (curP + 1 + np, record :: curRecs)));
+  out.
 riUrls dev tag p pl u =
   case strEq tag "QBLK" of
     True -> bulkUrls (readPayload dev p pl)
@@ -966,55 +1083,67 @@ riUrls dev tag p pl u =
 
 # per-url position of the LAST tombstone
 lastDels ris = ldGo ris Nil.
-ldGo : unsafe List RI -> List (String, Int) -> List (String, Int) .
-ldGo ris acc = case ris of Nil -> acc | ri :: r -> ldStep r acc ri.
-ldStep : unsafe List RI -> List (String, Int) -> RI -> List (String, Int) .
+ldGo : (ris : List RI | measure ris) -> List (String, Int) -> List (String, Int) .
+ldGo ris acc = case ris of
+    Nil -> acc
+  | RI p np del urls :: r -> ldGo r (if del then ldPut acc (headUrl urls) p else acc).
+ldStep : List RI -> List (String, Int) -> RI -> List (String, Int) .
 ldStep r acc ri =
   RI p np del urls = ri;
   case del of
     True -> ldGo r (ldPut acc (headUrl urls) p)
   | False -> ldGo r acc.
 headUrl urls = case urls of Nil -> "" | u :: r -> u.
-ldPut : unsafe List (String, Int) -> String -> Int -> List (String, Int) .
-ldPut acc u p = case acc of Nil -> (u, p) :: Nil | e :: r -> ldPut2 r u p e.
-ldPut2 : unsafe List (String, Int) -> String -> Int -> (String, Int) -> List (String, Int) .
+ldPut : (acc : List (String, Int) | measure acc) -> String -> Int -> List (String, Int) .
+ldPut acc u p = case acc of
+    Nil -> (u, p) :: Nil
+  | e :: r -> (case e of (eu, ep) -> if strEq eu u then (u, p) :: r else e :: ldPut r u p).
+ldPut2 : List (String, Int) -> String -> Int -> (String, Int) -> List (String, Int) .
 ldPut2 r u p e =
   case e of (eu, ep) ->
     case strEq eu u of True -> (u, p) :: r | False -> e :: ldPut r u p.
-ldGet : unsafe List (String, Int) -> String -> Int .
-ldGet acc u = case acc of Nil -> 0 | e :: r -> ldGet2 r u e.
-ldGet2 : unsafe List (String, Int) -> String -> (String, Int) -> Int .
+ldGet : (acc : List (String, Int) | measure acc) -> String -> Int .
+ldGet acc u = case acc of
+    Nil -> 0
+  | e :: r -> (case e of (eu, ep) -> if strEq eu u then ep else ldGet r u).
+ldGet2 : List (String, Int) -> String -> (String, Int) -> Int .
 ldGet2 r u e =
   case e of (eu, ep) ->
     case strEq eu u of True -> ep | False -> ldGet r u.
 
 # a chunk at position p is live iff no later tombstone covers its url
-anyLive : unsafe List (String, Int) -> List String -> Int -> Bool .
-anyLive ld urls p = case urls of Nil -> False | u :: r -> anyLive2 ld r p (p > ldGet ld u).
-anyLive2 : unsafe List (String, Int) -> List String -> Int -> Bool -> Bool .
+anyLive : List (String, Int) -> (urls : List String | measure urls) -> Int -> Bool .
+anyLive ld urls p = case urls of
+    Nil -> False
+  | u :: r -> if p > ldGet ld u then True else anyLive ld r p.
+anyLive2 : List (String, Int) -> List String -> Int -> Bool -> Bool .
 anyLive2 ld r p hit = case hit of True -> True | False -> anyLive ld r p.
 
-member : unsafe List String -> String -> Bool .
-member urls u = case urls of Nil -> False | x :: r -> member2 r u (strEq x u).
-member2 : unsafe List String -> String -> Bool -> Bool .
+member : (urls : List String | measure urls) -> String -> Bool .
+member urls u = case urls of
+    Nil -> False
+  | x :: r -> if strEq x u then True else member r u.
+member2 : List String -> String -> Bool -> Bool .
 member2 r u hit = case hit of True -> True | False -> member r u.
 
 # a tombstone earns its keep while an older kept record carries its url
-hasEarlier : unsafe List RI -> String -> Int -> Bool .
-hasEarlier keptA u dp = case keptA of Nil -> False | ri :: r -> heStep r u dp ri.
-heStep : unsafe List RI -> String -> Int -> RI -> Bool .
+hasEarlier : (keptA : List RI | measure keptA) -> String -> Int -> Bool .
+hasEarlier keptA u dp = case keptA of
+    Nil -> False
+  | RI p np del urls :: r -> if and2 (p < dp) (member urls u) then True else hasEarlier r u dp.
+heStep : List RI -> String -> Int -> RI -> Bool .
 heStep r u dp ri =
   RI p np del urls = ri;
   heStep2 r u dp (and2 (p < dp) (member urls u)).
-heStep2 : unsafe List RI -> String -> Int -> Bool -> Bool .
+heStep2 : List RI -> String -> Int -> Bool -> Bool .
 heStep2 r u dp hit = case hit of True -> True | False -> hasEarlier r u dp.
 
-reverseRecords : unsafe List RI -> List RI -> List RI .
+reverseRecords : (xs : List RI | measure xs) -> List RI -> List RI .
 reverseRecords xs acc = case xs of Nil -> acc | x :: rest -> reverseRecords rest (x :: acc).
 # Pass one finds live data. Pass two also retains tombstones needed by those records.
-kaGo : unsafe List RI -> List (String, Int) -> List RI -> List RI .
+kaGo : List RI -> List (String, Int) -> List RI -> List RI .
 kaGo ris ld acc = append acc (reverseRecords (collectData ris ld Nil) Nil).
-collectData : unsafe List RI -> List (String, Int) -> List RI -> List RI .
+collectData : (ris : List RI | measure ris) -> List (String, Int) -> List RI -> List RI .
 collectData ris ld rev = case ris of
     Nil -> rev
   | ri :: rest ->
@@ -1022,9 +1151,9 @@ collectData ris ld rev = case ris of
       if del then collectData rest ld rev
       else if anyLive ld urls p then collectData rest ld (ri :: rev)
       else collectData rest ld rev.
-kGo : unsafe List RI -> List (String, Int) -> List RI -> List RI -> List RI .
+kGo : List RI -> List (String, Int) -> List RI -> List RI -> List RI .
 kGo ris ld keptA acc = append acc (reverseRecords (collectKept ris ld keptA Nil) Nil).
-collectKept : unsafe List RI -> List (String, Int) -> List RI -> List RI -> List RI .
+collectKept : (ris : List RI | measure ris) -> List (String, Int) -> List RI -> List RI -> List RI .
 collectKept ris ld keptA rev = case ris of
     Nil -> rev
   | ri :: rest ->
@@ -1033,42 +1162,50 @@ collectKept ris ld keptA rev = case ris of
       collectKept rest ld keptA (if keepRecord then ri :: rev else rev).
 
 # Read in disk order and prepend to one reversed buffer across all records.
-readPagesRev : unsafe PageSource -> Int -> Int -> List String -> List String .
+readPagesRev : PageSource -> Int -> Int -> List String -> List String .
 readPagesRev dev p cnt rev =
-  if cnt <= 0 then rev else
-    if cnt == 1 then pageRead dev p :: rev else
-      pages = minI 8 cnt;
-      chunk = rangePrefix dev p pages (pages * pgsz);
-      readPagesRev dev (p + pages) (cnt - pages) (prependPages chunk 0 pages rev).
-prependPages : unsafe String -> Int -> Int -> List String -> List String .
+  (_, _, out) = Sys.loop (p, cnt, rev) (fn st ->
+    (curP, curCnt, curRev) = st;
+    if curCnt <= 0 then (False, st) else
+      if curCnt == 1 then (False, (curP + 1, 0, pageRead dev curP :: curRev)) else
+        pages = minI 8 curCnt;
+        chunk = rangePrefix dev curP pages (pages * pgsz);
+        (True, (curP + pages, curCnt - pages, prependPages chunk 0 pages curRev)));
+  out.
+prependPages : String -> Int -> Int -> List String -> List String .
 prependPages chunk i pages rev =
-  if i == pages then rev else
-    prependPages chunk (i + 1) pages (substr chunk (i * pgsz) pgsz :: rev).
-rpsGo : unsafe PageSource -> Int -> Int -> List String -> List String .
+  (_, out) = Sys.loop (i, rev) (fn st ->
+    (curI, curRev) = st;
+    if curI >= pages then (False, st) else
+      (True, (curI + 1, substr chunk (curI * pgsz) pgsz :: curRev)));
+  out.
+rpsGo : PageSource -> Int -> Int -> List String -> List String .
 rpsGo dev p cnt acc = Core.revS (readPagesRev dev p cnt (Core.revS acc Nil)) Nil.
-bufPages : unsafe PageSource -> List RI -> List String -> List String .
+bufPages : PageSource -> List RI -> List String -> List String .
 bufPages dev kept acc = bufPagesRev dev kept (Core.revS acc Nil).
-bufPagesRev : unsafe PageSource -> List RI -> List String -> List String .
+bufPagesRev : PageSource -> List RI -> List String -> List String .
 bufPagesRev dev kept rev = case kept of
     Nil -> Core.revS rev Nil
   | ri :: rest ->
       RI p np del urls = ri;
       bufPageRun dev rest p (np + 1) rev.
 # Span record boundaries when consecutive retained records occupy adjacent pages.
-bufPageRun : unsafe PageSource -> List RI -> Int -> Int -> List String -> List String .
+bufPageRun : PageSource -> (remaining : List RI | measure remaining) -> Int -> Int -> List String -> List String .
 bufPageRun dev remaining start count rev = case remaining of
     Nil -> Core.revS (readPagesRev dev start count rev) Nil
   | RI next np del urls :: rest ->
       if next == start + count then bufPageRun dev rest start (count + np + 1) rev
       else bufPageRun dev rest next (np + 1) (readPagesRev dev start count rev).
-bufStep : unsafe PageSource -> List RI -> List String -> RI -> List String .
+bufStep : PageSource -> List RI -> List String -> RI -> List String .
 bufStep dev r acc ri = bufPages dev (ri :: r) acc.
 
 # merkle leaves: the kept records' chunk hashes (recomputed when a v1
 # header stored none)
-lvGo : unsafe PageSource -> List RI -> List Int -> List Int .
-lvGo dev kept acc = case kept of Nil -> acc | ri :: r -> lvStep dev r acc ri.
-lvStep : unsafe PageSource -> List RI -> List Int -> RI -> List Int .
+lvGo : PageSource -> (kept : List RI | measure kept) -> List Int -> List Int .
+lvGo dev kept acc = case kept of
+    Nil -> acc
+  | RI p np del urls :: r -> lvGo dev r (if del then acc else append acc ((recLeaf dev p) :: Nil)).
+lvStep : PageSource -> List RI -> List Int -> RI -> List Int .
 lvStep dev r acc ri =
   RI p np del urls = ri;
   case del of
@@ -1080,27 +1217,50 @@ recLeaf3 dev p rec =
   RecH tag np pl u hh = rec;
   case hh == 0 of True -> hashPayload dev (p + 1) pl 7 | False -> hh.
 
-mkRoot : unsafe List Int -> Int .
-mkRoot ls = case ls of Nil -> 0 | x :: r -> mkRoot2 ls r x.
-mkRoot2 : unsafe List Int -> List Int -> Int -> Int .
+mkRoot : List Int -> Int .
+mkRoot ls =
+  (_, out) = Sys.loop (ls, 0) (fn st ->
+    (cur, _) = st;
+    case cur of
+        Nil -> (False, (Nil, 0))
+      | x :: r -> (case r of Nil -> (False, (Nil, x)) | _ -> (True, (pairUp cur, 0))));
+  out.
+mkRoot2 : List Int -> List Int -> Int -> Int .
 mkRoot2 ls r x = case r of Nil -> x | y :: r2 -> mkRoot (pairUp ls).
-pairUp : unsafe List Int -> List Int .
-pairUp ls = case ls of Nil -> Nil | x :: r -> pairUp2 x r.
-pairUp2 : unsafe Int -> List Int -> List Int .
+pairUp : List Int -> List Int .
+pairUp ls =
+  (_, rev) = Sys.loop (ls, Nil) (fn st ->
+    (cur, acc) = st;
+    case cur of
+        Nil -> (False, st)
+      | x :: r -> (case r of
+            Nil -> (False, (Nil, x :: acc))
+          | y :: r2 -> (True, (r2, hCombine x y :: acc))));
+  reverseLeaves rev Nil.
+pairUp2 : Int -> List Int -> List Int .
 pairUp2 x r = case r of Nil -> x :: Nil | y :: r2 -> (hCombine x y) :: pairUp r2.
 
-writeBuf : unsafe PageSource -> Int -> List String -> Int .
-writeBuf dev p pages = case pages of
-    Nil -> p
-  | first :: rest -> writeBufBatch dev p first rest.
-writeBufBatch : unsafe PageSource -> Int -> String -> List String -> Int .
+writeBuf : PageSource -> Int -> List String -> Int .
+writeBuf dev p pages =
+  (outP, _) = Sys.loop (p, pages) (fn st ->
+    (curP, curPages) = st;
+    case curPages of
+        Nil -> (False, st)
+      | first :: rest -> (case rest of
+            Nil -> _ = pageWrite dev curP first; (False, (curP + 1, Nil))
+          | _ ->
+              (taken, tail, n) = takeBufPages rest 7 Nil 0;
+              _ = writeRun dev curP first (strJoin "" (Core.revS taken Nil));
+              (True, (curP + 1 + n, tail))));
+  outP.
+writeBufBatch : PageSource -> Int -> String -> List String -> Int .
 writeBufBatch dev p first rest = case rest of
     Nil -> _ = pageWrite dev p first; p + 1
   | _ ->
       (taken, tail, n) = takeBufPages rest 7 Nil 0;
       _ = writeRun dev p first (strJoin "" (Core.revS taken Nil));
       writeBuf dev (p + 1 + n) tail.
-takeBufPages : unsafe List String -> Int -> List String -> Int -> (List String, List String, Int) .
+takeBufPages : (pages : List String | measure pages) -> Int -> List String -> Int -> (List String, List String, Int) .
 takeBufPages pages left acc n =
   if left <= 0 then (acc, pages, n) else case pages of
       Nil -> (acc, Nil, n)
@@ -1125,22 +1285,33 @@ compactVerified dev head m =
     pages = bufPages dev kept Nil;
     cpBuffered dev m pages (mkRoot (bufferLeaves pages Nil)).
 # Both metadata and legacy payload hashes come from the pages being published.
-bufferLeaves : unsafe List String -> List Int -> List Int .
-bufferLeaves pages rev = case pages of
-    Nil -> reverseLeaves rev Nil
-  | hdr :: payload -> (case parseHdrH hdr of Err why -> stop why | Ok rec ->
-      RecH tag np pl key hash = rec;
-      bufferLeafPages payload np pl hash 7 (strEq tag "QDEL") rev).
-bufferLeafPages : unsafe List String -> Int -> Int -> Int -> Int -> Bool -> List Int -> List Int .
-bufferLeafPages pages np left hash acc del rev =
-  if np == 0 then bufferLeaves pages (if del then rev else (if hash == 0 then hFix acc else hash) :: rev)
+bufferLeaves : List String -> List Int -> List Int .
+bufferLeaves pages rev =
+  (_, outRev) = Sys.loop (pages, rev) (fn st ->
+    (curPages, curRev) = st;
+    case curPages of
+        Nil -> (False, st)
+      | hdr :: payload -> (case parseHdrH hdr of Err why -> stop why | Ok rec ->
+          RecH tag np pl key hash = rec;
+          del = strEq tag "QDEL";
+          (rem, acc) = consumeLeafPages payload np pl hash 7 del;
+          nextRev = if del then curRev else (if hash == 0 then hFix acc else hash) :: curRev;
+          (True, (rem, nextRev))));
+  reverseLeaves outRev Nil.
+consumeLeafPages : (pages : List String | measure pages) -> Int -> Int -> Int -> Int -> Bool -> (List String, Int) .
+consumeLeafPages pages np left hash acc del =
+  if np == 0 then (pages, acc)
   else case pages of
       Nil -> stop "short compacted record"
     | bytes :: rest ->
         take = minI left pgsz;
         next = if hash == 0 and not del then hGo bytes 0 take acc else acc;
-        bufferLeafPages rest (np - 1) (left - take) hash next del rev.
-reverseLeaves : unsafe List Int -> List Int -> List Int .
+        consumeLeafPages rest (np - 1) (left - take) hash next del.
+bufferLeafPages : List String -> Int -> Int -> Int -> Int -> Bool -> List Int -> List Int .
+bufferLeafPages pages np left hash acc del rev =
+  (rem, fin) = consumeLeafPages pages np left hash acc del;
+  bufferLeaves rem (if del then rev else (if hash == 0 then hFix fin else hash) :: rev).
+reverseLeaves : (xs : List Int | measure xs) -> List Int -> List Int .
 reverseLeaves xs rev = case xs of Nil -> rev | x :: rest -> reverseLeaves rest (x :: rev).
 compact dev head = case compactRes dev head of Ok h -> h | Err why -> head.
 cpBuffered dev m pages root =
@@ -1149,11 +1320,11 @@ cpBuffered dev m pages root =
   h2 = writeBuf dev 1 pages;
   _ = sbW dev (Meta h2 v 0 1 d sw root);
   Ok h2.
-keptPageCount : unsafe List RI -> Int -> Int .
+keptPageCount : (kept : List RI | measure kept) -> Int -> Int .
 keptPageCount kept count = case kept of
     Nil -> count
   | RI p np del urls :: rest -> keptPageCount rest (count + np + 1).
-pagesHash : unsafe List String -> Int -> Int .
+pagesHash : (pages : List String | measure pages) -> Int -> Int .
 pagesHash pages acc = case pages of Nil -> hFix acc | pg :: r -> pagesHash r (hCombine acc (hashStr pg)).
 cpDurable dev m kept =
   Meta h v w c d sw mr = m;
@@ -1167,7 +1338,7 @@ cpDurable dev m kept =
         root = mkRoot (bufferLeaves pages Nil);
         cpStage dev (Meta (cnt + 1) 3 2 0 d d root) pages seal
       else Err "superblock generation exhausted".
-writeStage : unsafe PageSource -> Int -> List String -> Int -> Int .
+writeStage : PageSource -> Int -> (pages : List String | measure pages) -> Int -> Int .
 writeStage dev page pages acc = case pages of
     Nil -> hFix acc
   | bytes :: rest ->
@@ -1259,41 +1430,47 @@ cacheable pay = case strlen pay <= pgsz of True -> Cached pay | False -> Uncache
 
 # Prepend while walking disk order, then restore chronological order once.
 scanIdxE dev head = revEnts (scanEntriesRev dev head 1 Nil) Nil.
-scanEntriesRev : unsafe PageSource -> Int -> Int -> List Ent -> List Ent .
+scanEntriesRev : PageSource -> Int -> Int -> List Ent -> List Ent .
 scanEntriesRev dev head p entries =
-  if p >= head then entries else case parseHdrH (pageRead dev p) of
-    Err _ -> entries
-  | Ok rec ->
-      RecH tag np pl key hh = rec;
-      next = p + 1 + np;
-      if strEq tag "QDEL" then scanEntriesRev dev head next (dropUrlE entries key)
-      else if strEq tag "QBLK" then
-        pay = readPayload dev p pl;
-        scanEntriesRev dev head next (packedEntriesRev pay p pl 0 (strlen pay) entries)
-      else scanEntriesRev dev head next (Ent key p pl 0 pl Uncached :: entries).
+  (_, out) = Sys.loop (p, entries) (fn st ->
+    (curP, curEntries) = st;
+    if curP >= head then (False, st) else case parseHdrH (pageRead dev curP) of
+      Err _ -> (False, st)
+    | Ok rec ->
+        RecH tag np pl key hh = rec;
+        next = curP + 1 + np;
+        if strEq tag "QDEL" then (True, (next, dropUrlE curEntries key))
+        else if strEq tag "QBLK" then
+          pay = readPayload dev curP pl;
+          (True, (next, packedEntriesRev pay curP pl 0 (strlen pay) curEntries))
+        else (True, (next, Ent key curP pl 0 pl Uncached :: curEntries)));
+  out.
 
-bulkEnts : unsafe String -> Int -> Int -> List Ent .
+bulkEnts : String -> Int -> Int -> List Ent .
 bulkEnts pay page pl = revEnts (packedEntriesRev pay page pl 0 (strlen pay) Nil) Nil.
-packedEntriesRev : unsafe String -> Int -> Int -> Int -> Int -> List Ent -> List Ent .
+packedEntriesRev : String -> Int -> Int -> Int -> Int -> List Ent -> List Ent .
 packedEntriesRev pay page pl i n entries =
   body = if pl <= pgsz then PackedBody pay else Uncached;
   packedEntriesBody pay page pl i n entries body.
-packedEntriesBody : unsafe String -> Int -> Int -> Int -> Int -> List Ent -> Body -> List Ent .
+packedEntriesBody : String -> Int -> Int -> Int -> Int -> List Ent -> Body -> List Ent .
 packedEntriesBody pay page pl i n entries body =
-  if i >= n then entries else
-    (len, next) = numericWord pay i n;
-    (key, start) = takeWord pay next n;
-    packedEntriesBody pay page pl (start + len) n (Ent key page pl start len body :: entries) body.
+  (_, out) = Sys.loop (i, entries) (fn st ->
+    (curI, curEntries) = st;
+    if curI >= n then (False, st) else
+      (len, next) = numericWord pay curI n;
+      (key, start) = takeWord pay next n;
+      (True, (start + len, Ent key page pl start len body :: curEntries)));
+  out.
 
 append xs ys = Core.listAppend xs ys.
-dropUrlE : unsafe List Ent -> String -> List Ent .
+dropUrlE : List Ent -> String -> List Ent .
 dropUrlE idx u = dropThrough idx u (lastKeyPosition idx u 0 (0 - 1)).
-lastKeyPosition : unsafe List Ent -> String -> Int -> Int -> Int .
+lastKeyPosition : (idx : List Ent | measure idx) -> String -> Int -> Int -> Int .
 lastKeyPosition idx url position last = case idx of
     Nil -> last
   | Ent key page pl off len body :: rest ->
       lastKeyPosition rest url (position + 1) (if strEq key url then position else last).
-dropThrough : unsafe List Ent -> String -> Int -> List Ent .
+dropThrough : (idx : List Ent | measure idx) -> String -> Int -> List Ent .
 dropThrough idx url remaining =
   if remaining < 0 then idx else case idx of
     Nil -> Nil
@@ -1309,24 +1486,26 @@ LastEnt = Type (NoEnt | LastEnt Ent).
 idxLatestE dev idx url = case ilGoE idx url NoEnt of
     NoEnt -> Err "no such file"
   | LastEnt e -> Ok (entRead dev e).
-ilGoE : unsafe List Ent -> String -> LastEnt -> LastEnt .
+ilGoE : (idx : List Ent | measure idx) -> String -> LastEnt -> LastEnt .
 ilGoE idx url best =
   case idx of
     Nil -> best
-  | e :: r -> ilStepE r url best e.
-ilStepE : unsafe List Ent -> String -> LastEnt -> Ent -> LastEnt .
+  | e :: r ->
+      Ent u p pl off len b = e;
+      ilGoE r url (if strEq u url then LastEnt e else best).
+ilStepE : List Ent -> String -> LastEnt -> Ent -> LastEnt .
 ilStepE r url best e =
   Ent u p pl off len b = e;
   case strEq u url of
     True -> ilGoE r url (LastEnt e)
   | False -> ilGoE r url best.
-idxReplayE : unsafe PageSource -> List Ent -> String -> String -> String .
+idxReplayE : PageSource -> List Ent -> String -> String -> String .
 idxReplayE dev idx url acc = case replayFill False False acc dev idx idx url Nil Nil 0 (0 - 1) "" of (bytes, kept) -> bytes.
 # The storage actor's replay: the answer, and the index back with the url's
 # single-page entries cached. Entries in a packed record share the same
 # immutable payload: its bytes are read once per replay, including across
 # intervening unrelated keys.
-idxReplayF : unsafe PageSource -> List Ent -> String -> (String, List Ent) .
+idxReplayF : PageSource -> List Ent -> String -> (String, List Ent) .
 idxReplayF dev idx url = replayFill True False "" dev idx idx url Nil Nil 0 (0 - 1) "".
 # A single matching entry already owns immutable reply bytes.
 finishReplay newestFirst prefix parts = case parts of
@@ -1336,6 +1515,7 @@ finishReplay newestFirst prefix parts = case parts of
     | _ ->
         ordered = if newestFirst then parts else Core.revS parts Nil;
         strJoin "" (if strlen prefix == 0 then ordered else prefix :: ordered)).
+replayFill : Bool -> Bool -> String -> PageSource -> List Ent -> (idx : List Ent | measure idx) -> String -> List String -> List Ent -> Int -> Int -> String -> (String, List Ent) .
 replayFill fillCache newestFirst prefix dev pending idx url parts rebuilt gap previous payload = case idx of
     Nil ->
       (finishReplay newestFirst prefix parts, revEnts rebuilt pending)
@@ -1358,25 +1538,25 @@ replayFill fillCache newestFirst prefix dev pending idx url parts rebuilt gap pr
               replayFill fillCache newestFirst prefix dev rest rest url (piece :: parts) (replacement :: prefixRev) 0 page whole
             else replayFill fillCache newestFirst prefix dev pending rest url (piece :: parts) rebuilt (gap + 1) page whole).
 # Disk-order index entries for one packed record are consecutive.
-sparseReplayTail : unsafe List Ent -> Int -> String -> Bool .
+sparseReplayTail : (entries : List Ent | measure entries) -> Int -> String -> Bool .
 sparseReplayTail entries page url = case entries of
     Nil -> True
   | Ent key next pl off len body :: rest ->
       if next != page then True else if len > 0 and strEq key url then False
       else sparseReplayTail rest page url.
 # Carry unchanged entries into the rebuilt prefix only when a later cache fill needs them.
-prependIndexGap : unsafe List Ent -> Int -> List Ent -> List Ent .
+prependIndexGap : (entries : List Ent | measure entries) -> Int -> List Ent -> List Ent .
 prependIndexGap entries gap rebuilt =
   if gap == 0 then rebuilt else case entries of
     Nil -> error "Qlog cache gap outside index"
   | entry :: rest -> prependIndexGap rest (gap - 1) (entry :: rebuilt).
-revEnts : unsafe List Ent -> List Ent -> List Ent .
+revEnts : (xs : List Ent | measure xs) -> List Ent -> List Ent .
 revEnts xs acc = case xs of
     Nil -> acc
   | x :: r -> revEnts r (x :: acc).
-idxCountE : unsafe List Ent -> String -> Int .
+idxCountE : List Ent -> String -> Int .
 idxCountE idx url = countEntries idx url 0.
-countEntries : unsafe List Ent -> String -> Int -> Int .
+countEntries : (idx : List Ent | measure idx) -> String -> Int -> Int .
 countEntries idx url count = case idx of
     Nil -> count
   | Ent key p pl off len body :: rest ->
@@ -1385,65 +1565,75 @@ icStepE r url e = countEntries (e :: r) url 0.
 
 # ---- the v1 tuple index (kept for API compat; skips bulk records) -----------
 scanIdx dev head = scanTupleIndex dev head 1 Nil.
-scanTupleIndex : unsafe PageSource -> Int -> Int -> List (String, Int, Int) -> List (String, Int, Int) .
+scanTupleIndex : PageSource -> Int -> Int -> List (String, Int, Int) -> List (String, Int, Int) .
 scanTupleIndex dev head page newest =
-  if page >= head then reverseTupleIndex newest Nil else
-    case parseHdrH (pageRead dev page) of
-      Err why -> reverseTupleIndex newest Nil
-    | Ok (RecH tag np size key hh) ->
-        next = page + 1 + np;
-        if strEq tag "QDEL" then scanTupleIndex dev head next (dropUrl newest key)
-        else if strEq tag "QBLK" then scanTupleIndex dev head next newest
-        else scanTupleIndex dev head next ((key, page, size) :: newest).
-reverseTupleIndex : unsafe List (String, Int, Int) -> List (String, Int, Int) -> List (String, Int, Int) .
+  (_, out) = Sys.loop (page, newest) (fn st ->
+    (curP, curNewest) = st;
+    if curP >= head then (False, st) else
+      case parseHdrH (pageRead dev curP) of
+        Err why -> (False, st)
+      | Ok (RecH tag np size key hh) ->
+          next = curP + 1 + np;
+          if strEq tag "QDEL" then (True, (next, dropUrl curNewest key))
+          else if strEq tag "QBLK" then (True, (next, curNewest))
+          else (True, (next, (key, curP, size) :: curNewest)));
+  reverseTupleIndex out Nil.
+reverseTupleIndex : (entries : List (String, Int, Int) | measure entries) -> List (String, Int, Int) -> List (String, Int, Int) .
 reverseTupleIndex entries acc = case entries of
     Nil -> acc
   | entry :: rest -> reverseTupleIndex rest (entry :: acc).
-siGo : unsafe PageSource -> Int -> Int -> List (String, Int, o287) -> List (String, Int, o287) .
+siGo : PageSource -> Int -> Int -> List (String, Int, o287) -> List (String, Int, o287) .
 siGo dev head p idx =
-  case p >= head of
-    True -> idx
-  | False -> siStep dev head p idx (parseHdr (pageRead dev p)).
-siStep : unsafe PageSource -> Int -> Int -> List (String, Int, q287) -> Result Rec String -> List (String, Int, q287) .
+  (_, out) = Sys.loop (p, idx) (fn st ->
+    (curP, curIdx) = st;
+    if curP >= head then (False, st) else case parseHdr (pageRead dev curP) of
+      Err _ -> (False, st)
+    | Ok (Rec tag np pl u) ->
+        next = curP + 1 + np;
+        if strEq tag "QDEL" then (True, (next, dropUrl curIdx u))
+        else if strEq tag "QBLK" then (True, (next, curIdx))
+        else (True, (next, append curIdx ((u, curP, pl) :: Nil))));
+  out.
+siStep : PageSource -> Int -> Int -> List (String, Int, q287) -> Result Rec String -> List (String, Int, q287) .
 siStep dev head p idx h =
   case h of
     Err _ -> idx
   | Ok rec -> siHit dev head p idx rec.
-siHit : unsafe PageSource -> Int -> Int -> List (String, Int, s287) -> Rec -> List (String, Int, s287) .
+siHit : PageSource -> Int -> Int -> List (String, Int, s287) -> Rec -> List (String, Int, s287) .
 siHit dev head p idx rec =
   Rec tag np pl u = rec;
   case strEq tag "QDEL" of
     True -> siGo dev head (p + 1 + np) (dropUrl idx u)
   | False -> siHit2 dev head p idx rec.
-siHit2 : unsafe PageSource -> Int -> Int -> List (String, Int, s287) -> Rec -> List (String, Int, s287) .
+siHit2 : PageSource -> Int -> Int -> List (String, Int, s287) -> Rec -> List (String, Int, s287) .
 siHit2 dev head p idx rec =
   Rec tag np pl u = rec;
   case strEq tag "QBLK" of
     True -> siGo dev head (p + 1 + np) idx
   | False -> siGo dev head (p + 1 + np) (append idx ((u, p, pl) :: Nil)).
-dropUrl : unsafe List (String, u287, v287) -> String -> List (String, u287, v287) .
+dropUrl : (idx : List (String, u287, v287) | measure idx) -> String -> List (String, u287, v287) .
 dropUrl idx u =
   case idx of
     Nil -> Nil
   | e :: r -> case e of (eu, ep, epl) ->
       case strEq eu u of True -> dropUrl r u | False -> e :: dropUrl r u.
 idxLatest dev idx url = ilGo dev idx url (Err "no such file").
-ilGo : unsafe PageSource -> List (String, Int, Int) -> String -> Result String y287 -> Result String y287 .
+ilGo : PageSource -> (idx : List (String, Int, Int) | measure idx) -> String -> Result String y287 -> Result String y287 .
 ilGo dev idx url best = case idx of
     Nil -> best
   | (key, page, size) :: rest ->
       if strEq key url then readLastIndexed dev rest url page size else ilGo dev rest url best.
-readLastIndexed : unsafe PageSource -> List (String, Int, Int) -> String -> Int -> Int -> Result String a .
+readLastIndexed : PageSource -> (idx : List (String, Int, Int) | measure idx) -> String -> Int -> Int -> Result String a .
 readLastIndexed dev idx url page size = case idx of
     Nil -> Ok (readPayload dev page size)
   | (key, nextPage, nextSize) :: rest ->
       if strEq key url then readLastIndexed dev rest url nextPage nextSize
       else readLastIndexed dev rest url page size.
 ilStep dev r url best e = ilGo dev (e :: r) url best.
-idxReplay : unsafe PageSource -> List (String, Int, Int) -> String -> String -> String .
+idxReplay : PageSource -> List (String, Int, Int) -> String -> String -> String .
 idxReplay dev idx url acc =
   indexedReplayParts dev idx url (if strlen acc == 0 then Nil else acc :: Nil).
-indexedReplayParts : unsafe PageSource -> List (String, Int, Int) -> String -> List String -> String .
+indexedReplayParts : PageSource -> (idx : List (String, Int, Int) | measure idx) -> String -> List String -> String .
 indexedReplayParts dev idx url parts = case idx of
     Nil -> joinReplayParts parts
   | (key, page, size) :: rest ->
@@ -1451,9 +1641,9 @@ indexedReplayParts dev idx url parts = case idx of
         indexedReplayParts dev rest url (readPayload dev page size :: parts)
       else indexedReplayParts dev rest url parts.
 irStep dev r url acc e = idxReplay dev (e :: r) url acc.
-idxCount : unsafe List (String, d288, e288) -> String -> Int .
+idxCount : List (String, d288, e288) -> String -> Int .
 idxCount idx url = countTupleEntries idx url 0.
-countTupleEntries : unsafe List (String, a, b) -> String -> Int -> Int .
+countTupleEntries : (idx : List (String, a, b) | measure idx) -> String -> Int -> Int .
 countTupleEntries idx url count = case idx of
     Nil -> count
   | (key, page, size) :: rest ->
@@ -1475,8 +1665,10 @@ loadCache dev =
   else case chooseSeal (sealParse primary np) (sealParse (pageRead dev (np - 1)) np) of
       Ok seal -> CacheV3 seal np
     | Err why -> (case legacyParse primary np of Ok m -> CacheV2 m | Err invalid -> stop invalid).
-wrGoCached dev head hdr s pl np cache = case cache of
-    CacheNone -> wrGoCached dev head hdr s pl np (loadCache dev)
+wrGoCached dev head hdr s pl np cache =
+  loaded = case cache of CacheNone -> loadCache dev | other -> other;
+  case loaded of
+    CacheNone -> stop "invalid metadata"
   | CacheV3 seal pages ->
       Meta h v w c d sw mr = sealMeta seal;
       end = head + 1 + np;
@@ -1554,8 +1746,10 @@ replaceSealedCached dev head url pay seal pages =
         Ok (end, CacheV3 nextSeal pages)
       else Err "superblock generation exhausted"
     else Err "invalid record fields".
-replaceCached dev head url pay cache = case cache of
-    CacheNone -> replaceCached dev head url pay (loadCache dev)
+replaceCached dev head url pay cache =
+  loaded = case cache of CacheNone -> loadCache dev | other -> other;
+  case loaded of
+    CacheNone -> stop "invalid metadata"
   | CacheV3 seal pages -> replaceSealedCached dev head url pay seal pages
   | CacheV2 m -> Err "replace requires durable v3 storage".
 
@@ -1575,24 +1769,28 @@ actorStart dev me =
   # Reclaim boot temporaries before publishing the first reply. Thereafter
   # reclaim adaptively: copying a large index on every read is unnecessary.
   aAgain me (AC.tidied me 1048576 (AC.boundary me ((baseSource dev, head, idx), cache))).
-aLoop : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> zz .
+aLoop : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> zz .
 aLoop dev me head idx cache tidy = aAgain me (AC.tidy me (((dev, head, idx), cache), tidy)).
-aAgain : unsafe Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) -> zz .
-aAgain me fresh =
-  (((dev, head, idx), cache), tidy) = fresh;
-  borrowed = receive me;
-  case borrowed of
-      Wire.TimedRpc from id until tag url pay -> aTimed (baseSource dev) me head idx cache tidy borrowed (from, id, True) until tag url pay
-    | stale -> _ = drop borrowed; aAgain me fresh.
+aAgain : Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) -> zz .
+aAgain me initial =
+  _ = Sys.loop initial (fn fresh ->
+    (((dev, head, idx), cache), tidy) = fresh;
+    borrowed = receive me;
+    case borrowed of
+        Wire.TimedRpc from id until tag url pay ->
+          next = aTimed (baseSource dev) me head idx cache tidy borrowed (from, id, True) until tag url pay;
+          (True, AC.tidy me next)
+      | stale -> _ = drop borrowed; (True, fresh));
+  stop "qlog: actor loop exited".
 usesRequestKey tag = tag == 1 or tag == 2 or tag == 3 or tag == 4 or tag == 5 or tag == 9 or tag == 10 or tag == 11.
 usesRequestPayload tag = tag == 2 or tag == 7 or tag == 9 or tag == 11 or tag == 13.
 aTimed dev me head idx cache tidy message ret until tag url pay =
   if Wire.expired until then
     _ = drop message;
     _ = P.reply ret (Err "storage: deadline exceeded before execution");
-    aLoop dev me head idx cache tidy
+    (((dev, head, idx), cache), tidy)
   else case Wire.validate url pay of
-      Err why -> _ = drop message; _ = P.reply ret (Err why); aLoop dev me head idx cache tidy
+      Err why -> _ = drop message; _ = P.reply ret (Err why); (((dev, head, idx), cache), tidy)
     | Ok u ->
         # Block calls can receive again. Retain only fields the operation uses.
         key = if usesRequestKey tag then keep url else "";
@@ -1623,51 +1821,51 @@ queueAfter dev me head idx cache tidy first until key bytes queued second due op
       updated = ordinaryEntry nextKey mid nextPay :: ordinaryEntry key head bytes :: idx;
       _ = P.reply first (Ok "");
       _ = P.reply second (Ok "");
-      aLoop dev me end updated cache2 tidy
+      (((dev, end, updated), cache2), tidy)
   | Err ignored ->
       result = appendCached (withDeadline dev until) head "QREC" key bytes cache;
       (newHead, updated, cache2) = case result of
           Err why -> P.reply first (Err why) >> (head, idx, cache)
         | Ok (end, c2) -> P.reply first (Ok "") >> (end, ordinaryEntry key head bytes :: idx, c2);
-      if Wire.expired due then P.reply second (Err "storage: deadline exceeded before execution") >> aLoop dev me newHead updated cache2 tidy
+      if Wire.expired due then P.reply second (Err "storage: deadline exceeded before execution") >> (((dev, newHead, updated), cache2), tidy)
       else case checked of
-          Err why -> P.reply second (Err why) >> aLoop dev me newHead updated cache2 tidy
+          Err why -> P.reply second (Err why) >> (((dev, newHead, updated), cache2), tidy)
         | Ok u -> aServe (withDeadline dev due) me newHead updated cache2 tidy second op nextKey nextPay.
 ordinaryEntry key page bytes =
   size = strlen bytes;
   Ent key page size 0 size (cacheable bytes).
 # Standalone Files owner: enumerate the live index, one row per name.
 # Namespace clients do not forward this whole-volume operation.
-indexNames : unsafe List Ent -> List String -> String -> String .
+indexNames : List Ent -> List String -> String -> String .
 indexNames idx seen rows = collectIndexNames idx seen (if rows == "" then Nil else rows :: Nil).
-collectIndexNames : unsafe List Ent -> List String -> List String -> String .
+collectIndexNames : (idx : List Ent | measure idx) -> List String -> List String -> String .
 collectIndexNames idx seen acc = case idx of
     Nil -> strJoin "\n" (Core.revS acc Nil)
   | (Ent key page pl off len body) :: rest -> if member seen key then collectIndexNames rest seen acc
       else collectIndexNames rest (key :: seen) (key :: acc).
 
-aServe : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> Int -> String -> String -> zz .
+aServe : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> Int -> String -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aServe dev me head idx cache tidy replyTo tag url pay =
   case tag of
-    1 -> pageProbe dev >> P.reply replyTo (latestNewest dev idx url) >> aLoop dev me head idx cache tidy
-  | 14 -> pageProbe dev >> P.reply replyTo (Ok (indexNames idx Nil "")) >> aLoop dev me head idx cache tidy
+    1 -> pageProbe dev >> P.reply replyTo (latestNewest dev idx url) >> (((dev, head, idx), cache), tidy)
+  | 14 -> pageProbe dev >> P.reply replyTo (Ok (indexNames idx Nil "")) >> (((dev, head, idx), cache), tidy)
   | 2 -> aAppend dev me head idx cache tidy replyTo "QREC" url pay
   | 3 -> aReplay dev me head idx cache tidy replyTo url
   | 4 -> aAppend dev me head idx cache tidy replyTo "QDEL" url ""
-  | 5 -> P.reply replyTo (Ok (aStatsCached dev head idx url cache)) >> aLoop dev me head idx cache tidy
+  | 5 -> P.reply replyTo (Ok (aStatsCached dev head idx url cache)) >> (((dev, head, idx), cache), tidy)
   | 6 -> aCompact dev me head tidy replyTo
   | 7 -> aAppendBulk dev me head idx cache tidy replyTo pay
   | 13 -> aAppendBulk dev me head idx cache tidy replyTo pay
-  | 8 -> P.reply replyTo (verifyLog dev head)               >> aLoop dev me head idx cache tidy
+  | 8 -> P.reply replyTo (verifyLog dev head)               >> (((dev, head, idx), cache), tidy)
   | 9 -> aReplace dev me head idx cache tidy replyTo url pay
-  | 12 -> P.reply replyTo (saveGenerationCached dev cache) >> aLoop dev me head idx cache tidy
-  | 10 -> P.reply replyTo (snapshotNewestCached dev idx url cache) >> aLoop dev me head idx cache tidy
+  | 12 -> P.reply replyTo (saveGenerationCached dev cache) >> (((dev, head, idx), cache), tidy)
+  | 10 -> P.reply replyTo (snapshotNewestCached dev idx url cache) >> (((dev, head, idx), cache), tidy)
   | 11 -> (case transactionSealCached dev cache of
-      Err why -> P.reply replyTo (Err why) >> aLoop dev me head idx cache tidy
+      Err why -> P.reply replyTo (Err why) >> (((dev, head, idx), cache), tidy)
     | Ok (seal, pages) -> (case payloadAtSeal seal pay of
-        Err why -> P.reply replyTo (Err why) >> aLoop dev me head idx cache tidy
+        Err why -> P.reply replyTo (Err why) >> (((dev, head, idx), cache), tidy)
       | Ok bytes -> replaceReply dev me head idx cache tidy replyTo url bytes (replaceSealedCached dev head url bytes seal pages)))
-  | _ -> P.reply replyTo (Err "storage: unknown request tag") >> aLoop dev me head idx cache tidy.
+  | _ -> P.reply replyTo (Err "storage: unknown request tag") >> (((dev, head, idx), cache), tidy).
 # Snapshot and conditional replacement share the durable log-wide generation.
 # The sole writer processes validation and publication in the same turn.
 # A save handle needs only the current token. Buffered images explicitly
@@ -1694,7 +1892,7 @@ transactionSealCached dev cache =
       CacheV3 seal pages -> Ok (seal, pages)
     | CacheV2 legacy -> Err "storage generations require durable v3 storage"
     | CacheNone -> (case loadCache dev of CacheV3 seal pages -> Ok (seal, pages) | CacheV2 legacy -> Err "storage generations require durable v3 storage" | CacheNone -> Err "invalid metadata").
-latestNewest : unsafe PageSource -> List Ent -> String -> Result String String .
+latestNewest : PageSource -> (idx : List Ent | measure idx) -> String -> Result String String .
 latestNewest dev idx url = case idx of
     Nil -> Err "no such file"
   | e :: rest ->
@@ -1721,28 +1919,35 @@ payloadAtSeal seal pay =
   else if generationMatches pay (split - 1) generation then Ok (substr pay (split + 1) (strlen pay - split - 1))
   else Err "storage generation conflict".
 # Compare canonical decimal digits from the units position without formatting.
-generationMatches : unsafe String -> Int -> Int -> Bool .
+generationMatches : String -> Int -> Int -> Bool .
 generationMatches pay i value =
-  rest = value / 10;
-  if charAt pay i != 48 + (value - rest * 10) then False
-  else if i == 0 then rest == 0
-  else if rest == 0 then False
-  else generationMatches pay (i - 1) rest.
-generationLineEnd : unsafe String -> Int -> Int -> Int .
+  (_, _, ok) = Sys.loop (i, value, False) (fn st ->
+    (curI, curVal, _) = st;
+    rest = curVal / 10;
+    if charAt pay curI != 48 + (curVal - rest * 10) then (False, (curI, curVal, False))
+    else if curI == 0 then (False, (curI, curVal, rest == 0))
+    else if rest == 0 then (False, (curI, curVal, False))
+    else (True, (curI - 1, rest, False)));
+  ok.
+generationLineEnd : String -> Int -> Int -> Int .
 generationLineEnd pay i end =
-  if i >= end then (0 - 1) else if charAt pay i == 10 then i
-  else generationLineEnd pay (i + 1) end.
+  (_, out) = Sys.loop (i, 0 - 1) (fn st ->
+    (curI, _) = st;
+    if curI >= end then (False, (curI, 0 - 1))
+    else if charAt pay curI == 10 then (False, (curI, curI))
+    else (True, (curI + 1, 0 - 1)));
+  out.
 aReplace dev me head idx cache tidy replyTo url bytes =
   replaceReply dev me head idx cache tidy replyTo url bytes (replaceCached dev head url bytes cache).
 replaceReply dev me head idx cache tidy replyTo url bytes result = case result of
-    Err why -> P.reply replyTo (Err why) >> aLoop dev me head idx cache tidy
+    Err why -> P.reply replyTo (Err why) >> (((dev, head, idx), cache), tidy)
   | Ok (end, cache2) -> aAppendOk dev me (head + 1) (dropUrlE idx url) cache2 tidy replyTo "QREC" url bytes end.
-aReplay : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> zz .
+aReplay : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aReplay dev me head idx cache tidy replyTo url =
   _ = pageProbe dev;
   (bytes, idx2) = replayFill True True "" dev idx idx url Nil Nil 0 (0 - 1) "";
   _ = P.reply replyTo (Ok bytes);
-  aLoop dev me head idx2 cache tidy.
+  (((dev, head, idx2), cache), tidy).
 aStats dev head idx url = aStats2 head idx url (metaOr dev head).
 aStatsCached dev head idx url cache =
   _ = pageProbe dev;
@@ -1753,12 +1958,12 @@ aStatsCached dev head idx url cache =
 aStats2 head idx url m =
   Meta h v w c d sw mr = m;
   "head={head} url-records={idxCountE idx url} v={v} w={w} c={c} data-end={d} swap-head={sw} merkle={mr} pool-bytes={heapUsed Unit}".
-aAppend : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> String -> String -> zz .
+aAppend : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> String -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppend dev me head idx cache tidy replyTo tag url pay =
   case appendCached dev head tag url pay cache of
-    Err e -> P.reply replyTo (Err e) >> aLoop dev me head idx cache tidy
+    Err e -> P.reply replyTo (Err e) >> (((dev, head, idx), cache), tidy)
   | Ok (h2, cache2) -> aAppendOk dev me head idx cache2 tidy replyTo tag url pay h2.
-aAppendOk : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> String -> String -> Int -> zz .
+aAppendOk : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> String -> String -> Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppendOk dev me head idx cache tidy replyTo tag url pay h2 =
   # aTimed keeps the key and payload in this actor before dropping its
   # mailbox root. Conditional replacement bytes are sliced from that copy.
@@ -1767,23 +1972,23 @@ aAppendOk dev me head idx cache tidy replyTo tag url pay h2 =
            True -> dropUrlE idx url
          | False -> Ent url head size 0 size (cacheable pay) :: idx;
   _ = P.reply replyTo (Ok "");
-  aLoop dev me h2 idx2 cache tidy.
-aAppendBulk : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> zz .
+  (((dev, h2, idx2), cache), tidy).
+aAppendBulk : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppendBulk dev me head idx cache tidy replyTo pay =
   pl = strlen pay;
   count = packedCount pay 0 pl 0;
   admitted = if count < 0 then Err "invalid bulk framing" else writeCountedPackCached dev head pay pl count cache;
   case admitted of
-    Err e -> P.reply replyTo (Err e) >> aLoop dev me head idx cache tidy
+    Err e -> P.reply replyTo (Err e) >> (((dev, head, idx), cache), tidy)
   | Ok (h2, cache2) -> aAppendBulkOk dev me head idx cache2 tidy replyTo pay h2.
-aAppendBulkOk : unsafe PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> Int -> zz .
+aAppendBulkOk : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppendBulkOk dev me head idx cache tidy replyTo pay h2 =
   # Parsed keys belong to the storage actor.
   idx2 = packedEntriesRev pay head (strlen pay) 0 (strlen pay) idx;
   _ = P.reply replyTo (Ok "");
-  aLoop dev me h2 idx2 cache tidy.
-aCompact : unsafe PageSource -> Int -> Int -> AC.Tidy -> (Int, Int, Bool) -> zz .
+  (((dev, h2, idx2), cache), tidy).
+aCompact : PageSource -> Int -> Int -> AC.Tidy -> (Int, Int, Bool) -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aCompact dev me head tidy replyTo =
   case compactRes dev head of
-    Err why -> P.reply replyTo (Err why) >> aLoop dev me head (scanEntriesRev dev head 1 Nil) CacheNone tidy
-  | Ok h2 -> P.reply replyTo (Ok "compacted head={h2}") >> aLoop dev me h2 (scanEntriesRev dev h2 1 Nil) (loadCache dev) tidy.
+    Err why -> P.reply replyTo (Err why) >> (((dev, head, scanEntriesRev dev head 1 Nil), CacheNone), tidy)
+  | Ok h2 -> P.reply replyTo (Ok "compacted head={h2}") >> (((dev, h2, scanEntriesRev dev h2 1 Nil), loadCache dev), tidy).

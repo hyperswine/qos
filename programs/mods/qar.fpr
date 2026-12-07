@@ -3,65 +3,75 @@
 
 Core = use "coreutil".
 
-strEq : unsafe String -> String -> Bool .
+strEq : String -> String -> Bool .
 strEq a b = Core.strEq a b.
 
-tableEnd : unsafe String -> Int -> Int .
-tableEnd qa i | i + 1 >= strlen qa = 0 - 1.
-tableEnd qa i | charAt qa i == 10 = tableNl qa i (charAt qa (i + 1)).
-tableEnd qa i = tableEnd qa (i + 1).
-tableNl qa i c | c == 10 = i.
-tableNl qa i c = tableEnd qa (i + 1).
+tableEnd : String -> Int -> Int .
+tableEnd qa i = tableEndGo qa i (strlen qa - 1 - i).
+tableEndGo : String -> Int -> (rem : Int | measure rem) -> Int .
+tableEndGo qa i rem =
+  if rem <= 0 then 0 - 1
+  else if charAt qa i == 10 and charAt qa (i + 1) == 10 then i
+  else tableEndGo qa (i + 1) (rem - 1).
 
-lineEnd : unsafe String -> Int -> Int -> Int .
-lineEnd qa i limit | i >= limit = limit.
-lineEnd qa i limit | charAt qa i == 10 = i.
-lineEnd qa i limit = lineEnd qa (i + 1) limit.
+lineEnd : String -> Int -> Int -> Int .
+lineEnd qa i limit = lineEndGo qa i limit (limit - i).
+lineEndGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int .
+lineEndGo qa i limit rem =
+  if rem <= 0 then limit
+  else if charAt qa i == 10 then i
+  else lineEndGo qa (i + 1) limit (rem - 1).
 
-skipSpace : unsafe String -> Int -> Int -> Int .
-skipSpace qa i limit | i >= limit = i.
-skipSpace qa i limit | charAt qa i == 32 = skipSpace qa (i + 1) limit.
-skipSpace qa i limit = i.
+skipSpace : String -> Int -> Int -> Int .
+skipSpace qa i limit = skipSpaceGo qa i limit (limit - i).
+skipSpaceGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int .
+skipSpaceGo qa i limit rem =
+  if rem <= 0 then i
+  else if charAt qa i == 32 then skipSpaceGo qa (i + 1) limit (rem - 1)
+  else i.
 
-wordAt : unsafe String -> Int -> Int -> (String, Int) .
-wordAt qa i limit = wordGo qa (skipSpace qa i limit) limit "".
-wordGo : unsafe String -> Int -> Int -> String -> (String, Int) .
-wordGo qa i limit acc | i >= limit = (acc, i).
-wordGo qa i limit acc | charAt qa i == 32 = (acc, i).
-wordGo qa i limit acc = wordGo qa (i + 1) limit (strcat acc (chr (charAt qa i))).
+wordAt : String -> Int -> Int -> (String, Int) .
+wordAt qa i limit = s = skipSpace qa i limit; wordGo qa s limit (limit - s) "".
+wordGo : String -> Int -> Int -> (rem : Int | measure rem) -> String -> (String, Int) .
+wordGo qa i limit rem acc =
+  if rem <= 0 then (acc, i)
+  else if charAt qa i == 32 then (acc, i)
+  else wordGo qa (i + 1) limit (rem - 1) (strcat acc (chr (charAt qa i))).
 
-parseNat : unsafe String -> Result Int String .
+parseNat : String -> Result Int String .
 parseNat s | strlen s == 0 = Err "empty section number".
-parseNat s = natGo s 0 (strlen s) 0.
-natGo : unsafe String -> Int -> Int -> Int -> Result Int String .
-natGo s i n acc | i >= n = Ok acc.
-natGo s i n acc = natCh s i n acc (charAt s i).
-natCh : unsafe String -> Int -> Int -> Int -> Int -> Result Int String .
-natCh s i n acc c | c < 48 = Err "invalid section number".
-natCh s i n acc c | c > 57 = Err "invalid section number".
-natCh s i n acc c = natGo s (i + 1) n (acc * 10 + (c - 48)).
+parseNat s = natGo s 0 (strlen s) (strlen s) 0.
+natGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int -> Result Int String .
+natGo s i n rem acc =
+  if rem <= 0 then Ok acc
+  else
+    c = charAt s i;
+    if c < 48 or c > 57 then Err "invalid section number"
+    else natGo s (i + 1) n (rem - 1) (acc * 10 + (c - 48)).
 
 # Absolute 0-based payload offset and byte length.
-extent : unsafe String -> String -> Result (Int, Int) String .
+extent : String -> String -> Result (Int, Int) String .
 extent qa name | strlen qa < 7 = Err "not a QAR2 archive".
 extent qa name | strEq (substr qa 0 5) "QAR2\n" = extentTable qa name (tableEnd qa 4).
 extent qa name = Err "not a QAR2 archive".
 extentTable qa name blank | blank < 0 = Err "unterminated QAR2 table".
 extentTable qa name blank = findSection qa name 5 blank (blank + 2).
 
-findSection : unsafe String -> String -> Int -> Int -> Int -> Result (Int, Int) String .
-findSection qa name i blank payload0 | i >= blank = Err "no such section".
-findSection qa name i blank payload0 = findLine qa name i blank payload0 (lineEnd qa i blank).
-findLine : unsafe String -> String -> Int -> Int -> Int -> Int -> Result (Int, Int) String .
-findLine qa name i blank payload0 e =
-  (nm, a1) = wordAt qa i e;
-  (offS, a2) = wordAt qa a1 e;
-  (lenS, a3) = wordAt qa a2 e;
-  findNamed qa name blank payload0 e nm offS lenS.
-findNamed qa name blank payload0 e nm offS lenS | strEq nm name = sectionNums qa payload0 offS lenS.
-findNamed qa name blank payload0 e nm offS lenS = findSection qa name (e + 1) blank payload0.
+findSection : String -> String -> Int -> Int -> Int -> Result (Int, Int) String .
+findSection qa name i blank payload0 = findSectionGo qa name i blank payload0 (blank - i).
+findSectionGo : String -> String -> Int -> Int -> Int -> (rem : Int | measure rem) -> Result (Int, Int) String .
+findSectionGo qa name i blank payload0 rem =
+  if rem <= 0 then Err "no such section"
+  else if i >= blank then Err "no such section"
+  else
+    e = lineEnd qa i blank;
+    (nm, a1) = wordAt qa i e;
+    (offS, a2) = wordAt qa a1 e;
+    (lenS, a3) = wordAt qa a2 e;
+    if strEq nm name then sectionNums qa payload0 offS lenS
+    else findSectionGo qa name (e + 1) blank payload0 (rem - 1).
 
-sectionNums : unsafe String -> Int -> String -> String -> Result (Int, Int) String .
+sectionNums : String -> Int -> String -> String -> Result (Int, Int) String .
 sectionNums qa payload0 offS lenS = case parseNat offS of
     Err e -> Err e
   | Ok off -> case parseNat lenS of
@@ -73,7 +83,7 @@ sectionBounds qa pos len = Err "section outside archive".
 emptyBounds qa pos len | pos <= strlen qa = Ok (pos, len).
 emptyBounds qa pos len = Err "section outside archive".
 
-sectionBytes : unsafe String -> String -> Result String String .
+sectionBytes : String -> String -> Result String String .
 sectionBytes qa name = case extent qa name of
     Err e -> Err e
   | Ok r -> sectionSlice qa r.
@@ -81,11 +91,11 @@ sectionSlice qa r = case r of (pos, len) -> sectionSliceAt qa pos len.
 sectionSliceAt qa pos len | len == 0 = Ok "".
 sectionSliceAt qa pos len = Ok (substr qa pos len).
 
-manifestOf : unsafe String -> Result String String .
+manifestOf : String -> Result String String .
 manifestOf qa = sectionBytes qa "MANIFEST".
 
 # Optional section absence is empty; malformed tables/extents remain errors.
-optionalExtent : unsafe String -> String -> Result (Int, Int) String .
+optionalExtent : String -> String -> Result (Int, Int) String .
 optionalExtent qa name = case extent qa name of
     Ok r -> Ok r
   | Err e -> if e == "no such section" then Ok (0, 0) else Err e.

@@ -138,7 +138,7 @@ PSt 1 model msg = Type (PSt Int model (List String) Int Int (List (Int, Reply ->
 
 # the entry the Editor's Run calls (runprog.fpr appends it): the first
 # message from the host is its Start
-host : unsafe Int -> ToProgram msg -> { init : model, update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Unit .
+host : Int -> ToProgram msg -> { init : model, update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Unit .
 host me go app = case hostWith defaults me go app of
     Ok u -> Unit
   | Err why -> error "hosted: {why}".
@@ -146,7 +146,7 @@ host me go app = case hostWith defaults me go app of
 # A configured host reports admission failure after releasing every acquired
 # timer. The compatible entry above turns that Result into a captured program
 # failure, rather than silently losing a requested effect.
-hostWith : unsafe { maxTimers : Int, checkMs : Int } -> Int -> ToProgram msg -> { init : model, update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Result Unit String .
+hostWith : { maxTimers : Int, checkMs : Int } -> Int -> ToProgram msg -> { init : model, update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Result Unit String .
 hostWith config me go app = if not (Time.validLimits config.maxTimers config.checkMs) then
     Err "timer limits must be 1..1024 timers and 1..1000 ms owner checks"
   else case go of
@@ -168,7 +168,7 @@ finish st = case st of PSt editor model screen cols rows asks token q why timers
 
 # one message from the host or a helper, one turn (Sys.loop reclaims each
 # turn's garbage: a program that runs all day does not grow by its turns)
-listen : unsafe { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> PSt model msg -> (Bool, PSt model msg) .
+listen : { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> PSt model msg -> (Bool, PSt model msg) .
 listen config me app st =
   m = receive me;
   x = keep m;
@@ -182,17 +182,17 @@ listen config me app st =
     | other -> st);
   continuing next.
 
-keys : unsafe { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> (ks : List Key | measure ks) -> PSt model msg -> PSt model msg .
+keys : { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> (ks : List Key | measure ks) -> PSt model msg -> PSt model msg .
 keys config me app ks st = case ks of
     Nil -> st
   | k :: rest -> (again, next) = continuing (step config me app (Key k) st);
       if again then keys config me app rest next else next.
 
-resized : unsafe { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Int -> Int -> PSt model msg -> PSt model msg .
+resized : { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Int -> Int -> PSt model msg -> PSt model msg .
 resized config me app cols rows st = case st of PSt editor model screen c r asks token q why timers ->
   step config me app (Resized cols rows) (PSt editor model Nil cols rows asks token q why timers).
 
-answered : unsafe { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Int -> Reply -> PSt model msg -> PSt model msg .
+answered : { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Int -> Reply -> PSt model msg -> PSt model msg .
 answered config me app token reply st = case st of PSt editor model screen cols rows asks next q why timers ->
   (case takeAsk token asks Nil of
       (Nil, kept) -> PSt editor model screen cols rows asks next q why timers
@@ -206,7 +206,7 @@ appendAsks : (xs : List (Int, Reply -> msg) | measure xs) -> List (Int, Reply ->
 appendAsks xs ys = case xs of Nil -> ys | x :: r -> x :: appendAsks r ys.
 
 # one update, its effects, and the panel sent when it changed
-step : unsafe { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Ev msg -> PSt model msg -> PSt model msg .
+step : { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Ev msg -> PSt model msg -> PSt model msg .
 step config me app ev st = case st of PSt editor model screen cols rows asks token q why timers ->
   (case app.update ev model of (model2, cmds) ->
     case specs (app.subs model2) config.maxTimers of
@@ -235,7 +235,7 @@ specs subs left = case subs of
           Err why -> Err why
         | Ok tail -> Ok ((ms, msg) :: tail).
 
-fired : unsafe { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Int -> PSt model msg -> PSt model msg .
+fired : { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Int -> PSt model msg -> PSt model msg .
 fired config me app wanted st = case st of PSt editor model screen cols rows asks token q why timers ->
   case Timers.fire wanted timers of
       (Err failure, held) -> PSt editor model screen cols rows asks token True failure held
@@ -244,7 +244,7 @@ fired config me app wanted st = case st of PSt editor model screen cols rows ask
 
 # the commands: a timer is a helper actor of the program's own, a file is an
 # Ask of the host (its answer arrives as an Answer, becomes a Msg)
-perform : unsafe { maxTimers : Int, checkMs : Int } -> Int -> Int -> (cmds : List (Cmd msg) | measure cmds) -> List (Int, Reply -> msg) -> Int -> Timers.Pool msg -> (List (Int, Reply -> msg), Int, Bool, Result Unit String, Timers.Pool msg) .
+perform : { maxTimers : Int, checkMs : Int } -> Int -> Int -> (cmds : List (Cmd msg) | measure cmds) -> List (Int, Reply -> msg) -> Int -> Timers.Pool msg -> (List (Int, Reply -> msg), Int, Bool, Result Unit String, Timers.Pool msg) .
 perform config me editor cmds asks token timers = case cmds of
     Nil -> (asks, token, False, Ok Unit, timers)
   | c :: rest -> (case c of

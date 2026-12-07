@@ -45,7 +45,7 @@ nowMs u = Sys.uptimeMs u.
 intMax u = 1073741823.
 armTicks left = (if left < 0 then 0 else if left > armMaxMs then armMaxMs else left) * ticksPerMs.
 
-actor : unsafe Int -> Unit .
+actor : Int -> Unit .
 actor me =
   cl = device "clint";
   clk = reg32 cl 49144;
@@ -61,12 +61,12 @@ actor me =
 # deadline.  (Until 2026-11-24 a sleeper child slept in 10 ms slices: a
 # shorter deadline arriving mid-slice fired up to ~10 ms late, and any long
 # pending timer cost 100 wakeups a second.)
-turn : unsafe Int -> Int -> Int -> List (Int, Int) -> (Bool, List (Int, Int)) .
+turn : Int -> Int -> Int -> List (Int, Int) -> (Bool, List (Int, Int)) .
 turn me clk nat pend = case nextMessage me nat pend of
     Ok m -> (True, onMessage me clk nat pend m)
   | Err why -> (True, fireDue me clk nat pend).
 
-nextMessage : unsafe Int -> Int -> List (Int, Int) -> Result a String .
+nextMessage : Int -> Int -> List (Int, Int) -> Result a String .
 nextMessage me nat pend = case pend of
     Nil -> Ok (receive me)
   | p :: rest -> if nat == 1 then Ok (receive me) else (case p of (dl, w) -> Sys.receiveUntil me dl).
@@ -77,13 +77,13 @@ onMessage me clk nat pend m = case m of
     # ^ bare Int: the bridge's CLINT fire -- matched by fallthrough
     #   (the uart actor's irq shape)
 
-dispatch : unsafe Int -> Int -> Int -> List (Int, Int) -> Int -> TMsg -> List (Int, Int) .
+dispatch : Int -> Int -> Int -> List (Int, Int) -> Int -> TMsg -> List (Int, Int) .
 dispatch me clk nat pend from req =
   case req of
     TAfter ms -> doAfter me clk nat pend from ms
   | TPing -> send from (TOkI nat) >> pend.
 
-doAfter : unsafe Int -> Int -> Int -> List (Int, Int) -> Int -> Int -> List (Int, Int) .
+doAfter : Int -> Int -> Int -> List (Int, Int) -> Int -> Int -> List (Int, Int) .
 doAfter me clk nat pend from ms =
   now = nowMs Unit;
   dl = if ms <= 0 then now else if ms > intMax Unit - now then intMax Unit else now + ms;
@@ -94,7 +94,7 @@ doAfter me clk nat pend from ms =
   #   while we were parked) instead of waiting for the next wake
 
 # deadline-sorted insert, oldest deadline first
-insert : unsafe Int -> Int -> List (Int, Int) -> List (Int, Int) .
+insert : Int -> Int -> (pend : List (Int, Int) | measure pend) -> List (Int, Int) .
 insert dl who pend =
   case pend of
     Nil -> (dl, who) :: Nil
@@ -104,7 +104,7 @@ insert dl who pend =
       | False -> (d2, w2) :: insert dl who rest.
 
 # hardware mode: ONE armed deadline, always the nearest pending
-armNearest : unsafe Int -> List (Int, Int) -> Unit .
+armNearest : Int -> List (Int, Int) -> Unit .
 armNearest clk pend =
   case pend of
     Nil -> Unit
@@ -113,7 +113,7 @@ armNearest clk pend =
 # pop everything due, notify the waiters, re-arm for the remainder
 # (hosted mode re-arms nothing: the next turn's deadline receive waits for
 # the new nearest deadline)
-fireDue : unsafe Int -> Int -> Int -> List (Int, Int) -> List (Int, Int) .
+fireDue : Int -> Int -> Int -> (pend : List (Int, Int) | measure pend) -> List (Int, Int) .
 fireDue me clk nat pend =
   case pend of
     Nil -> pend
@@ -121,7 +121,7 @@ fireDue me clk nat pend =
       case nowMs Unit >= dl of
         True -> send who TFire >> fireDue me clk nat rest
       | False -> rearm clk nat pend dl.
-rearm : unsafe Int -> Int -> List (Int, Int) -> Int -> List (Int, Int) .
+rearm : Int -> Int -> List (Int, Int) -> Int -> List (Int, Int) .
 rearm clk nat pend dl =
   _ = if nat == 1 then Sys.timerArm (armTicks (dl - nowMs Unit)) else Unit;
   pend.
