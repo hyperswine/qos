@@ -3,13 +3,13 @@
 unsafe program.
 QS = use "../programs/mods/qsys".
 FP = use "../programs/mods/filepolicy".
-EP = use "../programs/mods/ep#d65056c9d7dc9c18".
-Endpoint = use "../programs/mods/epservice#436f606333c44f26".
+EP = use "../programs/mods/ep#f60b705f3264304d".
+Endpoint = use "../programs/mods/epservice#21dcfa67a3fc3e5c".
 AC = use "std/actor#2de24bf2bdd5cb87".
 AJ = use "../programs/mods/appjobs".
 ES = use "../programs/mods/endpointstate".
 AW = use "../programs/mods/appwire".
-SVC = use "std/storage#24a767bd78d9c48c".
+SVC = use "std/storage#043f94631130f5d4".
 SP = use "std/storageprotocol".
 check tag True = Unit.
 check tag False = error "filepolicy: {tag}".

@@ -5,9 +5,9 @@
 # explicitly reports unsupported durability; an absent disk is drained only.
 
 AC = use "std/actor#2de24bf2bdd5cb87".
-Net = use "std/net#0e7c699bca3ce421".
-FS = use "std/fs#e8a32ddb62eb1b7d".
-IO = use "std/blockio#aeabd3b6704bc433".
+Net = use "std/net#c7a3c211f2f3ef3d".
+FS = use "std/fs#5ddd863eaeac1369".
+IO = use "std/blockio#14550f768ad4bdba".
 
 Context = Type (Context Int Int Int Int).
 Request = Type (Stop).

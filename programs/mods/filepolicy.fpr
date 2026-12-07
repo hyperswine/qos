@@ -1,6 +1,6 @@
 # Live file-service policy. Wire text is confined to this module; service
 # decisions use Policy/Update, and validation happens before any mutation.
-Wire = use "std/storage#24a767bd78d9c48c".
+Wire = use "std/storage#043f94631130f5d4".
 Text = use "policytext".
 Policy = Type (Policy Int Int Int Int).
 Update = Type (Update Int Policy).

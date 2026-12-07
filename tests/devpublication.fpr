@@ -1,6 +1,6 @@
 #: expect development publication: old=20 new=30 state=kept owned=stopped PASS
 unsafe program.
-FS = use "std/fs#e8a32ddb62eb1b7d".
+FS = use "std/fs#5ddd863eaeac1369".
 P = use "std/qpublication".
 D = use "std/devreload".
 CP = use "std/compile".
@@ -8,7 +8,7 @@ LR = use "std/mvureload".
 Plug = use "../programs/mods/plug".
 MV = use "std/mvu".
 S = use "std/string".
-SVC = use "std/storage#24a767bd78d9c48c".
+SVC = use "std/storage#043f94631130f5d4".
 SP = use "std/storageprotocol".
 Sys.alive : Int -> Bool .
 ok r = case r of Ok x -> x | Err why -> error why.

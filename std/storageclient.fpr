@@ -1,7 +1,7 @@
 # Typed facade over the TimedRpc storage wire. Explicit target roles prevent
 # tag 7 from turning bulk bytes into an accidental Files shutdown.
-P = use "std/storageprotocol#1f8b1c625d7c3509".
-Wire = use "std/storage#24a767bd78d9c48c".
+P = use "std/storageprotocol#82b82ad992bf9623".
+Wire = use "std/storage#043f94631130f5d4".
 Target = Type (Owner Int | Log Int | Adapter Int).
 kind (Owner _) = P.FilesOwner.
 kind (Log _) = P.Qlog.
