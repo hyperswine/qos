@@ -255,3 +255,7 @@ Pages that were added without an index entry (indexed 6 December 2026):
 - [Native Main, Shell.qa, Editor.qa and Server.qa intent](2026-12-06-NATIVE-MAIN-SHELL-AND-SERVER-INTENT.md)
 - [App paths and v1.0 use intent](2026-12-06-APP-PATHS-AND-RELEASE-USE-INTENT.md)
 - [Remaining consolidation review](2026-12-06-REMAINING-CONSOLIDATION-REVIEW.md)
+
+## 7 December
+
+- [Style and safety audit](2026-12-07-STYLE-AUDIT.md): catalogue of pre-v1 style, safety and staleness findings in this tree; no code was changed.
