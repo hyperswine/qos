@@ -16,7 +16,8 @@ check False = error "guishell: invariant failed".
 logRows i | i >= 30 = Unit.
 logRows i = Sys.logAt 0 "scroll fixture {i}" >> logRows (i + 1).
 source events me =
-  (from, MV.Poll _) = receive me;
+  (from, ask) = receive me;
+  _ = (case ask of MV.Poll _ -> Unit | _ -> error "guishell: the source expected Poll");
   case events of
     Nil -> _ = send from (0, 0, 0); source Nil me
   | e :: r -> _ = send from e; source r me.

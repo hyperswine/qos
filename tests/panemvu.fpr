@@ -16,7 +16,8 @@ failed pane = case pane.phase of PN.Failed why -> strlen why > 0 | other -> Fals
 ready pane = case pane.phase of PN.Ready -> True | other -> False.
 provider me = providerLoop me False.
 providerLoop me passed =
-  (from, id, EP.NsList pre) = receive me;
+  (from, id, req) = receive me;
+  _ = (case req of EP.NsList pre -> Unit | _ -> error "panemvu: the provider expected NsList");
   _ = AC.reply (from, id) (case passed of True -> Ok "/one\n/two\n" | False -> Err "temporarily unavailable");
   providerLoop me True.
 stuck me = _ = receive me; _ = Sys.sleepUs 5000000; Unit.

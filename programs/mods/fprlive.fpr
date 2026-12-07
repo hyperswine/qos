@@ -591,7 +591,7 @@ connPage me st =
   App ini upd vw sbs = app;
   _ = send reg (Ask me);
   h = receiveFrom me reg;
-  Hello z m0 = h;
+  (z, m0) = (case h of Hello z1 m1 -> (z1, m1) | _ -> error "fprlive: the register did not answer Hello to a page request");
   tree = vw 0 m0;
   (s, d) = G.render tree;
   _ = N.write cid (httpResp "200 OK" "text/html" (page cfg.css tree s d));
@@ -605,7 +605,7 @@ connUpgrade me st key rest =
   _ = N.write cid "HTTP/1.1 101 Switching Protocols{crlf}Upgrade: websocket{crlf}Connection: Upgrade{crlf}Sec-WebSocket-Accept: {acceptKey key}{crlf}{crlf}";
   _ = send reg (Join me);
   h = receiveFrom me reg;
-  Hello sid2 m0 = h;
+  (sid2, m0) = (case h of Hello s1 m1 -> (s1, m1) | _ -> error "fprlive: the register did not answer Hello to a join");
   st2 = pushOne (Cs reg port cfg app cid 1 rest sid2 ("<fresh>" :: Nil) Nil m0);   # never matches: full render
   connFrames me st2.
 

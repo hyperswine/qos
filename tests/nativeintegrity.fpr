@@ -7,17 +7,21 @@ Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String,St
 Sys.images : Int -> Int.
 Sys.testImageAllocs : Unit -> Int.
 
+# an archive part the test fixture always has; its absence is a test failure
+must what r = case r of
+    Ok v -> v
+  | Err _ -> error "nativeintegrity: no {what}".
 prepare qa =
-  Ok load = QAR.sectionBytes qa "LOAD";
-  Ok m = QI.parse load;
-  Ok image = QAR.extent qa "IMAGE";
-  Ok reloc = QAR.extent qa "RELOC";
-  Ok import = QAR.optionalExtent qa "IMPORT";
+  load = must "load" (QAR.sectionBytes qa "LOAD");
+  m = must "m" (QI.parse load);
+  image = must "image" (QAR.extent qa "IMAGE");
+  reloc = must "reloc" (QAR.extent qa "RELOC");
+  import = must "import" (QAR.optionalExtent qa "IMPORT");
   (i,n) = image; (r,rn) = reloc; (b,bn) = import;
   (i :: n :: r :: rn :: b :: bn :: Nil, QI.nativeNums m load, QI.sha m, QI.relsha m).
 checkBad : unsafe Int -> Int -> String -> String -> Bool.
 checkBad me fs id reason =
-  Ok qa = FS.readLatest me fs "apps/{id}.qa";
+  qa = must "archive" (FS.readLatest me fs "apps/{id}.qa");
   (exts,nums,sha,relsha) = prepare qa;
   images = Sys.images 0; attempts = Sys.testImageAllocs Unit;
   (ok,why,root) = Sys.placeImageAt qa exts nums "CkVector\n" 0 (sha,relsha);
@@ -47,7 +51,7 @@ main =
   duplicateActors = checkBad me fs "DuplicateActors" "plane contract versions missing: rebuild the process with sol tools/build-process-app.sol";
   malformedMemory = checkBad me fs "MalformedMemory" "plane contract versions missing: rebuild the process with sol tools/build-process-app.sol";
   validImport = checkBad me fs "WithImport" "native process IMPORT is unsupported: rebuild a self-contained process";
-  Ok qa = FS.readLatest me fs "apps/CkVector.qa";
+  qa = must "archive" (FS.readLatest me fs "apps/CkVector.qa");
   (exts,nums,sha,relsha) = prepare qa;
   (ok,msg,root) = Sys.placeImageAt qa exts nums "CkVector\n" 0 (sha,relsha);
   reply = case ok == 2 of True -> result me root | False -> msg;
