@@ -106,18 +106,18 @@ revision tree = trimEnd (git tree ["rev-parse", "HEAD"]).
 dirty tree = trimEnd (git tree ["status", "--porcelain"]) != "".
 
 # the leading decimal digits of a word ("22u /* ... */" -> "22")
-digitsOf : unsafe String -> String .
-digitsOf t = Str.slice t 0 (digitsEnd t 0).
-digitsEnd : unsafe String -> Int -> Int .
-digitsEnd t i = if i < Str.len t and Str.at t i >= 48 and Str.at t i <= 57 then digitsEnd t (i + 1) else i.
+digitsOf : String -> String .
+digitsOf t = Str.slice t 0 (digitsEnd t 0 (Str.len t)).
+digitsEnd : String -> Int -> (rem : Int | measure rem) -> Int .
+digitsEnd t i rem = if rem <= 0 then i else if Str.at t i >= 48 and Str.at t i <= 57 then digitsEnd t (i + 1) (rem - 1) else i.
 
 # the number after `#define NAME` in a C header
-defineOf : unsafe String -> String -> String .
+defineOf : String -> String -> String .
 defineOf name text = case List.filter (fn l -> Str.startsWith "#define {name} " l or Str.startsWith "#define {name}\t" l) (lines text) of
     l :: _ -> digitsOf (Str.trim (dropChars (Str.len "#define {name}") l))
   | [] -> error "no #define {name}".
 # the number in `NAME = N` at the start of a line (Codegen.hs codegenRev)
-bindingOf : unsafe String -> String -> String .
+bindingOf : String -> String -> String .
 bindingOf name text = case List.filter (fn l -> Str.startsWith "{name} = " l) (lines text) of
     l :: _ -> digitsOf (Str.trim (dropChars (Str.len "{name} = ") l))
   | [] -> error "no {name} binding".

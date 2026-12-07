@@ -5,7 +5,7 @@ N = use "std/net#0e7c699bca3ce421".
 # The same four functions that MVU.game runs against a render service
 # run here against a browser:
 #
-#   main : unsafe String .
+#   main : String .
 #   main = LV.server (MV.App init update subs view).
 #
 # view returns a gen_view tree (mods/genview.fpr); this module is the
@@ -68,65 +68,74 @@ crlf = strcat (chr 13) (chr 10).
 
 # index just PAST pat's first match at/after 0-based i; 0 = no match
 # (a match of a non-empty pat ends past index 0, so 0 is never a hit)
-findSub : unsafe String -> String -> Int -> Int .
-findSub s pat i = fsGo s pat i (strlen s) (strlen pat).
-fsGo : unsafe String -> String -> Int -> Int -> Int -> Int .
-fsGo s pat i n pn | i + pn > n = 0.
-fsGo s pat i n pn | G.strEq (substr s i pn) pat = i + pn.
-fsGo s pat i n pn = fsGo s pat (i + 1) n pn.
+findSub : String -> String -> Int -> Int .
+findSub s pat i0 =
+  n = strlen s;
+  pn = strlen pat;
+  (_, res) = Sys.loop (i0, 0) (fn (i, _) ->
+    if i + pn > n then (False, (i, 0))
+    else if G.strEq (substr s i pn) pat then (False, (i, i + pn))
+    else (True, (i + 1, 0)));
+  res.
 
-digits : unsafe String -> Int -> Int -> Int .
-digits s i acc | i >= strlen s = acc.
-digits s i acc = digCh s i acc (charAt s i).
-digCh : unsafe String -> Int -> Int -> Int -> Int .
-digCh s i acc c | and2 (c >= 48) (c <= 57) = digits s (i + 1) (acc * 10 + (c - 48)).
-digCh s i acc c = acc.
+digits : String -> Int -> Int -> Int .
+digits s i0 acc0 =
+  n = strlen s;
+  (_, acc) = Sys.loop (i0, acc0) (fn (i, cur) ->
+    if i >= n then (False, (i, cur))
+    else
+      c = charAt s i;
+      if and2 (c >= 48) (c <= 57) then (True, (i + 1, cur * 10 + (c - 48)))
+      else (False, (i, cur)));
+  acc.
 and2 a b = if a then b else False.
 
 # characters until the delimiter, from i
-until : unsafe String -> Int -> Int -> String -> String .
-until s i dl acc | i >= strlen s = acc.
-until s i dl acc | charAt s i == dl = acc.
-until s i dl acc = until s (i + 1) dl (strcat acc (chr (charAt s i))).
+until : String -> Int -> Int -> String -> String .
+until s i0 dl acc0 =
+  n = strlen s;
+  end = Sys.loop i0 (fn i ->
+    if i >= n or charAt s i == dl then (False, i) else (True, i + 1));
+  strcat acc0 (substr s i0 (end - i0)).
 
 # ---- HTTP parsing -----------------------------------------------------------
 
 # body start (just past the blank line); 0 while the head is partial
-headEnd : unsafe String -> Int .
+headEnd : String -> Int .
 headEnd req = findSub req "{cr}{lf}{cr}{lf}" 0.
 
-method : unsafe String -> String .
+method : String -> String .
 method req = until req 0 32 "".
-path : unsafe String -> String .
+path : String -> String .
 path req = until req (strlen (method req) + 1) 32 "".
 
-contentLen : unsafe String -> Int .
+contentLen : String -> Int .
 contentLen req = clAt req (findSub req "Content-Length: " 0).
-clAt : unsafe String -> Int -> Int .
+clAt : String -> Int -> Int .
 clAt req 0 = 0.
 clAt req i = digits req i 0.
 
 # a request is complete when the head is in and, for POST, the body is
-complete : unsafe String -> Int .
+complete : String -> Int .
 complete req = cDone req (headEnd req).
-cDone : unsafe String -> Int -> Int .
+cDone : String -> Int -> Int .
 cDone req 0 = 0.
 cDone req he | G.strEq (method req) "POST" = cBody req he.
 cDone req he = 1.
-cBody : unsafe String -> Int -> Int .
+cBody : String -> Int -> Int .
 cBody req he = if strlen req - he >= contentLen req
     then 1
     else 0.
 
-bodyOf : unsafe String -> String .
+bodyOf : String -> String .
 bodyOf req = bAt req (headEnd req).
 bAt req 0 = "".
 bAt req he = substr req he (strlen req - he).
 
 # {"msg":"x","arg":"y"} -> the named field (no unescaping: PoC wire)
-jStr : unsafe String -> String -> String .
+jStr : String -> String -> String .
 jStr s key = jAt s (findSub s "\"{key}\":\"" 0).
-jAt : unsafe String -> Int -> String .
+jAt : String -> Int -> String .
 jAt s 0 = "".
 jAt s i = until s i 34 "".
 
@@ -136,9 +145,9 @@ httpRespC code ctype sid body =
   "HTTP/1.1 {code}{crlf}Content-Type: {ctype}{crlf}Content-Length: {strlen body}{crlf}Set-Cookie: lvsid={sid}; Path=/{crlf}Connection: close{crlf}{crlf}{body}".
 
 # the client's session id off the Cookie header (0 = none)
-cookieSid : unsafe String -> Int .
+cookieSid : String -> Int .
 cookieSid req = csAt req (findSub req "lvsid=" 0).
-csAt : unsafe String -> Int -> Int .
+csAt : String -> Int -> Int .
 csAt req 0 = 0.
 csAt req i = digits req i 0.
 
@@ -152,21 +161,20 @@ page css tree s d tickMs =
 
 # ---- subscriptions ----------------------------------------------------------
 
-tickMsOf : unsafe List MV.Sub -> Int .
-tickMsOf Nil = 0.
-tickMsOf (s :: r) = tmOne r s.
-tmOne : unsafe List MV.Sub -> MV.Sub -> Int .
-tmOne r s = case s of
-    STick ms -> ms
-  | o -> tickMsOf r.
+tickMsOf : (xs : List MV.Sub | measure xs) -> Int .
+tickMsOf xs = case xs of
+    Nil -> 0
+  | s :: r -> (case s of STick ms -> ms | o -> tickMsOf r).
 
 # ---- commands ---------------------------------------------------------------
 
-quitOf : unsafe List MV.MC -> Int -> Int .
-quitOf Nil q = q.
-quitOf (MQuit :: r) q = quitOf r 1.
-quitOf (MLog s :: r) q = _ = Sys.logAt 0 s; quitOf r q.
-quitOf (c :: r) q = quitOf r q.
+quitOf : (xs : List MV.MC | measure xs) -> Int -> Int .
+quitOf xs q = case xs of
+    Nil -> q
+  | c :: r -> (case c of
+      MQuit -> quitOf r 1
+    | MLog s -> (_ = Sys.logAt 0 s; quitOf r q)
+    | o -> quitOf r q).
 
 # ---- sessions + per-connection buffers --------------------------------------
 # sessions: (sid, lastS, lastD) per CLIENT, newest first, capped at 8
@@ -175,110 +183,88 @@ quitOf (c :: r) q = quitOf r q.
 
 maxSess = 8.
 
-sessGet : unsafe List (Int, List String, List String) -> Int -> _ .
-sessGet Nil sid = (0, Nil, Nil).
-sessGet ((i, ls, ld) :: r) sid | i == sid = (1, ls, ld).
-sessGet (e :: r) sid = sessGet r sid.
+sessGet : (ss : List (Int, List String, List String) | measure ss) -> Int -> (Int, List String, List String) .
+sessGet ss sid = case ss of
+    Nil -> (0, Nil, Nil)
+  | (i, ls, ld) :: r -> if i == sid then (1, ls, ld) else sessGet r sid.
 
-sessPut : unsafe List (Int, List String, List String) -> Int -> List String -> List String -> _ .
+sessPut : List (Int, List String, List String) -> Int -> List String -> List String -> List (Int, List String, List String) .
 sessPut ss sid ls ld = sessTrim ((sid, ls, ld) :: sessDel ss sid) maxSess.
-sessDel : unsafe List (Int, List String, List String) -> Int -> _ .
-sessDel Nil sid = Nil.
-sessDel ((i, ls, ld) :: r) sid | i == sid = sessDel r sid.
-sessDel (e :: r) sid = e :: sessDel r sid.
-sessTrim : unsafe List a -> Int -> List a .
-sessTrim Nil n = Nil.
-sessTrim (e :: r) 0 = Nil.
-sessTrim (e :: r) n = e :: sessTrim r (n - 1).
+sessDel : (ss : List (Int, List String, List String) | measure ss) -> Int -> List (Int, List String, List String) .
+sessDel ss sid = case ss of
+    Nil -> Nil
+  | (i, ls, ld) :: r -> if i == sid then sessDel r sid else (i, ls, ld) :: sessDel r sid.
+sessTrim : (xs : List a | measure xs) -> Int -> List a .
+sessTrim xs n = if n <= 0 then Nil else case xs of Nil -> Nil | e :: r -> e :: sessTrim r (n - 1).
 
-bufGet : unsafe List (Int, String) -> Int -> String .
-bufGet Nil cid = "".
-bufGet ((i, b) :: r) cid | i == cid = b.
-bufGet (e :: r) cid = bufGet r cid.
-bufPut : unsafe List (Int, String) -> Int -> String -> _ .
+bufGet : (bs : List (Int, String) | measure bs) -> Int -> String .
+bufGet bs cid = case bs of
+    Nil -> ""
+  | (i, b) :: r -> if i == cid then b else bufGet r cid.
+bufPut : List (Int, String) -> Int -> String -> List (Int, String) .
 bufPut bs cid b = (cid, b) :: bufDel bs cid.
-bufDel : unsafe List (Int, String) -> Int -> _ .
-bufDel Nil cid = Nil.
-bufDel ((i, b) :: r) cid | i == cid = bufDel r cid.
-bufDel (e :: r) cid = e :: bufDel r cid.
+bufDel : (bs : List (Int, String) | measure bs) -> Int -> List (Int, String) .
+bufDel bs cid = case bs of
+    Nil -> Nil
+  | (i, b) :: r -> if i == cid then bufDel r cid else (i, b) :: bufDel r cid.
 
 # ---- the server -------------------------------------------------------------
 # state: Sv model sessions nsid ltt bufs
 
 Sv = Type (Sv model sess nsid ltt bufs).
 
-server : unsafe App -> String .
+server : App -> String .
 server app = serve { env = 0, css = G.cssFor } app.
 
-serve : unsafe _ -> App -> String .
+serve : _ -> App -> String .
 serve cfg app =
   App ini upd sbs vw = app;
   nic = case N.start (myself 0) of Ok owner -> owner | Err why -> error why;              # brings the listener up (FPR_PORT / slirp)
   clint = device "clint";
   mt = reg32 clint 49144;
   m0 = ini cfg.env;
-  srvLoop mt cfg app (Sv m0 Nil 1 (read mt) Nil).
+  svEnd = Sys.loop (Sv m0 Nil 1 (read mt) Nil) (srvStep mt cfg app);
+  srvBye svEnd.
 
-srvLoop : unsafe Int -> _ -> App -> Sv -> String .
-srvLoop mt cfg app sv = srvPoll mt cfg app sv (N.poll 0).
-srvPoll : unsafe Int -> _ -> App -> Sv -> Int -> String .
-srvPoll mt cfg app sv cid = if cid == 0
-    then srvIdle mt cfg app sv
-    else srvData mt cfg app sv cid.
+srvStep mt cfg app sv =
+  cid = N.poll 0;
+  if cid == 0 then srvIdle mt cfg app sv else srvData mt cfg app sv cid.
 
 # idle: run a due server-side tick, else sleep a beat off the socket
-srvIdle : unsafe Int -> _ -> App -> Sv -> String .
 srvIdle mt cfg app sv =
   App ini upd sbs vw = app;
   Sv model sess nsid ltt bufs = sv;
-  srvTick mt cfg app sv (tickMsOf (sbs model)) (read mt).
-srvTick : unsafe Int -> _ -> App -> Sv -> Int -> Int -> String .
-srvTick mt cfg app sv tickMs now =
-  Sv model sess nsid ltt bufs = sv;
+  tickMs = tickMsOf (sbs model);
+  now = read mt;
   if and2 (tickMs > 0) (now - ltt >= tickMs * 10000)
-    then srvTickUp mt cfg app sv now
-    else srvNap mt cfg app sv.
-srvNap : unsafe Int -> _ -> App -> Sv -> String .
-srvNap mt cfg app sv =
-  _ = Sys.sleepUs 2000;
-  srvLoop mt cfg app sv.
-srvTickUp : unsafe Int -> _ -> App -> Sv -> Int -> String .
-srvTickUp mt cfg app sv now =
-  App ini upd sbs vw = app;
-  Sv model sess nsid ltt bufs = sv;
-  (m2, cs) = upd cfg.env ETick model;
-  srvAfterTick mt cfg app (Sv m2 sess nsid now bufs) (quitOf cs 0).
-srvAfterTick : unsafe Int -> _ -> App -> Sv -> Int -> String .
-srvAfterTick mt cfg app sv 1 = srvBye sv.
-srvAfterTick mt cfg app sv q = srvLoop mt cfg app sv.
+    then
+      (m2, cs) = upd cfg.env ETick model;
+      q = quitOf cs 0;
+      (q != 1, Sv m2 sess nsid now bufs)
+    else
+      _ = Sys.sleepUs 2000;
+      (True, sv).
 
 # data: accumulate into THIS connection's buffer; answer when complete
-srvData : unsafe Int -> _ -> App -> Sv -> Int -> String .
 srvData mt cfg app sv cid =
   Sv model sess nsid ltt bufs = sv;
-  srvBytes mt cfg app sv cid (N.read cid).
-# an empty read: the peer went away (net tier v7); forget its half request
-srvBytes : unsafe Int -> _ -> App -> Sv -> Int -> String -> String .
-srvBytes mt cfg app sv cid "" =
-  Sv model sess nsid ltt bufs = sv;
-  srvLoop mt cfg app (Sv model sess nsid ltt (bufDel bufs cid)).
-srvBytes mt cfg app sv cid bytes =
-  Sv model sess nsid ltt bufs = sv;
-  req = strcat (bufGet bufs cid) bytes;
-  srvHave mt cfg app (Sv model sess nsid ltt (bufPut bufs cid req)) cid req (complete req).
-srvHave : unsafe Int -> _ -> App -> Sv -> Int -> String -> Int -> String .
-srvHave mt cfg app sv cid req 0 = srvLoop mt cfg app sv.
-srvHave mt cfg app sv cid req done = srvRoute2 mt cfg app sv cid req (method req) (path req).
+  bytes = N.read cid;
+  if strlen bytes == 0
+    then (True, Sv model sess nsid ltt (bufDel bufs cid))
+    else
+      req = strcat (bufGet bufs cid) bytes;
+      sv1 = Sv model sess nsid ltt (bufPut bufs cid req);
+      if complete req == 0
+        then (True, sv1)
+        else srvRoute2 mt cfg app sv1 cid req (method req) (path req).
 
-srvRoute2 : unsafe Int -> _ -> App -> Sv -> Int -> String -> String -> String -> String .
 srvRoute2 mt cfg app sv cid req mth pth | G.strEq pth "/" = srvPage mt cfg app sv cid req.
 srvRoute2 mt cfg app sv cid req mth pth | G.strEq pth "/live/event" = srvEvent mt cfg app sv cid req.
 srvRoute2 mt cfg app sv cid req mth pth =
-  srvSend mt cfg app sv cid (httpResp "404 Not Found" "text/plain" "no such route") 0.
+  srvSend sv cid (httpResp "404 Not Found" "text/plain" "no such route") 0.
 
 # GET /: mint (or re-read) the client's session, render the CURRENT
 # model, remember what THIS client now has, ship page + cookie
-srvPage : unsafe Int -> _ -> App -> Sv -> Int -> String -> String .
 srvPage mt cfg app sv cid req =
   App ini upd sbs vw = app;
   Sv model sess nsid ltt bufs = sv;
@@ -288,24 +274,21 @@ srvPage mt cfg app sv cid req =
   tree = vw model;
   (s, d) = G.render tree;
   html = page cfg.css tree s d (tickMsOf (sbs model));
-  srvSend mt cfg app (Sv model (sessPut sess sid s d) nsid2 ltt bufs)
+  srvSend (Sv model (sessPut sess sid s d) nsid2 ltt bufs)
           cid (httpRespC "200 OK" "text/html" sid html) 0.
 
 # POST /live/event: update (unless __poll), diff against what THIS
 # client (the lvsid cookie) last saw, reply delta or full
-srvEvent : unsafe Int -> _ -> App -> Sv -> Int -> String -> String .
 srvEvent mt cfg app sv cid req =
   body = bodyOf req;
   srvEv2 mt cfg app sv cid (cookieSid req) (jStr body "msg") (jStr body "arg").
-srvEv2 : unsafe Int -> _ -> App -> Sv -> Int -> Int -> String -> String -> String .
-srvEv2 mt cfg app sv cid sid msg arg | G.strEq msg "__poll" = srvReply mt cfg app sv cid sid 0.
+srvEv2 mt cfg app sv cid sid msg arg | G.strEq msg "__poll" = srvReply app sv cid sid 0.
 srvEv2 mt cfg app sv cid sid msg arg =
   App ini upd sbs vw = app;
   Sv model sess nsid ltt bufs = sv;
   (m2, cs) = upd cfg.env (EMsg msg arg) model;
-  srvReply mt cfg app (Sv m2 sess nsid ltt bufs) cid sid (quitOf cs 0).
-srvReply : unsafe Int -> _ -> App -> Sv -> Int -> Int -> Int -> String .
-srvReply mt cfg app sv cid sid quit =
+  srvReply app (Sv m2 sess nsid ltt bufs) cid sid (quitOf cs 0).
+srvReply app sv cid sid quit =
   App ini upd sbs vw = app;
   Sv model sess nsid ltt bufs = sv;
   (s2, d2) = G.render (vw model);
@@ -313,28 +296,21 @@ srvReply mt cfg app sv cid sid quit =
   sv2 = Sv model (sessPut sess sid s2 d2) nsid ltt bufs;
   if found == 1
     then (if G.sameStatics ls s2
-      then srvSend mt cfg app sv2 cid (httpResp "200 OK" "application/json" "\{\"d\":{G.deltaJson ld d2}}") quit
-      else srvFull mt cfg app sv2 cid s2 d2 quit)
-    else srvFull mt cfg app sv2 cid s2 d2 quit.
-srvFull : unsafe Int -> _ -> App -> Sv -> Int -> List String -> List String -> Int -> String .
-srvFull mt cfg app sv2 cid s2 d2 quit =
-  srvSend mt cfg app sv2 cid (httpResp "200 OK" "application/json" "\{\"s\":{G.jarr s2},\"d\":{G.jarr d2}}") quit.
+      then srvSend sv2 cid (httpResp "200 OK" "application/json" "\{\"d\":{G.deltaJson ld d2}}") quit
+      else srvFull sv2 cid s2 d2 quit)
+    else srvFull sv2 cid s2 d2 quit.
+srvFull sv2 cid s2 d2 quit =
+  srvSend sv2 cid (httpResp "200 OK" "application/json" "\{\"s\":{G.jarr s2},\"d\":{G.jarr d2}}") quit.
 
 # ship the response, release THIS connection, forget its buffer
-srvSend : unsafe Int -> _ -> App -> Sv -> Int -> String -> Int -> String .
-srvSend mt cfg app sv cid resp quit =
+srvSend sv cid resp quit =
   Sv model sess nsid ltt bufs = sv;
   _ = N.write cid resp;
   _ = N.close cid;
-  srvNext mt cfg app (Sv model sess nsid ltt (bufDel bufs cid)) quit.
-srvNext : unsafe Int -> _ -> App -> Sv -> Int -> String .
-srvNext mt cfg app sv 1 = srvBye sv.
-srvNext mt cfg app sv q = srvLoop mt cfg app sv.
+  (quit != 1, Sv model sess nsid ltt (bufDel bufs cid)).
 
-srvBye : unsafe Sv -> String .
 srvBye sv =
   Sv model sess nsid ltt bufs = sv;
   "lv: server closed ({lvLen sess} client session(s))".
-lvLen : unsafe List a -> Int .
-lvLen Nil = 0.
-lvLen (x :: r) = 1 + lvLen r.
+lvLen : (xs : List a | measure xs) -> Int .
+lvLen xs = case xs of Nil -> 0 | _ :: r -> 1 + lvLen r.

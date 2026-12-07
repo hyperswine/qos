@@ -6,7 +6,6 @@
 # readiness, a failed sample, or RSS growing more than M MiB (default 16) after
 # the first three samples fails the run. It measures residency, not the
 # runtime's logical live allocation, and asserts no workload.
-unsafe program.
 R = use "remote".
 J = use "../lib/json".
 CLI = use "sol/lib/cli".
@@ -18,6 +17,7 @@ probe ready = "set -e; p=$(cat " + R.q ready + "); case \"$p\" in ''|*[!0-9]*) e
   + "echo \"bo $(grep -s -E '^(allocated|shared)' /sys/kernel/debug/dri/0/bo_stats | tr -s ' \\n' ' ')\"; echo \"state $(cat /var/run/qosp/state)\"".
 value key text = case List.filter (fn l -> Str.startsWith "{key} " l) (Str.lines text) of
     l :: _ -> Str.slice l (Str.len key + 1) (Str.len l) | [] -> error "sample lacks {key}: {text}".
+sampleLoop : unsafe { host : String, output : String, interval : Int, ready : String } -> Int -> String -> Int -> List Int -> (String, List Int) .
 sampleLoop ctx until pid n acc =
   raw = R.ssh ctx.host 20 (probe ctx.ready);
   _ = R.write "{ctx.output}/sample-{n}.txt" raw;
@@ -28,6 +28,7 @@ sampleLoop ctx until pid n acc =
   next = rss :: acc;
   if clockNow Unit >= until then (current, List.rev next) else
     _ = sleepMs (ctx.interval * 1000); sampleLoop ctx until current (n + 1) next.
+observe : unsafe CLI.Parsed -> Unit .
 observe parsed =
   host = CLI.valueOr "" "host" parsed; output = CLI.valueOr "" "output" parsed;
   _ = (if host == "" or output == "" then error "usage: sol tools/pi4/soak.sol --host HOST --output DIR [--seconds N]" else Unit);
@@ -45,4 +46,5 @@ observe parsed =
     ("samples",J.JNum (List.len samples)),("rss_kib",J.JArr (List.map (fn x -> J.JNum x) samples)),("steady_growth_kib",J.JNum (high - low)),
     ("scope",J.JStr "same ready process, successful memory samples; no workload assertions")]) + "\n");
   print "soak: pid {pid} held for {seconds} s, {List.len samples} samples, steady RSS {low}..{high} KiB".
+main : unsafe Unit -> Unit .
 >! observe (R.need (CLI.parse options (args Unit))).

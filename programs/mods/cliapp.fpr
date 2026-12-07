@@ -49,8 +49,8 @@ clRun self env (inp, out) =
 # newest-first: the echoed command goes on last so it sits ABOVE its
 # own output when the view reverses nothing
 clPush out add = clCat add out.
-clCat Nil b = b.
-clCat (a :: r) b = a :: clCat r b.
+clCat : (xs : List a | measure xs) -> List a -> List a .
+clCat xs b = case xs of Nil -> b | a :: r -> a :: clCat r b.
 
 clDo self env cmd rest | strEq cmd "help" =
   "write <path> <text>  ps  clear" :: "commands: help  ls  cat <path>" :: Nil.
@@ -68,15 +68,17 @@ clLs self env pre =
   ls = clRev (clPaths ents pre) Nil;
   _ = drop ents;
   ls.
-clPaths Nil pre = Nil.
-clPaths ((p, k) :: r) pre =
-  if clStarts p pre
-    then "{clKind k} {p}" :: clPaths r pre
-    else clPaths r pre.
+clPaths : (xs : List (String, a) | measure xs) -> String -> List String .
+clPaths xs pre = case xs of
+    Nil -> Nil
+  | (p, k) :: r ->
+      if clStarts p pre
+        then "{clKind k} {p}" :: clPaths r pre
+        else clPaths r pre.
 clKind k = "url".
 clStarts p pre | strlen pre == 0 = True.
 clStarts p pre | strlen p < strlen pre = False.
-clStarts p pre = strEqS (substr p 0 (strlen pre)) pre.
+clStarts p pre = strEq (substr p 0 (strlen pre)) pre.
 
 clCat1 self env path | strlen path == 0 = "cat: need a path" :: Nil.
 clCat1 self env path =
@@ -100,30 +102,34 @@ clPs u =
 
 # ---- strings ---------------------------------------------------------------
 
-strEq : unsafe String -> String -> Bool .
+strEq : String -> String -> Bool .
 strEq a b = Core.strEq a b.
 
-clWord s = clWordGo s 0.
-clWordGo s i | i >= strlen s = s.
-clWordGo s i | charAt s i == 32 = substr s 0 i.
-clWordGo s i = clWordGo s (i + 1).
-clRest s = clRestGo s 0.
-clRestGo s i | i >= strlen s = "".
-clRestGo s i | charAt s i == 32 = substr s (i + 1) (strlen s - i - 1).
-clRestGo s i = clRestGo s (i + 1).
+clWord s =
+  n = strlen s;
+  i = Sys.loop 0 (fn j -> if j >= n or charAt s j == 32 then (False, j) else (True, j + 1));
+  if i >= n then s else substr s 0 i.
+clRest s =
+  n = strlen s;
+  i = Sys.loop 0 (fn j -> if j >= n or charAt s j == 32 then (False, j) else (True, j + 1));
+  if i >= n then "" else substr s (i + 1) (n - i - 1).
 
-clLines s = clSplit s 0 0 Nil.
-clSplit s i st acc | i >= strlen s = clSeg s st i acc.
-clSplit s i st acc | charAt s i == 10 = clSplit s (i + 1) (i + 1) (clSeg s st i acc).
-clSplit s i st acc = clSplit s (i + 1) st acc.
+clLines s =
+  n = strlen s;
+  (_, _, acc) = Sys.loop (0, 0, Nil) (fn (i, st, cur) ->
+    if i >= n then (False, (i, st, clSeg s st i cur))
+    else if charAt s i == 10 then (True, (i + 1, i + 1, clSeg s st i cur))
+    else (True, (i + 1, st, cur)));
+  acc.
 clSeg s st i acc | i > st = substr s st (i - st) :: acc.
 clSeg s st i acc = acc.
-clRev Nil acc = acc.
-clRev (x :: r) acc = clRev r (x :: acc).
+clRev : (xs : List a | measure xs) -> List a -> List a .
+clRev xs acc = case xs of Nil -> acc | x :: r -> clRev r (x :: acc).
 
-clNth Nil i = "".
-clNth (v :: r) 0 = v.
-clNth (v :: r) i = clNth r (i - 1).
+clNth : (xs : List String | measure xs) -> Int -> String .
+clNth xs i = case xs of
+    Nil -> ""
+  | v :: r -> if i == 0 then v else clNth r (i - 1).
 
 # ---- view ------------------------------------------------------------------
 
@@ -153,5 +159,5 @@ appVals self env st =
   , clNth out 4, clNth out 5, clNth out 6, clNth out 7
   , clNth out 8
   , "{clLen out} LINES" ].
-clLen Nil = 0.
-clLen (x :: r) = 1 + clLen r.
+clLen : (xs : List a | measure xs) -> Int .
+clLen xs = case xs of Nil -> 0 | _ :: r -> 1 + clLen r.

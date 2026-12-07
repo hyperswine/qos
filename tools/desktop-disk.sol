@@ -73,28 +73,28 @@ superblock image = case P.header image 0 of
       (head, P.number (K.dropChars 1 d), seal).
 
 # the URLs with a live record: a later QDEL forgets the URL
-liveKeys : unsafe String -> Int -> Int -> List String -> List String .
-liveKeys image pos head keys = if pos >= head then keys else case P.header image pos of
+liveKeys : String -> Int -> Int -> List String -> (rem : Int | measure rem) -> List String .
+liveKeys image pos head keys rem = if rem <= 0 then keys else if pos >= head then keys else case P.header image pos of
     tag :: pages :: _ :: key :: _ ->
       n = P.number pages;
       _ = K.check "{image}: bad record at page {pos}" (n >= 0 and pos + n + 1 <= head);
       next = (if tag == "QREC" then (if List.has key keys then keys else key :: keys)
               else if tag == "QDEL" then List.filter (fn k -> k != key) keys else keys);
-      liveKeys image (pos + n + 1) head next
+      liveKeys image (pos + n + 1) head next (rem - 1)
   | _ -> error "{image}: unreadable record header at page {pos}".
 
 validUrl url = Str.startsWith "/" url and Str.len url <= 3996 and List.all (fn c -> c > 32 and c < 127) (Str.codes url).
 
 defaultUrl file = "/apps/{K.baseName file}".
 
-add : unsafe String -> String -> String -> Unit .
+add : String -> String -> String -> Unit .
 add image file url =
   _ = K.check "{file}: no such file" (K.isFile file);
   _ = K.check "invalid file URL: {url}" (validUrl url);
   _ = K.check "{url}: an app file is /apps/<Name>.qa" (Str.startsWith "/apps/" url == False or K.suffix url == ".qa");
   (head, limit, seal) = superblock image;
   _ = K.check "{image}: bad superblock" (head >= 1 and limit >= head);
-  live = liveKeys image 1 head [];
+  live = liveKeys image 1 head [] (head - 1);
   _ = K.check "{image} still lists its apps in the apps/index catalogue (a disk made before 2026-11-27); create a new disk for app files" (List.has "apps/index" live == False);
   replacing = List.has url live;
   scratch = tempDir "desktop-disk";
@@ -117,10 +117,10 @@ add image file url =
   print "desktop-disk: {if replacing then "replaced" else "added"} {url} in {image} ({K.baseName file}, head={pos3})".
 
 usage = "usage: desktop-disk.sol create IMAGE SIZE_MIB | add IMAGE APP.qa [URL]".
-main : unsafe List String -> Unit .
-main argv = case argv of
+run : List String -> Unit .
+run argv = case argv of
     ["create", image, size] -> create image (P.number size)
   | ["add", image, file] -> add image file (defaultUrl file)
   | ["add", image, file, url] -> add image file url
   | _ -> error usage.
->! main (args Unit).
+>! run (args Unit).

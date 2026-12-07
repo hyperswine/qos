@@ -38,7 +38,6 @@
 # that owns the Proc and the console capture in its loop (`serve`), and the
 # Editor's model holds that actor's address (`pollActor`, `tellActor`,
 # `stopActor`).
-unsafe module.
 Plug = use "plug".
 PG = use "std/hosted".
 S = use "std/string".
@@ -79,17 +78,29 @@ entryLine src = (off, k) = place src; k + 1.
 # where the entry goes: (the byte after the header line, the lines up to it),
 # or (0, 0) when the first code line is not a header
 place src = placeGo src 0 0 (strlen src).
-placeGo src i line n = if i >= n then (0, 0) else
-  e = lineEnd src i n;
-  l = trim (substr src i (e - i));
-  if strlen l == 0 or charAt l 0 == 35 then placeGo src (e + 1) (line + 1) n
-  else if header l then (if e < n then e + 1 else n, line + 1) else (0, 0).
-lineEnd src i n = if i >= n or charAt src i == 10 then i else lineEnd src (i + 1) n.
+placeGo src i0 line0 n =
+  (_, _, res) = Sys.loop (i0, line0, (0, 0)) (fn (i, line, acc) ->
+    if i >= n then (False, (i, line, (0, 0)))
+    else
+      e = lineEnd src i n;
+      l = trim (substr src i (e - i));
+      if strlen l == 0 or charAt l 0 == 35 then (True, (e + 1, line + 1, acc))
+      else if header l then (False, (i, line, ((if e < n then e + 1 else n), line + 1)))
+      else (False, (i, line, (0, 0))));
+  res.
+lineEnd src i0 n =
+  Sys.loop i0 (fn i ->
+    if i >= n or charAt src i == 10 then (False, i) else (True, i + 1)).
 header l = (S.startsWith "unsafe " l or S.startsWith "profile " l) and S.endsWith "." l
   and strIndexOf "=" l < 0 and strIndexOf ":" l < 0.
 trim s = trimEnd (trimStart s).
-trimStart s = if strlen s > 0 and blank (charAt s 0) then trimStart (substr s 1 (strlen s - 1)) else s.
-trimEnd s = if strlen s > 0 and blank (charAt s (strlen s - 1)) then trimEnd (substr s 0 (strlen s - 1)) else s.
+trimStart s =
+  n = strlen s;
+  i = Sys.loop 0 (fn j -> if j < n and blank (charAt s j) then (True, j + 1) else (False, j));
+  substr s i (n - i).
+trimEnd s =
+  n = Sys.loop (strlen s) (fn j -> if j > 0 and blank (charAt s (j - 1)) then (True, j - 1) else (False, j));
+  substr s 0 n.
 blank c = c == 32 or c == 9 or c == 13.
 
 # a file with a main to run, or an app: a TOP-LEVEL definition of that
@@ -102,17 +113,20 @@ blank c = c == 32 or c == 9 or c == 13.
 # follow-up -- but it accepts what the compiler's front end accepts.
 hasMain lines = hasDef lines "main".
 hasApp lines = hasDef lines "app".
-hasDef Nil name = False.
-hasDef (l :: rest) name = defAt l rest name or hasDef rest name.
+hasDef : (xs : List String | measure xs) -> String -> Bool .
+hasDef xs name = case xs of Nil -> False | l :: rest -> defAt l rest name or hasDef rest name.
 defAt l rest name = S.startsWith name l and defTail (substr l (strlen name) (strlen l - strlen name)) rest.
 defTail tail rest = if strlen tail == 0 then contDef rest
   else c = charAt tail 0; c == 61 or c == 58 or blank c.
 # `name` alone on its line: a definition iff the next code line opens
 # with `=` or `:` (a signature or a split binding); a bare use is not
-contDef Nil = False.
-contDef (l :: rest) = t = trimStart l;
-  if strlen t == 0 or charAt t 0 == 35 then contDef rest
-  else charAt t 0 == 61 or charAt t 0 == 58.
+contDef : (xs : List String | measure xs) -> Bool .
+contDef xs = case xs of
+    Nil -> False
+  | l :: rest ->
+      t = trimStart l;
+      if strlen t == 0 or charAt t 0 == 35 then contDef rest
+      else charAt t 0 == 61 or charAt t 0 == 58.
 
 start : String -> (budget : Int | budget > 0) -> a -> Result Proc String .
 start qa budget go = case Plug.attach qa of
@@ -154,10 +168,13 @@ poll me proc =
 # what the root has sent (the runtime's selective receive: no other actor can
 # speak for it), oldest first, and why it is gone ("" while it runs)
 heard : Int -> Int -> List PG.ToHost -> (List PG.ToHost, String) .
-heard me root acc = case receiveFromNow me root of
-    Ok borrowed -> x = keep borrowed; _ = drop borrowed; heard me root (x :: acc)
-  | Err why -> (revH acc Nil, (if why == "empty" then "" else why)).
-revH : List PG.ToHost -> List PG.ToHost -> List PG.ToHost .
+heard me root acc0 =
+  (acc, gone) = Sys.loop (acc0, "") (fn (cur, _) ->
+    case receiveFromNow me root of
+      Ok borrowed -> x = keep borrowed; _ = drop borrowed; (True, (x :: cur, ""))
+    | Err why -> (False, (cur, (if why == "empty" then "" else why))));
+  (revH acc Nil, gone).
+revH : (xs : List PG.ToHost | measure xs) -> List PG.ToHost -> List PG.ToHost .
 revH xs acc = case xs of Nil -> acc | x :: r -> revH r (x :: acc).
 
 tell : Proc -> a -> (Result Unit String, Proc) .
@@ -232,4 +249,3 @@ taken pid = case Sys.takeConsole pid of Ok text -> text | Err why -> "".
 endedHow why = if why == "dead actor" then "finished"
   else if strlen why > 12 and substr why 0 12 == "dead actor: " then substr why 12 (strlen why - 12)
   else why.
-

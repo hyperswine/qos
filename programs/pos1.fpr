@@ -36,7 +36,6 @@
 # ============================================================================
 #: disk-mb 64
 
-unsafe program.
 
 MV = use "std/mvu".
 FS = use "std/fs#e8a32ddb62eb1b7d".
@@ -78,48 +77,65 @@ seed =
 
 rev l acc = l |> List.fold (fn x xs -> x :: xs) acc.
 num s = Core.parseDigits s.
-words s = wGo s 0 (strlen s) Nil.
-wGo s i n acc | i >= n = rev acc Nil.
-wGo s i n acc =
-  (w, j) = Core.wordAt s i n;
-  if strlen w == 0 then wGo s j n acc else wGo s j n (w :: acc).
+words s =
+  n = strlen s;
+  (_, acc) = Sys.loop (0, Nil) (fn (i, cur) ->
+    if i >= n then (False, (i, cur))
+    else
+      (w, j) = Core.wordAt s i n;
+      if strlen w == 0 then (True, (j, cur)) else (True, (j, w :: cur)));
+  rev acc Nil.
 unwords ws = Core.joinWith " " ws.
 # "a|b" -> (a, b) at the first bar; no bar: (s, "")
-splitBar s = sbGo s 0 (strlen s).
-sbGo s i n | i >= n = (s, "").
-sbGo s i n | charAt s i == 124 = (substr s 0 i, substr s (i + 1) (n - i - 1)).
-sbGo s i n = sbGo s (i + 1) n.
+splitBar s =
+  n = strlen s;
+  (_, res) = Sys.loop (0, (s, "")) (fn (i, _) ->
+    if i >= n then (False, (i, (s, "")))
+    else if charAt s i == 124 then (False, (i, (substr s 0 i, substr s (i + 1) (n - i - 1))))
+    else (True, (i + 1, (s, ""))));
+  res.
 # "a=b=c" -> list of parts
-splitEq s = seGo s 0 0 (strlen s) Nil.
-seGo s st i n acc | i >= n = rev (substr s st (i - st) :: acc) Nil.
-seGo s st i n acc | charAt s i == 61 = seGo s (i + 1) (i + 1) n (substr s st (i - st) :: acc).
-seGo s st i n acc = seGo s st (i + 1) n acc.
-takeN l 0 = Nil.
-takeN Nil n = Nil.
-takeN (x :: r) n = x :: takeN r (n - 1).
+splitEq s =
+  n = strlen s;
+  (_, _, acc) = Sys.loop (0, 0, Nil) (fn (st, i, cur) ->
+    if i >= n then (False, (st, i, rev (substr s st (i - st) :: cur) Nil))
+    else if charAt s i == 61 then (True, (i + 1, i + 1, substr s st (i - st) :: cur))
+    else (True, (st, i + 1, cur)));
+  acc.
+takeN : (l : List a | measure l) -> Int -> List a .
+takeN l n = if n <= 0 then Nil else case l of Nil -> Nil | x :: r -> x :: takeN r (n - 1).
 imax a b | a > b = a.
 imax a b = b.
 imin a b | a < b = a.
 imin a b = b.
 # a name for the log: letters and digits only, 1..16 of them
 wordy s = strlen s >= 1 and strlen s <= 16 and wdGo s 0 (strlen s).
-wdGo s i n | i >= n = True.
-wdGo s i n =
-  c = charAt s i;
-  ok = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122);
-  if ok then wdGo s (i + 1) n else False.
+wdGo s i0 n =
+  (_, ok) = Sys.loop (i0, True) (fn (i, _) ->
+    if i >= n then (False, (i, True))
+    else
+      c = charAt s i;
+      good = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122);
+      if good then (True, (i + 1, True)) else (False, (i, False)));
+  ok.
 pad2 n = Core.pad2 n.
-money c | c < 0 = "-" + money (0 - c).
+money c | c < 0 = d = 0 - c; "-{d / 100}.{pad2 (d % 100)}".
 money c = "{c / 100}.{pad2 (c % 100)}".
 # "12.50", "12.5" or "12" -> cents (other characters are skipped)
-cents s = cWhole s 0 (strlen s) 0.
-cWhole s i n acc | i >= n = acc * 100.
-cWhole s i n acc | charAt s i == 46 = acc * 100 + cFrac s (i + 1) n 10 0.
-cWhole s i n acc | isDig (charAt s i) = cWhole s (i + 1) n (acc * 10 + charAt s i - 48).
-cWhole s i n acc = cWhole s (i + 1) n acc.
-cFrac s i n mul acc | i >= n or mul == 0 = acc.
-cFrac s i n mul acc | isDig (charAt s i) = cFrac s (i + 1) n (mul / 10) (acc + (charAt s i - 48) * mul).
-cFrac s i n mul acc = acc.
+cents s =
+  n = strlen s;
+  (_, _, res) = Sys.loop (0, 0, 0) (fn (i, acc, _) ->
+    if i >= n then (False, (i, acc, acc * 100))
+    else if charAt s i == 46 then (False, (i, acc, acc * 100 + cFrac s (i + 1) n 10 0))
+    else if isDig (charAt s i) then (True, (i + 1, acc * 10 + charAt s i - 48, 0))
+    else (True, (i + 1, acc, 0)));
+  res.
+cFrac s i0 n mul0 acc0 =
+  (_, _, acc) = Sys.loop (i0, mul0, acc0) (fn (i, mul, cur) ->
+    if i >= n or mul == 0 then (False, (i, mul, cur))
+    else if isDig (charAt s i) then (True, (i + 1, mul / 10, cur + (charAt s i - 48) * mul))
+    else (False, (i, mul, cur)));
+  acc.
 isDig c = c >= 48 and c <= 57.
 bi True = 1.
 bi False = 0.
@@ -148,9 +164,8 @@ dayOf t = t / 86400.
 
 # ---- products -------------------------------------------------------------------------
 
-findP Nil sku = mkProduct "" 0 0 "".
-findP (p :: r) sku | strEq p.sku sku = p.
-findP (p :: r) sku = findP r sku.
+findP : (xs : List {sku : String, name : String, price : Int, stock : Int, retired : Int} | measure xs) -> String -> {sku : String, name : String, price : Int, stock : Int, retired : Int} .
+findP xs sku = case xs of Nil -> mkProduct "" 0 0 "" | p :: r -> if strEq p.sku sku then p else findP r sku.
 hasP cat sku =
   p = findP cat sku;
   strlen p.sku > 0.
@@ -158,13 +173,11 @@ priceOf cat sku = p = findP cat sku; p.price.
 stockOf cat sku = p = findP cat sku; p.stock.
 nameOf cat sku = p = findP cat sku; p.name.
 # the product sku changed by f
-mapP Nil sku f = Nil.
-mapP (p :: r) sku f | strEq p.sku sku = f p :: r.
-mapP (p :: r) sku f = p :: mapP r sku f.
+mapP : (xs : List {sku : String | r} | measure xs) -> String -> ({sku : String | r} -> {sku : String | r}) -> List {sku : String | r} .
+mapP xs sku f = case xs of Nil -> Nil | p :: r -> if strEq p.sku sku then f p :: r else p :: mapP r sku f.
 setStock cat sku d = mapP cat sku (fn p -> { p | stock = p.stock + d }).
-live Nil = Nil.
-live (p :: r) | p.retired == 1 = live r.
-live (p :: r) = p :: live r.
+live : (xs : List {retired : Int | r} | measure xs) -> List {retired : Int | r} .
+live xs = case xs of Nil -> Nil | p :: r -> if p.retired == 1 then live r else p :: live r.
 pCount cat = List.len (live cat).
 
 # ---- the interpreter: one line into the model --------------------------------------
@@ -200,9 +213,8 @@ applyW m w r = m.
 addP m sku price stock name | hasP m.cat sku = m.
 addP m sku price stock name = { m | cat = m.cat + (mkProduct sku price stock name :: Nil) }.
 addStock m sku d = { m | cat = setStock m.cat sku d }.
-dropStaff Nil name = Nil.
-dropStaff ((nm, pn) :: r) name | strEq nm name = dropStaff r name.
-dropStaff (e :: r) name = e :: dropStaff r name.
+dropStaff : (xs : List (String, String) | measure xs) -> String -> List (String, String) .
+dropStaff xs name = case xs of Nil -> Nil | (nm, pn) :: r -> if strEq nm name then dropStaff r name else (nm, pn) :: dropStaff r name.
 
 # sale <n> <cashier> <at> <pay> <tendered> <total> <tax> <items...>
 applySale m r = case r of
@@ -230,9 +242,8 @@ applyVoid m n who at =
 markVoid x n who at | x.n == n = { x | voided = 1, voidBy = who, voidAt = at }.
 markVoid x n who at = x.
 noSale = { n = 0, cashier = "", at = 0, pay = 0, tendered = 0, total = 0, tax = 0, lines = Nil, voided = 0, voidBy = "", voidAt = 0 }.
-findSale Nil n = noSale.
-findSale (s :: r) n | s.n == n = s.
-findSale (s :: r) n = findSale r n.
+findSale : (xs : List _ | measure xs) -> Int -> _ .
+findSale xs n = case xs of Nil -> noSale | s :: r -> if s.n == n then s else findSale r n.
 
 # a validated change: applied now, queued for the disk
 commit m line = apply { m | pend = line :: m.pend, events = m.events + 1 } line.
@@ -263,12 +274,10 @@ flush env m = case m.pend of
     (me, fs) = env;
     _ = writeAll me fs (rev ls Nil);
     { m | pend = Nil }.
-writeAll me 0 ls = 0.
-writeAll me fs Nil = 0.
-writeAll me fs (l :: r) =
-  h = FS.append me fs logUrl (l + "\n");
-  _ = drop h;
-  writeAll me fs r.
+writeAll : Int -> Int -> (ls : List String | measure ls) -> Int .
+writeAll me fs ls = if fs == 0 then 0 else case ls of
+    Nil -> 0
+  | l :: r -> h = FS.append me fs logUrl (l + "\n"); _ = drop h; writeAll me fs r.
 
 # the log wins: fold the disk again and compare every product's stock
 rebuild env m =
@@ -286,13 +295,11 @@ rebuildWith me fs m =
 
 # ---- sessions ----------------------------------------------------------------------------
 
-sGet Nil sid = { noSess | sid = sid }.
-sGet (s :: r) sid | s.sid == sid = s.
-sGet (s :: r) sid = sGet r sid.
+sGet : (xs : List _ | measure xs) -> Int -> _ .
+sGet xs sid = case xs of Nil -> { noSess | sid = sid } | s :: r -> if s.sid == sid then s else sGet r sid.
 sPut m s = { m | sess = s :: sDel m.sess s.sid }.
-sDel Nil sid = Nil.
-sDel (s :: r) sid | s.sid == sid = sDel r sid.
-sDel (s :: r) sid = s :: sDel r sid.
+sDel : (xs : List {sid : Int | r} | measure xs) -> Int -> List {sid : Int | r} .
+sDel xs sid = case xs of Nil -> Nil | s :: r -> if s.sid == sid then sDel r sid else s :: sDel r sid.
 forget m sid = { m | sess = sDel m.sess sid }.
 # a toast: text with a role (ok, warn, bad, celebrate)
 toast m sid role text =
@@ -324,9 +331,8 @@ login m sid arg =
   if wordy name and wordy pin and pinOk m.staff name pin
     then sPut m { noSess | sid = sid, cashier = name }
     else refuse m sid "unknown cashier or PIN".
-pinOk Nil name pin = False.
-pinOk ((nm, pn) :: r) name pin | strEq nm name = strEq pn pin.
-pinOk (e :: r) name pin = pinOk r name pin.
+pinOk : (xs : List (String, String) | measure xs) -> String -> String -> Bool .
+pinOk xs name pin = case xs of Nil -> False | (nm, pn) :: r -> if strEq nm name then strEq pn pin else pinOk r name pin.
 
 withUser env sid msg arg m s | strEq s.cashier "" = (refuse m sid "sign in first", Nil).
 withUser env sid msg arg m s | strEq msg "add" = (addLine m sid s arg 1, Nil).
@@ -347,15 +353,13 @@ withUser env sid msg arg m s = (refuse m sid "no such action: {msg}", Nil).
 
 # ---- the cart ------------------------------------------------------------------------------
 
-qtyOf Nil sku = 0.
-qtyOf ((k, q) :: r) sku | strEq k sku = q.
-qtyOf (l :: r) sku = qtyOf r sku.
+qtyOf : (xs : List (String, Int) | measure xs) -> String -> Int .
+qtyOf xs sku = case xs of Nil -> 0 | (k, q) :: r -> if strEq k sku then q else qtyOf r sku.
 putQty cart sku 0 = dropLine cart sku.
 putQty cart sku n | qtyOf cart sku == 0 = cart + ((sku, n) :: Nil).
 putQty cart sku n = cart |> List.map (fn l -> setLine l sku n).
-dropLine Nil sku = Nil.
-dropLine ((k, q) :: r) sku | strEq k sku = dropLine r sku.
-dropLine (l :: r) sku = l :: dropLine r sku.
+dropLine : (xs : List (String, Int) | measure xs) -> String -> List (String, Int) .
+dropLine xs sku = case xs of Nil -> Nil | (k, q) :: r -> if strEq k sku then dropLine r sku else (k, q) :: dropLine r sku.
 setLine (k, q) sku n | strEq k sku = (k, n).
 setLine l sku n = l.
 
@@ -390,9 +394,8 @@ totalOf m cart = sub = subtotal m cart; sub + taxOn m sub.
 
 # ---- checkout: one line ------------------------------------------------------------------------
 
-covered m Nil = "".
-covered m ((k, q) :: r) | q > stockOf m.cat k = "{nameOf m.cat k}: only {stockOf m.cat k} left".
-covered m (l :: r) = covered m r.
+covered : _ -> (xs : List (String, Int) | measure xs) -> String .
+covered m xs = case xs of Nil -> "" | (k, q) :: r -> if q > stockOf m.cat k then "{nameOf m.cat k}: only {stockOf m.cat k} left" else covered m r.
 
 checkout m sid s pay tendered | List.len s.cart == 0 = refuse m sid "the cart is empty".
 checkout m sid s pay tendered =

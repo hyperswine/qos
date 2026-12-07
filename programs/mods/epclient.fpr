@@ -30,38 +30,45 @@ Opened = EP.Opened. Refused = EP.Refused. Redirect = EP.Redirect.
 Endpoint 1 = Type (Endpoint Int Int).
 
 # Ok the endpoint, or why not
-open : unsafe Int -> Int -> String -> String -> Result Endpoint String .
+open : Int -> Int -> String -> String -> Result Endpoint String .
 open me ns url mode = case AC.call me ns (NsOpen url mode) of
     Err e -> Err "namespace: {e}"
   | Ok r -> openRes me r.
-openRes : unsafe Int -> Result (Int, Int) String -> Result Endpoint String .
+openRes : Int -> Result (Int, Int) String -> Result Endpoint String .
 openRes me r = case r of
     Err e -> Err e
   | Ok p -> openAt me p.
-openAt : unsafe Int -> (Int, Int) -> Result Endpoint String .
+openAt : Int -> (Int, Int) -> Result Endpoint String .
 openAt me p =
   (owner, id2) = p;
   openAwait me owner id2.
 # the owner's answer to the forwarded envelope: it may hand us on
-openAwait : unsafe Int -> Int -> Int -> Result Endpoint String .
-openAwait me owner id2 = case AC.awaitReply me owner id2 of
-    Err e -> Err "the owner {e} before answering open"
-  | Ok rep -> openRep me owner id2 rep.
-openRep : unsafe Int -> Int -> Int -> EP.OpenRep -> Result Endpoint String .
+openAwait : Int -> Int -> Int -> Result Endpoint String .
+openAwait me owner id2 =
+  (_, res) = Sys.loop (owner, Err "open aborted") (fn st ->
+    (curOwner, _) = st;
+    case AC.awaitReply me curOwner id2 of
+        Err e -> (False, (curOwner, Err "the owner {e} before answering open"))
+      | Ok rep -> (case rep of
+            Opened h -> (False, (curOwner, Ok (Endpoint curOwner h)))
+          | Refused why -> (False, (curOwner, Err why))
+          | Redirect a -> (True, (a, Err "open redirected"))));
+  res.
+openRep : Int -> Int -> Int -> EP.OpenRep -> Result Endpoint String .
 openRep me owner id2 rep = case rep of
     Opened h -> Ok (Endpoint owner h)
   | Refused why -> Err why
   | Redirect a -> openAwait me a id2.
 
-read : unsafe Int -> Endpoint -> Int -> (Result IoV String, Endpoint) .
+read : Int -> Endpoint -> Int -> (Result IoV String, Endpoint) .
 read me ep n =
   Endpoint o h = ep;
   (callFlat me o (Read h n), Endpoint o h).
-write : unsafe Int -> Endpoint -> IoV -> (Result IoV String, Endpoint) .
+write : Int -> Endpoint -> IoV -> (Result IoV String, Endpoint) .
 write me ep v =
   Endpoint o h = ep;
   (callFlat me o (Write h v), Endpoint o h).
-close : unsafe Int -> Endpoint -> Result Int String .
+close : Int -> Endpoint -> Result Int String .
 close me ep =
   Endpoint o h = ep;
   callFlat me o (Close h).
@@ -73,17 +80,23 @@ close me ep =
 # correlation id, same stale-reply drop and the same errors as
 # EP.flat (AC.call ..): a refused send or a dead owner is
 # Err "the owner {why}".  No deadline, so no clock read.
-callFlat : unsafe Int -> Int -> q -> Result r String .
+callFlat : Int -> Int -> q -> Result r String .
 callFlat me o q =
   id = Sys.nextId Unit;
   case send o (me, id, q) of
     Err why -> Err "the owner {why}"
   | Ok u -> awaitFlat me o id.
-awaitFlat : unsafe Int -> Int -> Int -> Result r String .
-awaitFlat me o id = case receiveFromRes me o of
-    Err why -> Err "the owner {why}"
-  | Ok m -> flatOf me o id m.
-flatOf : unsafe Int -> Int -> Int -> (Int, Result r String) -> Result r String .
+awaitFlat : Int -> Int -> Int -> Result r String .
+awaitFlat me o id =
+  Sys.loop (Err "the owner did not reply") (fn _ ->
+    case receiveFromRes me o of
+        Err why -> (False, Err "the owner {why}")
+      | Ok m ->
+          (rid, r) = m;
+          if rid == id then (False, flatKept m r) else
+            _ = drop m;
+            (True, Err "the owner did not reply")).
+flatOf : Int -> Int -> Int -> (Int, Result r String) -> Result r String .
 flatOf me o id m =
   (rid, r) = m;
   if rid == id then flatKept m r else
@@ -105,27 +118,31 @@ owner ep =
   (o, Endpoint o h).
 
 # Deadline-aware pair forms (formerly epdeadline.fpr) and owned Endpoint wrappers.
-openPairUntil : unsafe Int -> Int -> Int -> String -> String -> Result (Int, Int) String .
+openPairUntil : Int -> Int -> Int -> String -> String -> Result (Int, Int) String .
 openPairUntil until me ns url mode = case AC.callUntil until me ns (NsOpen url mode) of
     Err why -> Err "namespace: {why}"
   | Ok answer -> case answer of
         Err why -> Err why
       | Ok (owner, id) -> awaitOpen until me owner id.
-awaitOpen : unsafe Int -> Int -> Int -> Int -> Result (Int, Int) String .
-awaitOpen until me owner id = case AC.awaitReplyUntil until me owner id of
-    Err why -> Err "the owner {why} before answering open"
-  | Ok answer -> (case answer of
-        Opened handle -> Ok (owner, handle)
-      | Refused why -> Err why
-      | Redirect other -> awaitOpen until me other id).
+awaitOpen : Int -> Int -> Int -> Int -> Result (Int, Int) String .
+awaitOpen until me owner id =
+  (_, res) = Sys.loop (owner, Err "open aborted") (fn st ->
+    (curOwner, _) = st;
+    case AC.awaitReplyUntil until me curOwner id of
+        Err why -> (False, (curOwner, Err "the owner {why} before answering open"))
+      | Ok answer -> (case answer of
+            Opened handle -> (False, (curOwner, Ok (curOwner, handle)))
+          | Refused why -> (False, (curOwner, Err why))
+          | Redirect other -> (True, (other, Err "open redirected"))));
+  res.
 readPairUntil until me ep n = (owner, h) = ep; EP.flat (AC.callUntil until me owner (EP.Timed until (Read h n))).
 writePairUntil until me ep bytes = (owner, h) = ep; EP.flat (AC.callUntil until me owner (EP.Timed until (Write h bytes))).
 closePairUntil until me ep = (owner, h) = ep; EP.flat (AC.callUntil until me owner (EP.Timed until (Close h))).
-readOnceUntil : unsafe Int -> Int -> Int -> String -> Result IoV String .
+readOnceUntil : Int -> Int -> Int -> String -> Result IoV String .
 readOnceUntil until me ns url = case openPairUntil until me ns url "read" of
     Err why -> Err why
   | Ok ep -> withClose until me ep (readPairUntil until me ep 0).
-writeOnceUntil : unsafe Int -> Int -> Int -> String -> IoV -> Result IoV String .
+writeOnceUntil : Int -> Int -> Int -> String -> IoV -> Result IoV String .
 writeOnceUntil until me ns url bytes = case openPairUntil until me ns url "write" of
     Err why -> Err why
   | Ok ep -> withClose until me ep (writePairUntil until me ep bytes).
@@ -135,7 +152,7 @@ withClose until me ep primary = case closePairUntil until me ep of
         Ok value -> Err "endpoint close failed: {cleanup}"
       | Err why -> Err "{why}; endpoint close failed: {cleanup}").
 
-openUntil : unsafe Int -> Int -> Int -> String -> String -> Result Endpoint String .
+openUntil : Int -> Int -> Int -> String -> String -> Result Endpoint String .
 openUntil until me ns url mode = case openPairUntil until me ns url mode of
     Err why -> Err why
   | Ok p -> openedPair p.
@@ -157,12 +174,12 @@ closeUntil until me ep =
   EP.flat (AC.callUntil until me o (EP.Timed until (Close h))).
 
 # one operation, then close
-readClose : unsafe Int -> Endpoint -> Result IoV String .
+readClose : Int -> Endpoint -> Result IoV String .
 readClose me ep =
   (r, kept) = read me ep 0;
   _ = close me kept;
   r.
-writeClose : unsafe Int -> Endpoint -> IoV -> Result IoV String .
+writeClose : Int -> Endpoint -> IoV -> Result IoV String .
 writeClose me ep v =
   (r, kept) = write me ep v;
   _ = close me kept;
@@ -173,11 +190,11 @@ routeOf : Endpoint -> (Route, Endpoint) .
 routeOf ep =
   Endpoint o h = ep;
   (Route o h, Endpoint o h).
-readRoute : unsafe Int -> Route -> Int -> Result IoV String .
+readRoute : Int -> Route -> Int -> Result IoV String .
 readRoute me route n = case route of
     NoRoute -> Err "not opened"
   | Route o h -> callFlat me o (Read h n).
-writeRoute : unsafe Int -> Route -> IoV -> Result IoV String .
+writeRoute : Int -> Route -> IoV -> Result IoV String .
 writeRoute me route v = case route of
     NoRoute -> Err "not opened"
   | Route o h -> callFlat me o (Write h v).

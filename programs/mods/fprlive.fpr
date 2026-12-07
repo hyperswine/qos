@@ -66,24 +66,37 @@ or2 a b = case a of True -> True | False -> b.
 
 # index just PAST pat's first match at/after 0-based i; 0 = no match
 # (a match of a non-empty pat ends past index 0, so 0 is never a hit)
-findSub s pat i = fsGo s pat i (strlen s) (strlen pat).
-fsGo : unsafe String -> String -> Int -> Int -> Int -> Int .
-fsGo s pat i n pn | i + pn > n = 0.
-fsGo s pat i n pn | G.strEq (substr s i pn) pat = i + pn.
-fsGo s pat i n pn = fsGo s pat (i + 1) n pn.
+findSub s pat i =
+  n = strlen s;
+  pn = strlen pat;
+  (_, res) = Sys.loop (i, 0) (fn (k, _) ->
+    if k + pn > n then (False, (k, 0))
+    else if G.strEq (substr s k pn) pat then (False, (k, k + pn))
+    else (True, (k + 1, 0)));
+  res.
 
-digits : unsafe String -> Int -> Int -> Int .
-digits s i acc | i >= strlen s = acc.
-digits s i acc = digCh s i acc (charAt s i).
-digCh : unsafe String -> Int -> Int -> Int -> Int .
-digCh s i acc c | and2 (c >= 48) (c <= 57) = digits s (i + 1) (acc * 10 + (c - 48)).
-digCh s i acc c = acc.
+digits : String -> Int -> Int -> Int .
+digits s i acc =
+  n = strlen s;
+  (_, res) = Sys.loop (i, acc) (fn (k, a) ->
+    if k >= n then (False, (k, a))
+    else (
+      c = charAt s k;
+      if and2 (c >= 48) (c <= 57) then (True, (k + 1, a * 10 + (c - 48)))
+      else (False, (k, a))));
+  res.
 
 # characters until the delimiter, from i
-until : unsafe String -> Int -> Int -> String -> String .
-until s i dl acc | i >= strlen s = acc.
-until s i dl acc | charAt s i == dl = acc.
-until s i dl acc = until s (i + 1) dl (strcat acc (chr (charAt s i))).
+until : String -> Int -> Int -> String -> String .
+until s i dl acc =
+  n = strlen s;
+  (_, res) = Sys.loop (i, acc) (fn (k, a) ->
+    if k >= n then (False, (k, a))
+    else (
+      c = charAt s k;
+      if c == dl then (False, (k, a))
+      else (True, (k + 1, strcat a (chr c)))));
+  res.
 
 # ---- HTTP -----------------------------------------------------------------------
 
@@ -116,49 +129,56 @@ padded s =
   n = strlen s;
   zeros = padZeros ((56 - (n + 1) % 64 + 64) % 64);
   "{s}{chr 128}{zeros}{be64 (n * 8)}".
-padZeros : unsafe Int -> String .
-padZeros 0 = "".
+padZeros : (k : Int | measure k) -> String .
+padZeros k | k <= 0 = "".
 padZeros k = strcat (chr 0) (padZeros (k - 1)).
 be64 n = "{chr 0}{chr 0}{chr 0}{chr 0}{chr (band (BITSHIFTR n 24) 255)}{chr (band (BITSHIFTR n 16) 255)}{chr (band (BITSHIFTR n 8) 255)}{chr (band n 255)}".
-wordsOf : unsafe String -> List Int .
-wordsOf s = woGo s 0 (strlen s).
-woGo : unsafe String -> Int -> Int -> List Int .
-woGo s i n | i >= n = Nil.
-woGo s i n = (charAt s i * 16777216 + charAt s (i + 1) * 65536 + charAt s (i + 2) * 256 + charAt s (i + 3)) :: woGo s (i + 4) n.
+wordsOf : String -> List Int .
+wordsOf s =
+  n = strlen s;
+  (_, rws) = Sys.loop (0, Nil) (fn (i, acc) ->
+    if i >= n then (False, (i, acc))
+    else (True, (i + 4, (charAt s i * 16777216 + charAt s (i + 1) * 65536 + charAt s (i + 2) * 256 + charAt s (i + 3)) :: acc)));
+  rev rws Nil.
 
 # 80-word schedule from a 16-word block (kept as a reversed list while extending)
-sched : unsafe List Int -> Int -> List Int .
-sched rw 80 = rw.
-sched rw t = sched (rotl 1 (bxor (bxor (nth rw 2) (nth rw 7)) (bxor (nth rw 13) (nth rw 15))) :: rw) (t + 1).
-nth : unsafe List Int -> Int -> Int .
-nth (x :: r) 0 = x.
-nth (x :: r) k = nth r (k - 1).
-nth Nil k = 0.
+sched : List Int -> Int -> List Int .
+sched rw0 t0 =
+  (_, res) = Sys.loop (t0, rw0) (fn (t, rw) ->
+    if t >= 80 then (False, (t, rw))
+    else (True, (t + 1, rotl 1 (bxor (bxor (nth rw 2) (nth rw 7)) (bxor (nth rw 13) (nth rw 15))) :: rw)));
+  res.
+nth : (xs : List Int | measure xs) -> Int -> Int .
+nth xs k = case xs of
+    Nil -> 0
+  | x :: r -> if k == 0 then x else nth r (k - 1).
 
-take16 : unsafe List Int -> Int -> List Int .
-take16 ws 0 = Nil.
-take16 (w :: r) k = w :: take16 r (k - 1).
-take16 Nil k = Nil.
-drop16 : unsafe List Int -> Int -> List Int .
-drop16 ws 0 = ws.
-drop16 (w :: r) k = drop16 r (k - 1).
-drop16 Nil k = Nil.
-rev : unsafe List Int -> List Int -> List Int .
-rev Nil acc = acc.
-rev (x :: r) acc = rev r (x :: acc).
+take16 : (ws : List Int | measure ws) -> Int -> List Int .
+take16 ws k = case ws of
+    Nil -> Nil
+  | w :: r -> if k <= 0 then Nil else w :: take16 r (k - 1).
+drop16 : (ws : List Int | measure ws) -> Int -> List Int .
+drop16 ws k = case ws of
+    Nil -> Nil
+  | w :: r -> if k <= 0 then w :: r else drop16 r (k - 1).
+rev : (xs : List Int | measure xs) -> List Int -> List Int .
+rev xs acc = case xs of
+    Nil -> acc
+  | x :: r -> rev r (x :: acc).
 
 # one block: fold the 80 rounds
 block h ws =
   w = rev (sched (rev (take16 ws 16) Nil) 16) Nil;
   rounds h w 0 h.
-rounds : unsafe List Int -> List Int -> Int -> List Int -> List Int .
-rounds h0 Nil t h = addH h0 h.
-rounds h0 (w :: wr) t h =
-  (a, b, c, d, e) = five h;
-  f = fOf t b c d;
-  k = kOf t;
-  temp = add32 (add32 (add32 (add32 (rotl 5 a) f) e) k) w;
-  rounds h0 wr (t + 1) (temp :: a :: rotl 30 b :: c :: d :: Nil).
+rounds : List Int -> (ws : List Int | measure ws) -> Int -> List Int -> List Int .
+rounds h0 ws t h = case ws of
+    Nil -> addH h0 h
+  | w :: wr ->
+      (a, b, c, d, e) = five h;
+      f = fOf t b c d;
+      k = kOf t;
+      temp = add32 (add32 (add32 (add32 (rotl 5 a) f) e) k) w;
+      rounds h0 wr (t + 1) (temp :: a :: rotl 30 b :: c :: d :: Nil).
 five (a :: b :: c :: d :: e :: Nil) = (a, b, c, d, e).
 five _ = (0, 0, 0, 0, 0).
 fOf t b c d | t < 20 = w32 (bor (band b c) (band (bnot32 b) d)).
@@ -169,36 +189,44 @@ kOf t | t < 20 = 1518500249.
 kOf t | t < 40 = 1859775393.
 kOf t | t < 60 = 2400959708.
 kOf t = 3395469782.
-addH : unsafe List Int -> List Int -> List Int .
-addH Nil Nil = Nil.
-addH (x :: xr) (y :: yr) = add32 x y :: addH xr yr.
-addH a b = Nil.
+addH : (xs : List Int | measure xs) -> List Int -> List Int .
+addH xs ys = case xs of
+    Nil -> Nil
+  | x :: xr -> case ys of
+      Nil -> Nil
+    | y :: yr -> add32 x y :: addH xr yr.
 
 sha1 s = shaBlocks (1732584193 :: 4023233417 :: 2562383102 :: 271733878 :: 3285377520 :: Nil) (padWords s).
-shaBlocks : unsafe List Int -> List Int -> List Int .
-shaBlocks h Nil = h.
-shaBlocks h ws = shaBlocks (block h ws) (drop16 ws 16).
+shaBlocks : List Int -> List Int -> List Int .
+shaBlocks h0 ws0 =
+  (res, _) = Sys.loop (h0, ws0) (fn (h, ws) -> case ws of
+      Nil -> (False, (h, Nil))
+    | _ -> (True, (block h ws, drop16 ws 16)));
+  res.
 
 # the 20-byte digest as bytes
-digestBytes : unsafe List Int -> String .
-digestBytes Nil = "".
-digestBytes (w :: r) = "{chr (band (BITSHIFTR w 24) 255)}{chr (band (BITSHIFTR w 16) 255)}{chr (band (BITSHIFTR w 8) 255)}{chr (band w 255)}{digestBytes r}".
+digestBytes : (ws : List Int | measure ws) -> String .
+digestBytes ws = case ws of
+    Nil -> ""
+  | w :: r -> "{chr (band (BITSHIFTR w 24) 255)}{chr (band (BITSHIFTR w 16) 255)}{chr (band (BITSHIFTR w 8) 255)}{chr (band w 255)}{digestBytes r}".
 
 # ---- base64 ----------------------------------------------------------------------
 
 b64c i = charAt "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" i.
-base64 s = b64Go s 0 (strlen s) "".
-b64Go : unsafe String -> Int -> Int -> String -> String .
-b64Go s i n acc | i >= n = acc.
-b64Go s i n acc | i + 2 < n =
-  x = charAt s i * 65536 + charAt s (i + 1) * 256 + charAt s (i + 2);
-  b64Go s (i + 3) n "{acc}{chr (b64c (BITSHIFTR x 18))}{chr (b64c (band (BITSHIFTR x 12) 63))}{chr (b64c (band (BITSHIFTR x 6) 63))}{chr (b64c (band x 63))}".
-b64Go s i n acc | i + 1 < n =
-  x = charAt s i * 65536 + charAt s (i + 1) * 256;
-  "{acc}{chr (b64c (BITSHIFTR x 18))}{chr (b64c (band (BITSHIFTR x 12) 63))}{chr (b64c (band (BITSHIFTR x 6) 63))}=".
-b64Go s i n acc =
-  x = charAt s i * 65536;
-  "{acc}{chr (b64c (BITSHIFTR x 18))}{chr (b64c (band (BITSHIFTR x 12) 63))}==".
+base64 s =
+  n = strlen s;
+  (_, res) = Sys.loop (0, "") (fn (i, acc) ->
+    if i >= n then (False, (i, acc))
+    else if i + 2 < n then (
+      x = charAt s i * 65536 + charAt s (i + 1) * 256 + charAt s (i + 2);
+      (True, (i + 3, "{acc}{chr (b64c (BITSHIFTR x 18))}{chr (b64c (band (BITSHIFTR x 12) 63))}{chr (b64c (band (BITSHIFTR x 6) 63))}{chr (b64c (band x 63))}")))
+    else if i + 1 < n then (
+      x = charAt s i * 65536 + charAt s (i + 1) * 256;
+      (False, (n, "{acc}{chr (b64c (BITSHIFTR x 18))}{chr (b64c (band (BITSHIFTR x 12) 63))}{chr (b64c (band (BITSHIFTR x 6) 63))}=")))
+    else (
+      x = charAt s i * 65536;
+      (False, (n, "{acc}{chr (b64c (BITSHIFTR x 18))}{chr (b64c (band (BITSHIFTR x 12) 63))}=="))));
+  res.
 
 acceptKey key = base64 (digestBytes (sha1 (strcat key "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))).
 
@@ -233,18 +261,25 @@ frBody b n op len hdr =
   (1, op, unmask (substr b (hdr + 4) len) key 0 "", hdr + 4 + len).
 # unmasked in 32-byte pieces joined pairwise: a byte-at-a-time accumulator
 # on a 4 KiB frame would leave megabytes of garbage in the turn
-unmask : unsafe String -> String -> Int -> String -> String .
+unmask : String -> String -> Int -> String -> String .
 unmask p key i acc = Core.concat (umPieces p key 0 (strlen p) Nil).
-umPieces : unsafe String -> String -> Int -> Int -> List String -> List String .
-umPieces p key i n acc | i >= n = revS acc Nil.
-umPieces p key i n acc = umPieces p key (i + 32) n (umRun p key i (min2 (i + 31) (n - 1)) "" :: acc).
-umRun : unsafe String -> String -> Int -> Int -> String -> String .
-umRun p key i e acc | i > e = acc.
-umRun p key i e acc = umRun p key (i + 1) e (strcat acc (chr (bxor (charAt p i) (charAt key (i % 4))))).
+umPieces : String -> String -> Int -> Int -> List String -> List String .
+umPieces p key i0 n acc0 =
+  (_, res) = Sys.loop (i0, acc0) (fn (i, acc) ->
+    if i >= n then (False, (i, revS acc Nil))
+    else (True, (i + 32, umRun p key i (min2 (i + 31) (n - 1)) "" :: acc)));
+  res.
+umRun : String -> String -> Int -> Int -> String -> String .
+umRun p key i0 e acc0 =
+  (_, res) = Sys.loop (i0, acc0) (fn (i, acc) ->
+    if i > e then (False, (i, acc))
+    else (True, (i + 1, strcat acc (chr (bxor (charAt p i) (charAt key (i % 4)))))));
+  res.
 min2 a b = case a < b of True -> a | False -> b.
-revS : unsafe List String -> List String -> List String .
-revS Nil acc = acc.
-revS (x :: r) acc = revS r (x :: acc).
+revS : (xs : List String | measure xs) -> List String -> List String .
+revS xs acc = case xs of
+    Nil -> acc
+  | x :: r -> revS r (x :: acc).
 
 # a server frame: unmasked, one of text (1), close (8), pong (10)
 wsFrame op payload = "{chr (128 + op)}{lenBytes (strlen payload)}{payload}".
@@ -264,24 +299,28 @@ jColon s i n | and2 (i < n) (charAt s i == 58) = jQuote s (skipSp s (i + 1) n) n
 jColon s i n = "".
 jQuote s i n | and2 (i < n) (charAt s i == 34) = jRun s (i + 1) n "".
 jQuote s i n = "".
-skipSp : unsafe String -> Int -> Int -> Int .
-skipSp s i n | and2 (i < n) (charAt s i == 32) = skipSp s (i + 1) n.
-skipSp s i n = i.
+skipSp : String -> Int -> Int -> Int .
+skipSp s i0 n =
+  Sys.loop i0 (fn i ->
+    if and2 (i < n) (charAt s i == 32) then (True, i + 1) else (False, i)).
 # plain runs are copied whole; only an escape costs a piece
-jRun : unsafe String -> Int -> Int -> String -> String .
-jRun s i n acc = jRunAt s i i n acc.
-jRunAt : unsafe String -> Int -> Int -> Int -> String -> String .
-jRunAt s st i n acc | i >= n = strcat acc (substr s st (i - st)).
-jRunAt s st i n acc | charAt s i == 34 = strcat acc (substr s st (i - st)).
-jRunAt s st i n acc | and2 (charAt s i == 92) (i + 1 < n) = jEsc s i n (strcat acc (substr s st (i - st))) (charAt s (i + 1)).
-jRunAt s st i n acc = jRunAt s st (i + 1) n acc.
-jEsc : unsafe String -> Int -> Int -> String -> Int -> String .
-jEsc s i n acc 110 = jRun s (i + 2) n (strcat acc (chr 10)).
-jEsc s i n acc 116 = jRun s (i + 2) n (strcat acc (chr 9)).
-jEsc s i n acc 114 = jRun s (i + 2) n (strcat acc (chr 13)).
-jEsc s i n acc 117 | i + 5 < n = jRun s (i + 6) n (strcat acc (utf8 (hex4 s (i + 2)))).
-jEsc s i n acc 117 = acc.
-jEsc s i n acc c = jRun s (i + 2) n (strcat acc (chr c)).  # \" \\ \/
+jRun : String -> Int -> Int -> String -> String .
+jRun s i0 n acc0 =
+  (_, _, res) = Sys.loop (i0, i0, acc0) (fn (st, i, acc) ->
+    if i >= n then (False, (st, i, strcat acc (substr s st (i - st))))
+    else if charAt s i == 34 then (False, (st, i, strcat acc (substr s st (i - st))))
+    else if and2 (charAt s i == 92) (i + 1 < n) then (
+      acc1 = strcat acc (substr s st (i - st));
+      c = charAt s (i + 1);
+      if c == 110 then (True, (i + 2, i + 2, strcat acc1 (chr 10)))
+      else if c == 116 then (True, (i + 2, i + 2, strcat acc1 (chr 9)))
+      else if c == 114 then (True, (i + 2, i + 2, strcat acc1 (chr 13)))
+      else if c == 117 then (
+        if i + 5 < n then (True, (i + 6, i + 6, strcat acc1 (utf8 (hex4 s (i + 2)))))
+        else (False, (i, i, acc1)))
+      else (True, (i + 2, i + 2, strcat acc1 (chr c))))
+    else (True, (st, i + 1, acc)));
+  res.
 hex4 s i = hexv (charAt s i) * 4096 + hexv (charAt s (i + 1)) * 256 + hexv (charAt s (i + 2)) * 16 + hexv (charAt s (i + 3)).
 hexv c | and2 (c >= 48) (c <= 57) = c - 48.
 hexv c | and2 (c >= 97) (c <= 102) = c - 87.
@@ -300,19 +339,20 @@ page css tree s d =
 
 # ---- subscriptions / commands -----------------------------------------------------------
 
-tickMsOf : unsafe List MV.Sub -> Int .
-tickMsOf Nil = 0.
-tickMsOf (s :: r) = tmOne r s.
-tmOne : unsafe List MV.Sub -> MV.Sub -> Int .
-tmOne r s = case s of
-    STick ms -> ms
-  | o -> tickMsOf r.
+tickMsOf : (xs : List MV.Sub | measure xs) -> Int .
+tickMsOf xs = case xs of
+    Nil -> 0
+  | s :: r -> (case s of
+      STick ms -> ms
+    | o -> tickMsOf r).
 
-quitOf : unsafe List MV.MC -> Int -> Int .
-quitOf Nil q = q.
-quitOf (MQuit :: r) q = quitOf r 1.
-quitOf (MLog s :: r) q = _ = Sys.logAt 0 s; quitOf r q.
-quitOf (c :: r) q = quitOf r q.
+quitOf : (xs : List MV.MC | measure xs) -> Int -> Int .
+quitOf xs q = case xs of
+    Nil -> q
+  | c :: r -> (case c of
+      MQuit -> quitOf r 1
+    | MLog s -> (_ = Sys.logAt 0 s; quitOf r q)
+    | o -> quitOf r q).
 
 # ---- messages and states ----------------------------------------------------------------
 
@@ -343,9 +383,9 @@ spawnAcc reg port cfg app tickMs = case Sys.harts Unit > 1 of
     True -> AC.spawnWithOn 1 (AC.Dynamic 64) (acceptor reg port cfg app tickMs)
   | False -> AC.spawnWith (AC.Dynamic 64) (acceptor reg port cfg app tickMs).
 
-regTurn : unsafe Int -> Rs -> (Bool, Rs) .
+regTurn : Int -> Rs -> (Bool, Rs) .
 regTurn me st = regMsg me st (receive me).
-regMsg : unsafe Int -> Rs -> Msg -> (Bool, Rs) .
+regMsg : Int -> Rs -> Msg -> (Bool, Rs) .
 regMsg me st borrowed =
   m = keep borrowed;
   _ = drop borrowed;
@@ -370,24 +410,25 @@ regForget st sid =
   Rs cfg app model sess nev ns = st;
   Rs cfg app model (sDel sess sid) nev ns.
 # (accumulator loops: a thousand sessions must not mean a thousand frames)
-sDel : unsafe List (Int, Int) -> Int -> List (Int, Int) .
+sDel : List (Int, Int) -> Int -> List (Int, Int) .
 sDel sess sid = sDelGo sess sid Nil.
-sDelGo : unsafe List (Int, Int) -> Int -> List (Int, Int) -> List (Int, Int) .
-sDelGo Nil sid acc = acc.
-sDelGo ((i, a) :: r) sid acc | i == sid = sDelGo r sid acc.
-sDelGo (e :: r) sid acc = sDelGo r sid (e :: acc).
-sLen : unsafe List (Int, Int) -> Int .
-sLen Nil = 0.
-sLen (e :: r) = 1 + sLen r.
+sDelGo : (xs : List (Int, Int) | measure xs) -> Int -> List (Int, Int) -> List (Int, Int) .
+sDelGo xs sid acc = case xs of
+    Nil -> acc
+  | (i, a) :: r -> if i == sid then sDelGo r sid acc else sDelGo r sid ((i, a) :: acc).
+sLen : (xs : List (Int, Int) | measure xs) -> Int .
+sLen xs = case xs of
+    Nil -> 0
+  | e :: r -> 1 + sLen r.
 # one event through update, then the new model to EVERY session actor
-regEv : unsafe Int -> Rs -> Ev -> (Bool, Rs) .
+regEv : Int -> Rs -> Ev -> (Bool, Rs) .
 regEv me st ev =
   Rs cfg app model sess nev ns = st;
   App ini upd vw sbs = app;
   (m2, cs) = upd cfg.env ev model;
   _ = broadcast sess (Model m2);
   regAfter me (Rs cfg app m2 sess (nev + 1) ns) (quitOf cs 0).
-regAfter : unsafe Int -> Rs -> Int -> (Bool, Rs) .
+regAfter : Int -> Rs -> Int -> (Bool, Rs) .
 regAfter me st 1 = (False, st).
 regAfter me st q = (True, st).
 # shutdown: every session actor is told, and each says Gone once its
@@ -400,17 +441,20 @@ regBye st =
   _ = regDrain (sLen sess) (myself 0);
   _ = Sys.sleepUs 50000;
   "fprlive: server closed after {nev} event(s), {ns} session(s)".
-regDrain : unsafe Int -> Int -> Int .
-regDrain 0 me = 0.
-regDrain n me =
-  m = receive me;
-  _ = drop m;
-  case m of
-    Gone sid -> regDrain (n - 1) me
-  | o -> regDrain n me.
-broadcast : unsafe List (Int, Int) -> Msg -> Int .
-broadcast Nil m = 0.
-broadcast ((sid, a) :: r) m = _ = send a m; broadcast r m.
+regDrain : Int -> Int -> Int .
+regDrain n0 me =
+  Sys.loop n0 (fn n ->
+    if n <= 0 then (False, 0)
+    else (
+      m = receive me;
+      _ = drop m;
+      case m of
+        Gone sid -> (True, n - 1)
+      | o -> (True, n))).
+broadcast : (xs : List (Int, Int) | measure xs) -> Msg -> Int .
+broadcast xs m = case xs of
+    Nil -> 0
+  | (sid, a) :: r -> _ = send a m; broadcast r m.
 
 # ---- the acceptor: the only actor that polls, spawns, and closes sockets --------------------
 
@@ -420,12 +464,12 @@ acceptor reg port cfg app tickMs me =
   _ = Sys.loop (As reg port cfg app Nil 0 (read mt) mt tickMs) (accTurn me);
   0.
 
-accTurn : unsafe Int -> As -> (Bool, As) .
+accTurn : Int -> As -> (Bool, As) .
 accTurn me st =
   As reg port cfg app map k ltt mt tickMs = st;
   map2 = closeAll map (drainPort me port);
   accPoll me (As reg port cfg app map2 k ltt mt tickMs) (N.poll 0).
-accPoll : unsafe Int -> As -> Int -> (Bool, As) .
+accPoll : Int -> As -> Int -> (Bool, As) .
 accPoll me st 0 = accIdle me st.
 accPoll me st cid =
   As reg port cfg app map k ltt mt tickMs = st;
@@ -435,7 +479,7 @@ accPoll me st cid =
   map3 = case strlen bytes == 0 of True -> mDel map2 cid | False -> map2;   # EOF: the slot is free
   accNext me (As reg port cfg app map3 (k + 1) ltt mt tickMs).
 # idle: a due tick for the register, else give the hart away for a moment
-accIdle : unsafe Int -> As -> (Bool, As) .
+accIdle : Int -> As -> (Bool, As) .
 accIdle me st =
   As reg port cfg app map k ltt mt tickMs = st;
   now = read mt;
@@ -446,40 +490,44 @@ accIdle me st =
   _ = Sys.sleepUs 100;
   accNext me (As reg port cfg app map (k + 1) ltt2 mt tickMs).
 # k counts polls since the last wrap (it spreads new peers over the harts)
-accNext : unsafe Int -> As -> (Bool, As) .
+accNext : Int -> As -> (Bool, As) .
 accNext me st =
   As reg port cfg app map k ltt mt tickMs = st;
   if k >= 64 then (True, As reg port cfg app map 0 ltt mt tickMs) else (True, st).
 
 # a connection's actor, spawned on first bytes; peers are spread over the
 # harts above 0 (the register is actor 0, on hart 0)
-actorFor : unsafe Int -> Int -> _ -> App -> List (Int, Int) -> Int -> Int -> (Int, List (Int, Int)) .
+actorFor : Int -> Int -> _ -> App -> List (Int, Int) -> Int -> Int -> (Int, List (Int, Int)) .
 actorFor reg port cfg app map cid k = afGo reg port cfg app map cid k map.
-afGo : unsafe Int -> Int -> _ -> App -> List (Int, Int) -> Int -> Int -> List (Int, Int) -> (Int, List (Int, Int)) .
-afGo reg port cfg app Nil cid k map =
-  a = AC.spawnWithOn (hartFor k) (AC.Dynamic 64) (conn reg port cfg app cid);
-  (a, (cid, a) :: map).
-afGo reg port cfg app ((i, a) :: r) cid k map | i == cid = (a, map).
-afGo reg port cfg app (e :: r) cid k map = afGo reg port cfg app r cid k map.
+afGo : Int -> Int -> _ -> App -> (xs : List (Int, Int) | measure xs) -> Int -> Int -> List (Int, Int) -> (Int, List (Int, Int)) .
+afGo reg port cfg app xs cid k map = case xs of
+    Nil ->
+      a = AC.spawnWithOn (hartFor k) (AC.Dynamic 64) (conn reg port cfg app cid);
+      (a, (cid, a) :: map)
+  | (i, a) :: r ->
+      if i == cid then (a, map)
+      else afGo reg port cfg app r cid k map.
 hartFor k = case Sys.harts Unit > 1 of
     True -> 1 + k % (Sys.harts Unit - 1)
   | False -> 0.
-mDel : unsafe List (Int, Int) -> Int -> List (Int, Int) .
+mDel : List (Int, Int) -> Int -> List (Int, Int) .
 mDel map cid = sDelGo map cid Nil.
 # the close queue: connection actors post the cid they are done with
-drainPort : unsafe Int -> Int -> List Int .
+drainPort : Int -> Int -> List Int .
 drainPort me port =
   _ = send port (MV.PDrain me);
   ms = receiveFrom me port;
   cids = intsOf ms Nil;
   _ = drop ms;
   cids.
-intsOf : unsafe List _ -> List Int -> List Int .
-intsOf Nil acc = acc.
-intsOf (c :: r) acc = intsOf r (c :: acc).
-closeAll : unsafe List (Int, Int) -> List Int -> List (Int, Int) .
-closeAll map Nil = map.
-closeAll map (cid :: r) = _ = N.close cid; closeAll (mDel map cid) r.
+intsOf : (xs : List _ | measure xs) -> List Int -> List Int .
+intsOf xs acc = case xs of
+    Nil -> acc
+  | c :: r -> intsOf r (c :: acc).
+closeAll : List (Int, Int) -> (xs : List Int | measure xs) -> List (Int, Int) .
+closeAll map xs = case xs of
+    Nil -> map
+  | cid :: r -> _ = N.close cid; closeAll (mDel map cid) r.
 
 # ---- a connection's actor ------------------------------------------------------------------
 
@@ -488,9 +536,9 @@ conn reg port cfg app cid me =
   0.
 
 # one message a turn; (False, _) when the connection is over
-connTurn : unsafe Int -> Cs -> (Bool, Cs) .
+connTurn : Int -> Cs -> (Bool, Cs) .
 connTurn me st = connMsg me st (receive me).
-connMsg : unsafe Int -> Cs -> Msg -> (Bool, Cs) .
+connMsg : Int -> Cs -> Msg -> (Bool, Cs) .
 connMsg me st borrowed =
   m = keep borrowed;
   _ = drop borrowed;
@@ -502,12 +550,12 @@ connMsg me st borrowed =
 
 # bytes: append, then act by mode; an EMPTY read is the socket tier's
 # notice that the peer has gone (its slot is already free)
-connData : unsafe Int -> Cs -> String -> (Bool, Cs) .
+connData : Int -> Cs -> String -> (Bool, Cs) .
 connData me st b | strlen b == 0 = connGone me st.
 connData me st b =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   connBytes me (Cs reg port cfg app cid mode (strcat buf b) sid ls ld model) mode.
-connBytes : unsafe Int -> Cs -> Int -> (Bool, Cs) .
+connBytes : Int -> Cs -> Int -> (Bool, Cs) .
 connBytes me st 1 = connFrames me st.
 connBytes me st m =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
@@ -523,11 +571,11 @@ connDone me st =
 
 # ---- HTTP: the page, the upgrade, or 404 ------------------------------------------------
 
-connHttp : unsafe Int -> Cs -> String -> Int -> (Bool, Cs) .
+connHttp : Int -> Cs -> String -> Int -> (Bool, Cs) .
 connHttp me st req 0 | strlen req > 8000 = connHttpBad me st "431 Request Header Fields Too Large".
 connHttp me st req 0 = (True, st).                           # head still partial
 connHttp me st req he = connRoute me st req (method req) (path req).
-connRoute : unsafe Int -> Cs -> String -> String -> String -> (Bool, Cs) .
+connRoute : Int -> Cs -> String -> String -> String -> (Bool, Cs) .
 connRoute me st req mth pth | and2 (G.strEq mth "GET") (G.strEq pth "/") = connPage me st.
 connRoute me st req mth pth | and2 (G.strEq mth "GET") (G.strEq pth "/ws") = connUpgrade me st (header req "Sec-WebSocket-Key") (bodyOf req (headEnd req)).
 connRoute me st req mth pth = connHttpBad me st "404 Not Found".
@@ -563,7 +611,7 @@ connUpgrade me st key rest =
 
 # ---- the model moved: render this session, ship a delta or a full render ----------------
 
-connModel : unsafe Int -> Cs -> _ -> (Bool, Cs) .
+connModel : Int -> Cs -> _ -> (Bool, Cs) .
 connModel me st m2 =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   if mode == 1 then (True, pushOne (Cs reg port cfg app cid mode buf sid ls ld m2))
@@ -581,17 +629,29 @@ pushDelta cid dj = _ = N.write cid (wsFrame 1 "\{\"d\":{dj}}"); 0.
 
 # ---- websocket: drain every complete frame in the buffer --------------------------------
 
-connFrames : unsafe Int -> Cs -> (Bool, Cs) .
-connFrames me st =
-  Cs reg port cfg app cid mode buf sid ls ld model = st;
-  (fst, op, payload, used) = frame buf;
-  connFrame me st fst op payload used.
-connFrame : unsafe Int -> Cs -> Int -> Int -> String -> Int -> (Bool, Cs) .
-connFrame me st 0 op payload used = connFrameWait me st.
-connFrame me st 2 op payload used = connClose me st 1002 "protocol error".
-connFrame me st 3 op payload used = connClose me st 1009 "frame too big".
-connFrame me st 1 op payload used = connOp me (consume st used) op payload.
-connFrame me st status op payload used = connClose me st 1002 "invalid frame status".
+connFrames : Int -> Cs -> (Bool, Cs) .
+connFrames me st0 =
+  Sys.loop (True, st0) (fn (_, st) ->
+    Cs reg port cfg app cid mode buf sid ls ld model = st;
+    (fst, op, payload, used) = frame buf;
+    if fst == 0 then (False, connFrameWait me st)
+    else if fst == 2 then (False, connClose me st 1002 "protocol error")
+    else if fst == 3 then (False, connClose me st 1009 "frame too big")
+    else if fst == 1 then (
+      st1 = consume st used;
+      if op == 1 then (
+        msg = jStr payload "msg";
+        arg = jStr payload "arg";
+        if G.strEq msg "" then (True, (True, st1))
+        else (
+          Cs reg1 port1 cfg1 app1 cid1 mode1 buf1 sid1 ls1 ld1 model1 = st1;
+          _ = send reg1 (Ev sid1 msg arg);
+          (True, (True, st1))))
+      else if op == 9 then (_ = N.write (cidOf st1) (wsFrame 10 payload); (True, (True, st1)))
+      else if op == 10 then (True, (True, st1))
+      else if op == 8 then (False, connClose me st1 1000 "bye")
+      else (False, connClose me st1 1003 "text frames only"))
+    else (False, connClose me st 1002 "invalid frame status")).
 # an incomplete frame: keep the bytes unless the buffer is already absurd
 connFrameWait me st =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
@@ -599,20 +659,7 @@ connFrameWait me st =
 consume st used =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   Cs reg port cfg app cid mode (substr buf used (strlen buf - used)) sid ls ld model.
-connOp : unsafe Int -> Cs -> Int -> String -> (Bool, Cs) .
-connOp me st 1 payload = connEvent me st (jStr payload "msg") (jStr payload "arg").
-connOp me st 9 payload = _ = N.write (cidOf st) (wsFrame 10 payload); connFrames me st.
-connOp me st 10 payload = connFrames me st.
-connOp me st 8 payload = connClose me st 1000 "bye".
-connOp me st op payload = connClose me st 1003 "text frames only".
 cidOf (Cs reg port cfg app cid mode buf sid ls ld model) = cid.
-# an event goes to the register; the push comes back as a Model broadcast
-connEvent : unsafe Int -> Cs -> String -> String -> (Bool, Cs) .
-connEvent me st msg arg | G.strEq msg "" = connFrames me st.
-connEvent me st msg arg =
-  Cs reg port cfg app cid mode buf sid ls ld model = st;
-  _ = send reg (Ev sid msg arg);
-  connFrames me st.
 connClose me st code reason =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   _ = N.write cid (closeFrame code reason);

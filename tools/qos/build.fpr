@@ -24,10 +24,10 @@ platformLinkerScript = "appside/link-qosapp-a64.ld".
 
 # macOS reserves 0x180000000-0x7000000000 in every process, so Darwin hosts
 # and their apps sit at 1 TiB (qos-app.mk, qos_abi.h)
-arenaBase : unsafe Unit -> String .
+arenaBase : Unit -> String .
 arenaBase _ = if H.system Unit == "darwin" then "0x10000000000ul" else "0x400000000ul".
 
-appCflags : unsafe Unit -> List String .
+appCflags : Unit -> List String .
 appCflags _ = [
   "-O2", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
   "-fno-pic", "-ffixed-x18", "-ffixed-x27", "-ffixed-x28", "-DFPR_POSIX", "-DFPR_QOSAPP",
@@ -43,7 +43,7 @@ includedBy "runtime/bigint.inc" = "runtime/runtime.c".
 includedBy name = name.
 
 # (arch, target, importsArch, triple)
-native : unsafe Unit -> Result (String, String, String, String) String .
+native : Unit -> Result (String, String, String, String) String .
 native _ = case H.machine Unit of
     "arm64"   -> Ok ("aarch64", "qa64", "a64", "aarch64-none-elf")
   | "aarch64" -> Ok ("aarch64", "qa64", "a64", "aarch64-none-elf")
@@ -56,7 +56,7 @@ sdkMeta sdk =
   |> R.andThen (fn raw -> J.parse raw |> R.mapError (fn e -> "sdk.json: {e}")).
 
 # Do not inherit checkout/module overrides from a contributor's shell.
-environment : unsafe String -> Unit .
+environment : String -> Unit .
 environment sdk =
   _ = H.envNames Unit |> L.each (fn n -> if S.startsWith "FPR_" n or n == "FPRISC_ROOT" then H.unsetEnv n else Unit);
   _ = H.setEnv "FPR_HOME" (C.join sdk "modules");
@@ -65,19 +65,19 @@ environment sdk =
   H.setEnv "LC_ALL" "C.UTF-8".
 
 # qos.toml v2 [build] settings; the compiler's environment is never the interface
-compilerSettings : unsafe { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> Unit .
+compilerSettings : { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> Unit .
 compilerSettings p =
   _ = H.unsetEnv "GHCRTS";
   _ = P.optimize p |> P.optimizeFlags |> L.each (fn n -> H.setEnv "FPR_NO_{n}" "1");
   if P.memoryMb p > 0 then H.setEnv "GHCRTS" "-M{P.memoryMb p}M -A32M" else Unit.
 
 # The SDK's own ld.lld (toolchain/ld.lld, hash-checked) when it ships one, else PATH's.
-tools : unsafe String -> J.Value -> Result (String, String) String .
+tools : String -> J.Value -> Result (String, String) String .
 tools sdk meta = case C.which "clang" of
     O.None -> Err "install Clang and lld and add their bin directories to PATH"
   | O.Some clang -> linker sdk meta |> R.map (fn ld -> (clang, ld)).
 
-linker : unsafe String -> J.Value -> Result String String .
+linker : String -> J.Value -> Result String String .
 linker sdk meta = case C.objectField "toolchainFiles" meta |> O.andThen (M.get "ld.lld") of
     O.Some (J.Text expected) ->
       ld = C.join sdk "toolchain/ld.lld";
@@ -86,12 +86,12 @@ linker sdk meta = case C.objectField "toolchainFiles" meta |> O.andThen (M.get "
         | Err _ -> Err "SDK linker missing; install a matching release set")
   | _ -> pathLinker Unit.
 
-pathLinker : unsafe Unit -> Result String String .
+pathLinker : Unit -> Result String String .
 pathLinker _ = case C.which "ld.lld" of
     O.Some ld -> Ok ld
   | O.None -> Err "install Clang and lld and add their bin directories to PATH".
 
-compatible : unsafe J.Value -> String -> Result Unit String .
+compatible : J.Value -> String -> Result Unit String .
 compatible meta arch =
   ok = C.textIs "desktopApi" meta C.api
     and C.textIs "desktopSession" meta C.session
@@ -114,24 +114,35 @@ isBuildInput name =
     or S.endsWith ".S" name
     or S.endsWith ".ld" name.
 
-projectFiles : unsafe String -> List String .
-projectFiles root = projectFilesGo root "" |> L.sortWith S.compare.
+projectFiles : String -> List String .
+projectFiles root =
+  (_, acc) = Sys.loop ([""], Nil) (fn st ->
+    (dirs, acc) = st;
+    case dirs of
+        Nil -> (False, (Nil, acc))
+      | rel :: rest ->
+          here = if rel == "" then root else C.join root rel;
+          case OS.listDir here of
+              Err _ -> (True, (rest, acc))
+            | Ok names ->
+                (subDirs, found) = projectFilesStep root rel names (Nil, acc);
+                (True, (L.append subDirs rest, found)));
+  L.sortWith S.compare acc.
 
-projectFilesGo : unsafe String -> String -> List String .
-projectFilesGo root rel =
-  here = if rel == "" then root else C.join root rel;
-  case OS.listDir here of
-      Err _ -> Nil
-    | Ok names -> names |> L.concatMap (fn n ->
-        r = if rel == "" then n else C.join rel n;
-        p = C.join root r;
-        case H.kind p of
-            0 -> if isBuildInput n then [r] else Nil
-          | 1 -> if ignoredDir n then Nil else projectFilesGo root r
-          | _ -> Nil).
+projectFilesStep : String -> String -> (names : List String | measure names) -> (List String, List String) -> (List String, List String) .
+projectFilesStep root rel names st = case names of
+    Nil -> st
+  | n :: more ->
+      (subDirs, acc) = st;
+      r = if rel == "" then n else C.join rel n;
+      p = C.join root r;
+      case H.kind p of
+          0 -> if isBuildInput n then projectFilesStep root rel more (subDirs, r :: acc) else projectFilesStep root rel more st
+        | 1 -> if ignoredDir n then projectFilesStep root rel more st else projectFilesStep root rel more (r :: subDirs, acc)
+        | _ -> projectFilesStep root rel more st.
 
 # Content-addressed build fingerprint over SDK identity + project sources.
-buildStamp : unsafe J.Value -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> (String, String, String, String) -> Result String String .
+buildStamp : J.Value -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> (String, String, String, String) -> Result String String .
 buildStamp meta p (arch, target, _, _) =
   header = S.concat [
     "kind=", P.appText "kind" p, "\n",
@@ -144,14 +155,14 @@ buildStamp meta p (arch, target, _, _) =
     C.digest (C.join p.root rel) |> R.map (fn h -> "{h}  {rel}\n")) (projectFiles p.root)
   |> R.map (fn rows -> H.sha256 (strcat header (S.concat rows))).
 
-isFresh : unsafe String -> String -> Bool .
+isFresh : String -> String -> Bool .
 isFresh dest stamp =
   if not (H.isFile dest) then False
   else case C.readFile (strcat dest ".stamp") of
       Ok saved -> S.trim saved == stamp
     | Err _ -> False.
 
-build : unsafe String -> String -> O.Option String -> Bool -> Bool -> Result String String .
+build : String -> String -> O.Option String -> Bool -> Bool -> Result String String .
 build sdk where compiler verbose force =
   native Unit |> R.andThen (fn nat ->
     (arch, _, _, _) = nat;
@@ -174,13 +185,13 @@ build sdk where compiler verbose force =
                   else if P.appText "kind" p == "app" then buildApp sdk meta fpr p verbose nat stamp
                   else buildDesktop sdk meta fpr p verbose nat stamp))))).
 
-sameCompiler : unsafe O.Option String -> String -> Result Unit String .
+sameCompiler : O.Option String -> String -> Result Unit String .
 sameCompiler O.None _ = Ok Unit.
 sameCompiler (O.Some c) fpr = case H.realpath c of
     Ok r -> C.check (r == fpr) "the selected fpr and SDK differ; build with this SDK's `qos build`"
   | Err _ -> Err "the selected fpr and SDK differ; build with this SDK's `qos build`".
 
-outDir : unsafe { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> Result String String .
+outDir : { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> Result String String .
 outDir p =
   out = C.join p.root "build";
   if H.kind out == 2 then Err "build/ cannot be a symlink"
@@ -188,7 +199,7 @@ outDir p =
 
 # A unique intermediate directory, removed afterwards; the archive is moved
 # into build/ only when every step succeeded.
-withWork : unsafe String -> String -> Bool -> (String -> { fd : Int, path : String, verbose : Bool } -> Result a String) -> Result a String .
+withWork : String -> String -> Bool -> (String -> { fd : Int, path : String, verbose : Bool } -> Result a String) -> Result a String .
 withWork out prefix verbose body =
   H.tempDir (C.join out "{prefix}XXXXXX")
   |> R.mapError (fn e -> "{out}: {e}")
@@ -219,7 +230,7 @@ abiOf meta asm =
 
 manifestLine (k, v) = "{k} = {v}\n".
 
-buildDesktop : unsafe String -> J.Value -> String -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> Bool -> (String, String, String, String) -> String -> Result String String .
+buildDesktop : String -> J.Value -> String -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> Bool -> (String, String, String, String) -> String -> Result String String .
 buildDesktop sdk meta fpr p verbose (arch, target, importsArch, triple) stamp =
   C.check (not (L.any (fn c -> strIndexOf c p.entry >= 0) ["\"", "\\", "\n", "\r"])) "project path cannot contain quotes, backslashes or newlines"
   |> R.andThen (fn u -> outDir p)
@@ -262,7 +273,7 @@ buildDesktop sdk meta fpr p verbose (arch, target, importsArch, triple) stamp =
                   archive sdk work log (fields |> L.map manifestLine |> S.concat) image moved True)
               |> R.andThen (fn qa -> publish qa out p stamp))))).
 
-archive : unsafe String -> String -> { fd : Int, path : String, verbose : Bool } -> String -> String -> String -> Bool -> Result String String .
+archive : String -> String -> { fd : Int, path : String, verbose : Bool } -> String -> String -> String -> Bool -> Result String String .
 archive _ work log manifest image moved imports =
   _ = C.writeFile (C.join work "manifest.toml") manifest;
   C.readFile image |> R.andThen (fn elf ->
@@ -284,7 +295,7 @@ publish qa out p stamp =
       destination).
 
 # ---- kind = "app" ------------------------------------------------------------------------
-platformDigest : unsafe List (String, String) -> String .
+platformDigest : List (String, String) -> String .
 platformDigest files =
   files
   |> L.sortWith (fn a b -> (x, _) = a; (y, _) = b; S.compare x y)
@@ -293,7 +304,7 @@ platformDigest files =
   |> H.sha256.
 
 # the verified platform inventory; a changed or missing file is refused by name
-platformInputs : unsafe String -> J.Value -> Result (List String) String .
+platformInputs : String -> J.Value -> Result (List String) String .
 platformInputs sdk meta = case C.objectField "platformFiles" meta of
     O.None -> Err "this SDK has no kind = \"app\" platform files; install QOS Portable 0.3.0 or later"
   | O.Some m ->
@@ -311,7 +322,7 @@ platformInputs sdk meta = case C.objectField "platformFiles" meta of
               | Err _ -> Err "SDK platform file {name} changed; reinstall a matching SDK") files)
         |> R.map (fn u -> names).
 
-appFlags : unsafe String -> String -> List String .
+appFlags : String -> String -> List String .
 appFlags triple platform = L.concat [
   ["--target={triple}"],
   appCflags Unit,
@@ -326,7 +337,7 @@ cacheHome _ =
 objName unit = strcat (S.replace "/" "-" unit) ".o".
 
 # Platform C compiled once per SDK hash, Clang and settings, into the user's cache.
-platformObjects : unsafe String -> J.Value -> String -> String -> { fd : Int, path : String, verbose : Bool } -> Result (List String) String .
+platformObjects : String -> J.Value -> String -> String -> { fd : Int, path : String, verbose : Bool } -> Result (List String) String .
 platformObjects sdk meta clang triple log = case OS.run [clang, "--version"] "" "" Nil 0 of
     Err e -> Err "clang: {e}"
   | Ok (_, clangVersion, _) ->
@@ -358,7 +369,7 @@ platformObjects sdk meta clang triple log = case OS.run [clang, "--version"] "" 
 # Replace overridden platform objects and append added sources.  An override
 # compiles from an overlay of the SDK's platform folder, in the SDK file's own
 # place, so it sees exactly the SDK's headers and relative includes.
-projectPlatform : unsafe String -> String -> List String -> List (String, String, String) -> List (String, String) -> String -> String -> { fd : Int, path : String, verbose : Bool } -> Result (List String) String .
+projectPlatform : String -> String -> List String -> List (String, String, String) -> List (String, String) -> String -> String -> { fd : Int, path : String, verbose : Bool } -> Result (List String) String .
 projectPlatform sdk work cached overrides added clang triple log =
   overlay = C.join work "platform";
   platform = C.join sdk "platform";
@@ -384,7 +395,7 @@ projectPlatform sdk work cached overrides added clang triple log =
 short h = substr h 0 16.
 
 # [[platformOverrides]] tables for the archive manifest, after its top-level keys
-platformRecord : unsafe List (String, String, String) -> List (String, String) -> Result String String .
+platformRecord : List (String, String, String) -> List (String, String) -> Result String String .
 platformRecord overrides added =
   rows = L.append
     (overrides |> L.map (fn o -> (name, value, source) = o; (True, name, value, source)))
@@ -397,12 +408,12 @@ platformRecord overrides added =
         else "\n[[platformOverrides]]\nkind = \"added\"\nsource = {C.jsonStr value}\nsha256 = {C.jsonStr h}\n")) rows
   |> R.map S.concat.
 
-announce : unsafe List (String, String, String) -> List (String, String) -> Result Unit String .
+announce : List (String, String, String) -> List (String, String) -> Result Unit String .
 announce overrides added =
   C.each (fn o -> (name, value, source) = o; C.digest source |> R.map (fn h -> _ = C.say "qos: platform override: {name} replaced by {value} (sha256 {short h})"; Unit)) overrides
   |> R.andThen (fn u -> C.each (fn a -> (value, source) = a; C.digest source |> R.map (fn h -> _ = C.say "qos: platform source added: {value} (sha256 {short h})"; Unit)) added).
 
-buildApp : unsafe String -> J.Value -> String -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> Bool -> (String, String, String, String) -> String -> Result String String .
+buildApp : String -> J.Value -> String -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String } -> Bool -> (String, String, String, String) -> String -> Result String String .
 buildApp sdk meta fpr p verbose (arch, target, _, triple) stamp =
   C.check (arch == "aarch64") "kind = \"app\" needs an AArch64 host; this SDK's platform files are AArch64"
   |> R.andThen (fn u -> platformInputs sdk meta)

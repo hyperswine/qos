@@ -22,7 +22,7 @@ OS = use "std/os".
 
 profileKey = "qos/profile".
 
-compatibleSdk : unsafe String -> Bool -> Result J.Value String .
+compatibleSdk : String -> Bool -> Result J.Value String .
 compatibleSdk sdk launchingMain =
   C.readFile (C.join sdk "sdk.json")
   |> R.andThen (fn raw -> J.parse raw |> R.mapError (fn e -> "sdk.json: {e}"))
@@ -60,7 +60,7 @@ bundledDigest meta name = case C.objectField "profileFiles" meta of
       O.Some (J.Text expected) -> Ok expected
     | _ -> Err "missing SDK profile digest for {name}".
 
-readBundled : unsafe String -> J.Value -> String -> Result (String, String) String .
+readBundled : String -> J.Value -> String -> Result (String, String) String .
 readBundled sdk meta name =
   bundledDigest meta name
   |> R.andThen (fn expected ->
@@ -69,7 +69,7 @@ readBundled sdk meta name =
           C.check (H.sha256 raw == expected) "profile {name} changed; reinstall matching SDK"
           |> R.map (fn u -> (raw, expected)))).
 
-parse : unsafe String -> J.Value -> Bool -> Bool -> Result { raw : String, manifest : J.Value, id : String, version : String } String .
+parse : String -> J.Value -> Bool -> Bool -> Result { raw : String, manifest : J.Value, id : String, version : String } String .
 parse raw meta bundled desktop = Q.read raw (want meta bundled desktop).
 
 # json.dumps(profile, sort_keys=True): the marker Main and this tool compare
@@ -104,7 +104,7 @@ catalogue ids = ids |> L.map (fn i -> strcat i "\n") |> S.concat.
 
 Meta = { head : Int, w : Int, c : Int, dataEnd : Int, swap : Int, merkle : Int, generation : Int, stage : Int }.
 
-openProfile : unsafe Int -> J.Value -> Result (Meta, M.Map String (Int, Int), List String) String .
+openProfile : Int -> J.Value -> Result (Meta, M.Map String (Int, Int), List String) String .
 openProfile fd meta =
   D.metadata fd |> R.andThen (fn current ->
     D.scan fd current |> R.andThen (fn latest ->
@@ -119,7 +119,7 @@ openProfile fd meta =
           else Ok (current, latest, Nil)))).
 
 # a disk made before 2026-11-27: its catalogue and the archives it names
-legacyCatalogue : unsafe Int -> J.Value -> Meta -> M.Map String (Int, Int) -> Result (Meta, M.Map String (Int, Int), List String) String .
+legacyCatalogue : Int -> J.Value -> Meta -> M.Map String (Int, Int) -> Result (Meta, M.Map String (Int, Int), List String) String .
 legacyCatalogue fd meta current latest =
   read fd latest "apps/index"
   |> R.andThen index
@@ -144,7 +144,7 @@ legacyCatalogue fd meta current latest =
             else parse raw2 meta bundled True |> R.andThen (fn app -> C.check (app.id == aid) "catalogue/manifest ID mismatch"))) ids
       |> R.map (fn u -> (current, latest, ids))).
 
-read : unsafe Int -> M.Map String (Int, Int) -> String -> Result String String .
+read : Int -> M.Map String (Int, Int) -> String -> Result String String .
 read fd latest key = case M.get key latest of
     O.Some entry -> D.valueOf fd entry
   | O.None -> Err "missing {key}".
@@ -155,7 +155,7 @@ sameJson a b = case (J.parse a, J.parse b) of
 
 # The stager only emits IDs accepted by Q.validId, which excludes both
 # delimiters. Index by inspected content so renamed archives keep their ID.
-stagedPlugins : unsafe J.Value -> M.Map String String .
+stagedPlugins : J.Value -> M.Map String String .
 stagedPlugins meta =
   rows = case bundledDigest meta "main.qa" of
       Ok digest -> if stagedContract meta digest then S.split "|" (H.verifiedPlugins Unit) else Nil
@@ -165,7 +165,7 @@ stagedPlugins meta =
   |> M.fromList S.compare.
 
 # A new disk: the profile record and nothing else. Apps are added as files.
-create : unsafe String -> String -> Int -> Result Unit String .
+create : String -> String -> Int -> Result Unit String .
 create sdk destination size =
   compatibleSdk sdk False |> R.andThen (fn meta ->
     D.create (C.absolute destination) size [(profileKey, profileText meta)]
@@ -174,7 +174,7 @@ create sdk destination size =
 # qos disk add DISK APP.qa [URL]: the app becomes the file URL (default
 # /apps/<file name>). An app already at URL is replaced: its records are
 # tombstoned in the same commit, so the file is the new bytes alone.
-add : unsafe String -> String -> String -> String -> Result Unit String .
+add : String -> String -> String -> String -> Result Unit String .
 add sdk destination archive url =
   compatibleSdk sdk False |> R.andThen (fn meta ->
     C.check (appFile url) "an app file is /apps/<Name>.qa (got {url})"
@@ -199,7 +199,7 @@ defaultUrl archive = "/apps/{C.baseName archive}".
 
 # qos install APP.qa DISK: the older spelling. A disk with the apps/index
 # catalogue is updated as before; any other disk gets the app as a file.
-install : unsafe String -> String -> String -> Result Unit String .
+install : String -> String -> String -> Result Unit String .
 install sdk archive destination =
   compatibleSdk sdk False |> R.andThen (fn meta ->
     C.readFile archive |> R.andThen (fn raw ->
@@ -226,12 +226,12 @@ install sdk archive destination =
 
 # The proof lives in the CLI binary. The host independently matches the
 # archive it actually reads to this digest before interpreting it.
-stagedContract : unsafe J.Value -> String -> Bool .
+stagedContract : J.Value -> String -> Bool .
 stagedContract meta digest =
   abi = C.textOr "" "abi" meta;
   H.verifiedMain Unit == "{digest}:{abi}" and C.textIs "desktopApi" meta C.api and C.textIs "desktopSession" meta C.session.
 
-mainPreflight : unsafe String -> J.Value -> String -> Result Unit String .
+mainPreflight : String -> J.Value -> String -> Result Unit String .
 mainPreflight sdk meta digest =
   if stagedContract meta digest then Ok Unit
   else readBundled sdk meta "main.qa"
@@ -239,7 +239,7 @@ mainPreflight sdk meta digest =
     |> R.map (fn app -> Unit).
 
 # Main on a disk; the host takes over this same locked open file
-runMain : unsafe String -> String -> Result Unit String .
+runMain : String -> String -> Result Unit String .
 runMain sdk destination =
   compatibleSdk sdk True |> R.andThen (fn meta ->
     entry = C.join sdk "profile/main.qa";

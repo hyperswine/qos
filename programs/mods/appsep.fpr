@@ -26,29 +26,33 @@ qaUrl id = "/apps/{id}.qa".
 
 # the id in "/apps/<id>.qa", or "" when the url names no image (a nested
 # path such as "/apps/a/b.qa" names none)
-imageId : unsafe String -> String .
+imageId : String -> String .
 imageId url =
   n = strlen url;
   if n > 9
     then imageId2 url n
     else "".
-imageId2 : unsafe String -> Int -> String .
+imageId2 : String -> Int -> String .
 imageId2 url n = if EP.startsWith "/apps/" url
     then (if EP.strEq (substr url (n - 3) 3) ".qa"
       then plainId (substr url 6 (n - 9))
       else "")
     else "".
-plainId : unsafe String -> String .
+plainId : String -> String .
 plainId id = if slashAt id 0 (strlen id) then "" else id.
-slashAt : unsafe String -> Int -> Int -> Bool .
-slashAt s i n = if i >= n
-    then False
-    else (if charAt s i == 47 then True else slashAt s (i + 1) n).
+slashAt : String -> Int -> Int -> Bool .
+slashAt s i n =
+  (_, found) = Sys.loop (i, False) (fn st ->
+    (cur, _) = st;
+    if cur >= n then (False, (cur, False))
+    else if charAt s cur == 47 then (False, (cur, True))
+    else (True, (cur + 1, False)));
+  found.
 
 # ---- the owner: EP.simple's reader ------------------------------------------
 # fetch me id : Result String String, the image bytes ("" or Err: absent);
 # describe url : String, the platform's text for /apps and /apps/<id>.
-images : unsafe _ -> _ -> Int -> Int -> String -> Result EP.IoV String .
+images : _ -> _ -> Int -> Int -> String -> Result EP.IoV String .
 images fetch describe me client url = imagesOn fetch describe me url (imageId url).
 imagesOn : _ -> _ -> Int -> String -> String -> Result EP.IoV String .
 imagesOn fetch describe me url id = if strlen id == 0

@@ -35,21 +35,21 @@ minus a b = L.filter (fn x -> not (L.member x b)) a.
 sorted xs = L.sortWith S.compare xs.
 commas xs = xs |> sorted |> S.join ", ".
 
-findRoot : unsafe String -> Result String String .
+findRoot : String -> Result String String .
 findRoot where = case H.realpath where of
     Err _ -> Err "no qos.toml in this directory or its parents; use qos new NAME"
   | Ok p ->
       start = if H.isFile p then C.parent p else p;
       rootGo start (strlen start + 1).
 
-rootGo : unsafe String -> (fuel : Int | measure fuel) -> Result String String .
+rootGo : String -> (fuel : Int | measure fuel) -> Result String String .
 rootGo p fuel =
   if fuel <= 0 then Err "no qos.toml in this directory or its parents; use qos new NAME"
   else if H.isFile (C.join p "qos.toml") then Ok p
   else if p == "/" then Err "no qos.toml in this directory or its parents; use qos new NAME"
   else rootGo (C.parent p) (fuel - 1).
 
-load : unsafe String -> Result Project String .
+load : String -> Result Project String .
 load where =
   findRoot where
   |> R.andThen (fn root ->
@@ -57,7 +57,7 @@ load where =
       |> R.andThen (fn raw -> T.parse raw |> R.mapError (fn e -> "qos.toml: {e}"))
       |> R.andThen (fn data -> if has "manifest" data then loadV2 root data else loadV1 root data)).
 
-loadV1 : unsafe String -> J.Value -> Result Project String .
+loadV1 : String -> J.Value -> Result Project String .
 loadV1 root data =
   app = get "app" data;
   build = get "build" data;
@@ -77,7 +77,7 @@ identity app =
       O.Some t -> C.check (strlen t > 0 and Q.plainChars t 0) "app.{f} must be a nonempty single-line string"
     | O.None -> Err "app.{f} must be a nonempty single-line string") ["name", "version"].
 
-entryFile : unsafe String -> J.Value -> Result String String .
+entryFile : String -> J.Value -> Result String String .
 entryFile root build = case text "entry" build of
     O.None -> Err "build.entry must be a relative .fpr file inside the project"
   | O.Some e ->
@@ -111,12 +111,12 @@ optimizeFlags _ = Nil.
 hostOf "none" = "qosp".
 hostOf _ = "qosp-gl".
 
-loadV2 : unsafe String -> J.Value -> Result Project String .
+loadV2 : String -> J.Value -> Result Project String .
 loadV2 root data = case get "manifest" data of
     J.Integer 2 -> v2Tables2 root data
   | _ -> Err "this SDK reads qos.toml manifest = 2 (or v1, which has no manifest key)".
 
-v2Tables2 : unsafe String -> J.Value -> Result Project String .
+v2Tables2 : String -> J.Value -> Result Project String .
 v2Tables2 root data =
   names = minus (keys data) ["manifest"];
   unknown = minus names tableNames;
@@ -148,7 +148,7 @@ positive table key low high = case J.field key table of
 bound key low high | high < 0 = "{key} must be an integer of at least {low}".
 bound key low high = "{key} must be an integer from {low} to {high}".
 
-v2Values : unsafe String -> J.Value -> Result Project String .
+v2Values : String -> J.Value -> Result Project String .
 v2Values root data =
   app = get "app" data;
   build = get "build" data;
@@ -189,7 +189,7 @@ sourcesOf platform = case J.field "c-sources" platform of
         else Err "platform.c-sources must be a list of project files, e.g. [\"native/sensor.c\"]"
   | O.Some _ -> Err "platform.c-sources must be a list of project files, e.g. [\"native/sensor.c\"]".
 
-platformLists : unsafe String -> J.Value -> Result Unit String .
+platformLists : String -> J.Value -> Result Unit String .
 platformLists root platform =
   overrideOf platform |> R.andThen (fn overrides ->
     sourcesOf platform |> R.andThen (fn sources ->
@@ -199,7 +199,7 @@ platformLists root platform =
       |> R.andThen (fn u -> C.each (projectFile root) (L.append values sources)))).
 
 # a file the project names in [platform]: relative, inside the project, existing
-projectFile : unsafe String -> String -> Result String String .
+projectFile : String -> String -> Result String String .
 projectFile _ value | C.isAbsolute value = Err "[platform] '{value}' must be relative to the project".
 projectFile root value = case H.realpath (C.join root value) of
     Err _ -> Err "[platform] '{value}' must be an existing file inside the project"
@@ -212,7 +212,7 @@ projectFile root value = case H.realpath (C.join root value) of
 # Only names in it can be replaced; headers are the ABI and the linker
 # script the layout the host loads, so neither can.  A file that merely sits
 # in the project never takes part.  -> (overrides [(name, value, path)], added [(value, path)])
-platformChoices : unsafe String -> J.Value -> List String -> Result (List (String, String, String), List (String, String)) String .
+platformChoices : String -> J.Value -> List String -> Result (List (String, String, String), List (String, String)) String .
 platformChoices root platform files =
   overrideOf platform |> R.andThen (fn overrides ->
     sourcesOf platform |> R.andThen (fn sources ->
@@ -228,7 +228,7 @@ platformChoices root platform files =
                 | O.None -> Ok (value, source))) sources
           |> R.map (fn added -> (chosen, added))))).
 
-chooseOverride : unsafe String -> List String -> List String -> String -> String -> Result (String, String, String) String .
+chooseOverride : String -> List String -> List String -> String -> String -> Result (String, String, String) String .
 chooseOverride root files overridable name value =
   if not (L.member name files) then
     Err "[platform.override] '{name}' is not an SDK platform file; these can be overridden: {S.join ", " overridable}"

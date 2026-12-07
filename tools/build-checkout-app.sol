@@ -202,7 +202,7 @@ buildNamedPlugin source archive buildDir name =
   _ = invoke env (runner + ["{root}/tools/qa-pack.sol", "plugin", genToml, baseElf, movedElf, "268435456", archive]);
   Unit.
 
-plugins : unsafe String -> List String -> List String .
+plugins : String -> (pairs : List String | measure pairs) -> List String .
 plugins directory pairs = case pairs of
     [] -> []
   | source :: archive :: rest ->

@@ -24,7 +24,7 @@ addKey keys entry =
   _ = K.check "invalid record URL" (url != "" and Str.len url <= 3996 and List.all (fn c -> c > 32 and c < 127) (Str.codes url));
   _ = K.check "duplicate seed record URL: {url}" (List.has url keys == False);
   url :: keys.
-freshDisk : unsafe String -> Int -> List String -> List (String,String) -> Bool -> Unit .
+freshDisk : String -> Int -> List String -> List (String,String) -> Bool -> Unit .
 freshDisk image mib apps extra preserve =
   pages = mib * 256; limit = pages - pages / 8;
   scratch = tempDir "qlog-seed"; disk = "{scratch}/disk"; index = "{scratch}/index";

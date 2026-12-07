@@ -31,8 +31,8 @@ lockText root =
   pins = List.concat (List.map (pinsIn root) (sources root));
   header + Str.join "\n" (List.map (render root rows) pins) + "\n".
 unknown text = List.filter (fn l -> Str.contains " ? " l) (Str.lines text).
-main : unsafe List String -> Unit .
-main argv =
+run : List String -> Unit .
+run argv =
   root = B.query ["pwd","-P"];
   text = lockText root;
   bad = unknown text;
@@ -43,4 +43,4 @@ main argv =
       else if readPath "{root}/fpr.lock" == text then print "fpr.lock: up to date"
       else _ = print "fpr.lock is stale: run sol tools/fpr-lock.sol write"; Script.exit 1
   | _ -> error "usage: sol tools/fpr-lock.sol write|check".
->! main (args Unit).
+>! run (args Unit).

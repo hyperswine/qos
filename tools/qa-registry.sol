@@ -4,14 +4,14 @@ readArchive path =
   (result,next) = Stream.foldChunks (fn chunks bytes -> bytes :: chunks) [] reader;
   _ = unwrap (Stream.closeRead next);
   Bytes.concat (List.rev (unwrap result)).
-headerEnd : unsafe Bytes -> Int -> Int .
-headerEnd archive index =
-  if index + 1 >= Bytes.len archive then error "unterminated QAR2 header"
+headerEnd : Bytes -> Int -> (rem : Int | measure rem) -> Int .
+headerEnd archive index rem =
+  if rem <= 1 then error "unterminated QAR2 header"
   else if and (unwrap (Bytes.at index archive) == 10) (unwrap (Bytes.at (index + 1) archive) == 10)
-       then index else headerEnd archive (index + 1).
-manifestText : unsafe Bytes -> String .
+       then index else headerEnd archive (index + 1) (rem - 1).
+manifestText : Bytes -> String .
 manifestText archive =
-  end = headerEnd archive 0;
+  end = headerEnd archive 0 (Bytes.len archive);
   header = unwrap (Utf8.decode (unwrap (Bytes.slice 0 end archive)));
   case Str.lines header of
     magic :: rows -> if magic != "QAR2" then error "expected QAR2 archive" else
@@ -34,7 +34,7 @@ stringObject name bytes =
   size = Bytes.len bytes;
   values = Str.join "," (List.map (fn byte -> "{byte}") (Bytes.toList bytes));
   "static const struct {openBrace} uint32_t tid, var; uw len; uint8_t bytes[{size}]; } __attribute__((aligned(8))) {name} = {openBrace} T_STR, 0, {size}, " + openBrace + values + "} };".
-rows : unsafe List String -> Int -> (List String,List String,List String) .
+rows : (paths : List String | measure paths) -> Int -> (List String,List String,List String) .
 rows paths index = case paths of
     [] -> ([],[],[])
   | path :: rest ->
@@ -45,16 +45,16 @@ rows paths index = case paths of
       (array :: arrays,row :: entries,id :: ids).
 # Match the compiler's ASCII symbol encoding, including Unicode code points.
 hexDigit n = substr "0123456789abcdef" n 1.
-hexDigits : unsafe Int -> String .
-hexDigits n = if n < 16 then hexDigit n else hexDigits (n / 16) + hexDigit (n % 16).
-encoded : unsafe Int -> String .
+hexDigits : Int -> (rem : Int | measure rem) -> String .
+hexDigits n rem = if rem <= 0 then hexDigit n else if n < 16 then hexDigit n else hexDigits (n / 16) (rem - 1) + hexDigit (n % 16).
+encoded : Int -> String .
 encoded c =
   if or (and (c >= 48) (c <= 57)) (or (and (c >= 65) (c <= 90)) (and (c >= 97) (c <= 122)))
   then unwrap (Utf8.decode (unwrap (Bytes.fromList [c])))
-  else "_x" + (if c < 16 then "0" else "") + hexDigits c.
-symbol : unsafe String -> String .
+  else "_x" + (if c < 16 then "0" else "") + hexDigits c 16.
+symbol : String -> String .
 symbol name = "fpr_obj_" + Str.join "" (List.map encoded (Str.codes name)).
-generate : unsafe String -> List String -> List String -> Unit .
+generate : String -> List String -> List String -> Unit .
 generate out names paths =
   (arrays,entries,ids) = rows paths 0;
   listing = stringObject "qa_listing" (unwrap (Utf8.encode (Str.join "\n" ids + "\n")));
@@ -70,9 +70,9 @@ generate out names paths =
     List.map (fn pair -> (name,sym) = pair; "  {openBrace} \"{name}\", &{sym} },") symbols,
     ["  {openBrace} 0, 0 }","};"]];
   writePath out (Str.join "\n" lines + "\n").
-entryCount : unsafe List String -> Int .
+entryCount : (words : List String | measure words) -> Int .
 entryCount words = case words of "--" :: _ -> 0 | word :: rest -> 1 + entryCount rest | [] -> error "expected -- before archives".
-registry : unsafe String -> List String -> Unit .
+registry : String -> (argv : List String | measure argv) -> Unit .
 registry out argv = case argv of
     "--entries" :: rest ->
       count = entryCount rest;
@@ -81,7 +81,6 @@ registry out argv = case argv of
   | "--" :: paths -> registry out paths
   | [] -> error "expected at least one archive"
   | paths -> generate out [] paths.
-main : unsafe Unit -> Unit .
 >! case args Unit of
     "--out" :: out :: rest -> registry out rest
   | "--entries" :: rest -> registry "runtime/core/apps_data.c" ("--entries" :: rest)

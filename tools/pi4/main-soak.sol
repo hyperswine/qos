@@ -10,7 +10,6 @@
 # disk and requires the ready line and a clean shutdown again. RSS after the
 # first three samples may grow by at most M MiB (default 16). Residency is
 # sampled, not reachability: this does not prove the absence of a logical leak.
-unsafe program.
 R = use "remote".
 J = use "../lib/json".
 CLI = use "sol/lib/cli".
@@ -18,10 +17,12 @@ options = List.map (fn k -> CLI.Option k "" CLI.One) ["host","remote-dir","outpu
 clockNow u = parseInt (R.local ["date","+%s"]).
 logCount ctx boot text = parseInt (Str.trim (R.ssh ctx.host 20 "grep -c -F {R.q text} {R.q ctx.work}/boot{boot}.log || true")).
 bootPanicked ctx boot = Str.trim (R.ssh ctx.host 20 "grep -c -E 'PANIC|SIGSEGV' {R.q ctx.work}/boot{boot}.log || true") != "0".
+Ctx = { host : String, base : String, work : String, store : String, output : String, harts : Int, viewport : String, shortcuts : Int }.
+awaitLog : Ctx -> Int -> String -> Int -> (tries : Int | measure tries) -> Unit .
 awaitLog ctx boot text n tries =
+  if tries <= 0 then error "boot {boot}: waiting for {text} #{n}\n{R.ssh ctx.host 20 "tail -c 2000 {R.q ctx.work}/boot{boot}.log"}" else
   if bootPanicked ctx boot then error "boot {boot}: panic\n{R.ssh ctx.host 20 "tail -c 3000 {R.q ctx.work}/boot{boot}.log"}" else
   if logCount ctx boot text >= n then Unit else
-  if tries <= 0 then error "boot {boot}: waiting for {text} #{n}\n{R.ssh ctx.host 20 "tail -c 2000 {R.q ctx.work}/boot{boot}.log"}" else
     _ = sleepMs 300; awaitLog ctx boot text n (tries - 1).
 sendKeys ctx boot codes = List.map (fn code ->
     # opened read-write so a dead candidate cannot hang the writer
@@ -35,9 +36,11 @@ bootStart ctx boot seconds stop =
     + " {R.q ctx.base}/runner {seconds + 60} {stop} {R.q w}/boot{boot}.log {R.q ctx.base}/qosp-es --yes {R.q ctx.base}/main.qa"
     + " > {R.q w}/boot{boot}.json 2> {R.q w}/boot{boot}.err < /dev/null &");
   awaitLog ctx boot "Main Profile ready ({ctx.shortcuts} shortcuts," 1 100.
+bootFinish : Ctx -> Int -> (tries : Int | measure tries) -> String .
 bootFinish ctx boot tries =
+  if tries <= 0 then error "boot {boot}: runner gave no result" else
   raw = Str.trim (R.ssh ctx.host 20 "cat {R.q ctx.work}/boot{boot}.json");
-  if raw == "" then (if tries <= 0 then error "boot {boot}: runner gave no result" else _ = sleepMs 500; bootFinish ctx boot (tries - 1)) else
+  if raw == "" then (_ = sleepMs 500; bootFinish ctx boot (tries - 1)) else
     log = R.ssh ctx.host 30 "cat {R.q ctx.work}/boot{boot}.log";
     _ = R.write "{ctx.output}/boot{boot}.log" log;
     _ = R.write "{ctx.output}/boot{boot}.json" raw;
@@ -48,6 +51,7 @@ bootFinish ctx boot tries =
     _ = (if Str.contains "qosp: shutdown complete" log then Unit else error "boot {boot}: no clean shutdown");
     raw.
 sampleRss ctx = parseInt (Str.trim (R.ssh ctx.host 20 "p=$(cat {R.q ctx.work}/ready1) && awk '/^VmRSS:/\{print $2}' /proc/$p/status")).
+soakCycle : unsafe Ctx -> Int -> Int -> List Int -> List Int .
 soakCycle ctx until n samples =
   if clockNow Unit >= until then List.rev samples else
     _ = sendKeys ctx 1 [1,102,106,28];
@@ -60,6 +64,7 @@ soakCycle ctx until n samples =
     kib = sampleRss ctx;
     _ = print "cycle {n + 1}: RSS {kib} KiB";
     soakCycle ctx until (n + 1) (kib :: samples).
+soak : unsafe CLI.Parsed -> Unit .
 soak parsed =
   host = CLI.valueOr "" "host" parsed; base = CLI.valueOr "" "remote-dir" parsed; output = CLI.valueOr "" "output" parsed;
   _ = (if host == "" or base == "" or output == "" then error "usage: sol tools/pi4/main-soak.sol --host HOST --remote-dir DIR --output DIR" else Unit);
@@ -94,4 +99,5 @@ soak parsed =
     ("scope",J.JStr "isolated Main with key input, two boots and clean shutdowns; sampled residency, not reachability")];
   _ = R.write "{output}/result.json" (J.pretty result + "\n");
   print "main soak: {List.len samples} cycles over {seconds} s, steady RSS {low}..{high} KiB, both boots shut down cleanly".
+main : unsafe Unit -> Unit .
 >! soak (R.need (CLI.parse options (args Unit))).

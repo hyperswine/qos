@@ -60,10 +60,10 @@ relativeTo root p =
 
 absolute p = if isAbsolute p then p else join (OS.cwd Unit) p.
 
-mkdirs : unsafe String -> Result Unit String .
+mkdirs : String -> Result Unit String .
 mkdirs p = mkdirsGo p (strlen p + 1).
 
-mkdirsGo : unsafe String -> (fuel : Int | measure fuel) -> Result Unit String .
+mkdirsGo : String -> (fuel : Int | measure fuel) -> Result Unit String .
 mkdirsGo p fuel =
   if fuel <= 0 then Ok Unit
   else if H.isDir p or p == "" or p == "/" then Ok Unit
@@ -73,26 +73,37 @@ mkdirsGo p fuel =
       | Err e -> if H.isDir p then Ok Unit else Err "{p}: {e}").
 
 # every regular file under dir, as paths relative to it, sorted
-walk : unsafe String -> List String .
-walk dir = walkGo dir "" |> L.sortWith S.compare.
+walk : String -> List String .
+walk dir =
+  (_, acc) = Sys.loop ([""], Nil) (fn st ->
+    (dirs, acc) = st;
+    case dirs of
+        Nil -> (False, (Nil, acc))
+      | rel :: rest ->
+          here = if rel == "" then dir else join dir rel;
+          case OS.listDir here of
+              Err _ -> (True, (rest, acc))
+            | Ok names ->
+                (subDirs, found) = walkStep dir rel names (Nil, acc);
+                (True, (L.append subDirs rest, found)));
+  L.sortWith S.compare acc.
 
-walkGo : unsafe String -> String -> List String .
-walkGo dir rel =
-  here = if rel == "" then dir else join dir rel;
-  case OS.listDir here of
-      Err _ -> Nil
-    | Ok names -> names |> L.concatMap (fn n ->
-        r = if rel == "" then n else join rel n;
-        case H.kind (join dir r) of
-            0 -> [r]
-          | 1 -> walkGo dir r
-          | _ -> Nil).
+walkStep : String -> String -> (names : List String | measure names) -> (List String, List String) -> (List String, List String) .
+walkStep dir rel names st = case names of
+    Nil -> st
+  | n :: more ->
+      (subDirs, acc) = st;
+      r = if rel == "" then n else join rel n;
+      case H.kind (join dir r) of
+          0 -> walkStep dir rel more (subDirs, r :: acc)
+        | 1 -> walkStep dir rel more (r :: subDirs, acc)
+        | _ -> walkStep dir rel more st.
 
 # ---- files --------------------------------------------------------------------------
 readFile p = OS.readFile p |> R.mapError (fn e -> "{p}: {e}").
 writeFile p bytes = fileWrite p bytes |> R.mapError (fn e -> "{p}: {e}").
 copyFile from to = readFile from |> R.andThen (writeFile to).
-digest : unsafe String -> Result String String .
+digest : String -> Result String String .
 digest p = H.sha256File p |> R.mapError (fn e -> "{p}: {e}").
 
 say t = print t.
@@ -138,10 +149,10 @@ lastLines n text =
 env name = case Sys.env name of Ok v -> O.Some v | Err _ -> O.None.
 
 # the first executable of that name on PATH
-which : unsafe String -> O.Option String .
+which : String -> O.Option String .
 which name = env "PATH" |> O.withDefault "" |> S.split ":" |> whichGo name.
 
-whichGo : unsafe String -> (dirs : List String | measure dirs) -> O.Option String .
+whichGo : String -> (dirs : List String | measure dirs) -> O.Option String .
 whichGo name dirs = case dirs of
     Nil -> O.None
   | d :: rest ->

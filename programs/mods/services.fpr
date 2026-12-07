@@ -1,7 +1,6 @@
 # The Portable system composition root. Device handles stay here; apps
 # attach to Graphics.qa and access Files.qa through their namespace.
 # Clock capability remains the legacy MVU mtime handle for now.
-unsafe module.
 Endpoint = use "epservice#436f606333c44f26".
 EP = use "ep#d65056c9d7dc9c18".
 EC = use "epclient#e843297bdf07a846".
@@ -37,7 +36,7 @@ withGraphics hub w h =
   hub.
 
 # an owned session: the caller closes it (EC.close) when it is done
-graphics : unsafe _ -> String -> List (String, String) -> Int -> EC.Endpoint .
+graphics : _ -> String -> List (String, String) -> Int -> EC.Endpoint .
 graphics hub tag models me = case GX.attach me hub.ns tag of
     Err why -> error "graphics open {tag}: {why}"
   | Ok ep -> GX.meshes me ep models.

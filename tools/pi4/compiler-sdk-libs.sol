@@ -31,7 +31,6 @@ walkLibraries dest seen paths = case paths of
       if code != 0 then error "ldd failed for {path}: {err}" else
         (next,pending) = List.fold (dependency dest) (seen,rest) (Str.lines out);
         walkLibraries dest next pending.
-main : unsafe Unit -> Unit .
 >! case args Unit of dest :: roots ->
     walkLibraries dest [] (List.rev roots)
   | _ -> error "expected LIB_DIRECTORY ELF_ROOTS...".

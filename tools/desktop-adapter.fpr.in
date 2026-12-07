@@ -1,12 +1,11 @@
 # Generated desktop API v2 adapter. The app's functions remain named.
-unsafe program.
 App = use "__ENTRY__".
 D = use "qos/desktop".
 AS = use "programs/mods/appsession".
 AW = use "programs/mods/appwire".
 AC = use "std/actor#201a0e9bf98a5154".
 issue me ctx cmds = _ = D.performLogs cmds; AS.issue me ctx (D.commands cmds).
-appMain : unsafe Int -> Unit.
+appMain : Int -> Unit.
 appMain me = case AS.start me of
     Err why -> Unit
   | Ok ctx ->

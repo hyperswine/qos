@@ -8,15 +8,15 @@
 # FPRISC_ROOT names the compiler checkout (default ../fprisc), as in CI.
 B = use "sol/lib/build".
 quoted line = case Str.split 34 line of _ :: name :: _ -> [name] | _ -> [].
-listed : unsafe List String -> List String .
+listed : (lines : List String | measure lines) -> List String .
 listed lines = case lines of
     [] -> []
   | line :: rest -> if Str.startsWith "]" line then [] else List.append (quoted line) (listed rest).
-section : unsafe List String -> List String .
+section : (lines : List String | measure lines) -> List String .
 section lines = case lines of
     [] -> []
   | line :: rest -> if Str.startsWith "modules" line then listed rest else section rest.
-modules : unsafe String -> List String .
+modules : String -> List String .
 modules root = section (List.map Str.trim (Str.lines (readPath "{root}/release.toml"))).
 fprEnv root fpr = [("FPRISC_ROOT",fpr),("FPR_HOME",root),("FPR_PATH","{root}/programs:{fpr}"),("FPR_FOREIGN","{root}/core/foreign.fpr")].
 # One module: Ok summary line, or Err with fpr's own refusal text.
@@ -37,8 +37,8 @@ commitAll mods root fpr =
   bad = List.filter refused results;
   _ = print "release modules: {List.len mods} listed, {List.len bad} refused";
   List.len bad.
-main : unsafe List String -> Unit .
-main argv =
+run : List String -> Unit .
+run argv =
   root = B.query ["pwd","-P"];
   # read release.toml before any copy: the listing always comes from this tree
   mods = modules root;
@@ -55,4 +55,4 @@ main argv =
       _ = B.command ["rm","-rf",scratch];
       if bad == 0 then Unit else Script.exit 1
   | _ -> error "usage: sol tools/release-modules.sol check|commit".
->! main (args Unit).
+>! run (args Unit).

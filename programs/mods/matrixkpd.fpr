@@ -17,18 +17,25 @@ wiring ps = case ps of
 
 # the stored text as that wiring: words between white space, each of which
 # must be a pin (num: String -> Result Int String).
-wiringOf : unsafe (String -> Result Int String) -> String -> Result (List Int, List Int) String .
+wiringOf : (String -> Result Int String) -> String -> Result (List Int, List Int) String .
 wiringOf num text = wmWords num text 0 0 (strlen text) Nil.
 # a word runs from `from` up to i
-wmWords : unsafe (String -> Result Int String) -> String -> Int -> Int -> Int -> List Int -> Result (List Int, List Int) String .
+wmWords : (String -> Result Int String) -> String -> Int -> Int -> Int -> List Int -> Result (List Int, List Int) String .
 wmWords num s from i n acc =
-  if i < n and not (wmSpace (charAt s i)) then wmWords num s from (i + 1) n acc else
-  if i == from
-    then (if i >= n then wiring (wmRev acc Nil) else wmWords num s (i + 1) (i + 1) n acc)
-    else (case num (substr s from (i - from)) of
-      Ok p -> wmWords num s i i n (p :: acc)
-    | Err why -> Err "word {why}").
-wmRev : unsafe List Int -> List Int -> List Int .
+  (_, _, res) = Sys.loop (from, i, Ok acc) (fn st ->
+    (curFrom, curI, curRes) = st;
+    case curRes of
+        Err why -> (False, st)
+      | Ok curAcc ->
+          if curI < n and not (wmSpace (charAt s curI)) then (True, (curFrom, curI + 1, Ok curAcc))
+          else if curI == curFrom then
+            if curI >= n then (False, (curFrom, curI, Ok curAcc))
+            else (True, (curI + 1, curI + 1, Ok curAcc))
+          else case num (substr s curFrom (curI - curFrom)) of
+              Ok p -> (True, (curI, curI, Ok (p :: curAcc)))
+            | Err why -> (False, (curI, curI, Err "word {why}")));
+  case res of Err why -> Err why | Ok ps -> wiring (wmRev ps Nil).
+wmRev : (xs : List Int | measure xs) -> List Int -> List Int .
 wmRev xs acc = case xs of Nil -> acc | x :: r -> wmRev r (x :: acc).
 wmSpace : Int -> Bool .
 wmSpace c = c == 32 or c == 10 or c == 13 or c == 9.
@@ -37,11 +44,15 @@ wmSpace c = c == 32 or c == 10 or c == 13 or c == 9.
 # scan walks the pins it was given (at most 4 x 4), so it touches no
 # pin that is not in the map.
 scan pinW pinR rows cols = scGo pinW pinR rows cols 0.
-scGo : unsafe (Int -> Int -> v285) -> (Int -> Int) -> List Int -> List Int -> Int -> Int .
+scGo : (Int -> Int -> v285) -> (Int -> Int) -> (rows : List Int | measure rows) -> List Int -> Int -> Int .
 scGo pinW pinR rows cols r = case rows of
     Nil -> 0
-  | p :: rest -> if r >= 4 then 0 else scRow pinW pinR p rest cols r.
-scRow : unsafe (Int -> Int -> w285) -> (Int -> Int) -> Int -> List Int -> List Int -> Int -> Int .
+  | p :: rest -> if r >= 4 then 0 else
+      _ = pinW p 1;
+      k = scCols pinR cols r 0;
+      _ = pinW p 0;
+      if k == 0 then scGo pinW pinR rest cols (r + 1) else k.
+scRow : (Int -> Int -> w285) -> (Int -> Int) -> Int -> List Int -> List Int -> Int -> Int .
 scRow pinW pinR p rest cols r =
   _ = pinW p 1;
   k = scCols pinR cols r 0;
@@ -49,11 +60,12 @@ scRow pinW pinR p rest cols r =
   if k == 0
     then scGo pinW pinR rest cols (r + 1)
     else k.
-scCols : unsafe (Int -> Int) -> List Int -> Int -> Int -> Int .
+scCols : (Int -> Int) -> (cols : List Int | measure cols) -> Int -> Int -> Int .
 scCols pinR cols r c = case cols of
     Nil -> 0
-  | p :: rest -> if c >= 4 then 0 else scCol pinR p rest r c.
-scCol : unsafe (Int -> Int) -> Int -> List Int -> Int -> Int -> Int .
+  | p :: rest -> if c >= 4 then 0 else
+      if pinR p == 1 then keyAt r c else scCols pinR rest r (c + 1).
+scCol : (Int -> Int) -> Int -> List Int -> Int -> Int -> Int .
 scCol pinR p rest r c =
   if pinR p == 1
     then keyAt r c
@@ -63,7 +75,7 @@ scCol pinR p rest r c =
 init pinM rows cols =
   _ = eachM pinM rows 1;
   eachM0 pinM cols.
-eachM : unsafe (a286 -> z285 -> b286) -> List a286 -> z285 -> Unit .
+eachM : (a286 -> z285 -> b286) -> (ps : List a286 | measure ps) -> z285 -> Unit .
 eachM pinM ps m = case ps of Nil -> Unit | p :: r -> pinM p m >> eachM pinM r m.
-eachM0 : unsafe (c286 -> Int -> d286) -> List c286 -> Unit .
+eachM0 : (c286 -> Int -> d286) -> (ps : List c286 | measure ps) -> Unit .
 eachM0 pinM ps = case ps of Nil -> Unit | p :: r -> pinM p 0 >> eachM0 pinM r.

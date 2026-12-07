@@ -1,5 +1,4 @@
 # A durable Main desktop counter. Show a new count only after its save ACK.
-unsafe module.
 D = use "qos/desktop".
 String = use "std/string".
 Phase = Type (Loading | Ready | Saving Int | Failed String).

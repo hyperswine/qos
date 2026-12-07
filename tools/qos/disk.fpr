@@ -23,14 +23,14 @@ sumGo d i rem h =
 orOne 0 = 1.
 orOne n = n.
 
-pad : unsafe String -> Int -> String .
+pad : String -> Int -> String .
 pad bytes n = strcat bytes (H.zeros (n - strlen bytes)).
 roundUp n = ((n + page - 1) / page) * page.
 
 # meta: { head, w, c, dataEnd, swap, merkle, generation, stage }
 Meta = { head : Int, w : Int, c : Int, dataEnd : Int, swap : Int, merkle : Int, generation : Int, stage : Int }.
 
-sealPage : unsafe Meta -> String .
+sealPage : Meta -> String .
 sealPage m =
   prefix = "QLOG {m.head} v3 w{m.w} c{m.c} d{m.dataEnd} s{m.swap} m{m.merkle} g{m.generation} j{m.stage}";
   pad (strcat prefix " x{orOne (checksum prefix 7)}\n") page.
@@ -61,7 +61,7 @@ sealParser =
   |> P.skip (P.char 32)         |> P.andMap (tagNat "j")
   |> P.skip (P.char 32)         |> P.andMap (tagNat "x").
 
-parseSeal : unsafe String -> Int -> Result Meta String .
+parseSeal : String -> Int -> Result Meta String .
 parseSeal raw pages =
   firstLine raw |> R.andThen (fn line ->
     substr line 0 (strlen line - 1)
@@ -83,7 +83,7 @@ sameMeta a b =
   a.head == b.head and a.w == b.w and a.c == b.c and a.dataEnd == b.dataEnd and a.swap == b.swap
   and a.merkle == b.merkle and a.generation == b.generation and a.stage == b.stage.
 
-metadata : unsafe Int -> Result Meta String .
+metadata : Int -> Result Meta String .
 metadata fd =
   H.fdSize fd |> R.andThen (fn size ->
     if size - (size / page) * page != 0 or size < 3 * page then Err "invalid disk size"
@@ -109,10 +109,10 @@ newest (a :: _) = a.
 newest Nil = { head = 0, w = 0, c = 0, dataEnd = 0, swap = 0, merkle = 0, generation = 0, stage = 0 }.
 
 # the record headers from page 1 to head: key -> (offset, size) of the latest value
-scan : unsafe Int -> Meta -> Result (M.Map String (Int, Int)) String .
+scan : Int -> Meta -> Result (M.Map String (Int, Int)) String .
 scan fd meta = scanGo fd meta 1 (meta.head - 1) (M.empty S.compare).
 
-scanGo : unsafe Int -> Meta -> Int -> (rem : Int | measure rem) -> M.Map String (Int, Int) -> Result (M.Map String (Int, Int)) String .
+scanGo : Int -> Meta -> Int -> (rem : Int | measure rem) -> M.Map String (Int, Int) -> Result (M.Map String (Int, Int)) String .
 scanGo fd meta at rem latest =
   # rem is fuel (one per page at most); the scan ends at the head
   if rem <= 0 then Ok latest
@@ -171,11 +171,11 @@ frames value start pos count latest =
             else frames value start (nl + 1 + n) (count - 1) (M.insert key (start + nl + 1, n) latest)
       | _ -> Err "invalid bulk frame".
 
-valueOf : unsafe Int -> (Int, Int) -> Result String String .
+valueOf : Int -> (Int, Int) -> Result String String .
 valueOf fd (off, size) = H.pread fd off size.
 
 # items: List (key, bytes)
-bulkRecord : unsafe List (String, String) -> Result String String .
+bulkRecord : List (String, String) -> Result String String .
 bulkRecord items =
   keys = items |> L.map (fn kv -> (k, _) = kv; k);
   if L.isEmpty items or L.length (L.unique keys) != L.length keys then Err "duplicate/empty bulk keys"
@@ -187,7 +187,7 @@ bulkRecord items =
     else Ok (strcat (pad header page) (pad payload (roundUp (strlen payload)))).
 
 # the disk at path, locked; Err "disk is in use..." when another process has it
-locked : unsafe String -> Result (String, Int) String .
+locked : String -> Result (String, Int) String .
 locked path =
   H.realpath path |> R.andThen (fn real ->
     case H.lock real of
@@ -196,16 +196,16 @@ locked path =
       | Err e -> Err e
       | Ok fd -> Ok (real, fd)).
 
-append : unsafe Int -> Meta -> List (String, String) -> Result Meta String .
+append : Int -> Meta -> List (String, String) -> Result Meta String .
 append fd meta items = appendAfter fd meta Nil items.
 
 # deletes: keys tombstoned (QDEL) just before the bulk record, in the same
 # write and under the same superblock commit: a replaced file's replay is
 # then its new bytes alone
-tombstone : unsafe String -> String .
+tombstone : String -> String .
 tombstone key = pad "QDEL 0 0 {key} h{orOne (checksum "" 7)}\n" page.
 
-appendAfter : unsafe Int -> Meta -> List String -> List (String, String) -> Result Meta String .
+appendAfter : Int -> Meta -> List String -> List (String, String) -> Result Meta String .
 appendAfter fd meta deletes items =
   bulkRecord items |> R.andThen (fn bulk ->
     rec = strcat (deletes |> L.map tombstone |> strJoin "") bulk;
@@ -225,7 +225,7 @@ appendAfter fd meta deletes items =
 
 # A private inode is prepared and published by a no-clobber hard link only
 # after the complete seed is flushed: an empty disk path is never visible.
-create : unsafe String -> Int -> List (String, String) -> Result Unit String .
+create : String -> Int -> List (String, String) -> Result Unit String .
 create _ sizeMib _ | sizeMib < 1 = Err "disk size must be at least 1 MiB".
 create path sizeMib items =
   if H.exists path then Err "disk already exists; refusing to overwrite"
@@ -236,7 +236,7 @@ create path sizeMib items =
     _ = if H.exists name then OS.remove name else Ok Unit;
     result).
 
-seed : unsafe Int -> String -> String -> Int -> List (String, String) -> Result Unit String .
+seed : Int -> String -> String -> Int -> List (String, String) -> Result Unit String .
 seed fd name path sizeMib items =
   pages = sizeMib * 1048576 / page;
   end = pages - pages / 8;

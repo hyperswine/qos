@@ -22,7 +22,7 @@ allChars pred s i = S.dropLeft i s |> S.allChars pred.
 
 # elfqar's byte primitives over String, with the host's digest, zero fill and
 # difference scan
-io : unsafe Unit -> { len : String -> Int, at : String -> Int -> Int, slice : String -> Int -> Int -> String,
+io : Unit -> { len : String -> Int, at : String -> Int -> Int, slice : String -> Int -> Int -> String,
   concat : List String -> String, text : String -> String, str : String -> Int -> Int -> String, nul : String -> Int -> Int,
   u32le : Int -> String, zeros : Int -> String, sha256 : String -> String, differences : String -> String -> List Int } .
 io u = StrIo.io H.sha256 H.zeros H.differences.
@@ -35,7 +35,7 @@ u64 s o = Ok (u32 s o + u32 s (o + 4) * 4294967296).
 
 # ---- writing ------------------------------------------------------------------------
 # opts: { relocatable : Bool, moved : O.Option String, delta : Int, imports : Bool }
-write : unsafe String -> String -> { relocatable : Bool, moved : O.Option String, delta : Int, imports : Bool } -> Result String String .
+write : String -> String -> { relocatable : Bool, moved : O.Option String, delta : Int, imports : Bool } -> Result String String .
 write manifest elf opts =
   Qar.write (io Unit) manifest elf { relocatable = opts.relocatable, moved = opts.moved, delta = opts.delta, imports = opts.imports, extra = "" }.
 
@@ -99,7 +99,7 @@ plainChars t i = allChars (fn c -> c >= 32 and c != 34 and c != 92) t i.
 
 # want: { abi, architecture, session, api, desktop : Bool, bundled : Bool }
 # answers { raw, manifest, id, version }
-read : unsafe String -> { abi : String, architecture : String, session : String, api : String, desktop : Bool, bundled : Bool } -> Result { raw : String, manifest : J.Value, id : String, version : String } String .
+read : String -> { abi : String, architecture : String, session : String, api : String, desktop : Bool, bundled : Bool } -> Result { raw : String, manifest : J.Value, id : String, version : String } String .
 read raw want =
   sections raw
   |> R.andThen (fn parts ->
@@ -168,7 +168,7 @@ hex64 v = strlen v == 64 and allChars (fn c -> S.isDigit c or (c >= 97 and c <= 
 num f k = case M.get k f of O.Some (J.Integer n) -> n | _ -> 0 - 1.
 hashOf f k = case M.get k f of O.Some (J.Text t) -> t | _ -> "".
 
-imageChecks : unsafe M.Map String String -> M.Map String J.Value -> { abi : String, architecture : String, session : String, api : String, desktop : Bool, bundled : Bool } -> Result Unit String .
+imageChecks : M.Map String String -> M.Map String J.Value -> { abi : String, architecture : String, session : String, api : String, desktop : Bool, bundled : Bool } -> Result Unit String .
 imageChecks parts f want =
   image = part parts "IMAGE";
   rel = part parts "RELOC";

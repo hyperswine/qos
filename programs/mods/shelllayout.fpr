@@ -34,14 +34,19 @@ pane l =
   y = p.y + px l 20 + px l 36 + px l 8 + px l 20 + px l 12;
   rect (p.x + px l 20) y (max 29 (p.w - px l 40)) (max 1 (p.y + p.h - y - px l 12 - px l 16 - px l 20)).
 bar l = r = pane l; rect (r.x + r.w - 12) r.y 12 r.h.
-hitHome : unsafe {margin : Int, footer : Int, content : Int, scale : Int, capacity : Int, cols : Int, tileW : Int, gap : Int, top : Int, tileH : Int, rowGap : Int | v163} -> Int -> Int -> Int -> Int -> Target .
+hitHome : {margin : Int, footer : Int, content : Int, scale : Int, capacity : Int, cols : Int, tileW : Int, gap : Int, top : Int, tileH : Int, rowGap : Int | v163} -> Int -> Int -> Int -> Int -> Target .
 hitHome l page count x y =
   if inside (left l) x y then Previous else if inside (right l) x y then Next
   else hitTiles l page count x y 0.
-hitTiles : unsafe {capacity : Int, margin : Int, cols : Int, tileW : Int, gap : Int, top : Int, tileH : Int, rowGap : Int | w163} -> Int -> Int -> Int -> Int -> Int -> Target .
-hitTiles l page count x y slot = if slot >= l.capacity then None else
-  index = page * l.capacity + slot;
-  if index < count and inside (tile l slot) x y then Tile index else hitTiles l page count x y (slot + 1).
+hitTiles : {capacity : Int, margin : Int, cols : Int, tileW : Int, gap : Int, top : Int, tileH : Int, rowGap : Int | w163} -> Int -> Int -> Int -> Int -> Int -> Target .
+hitTiles l page count x y slot =
+  (_, target) = Sys.loop (slot, None) (fn st ->
+    (curSlot, _) = st;
+    if curSlot >= l.capacity then (False, (curSlot, None)) else
+      index = page * l.capacity + curSlot;
+      if index < count and inside (tile l curSlot) x y then (False, (curSlot, Tile index))
+      else (True, (curSlot + 1, None)));
+  target.
 hitPane l x y = if inside (left l) x y then Refresh else if inside (right l) x y then Home
   else if inside (bar l) x y then Scrollbar else if inside (pane l) x y then Content else None.
 hitApp l x y = if inside (left l) x y then Refresh else if inside (right l) x y then Home

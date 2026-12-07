@@ -30,13 +30,11 @@
 # under Xvfb proves what it drew, and how a key becomes a screenshot in
 # a live window.  snap 0 = never.
 
-unsafe module.
-
 GX = use "graphics".
 
 # the backend: the walker's primitives, in the shape graphics.fpr draws with
 glBackend = { init = glInit, mesh = glMesh, render = glRenderWith, poll = glPoll, snap = glSavePpm }.
-glRenderWith : unsafe _ -> _ -> Int -> (Int, Int) .
+glRenderWith : _ -> _ -> Int -> (Int, Int) .
 glRenderWith scene ents dist = if dist == 0
     then glRender scene
     else glRenderUi scene ents dist.
@@ -44,7 +42,7 @@ glPoll u = inputPoll 0.
 
 # serve w h tag meshes: a private service, this program its one session
 # (tagged for its snapshots).  serveWith is the same without meshes.
-serve : unsafe Int -> Int -> String -> List (String, String) -> Int -> a .
+serve : unsafe Int -> Int -> String -> List (String, String) -> Int -> Unit .
 serve w h tag meshes me = GX.serviceAs w h glBackend meshes tag me.
-serveWith : unsafe Int -> Int -> String -> Int -> a .
+serveWith : unsafe Int -> Int -> String -> Int -> Unit .
 serveWith w h tag me = GX.serviceAs w h glBackend Nil tag me.

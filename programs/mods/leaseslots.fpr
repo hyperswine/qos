@@ -1,18 +1,25 @@
 # Deadline-aware endpoint owner. Six binary decisions select one of 64 slots.
 # A fresh handle carries its generation in its high bits.
-unsafe module.
 EP = use "ep#d65056c9d7dc9c18".
 AC = use "std/actor#2de24bf2bdd5cb87".
 Sys.alive : Int -> Bool .
 Slots = Type (Empty | Branch Slots Slots | Occupied Int String Int Int).
 
+lookup : (slots : Slots | measure slots) -> Int -> Int -> Slots .
 lookup slots index width = case slots of
     Branch left right -> if index < width then lookup left index (width / 2)
       else lookup right (index - width) (width / 2)
   | leaf -> leaf.
-put slots index width value = if width == 0 then value else case slots of
-    Branch left right -> putBranch left right index width value
-  | other -> putBranch Empty Empty index width value.
+put slots index width value = putDepth 6 slots index width value.
+putDepth : (depth : Int | measure depth) -> Slots -> Int -> Int -> Slots -> Slots .
+putDepth depth slots index width value | depth <= 0 = value.
+putDepth depth slots index width value = if width <= 0 then value else case slots of
+    Branch left right ->
+      if index < width then Branch (putDepth (depth - 1) left index (width / 2) value) right
+      else Branch left (putDepth (depth - 1) right (index - width) (width / 2) value)
+  | other ->
+      if index < width then Branch (putDepth (depth - 1) Empty index (width / 2) value) Empty
+      else Branch Empty (putDepth (depth - 1) Empty (index - width) (width / 2) value).
 putBranch left right index width value = if index < width then
   Branch (put left index (width / 2) value) right
   else Branch left (put right (index - width) (width / 2) value).
@@ -20,6 +27,7 @@ putBranch left right index width value = if index < width then
 # Drop empty subtrees when a lease leaves. Unaffected siblings stay shared.
 pruned Empty Empty = Empty.
 pruned left right = Branch left right.
+clear : (slots : Slots | measure slots) -> Int -> Int -> Slots .
 clear slots index width = case slots of
     Branch left right -> if index < width then pruned (clear left index (width / 2)) right
       else pruned left (clear right (index - width) (width / 2))
@@ -34,6 +42,7 @@ handleMax = 4611686018427387903.
 nextHandle h = if h == handleMax then 0 else h + 1.
 # Find the first reusable index in [lo, hi), visiting each intersecting
 # subtree once. A missing subtree represents a contiguous run of free slots.
+firstFree : (slots : Slots | measure slots) -> Int -> Int -> Int -> Int -> Int -> Int .
 firstFree slots base size lo hi now = if hi <= base or lo >= base + size then -1 else case slots of
     Empty -> if lo > base then lo else base
   | Branch left right ->
@@ -57,7 +66,7 @@ access slots h client now = case lookup slots (h % 64) 32 of
 close slots h client =
   (updated, changed) = closeBranch slots (h % 64) 32 h client;
   updated.
-closeBranch : unsafe Slots -> Int -> Int -> Int -> Int -> (Slots, Bool) .
+closeBranch : (slots : Slots | measure slots) -> Int -> Int -> Int -> Int -> (Slots, Bool) .
 closeBranch slots index width h client = case slots of
     Empty -> (Empty, False)
   | Occupied id url owner until -> if id == h and owner == client then (Empty, True) else (slots, False)
@@ -68,7 +77,7 @@ closeBranch slots index width h client = case slots of
         (updated, changed) = closeBranch right (index - width) (width / 2) h client;
         if changed then (pruned left updated, True) else (slots, False).
 
-simpleUntil : unsafe (Int -> Int -> Int -> String -> Result EP.IoV String) -> (Int -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String) -> Int -> Unit .
+simpleUntil : (Int -> Int -> Int -> String -> Result EP.IoV String) -> (Int -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String) -> Int -> Unit .
 simpleUntil rd wr me = _ = Sys.loop (Empty, 1, 0) (step rd wr me); Unit.
 step rd wr me state =
   (slots, next, cursor) = state;
@@ -85,7 +94,7 @@ step rd wr me state =
   (True, (after, serial, following)).
 # An empty subtree covers a consecutive run of indices. Visit its successor
 # next turn; a later insertion into the skipped run is picked up on wrap.
-sweepCursor : unsafe Int -> Slots -> Slots -> Int -> Int -> Int -> (Slots, Int) .
+sweepCursor : Int -> Slots -> (node : Slots | measure node) -> Int -> Int -> Int -> (Slots, Int) .
 sweepCursor now root node cursor base size = case node of
     Empty -> (root, (base + size) % 64)
   | Branch left right ->

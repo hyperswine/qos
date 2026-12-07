@@ -4,17 +4,18 @@ Io = use "elfqar/solio".
 Qar = use "elfqar/qar".
 O = use "std/option".
 need result = case result of Ok value -> value | Err why -> error "{why}".
-writeChunks : unsafe Bytes -> Int -> ByteWriter -> ByteWriter .
-writeChunks bytes off writer =
+writeChunks : Bytes -> Int -> (rem : Int | measure rem) -> ByteWriter -> ByteWriter .
+writeChunks bytes off rem writer =
+  if rem <= 0 then writer else
   if off == Bytes.len bytes then writer else
     size = if Bytes.len bytes - off < 65536 then Bytes.len bytes - off else 65536;
     (result,next) = Stream.writeChunk (unwrap (Bytes.slice off size bytes)) writer;
-    _ = need result; writeChunks bytes (off + size) next.
-publish : unsafe String -> Bytes -> Unit .
+    _ = need result; writeChunks bytes (off + size) (rem - 1) next.
+publish : String -> Bytes -> Unit .
 publish path bytes =
   scratch = tempDir "qa-pack"; file = "{scratch}/archive";
   writer = need (Stream.openWrite file 65536);
-  _ = need (Stream.closeWrite (writeChunks bytes 0 writer));
+  _ = need (Stream.closeWrite (writeChunks bytes 0 (Bytes.len bytes) writer));
   _ = need (Fs.copyPublishNow file path 65536 True); Unit.
 abiVersion text =
   value = parseInt text;

@@ -51,12 +51,12 @@ disk root image output size =
   _ = List.map (fn name -> execute root [] (runner + ["{root}/tools/desktop-disk.sol","add",image,"{output}/{name}"])) archives;
   print "desktop-apps: {image} holds {List.len archives} apps under /apps".
 
-main : unsafe List String -> Unit .
-main argv =
+run : List String -> Unit .
+run argv =
   root = K.trimEnd (K.command ["/usr/bin/git", "rev-parse", "--show-toplevel"]);
   case argv of
     ["build", output] -> build root output
   | ["disk", image, output] -> disk root (K.realpath (K.parent image) + "/" + K.baseName image) (K.realpath output) "32"
   | ["disk", image, output, size] -> disk root (K.realpath (K.parent image) + "/" + K.baseName image) (K.realpath output) size
   | _ -> error "usage: desktop-apps.sol build OUTPUT | disk IMAGE OUTPUT [SIZE_MIB]".
->! main (args Unit).
+>! run (args Unit).

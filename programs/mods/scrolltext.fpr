@@ -8,86 +8,94 @@ Fm = use "fontm".
 visible = 9. pitch = 26. paneW = 808. paneH = visible * pitch.
 em = 16. textW = paneW - 6.
 
-count : unsafe List x278 -> Int .
-count Nil = 0.
-count (_ :: r) = 1 + count r.
+count : (xs : List a | measure xs) -> Int .
+count xs = case xs of Nil -> 0 | _ :: r -> 1 + count r.
 clamp lo hi n | n < lo = lo.
 clamp lo hi n | n > hi = hi.
 clamp lo hi n = n.
 limit n = S2.imax 0 (n - visible).
 offset n requested = clamp 0 (limit n) requested.
 
-lines : unsafe String -> List String .
+lines : String -> List String .
 lines "" = Nil.
 lines s = split s 0 0 (strlen s) Nil.
-split : unsafe String -> Int -> Int -> Int -> List String -> List String .
-split s i start n acc | i >= n = S2.rev Nil (segment s start i :: acc).
-split s i start n acc | charAt s i == 10 =
-  split s (i + 1) (i + 1) n (segment s start i :: acc).
-split s i start n acc = split s (i + 1) start n acc.
+split : String -> Int -> Int -> Int -> List String -> List String .
+split s i0 start0 n acc0 =
+  (_, _, acc) = Sys.loop (i0, start0, acc0) (fn (i, start, cur) ->
+    if i >= n then (False, (i, start, S2.rev Nil (segment s start i :: cur)))
+    else if charAt s i == 10 then (True, (i + 1, i + 1, segment s start i :: cur))
+    else (True, (i + 1, start, cur)));
+  acc.
 segment s start end =
   last = if end > start and charAt s (end - 1) == 13 then end - 1 else end;
   substr s start (last - start).
 
-wrap : unsafe String -> List String .
+wrap : String -> List String .
 wrap s = wrapSegments (lines s).
-wrapLines : unsafe List String -> List String .
-wrapLines Nil = Nil.
-wrapLines (s :: rest) = append (wrap s) (wrapLines rest).
-wrapSegments : unsafe List String -> List String .
-wrapSegments Nil = Nil.
-wrapSegments (s :: rest) = append (wrapLine s textW em) (wrapSegments rest).
-append : unsafe List y278 -> List y278 -> List y278 .
-append Nil ys = ys.
-append (x :: rest) ys = x :: append rest ys.
-wrapLine : unsafe String -> Int -> Int -> List String .
+wrapLines : (xs : List String | measure xs) -> List String .
+wrapLines xs = case xs of Nil -> Nil | s :: rest -> append (wrap s) (wrapLines rest).
+wrapSegments : (xs : List String | measure xs) -> List String .
+wrapSegments xs = case xs of Nil -> Nil | s :: rest -> append (wrapLine s textW em) (wrapSegments rest).
+append : (xs : List a | measure xs) -> List a -> List a .
+append xs ys = case xs of Nil -> ys | x :: rest -> x :: append rest ys.
+wrapLine : String -> Int -> Int -> List String .
 wrapLine "" width size = [""].
 wrapLine s width size = chunks s 0 (strlen s) (S2.imax 1 width * 1000) (S2.imax 1 size).
-chunks : unsafe String -> Int -> Int -> Int -> Int -> List String .
-chunks s start n budget size | start >= n = Nil.
-chunks s start n budget size =
-  end = fitEnd s start n budget size 0;
-  cut = if end >= n then n else wordEnd s start end;
-  next = if cut < end then skipSpace s (cut + 1) n else cut;
-  substr s start (cut - start) :: chunks s next n budget size.
-fitEnd : unsafe String -> Int -> Int -> Int -> Int -> Int -> Int .
-fitEnd s i n budget size used | i >= n = i.
-fitEnd s i n budget size used =
-  next = used + Fm.adv (charAt s i) * size;
-  if next > budget
-    then (if used == 0 then i + 1 else i)
-    else fitEnd s (i + 1) n budget size next.
-wordEnd : unsafe String -> Int -> Int -> Int .
+chunks : String -> Int -> Int -> Int -> Int -> List String .
+chunks s start0 n budget size =
+  (_, acc) = Sys.loop (start0, Nil) (fn (start, cur) ->
+    if start >= n then (False, (start, cur))
+    else
+      end = fitEnd s start n budget size 0;
+      cut = if end >= n then n else wordEnd s start end;
+      next = if cut < end then skipSpace s (cut + 1) n else cut;
+      (True, (next, substr s start (cut - start) :: cur)));
+  S2.rev Nil acc.
+fitEnd : String -> Int -> Int -> Int -> Int -> Int -> Int .
+fitEnd s i0 n budget size used0 =
+  (res, _) = Sys.loop (i0, used0) (fn (i, used) ->
+    if i >= n then (False, (i, used))
+    else
+      next = used + Fm.adv (charAt s i) * size;
+      if next > budget
+        then (False, ((if used == 0 then i + 1 else i), used))
+        else (True, (i + 1, next)));
+  res.
+wordEnd : String -> Int -> Int -> Int .
 wordEnd s start end = wordBack s start (end - 1) end.
-wordBack : unsafe String -> Int -> Int -> Int -> Int .
-wordBack s start i fallback | i <= start = fallback.
-wordBack s start i fallback | charAt s i == 32 = i.
-wordBack s start i fallback = wordBack s start (i - 1) fallback.
-skipSpace : unsafe String -> Int -> Int -> Int .
-skipSpace s i n | i >= n = i.
-skipSpace s i n | charAt s i == 32 = skipSpace s (i + 1) n.
-skipSpace s i n = i.
+wordBack : String -> Int -> Int -> Int -> Int .
+wordBack s start i0 fallback =
+  (_, res) = Sys.loop (i0, fallback) (fn (i, fb) ->
+    if i <= start then (False, (i, fb))
+    else if charAt s i == 32 then (False, (i, i))
+    else (True, (i - 1, fb)));
+  res.
+skipSpace : String -> Int -> Int -> Int .
+skipSpace s i0 n =
+  Sys.loop i0 (fn i ->
+    if i >= n then (False, i)
+    else if charAt s i == 32 then (True, i + 1)
+    else (False, i)).
 
-window : unsafe List z278 -> Int -> List z278 .
+window : List a -> Int -> List a .
 window rows start = take (skip rows start) visible.
-skip : unsafe List a279 -> Int -> List a279 .
-skip rows 0 = rows.
-skip Nil start = Nil.
-skip (_ :: rest) start = skip rest (start - 1).
-take : unsafe List b279 -> Int -> List b279 .
-take rows 0 = Nil.
-take Nil n = Nil.
-take (s :: rest) n = s :: take rest (n - 1).
+skip : (rows : List a | measure rows) -> Int -> List a .
+skip rows start = if start <= 0 then rows else case rows of
+    Nil -> Nil
+  | _ :: rest -> skip rest (start - 1).
+take : (rows : List a | measure rows) -> Int -> List a .
+take rows n = if n <= 0 then Nil else case rows of
+    Nil -> Nil
+  | s :: rest -> s :: take rest (n - 1).
 
 row s = S2.Box [S2.Col, S2.W paneW, S2.H pitch, S2.Pad 3]
   [S2.Lbl [S2.Fs em, S2.Fg (940, 950, 990)] s].
-rowTrees : unsafe List d279 -> List S2.Sn .
-rowTrees Nil = Nil.
-rowTrees (s :: rest) = row s :: rowTrees rest.
+rowTrees : (xs : List String | measure xs) -> List S2.Sn .
+rowTrees xs = case xs of Nil -> Nil | s :: rest -> row s :: rowTrees rest.
 thumb n = clamp 22 paneH (paneH * visible / S2.imax visible n).
 thumbTop n off = (paneH - thumb n) * offset n off / S2.imax 1 (limit n).
 click n y = offset n (clamp 0 (paneH - 1) y * limit n / (paneH - 1)).
-pane : unsafe List e279 -> Int -> S2.Sn .
+pane : List String -> Int -> S2.Sn .
 pane rows requested =
   n = count rows; off = offset n requested;
   S2.Box [S2.Row, S2.W 836, S2.H paneH, S2.Gap 16]
@@ -96,7 +104,7 @@ pane rows requested =
      S2.Box [S2.Col, S2.W 12, S2.H paneH, S2.Round 6, S2.Bg (32, 49, 78)]
        [S2.Box [S2.H (thumbTop n off)] Nil,
         S2.Box [S2.W 12, S2.H (thumb n), S2.Round 6, S2.Bg (380, 800, 980)] Nil]].
-range : unsafe List f279 -> Int -> String .
+range : List a -> Int -> String .
 range rows requested =
   n = count rows; off = offset n requested;
   if n == 0 then "NO ENTRIES" else "{off + 1}-{clamp 0 n (off + visible)} / {n} LINES".
@@ -107,23 +115,20 @@ spec w h size line = {w = S2.imax 1 (w - 28), h = S2.imax 1 h,
 default = spec 836 paneH em pitch.
 limitWith s n = S2.imax 0 (n - s.visible).
 offsetWith s n requested = clamp 0 (limitWith s n) requested.
-wrapWith : unsafe {w : Int, em : Int | i279} -> String -> List String .
+wrapWith : {w : Int, em : Int | r} -> String -> List String .
 wrapWith s text = wrapParts s (lines text).
-wrapParts : unsafe {w : Int, em : Int | j279} -> List String -> List String .
-wrapParts s Nil = Nil.
-wrapParts s (line :: rest) = append (wrapLine line (s.w - 6) s.em) (wrapParts s rest).
-wrapLinesWith : unsafe {w : Int, em : Int | k279} -> List String -> List String .
-wrapLinesWith s Nil = Nil.
-wrapLinesWith s (line :: rest) = append (wrapWith s line) (wrapLinesWith s rest).
+wrapParts : {w : Int, em : Int | r} -> (xs : List String | measure xs) -> List String .
+wrapParts s xs = case xs of Nil -> Nil | line :: rest -> append (wrapLine line (s.w - 6) s.em) (wrapParts s rest).
+wrapLinesWith : {w : Int, em : Int | r} -> (xs : List String | measure xs) -> List String .
+wrapLinesWith s xs = case xs of Nil -> Nil | line :: rest -> append (wrapWith s line) (wrapLinesWith s rest).
 clickWith s n y = offsetWith s n (clamp 0 (s.h - 1) y * limitWith s n / S2.imax 1 (s.h - 1)).
 thumbWith s n = clamp (S2.imin 22 s.h) s.h (s.h * s.visible / S2.imax s.visible n).
 thumbTopWith s n off = (s.h - thumbWith s n) * offsetWith s n off / S2.imax 1 (limitWith s n).
 rowWith s text = S2.Box [S2.Col, S2.W s.w, S2.H s.pitch, S2.Pad 3]
   [S2.Lbl [S2.Fs s.em, S2.Fg (940, 950, 990), S2.Ellip (s.w - 6)] text].
-rowTreesWith : unsafe {w : Int, pitch : u279, em : t279 | v279} -> List s279 -> List S2.Sn .
-rowTreesWith s Nil = Nil.
-rowTreesWith s (line :: rest) = rowWith s line :: rowTreesWith s rest.
-paneWith : unsafe {visible : Int, w : Int, h : Int, pitch : x279, em : y279 | z279} -> List w279 -> Int -> S2.Sn .
+rowTreesWith : {w : Int, pitch : Int, em : Int | r} -> (xs : List String | measure xs) -> List S2.Sn .
+rowTreesWith s xs = case xs of Nil -> Nil | line :: rest -> rowWith s line :: rowTreesWith s rest.
+paneWith : {visible : Int, w : Int, h : Int, pitch : Int, em : Int | r} -> List String -> Int -> S2.Sn .
 paneWith s rows requested =
   n = count rows; off = offsetWith s n requested;
   S2.Box [S2.Row, S2.W (s.w + 28), S2.H s.h, S2.Gap 16]
@@ -132,6 +137,6 @@ paneWith s rows requested =
      S2.Box [S2.Col, S2.W 12, S2.H s.h, S2.Round 6, S2.Bg (32, 49, 78)]
        [S2.Box [S2.H (thumbTopWith s n off)] Nil,
         S2.Box [S2.W 12, S2.H (thumbWith s n), S2.Round 6, S2.Bg (380, 800, 980)] Nil]].
-rangeWith : unsafe {visible : Int | b280} -> List a280 -> Int -> String .
+rangeWith : {visible : Int | r} -> List a -> Int -> String .
 rangeWith s rows requested = n = count rows; off = offsetWith s n requested;
   if n == 0 then "NO ENTRIES" else "{off + 1}-{clamp 0 n (off + s.visible)} / {n} LINES".

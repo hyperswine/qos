@@ -2,14 +2,13 @@
 # /services/files/<record>/{latest,replay,snapshot,generation,stats,append,replace,replace-at,delete}
 # Only System (pid 0) may compact the whole log. Apps receive grants to
 # their record prefix; opening a record does not give them a raw disk.
-unsafe module.
 Endpoint = use "./leaseslots#78d60059b4496df9".
 EP = use "ep#d65056c9d7dc9c18".
 Storage = use "std/storageclient#16b77565bbc4d633".
 SP = use "std/storageprotocol#1f8b1c625d7c3509".
 AC = use "std/actor#2de24bf2bdd5cb87".
 
-serve : unsafe Int -> Int -> Unit .
+serve : Int -> Int -> Unit .
 serve fs me = Endpoint.simpleUntil (readRecordUntil fs) (writeRecordUntil fs) me.
 result (Ok text) = Ok (EP.IStr text).
 result (Err why) = Err (SP.message why).
@@ -49,10 +48,12 @@ writeOp _ _ _ _ _ = Err "unknown file write operation".
 
 recordOp url = splitRecord url 16 (strlen url - 1).
 split text i = splitRecord text 0 i.
-splitRecord text start i | i < start = ("", "").
-splitRecord text start i | charAt text i == 47 =
-  (substr text start (i - start), substr text (i + 1) (strlen text - i - 1)).
-splitRecord text start i = splitRecord text start (i - 1).
+splitRecord text start i =
+  (_, res) = Sys.loop (i, ("", "")) (fn (j, acc) ->
+    if j < start then (False, (j, ("", "")))
+    else if charAt text j == 47 then (False, (j, (substr text start (j - start), substr text (j + 1) (strlen text - j - 1))))
+    else (True, (j - 1, acc)));
+  res.
 
 readRecordUntil fs until me client url | EP.strEq url "/services/files/status" = Ok (EP.IInt (if fs == 0 then 0 else 1)).
 readRecordUntil fs until me client url | EP.strEq url "/services/files/schema" = Ok (EP.IStr (SP.schema SP.FilesAdapter)).

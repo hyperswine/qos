@@ -10,7 +10,6 @@
 # FP-RISC checkout (default ../fprisc). Kernels and disks go to a scratch
 # directory, each with its own build directory. Prints PASS/FAIL per fixture and
 # fails if any did.
-unsafe program.
 B = use "sol/lib/build".
 K = use "sdk/sdk".
 header key text = pre = "#: {key} ";

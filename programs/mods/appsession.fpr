@@ -5,7 +5,6 @@
 # compiler neither inlines them nor sees through them for the per-step work
 # bound. Installed SDK apps do not come through `run`; their generated adapter
 # (tools/desktop-adapter.fpr.in) calls the app's functions by name.
-unsafe module.
 CP = use "apppolicy".
 AW = use "appwire".
 AJ = use "appjobs".
@@ -60,12 +59,14 @@ valid ctx session sequence = session == ctx.session and sequence > ctx.sequence.
 advance ctx sequence = {ctx | revision = ctx.revision + 1, sequence = sequence}.
 resized ctx (AW.Resize w h) = if L.valid w h then {ctx | w = w, h = h} else ctx.
 resized ctx other = ctx.
-issue me ctx Nil = Unit.
-issue me ctx (AW.Fetch token job :: rest) =
-  _ = case send ctx.worker (me, Sys.nextId Unit, AW.Read token job) of
-    Ok u -> Unit
-  | Err why -> _ = send me (token, AW.Completed token (Err "app worker: {why}")); Unit;
-  issue me ctx rest.
+issue : Int -> {worker : Int | r} -> (cmds : List AW.Cmd | measure cmds) -> Unit .
+issue me ctx cmds = case cmds of
+    Nil -> Unit
+  | AW.Fetch token job :: rest ->
+      _ = case send ctx.worker (me, Sys.nextId Unit, AW.Read token job) of
+        Ok u -> Unit
+      | Err why -> _ = send me (token, AW.Completed token (Err "app worker: {why}")); Unit;
+      issue me ctx rest.
 finish me ctx = case CP.current me ctx.policies of
     Err why -> _ = kill ctx.worker; Err "worker forced stop; {why}"
   | Ok snapshot -> finishWithin (CP.workerStopMs (CP.recovery (CP.policy snapshot))) (intMax Unit) me ctx.
@@ -98,10 +99,12 @@ selfResult me = case receiveFromNow me me of
 # the startup request: the first message, or the startup deadline.  It
 # parks on the mailbox (Sys.waitInbox); a plane process, which has no timed
 # wait until the fprisc pin bump, naps 100 us between looks as before.
-bootstrap deadline me = if AC.nowMs Unit >= deadline then Err "startup deadline exceeded" else
-  case receiveNow me of
-    Ok borrowed -> owned = keep borrowed; _ = drop borrowed; Ok owned
-  | Err why -> _ = bootWait deadline me; bootstrap deadline me.
+bootstrap deadline me =
+  Sys.loop (Err "startup deadline exceeded") (fn _ ->
+    if AC.nowMs Unit >= deadline then (False, Err "startup deadline exceeded") else
+    case receiveNow me of
+      Ok borrowed -> owned = keep borrowed; _ = drop borrowed; (False, Ok owned)
+    | Err why -> _ = bootWait deadline me; (True, Err "startup deadline exceeded")).
 bootWait deadline me = case Sys.waitInbox me deadline of
     0 -> AC.napUntil deadline
   | other -> Unit.

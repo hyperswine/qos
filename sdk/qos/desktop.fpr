@@ -23,8 +23,8 @@ text viewport title subtitle rows =
   S.Box [S.Col, S.W w, S.H h, S.Pad 20, S.Gap 14, S.Bg (18, 30, 60), S.Clip]
     (label 28 title :: label 16 subtitle :: labels rows).
 label size text = S.Lbl [S.Fs size, S.Fg (940, 950, 990)] text.
-labels Nil = Nil.
-labels (row :: rest) = label 20 row :: labels rest.
+labels : (rows : List String | measure rows) -> List S.Sn .
+labels rows = case rows of Nil -> Nil | row :: rest -> label 20 row :: labels rest.
 fromWire (AW.Key k) = Key k.
 fromWire AW.Tick = Tick.
 fromWire (AW.Resize w h) = Resize w h.
@@ -40,14 +40,18 @@ fromWire (AW.Arrived token result) = Arrived token (case result of
   | Ok AW.StoreRemoved -> Ok Removed
   | Err why -> Err why
   | other -> Err "unsupported desktop SDK result").
-commands Nil = Nil.
-commands (Fetch token Clock :: rest) = AW.Fetch token AW.Clock :: commands rest.
-commands (Fetch token (Read key) :: rest) = AW.Fetch token (AW.StoreRead key) :: commands rest.
-commands (Fetch token (Write key text) :: rest) = AW.Fetch token (AW.StoreWrite key text) :: commands rest.
-commands (Fetch token (Remove key) :: rest) = AW.Fetch token (AW.StoreRemove key) :: commands rest.
-commands (Log _ :: rest) = commands rest.
+commands : (cs : List Cmd | measure cs) -> List AW.Cmd .
+commands cs = case cs of
+    Nil -> Nil
+  | Fetch token Clock :: rest -> AW.Fetch token AW.Clock :: commands rest
+  | Fetch token (Read key) :: rest -> AW.Fetch token (AW.StoreRead key) :: commands rest
+  | Fetch token (Write key text) :: rest -> AW.Fetch token (AW.StoreWrite key text) :: commands rest
+  | Fetch token (Remove key) :: rest -> AW.Fetch token (AW.StoreRemove key) :: commands rest
+  | Log _ :: rest -> commands rest.
 
 # Pure log extraction so the generated adapter performs prints outside update.
-performLogs Nil = Unit.
-performLogs (Log s :: rest) = _ = print s; performLogs rest.
-performLogs (_ :: rest) = performLogs rest.
+performLogs : (cs : List Cmd | measure cs) -> Unit .
+performLogs cs = case cs of
+    Nil -> Unit
+  | Log s :: rest -> _ = print s; performLogs rest
+  | _ :: rest -> performLogs rest.

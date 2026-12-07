@@ -1,6 +1,5 @@
 # Main's one app-session owner. The module table is consulted once at start;
 # subsequent input, views and lifecycle are versioned data conversations.
-unsafe module.
 CP = use "apppolicy".
 AW = use "appwire".
 AC = use "std/actor#2de24bf2bdd5cb87".
@@ -55,10 +54,13 @@ dispatchWith snapshot policies ns storage me state ret command =
 # machine arity before entry; ABI/archive trust plus the primitive handshake
 # are the remaining boundary. This is not type or process isolation.
 entry table = findEntry table (Mod.hashAt table) 0 (Mod.rows table).
-findEntry table root i rows = if i >= rows then Err "no app-session entry" else
-  if Mod.rowHash table i == root and Mod.rowName table i == "appMain" then
-    if Mod.rowArity table i == 1 then Ok (Mod.rowFn table i) else Err "appMain must take one actor argument"
-    else findEntry table root (i + 1) rows.
+findEntry table root i0 rows =
+  (_, res) = Sys.loop (i0, Err "no app-session entry") (fn (i, _) ->
+    if i >= rows then (False, (i, Err "no app-session entry"))
+    else if Mod.rowHash table i == root and Mod.rowName table i == "appMain" then
+      (False, (i, (if Mod.rowArity table i == 1 then Ok (Mod.rowFn table i) else Err "appMain must take one actor argument")))
+    else (True, (i + 1, Err "no app-session entry")));
+  res.
 launch ns storage w h me table old = launchWith CP.defaults 0 ns storage w h me table old.
 launchWith p policies ns storage w h me table old = launchAsWith p policies "" ns storage w h me table old.
 launchNamed appId ns storage w h me table old = launchNamedWith CP.defaults 0 appId ns storage w h me table old.

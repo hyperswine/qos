@@ -61,18 +61,16 @@ minos path = case List.filter (fn l -> Str.startsWith "minos " (Str.trim l)) (K.
     l :: _ -> Str.trim (K.dropChars 6 (Str.trim l))
   | [] -> error "{path}: no minos".
 versionKey v = List.map (fn p -> Str.parse p) (Str.split 46 v).
-newer : unsafe String -> String -> Bool .
+newer : String -> String -> Bool .
 newer a b = compareParts (versionKey a) (versionKey b) > 0.
-compareParts : unsafe List Int -> List Int -> Int .
-compareParts a b = case (a, b) of
-    ([], []) -> 0
-  | ([], _) -> 0 - 1
-  | (_, []) -> 1
-  | (x :: xs, y :: ys) -> if x == y then compareParts xs ys else (if x < y then 0 - 1 else 1).
+compareParts : (a : List Int | measure a) -> List Int -> Int .
+compareParts a b = case a of
+    [] -> (case b of [] -> 0 | _ -> 0 - 1)
+  | x :: xs -> (case b of [] -> 1 | y :: ys -> if x == y then compareParts xs ys else (if x < y then 0 - 1 else 1)).
 
 linked path = List.drop 1 (K.lines (K.command ["/usr/bin/otool", "-L", path])).
 
-linuxFloor : unsafe String -> String -> String .
+linuxFloor : String -> String -> String .
 linuxFloor machine path =
   header = K.command ["readelf", "-h", path];
   _ = K.check "{path}: expected a {machine} ELF64 binary" (Str.contains machine header and Str.contains "ELF64" header);
@@ -81,7 +79,7 @@ linuxFloor machine path =
 tripleOrPair v = case Str.split 46 v of [a,b] -> digits a and digits b | [a,b,c] -> digits a and digits b and digits c | _ -> False.
 linuxLibraries path = List.filter (Str.contains "(NEEDED)") (K.lines (K.command ["readelf", "-Wd", path])).
 
-package : unsafe String -> String -> String -> String -> String -> Unit .
+package : String -> String -> String -> String -> String -> Unit .
 package root prefix version output licenses =
   _ = K.check "version must be MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-rcN" (validVersion version);
   sdk = "{prefix}/libexec/qos-portable";
@@ -148,7 +146,7 @@ package root prefix version output licenses =
   _ = print archive;
   print "SHA256 {sha}".
 
-main : unsafe Unit .
+main : Unit .
 main = parsed = K.need (CLI.parse options (args Unit));
   _ = K.check "--sdk, --version, --compiler-licenses and --output are required"
         (opt parsed "sdk" != "" and opt parsed "version" != "" and opt parsed "compiler-licenses" != "" and opt parsed "output" != "");

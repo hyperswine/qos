@@ -16,7 +16,7 @@ S = use "std/string".
 OS = use "std/os".
 
 # the SDK: this binary is <sdk>/tools/qos
-sdkRoot : unsafe Unit -> Result String String .
+sdkRoot : Unit -> Result String String .
 sdkRoot _ =
   OS.exePath Unit
   |> R.andThen H.realpath
@@ -67,7 +67,7 @@ trimSlashesGo p rem =
   else if strlen p > 1 and S.endsWith "/" p then trimSlashesGo (substr p 0 (strlen p - 1)) (rem - 1)
   else p.
 
-scaffold : unsafe String -> String -> Result Unit String .
+scaffold : String -> String -> Result Unit String .
 scaffold sdk destination =
   dest = trimSlashes destination;
   name = C.baseName dest;
@@ -93,7 +93,7 @@ overrideLine row = case C.textField "kind" row of
   | _ -> "qos: this image adds {C.textOr "None" "source" row} to the SDK's platform files".
 
 # A kind = "app" image on its own disk; the host replaces this process.
-runApp : unsafe String -> String -> O.Option String -> Bool -> Result Unit String .
+runApp : String -> String -> O.Option String -> Bool -> Result Unit String .
 runApp sdk where disk trace =
   B.sdkMeta sdk |> R.andThen (fn meta ->
     P.load where |> R.andThen (fn p ->
@@ -129,7 +129,7 @@ runApp sdk where disk trace =
                             OS.exec (L.concat [[host, "--yes"], if trace then ["--trace"] else Nil, [archive]]))))))).
 
 # sparse and unformatted, as the host makes one
-newDisk : unsafe String -> Int -> Result Unit String .
+newDisk : String -> Int -> Result Unit String .
 newDisk path size =
   if H.exists path then Ok Unit
   else C.mkdirs (C.parent (C.absolute path))
@@ -138,7 +138,7 @@ newDisk path size =
 
 # A bundled profile archive, checked as tools/qos_archive.py read it: a desktop
 # plugin, or with --main the Main entry process image.
-inspect : unsafe String -> String -> Bool -> Result Unit String .
+inspect : String -> String -> Bool -> Result Unit String .
 inspect archive abi isMain =
   B.native Unit |> R.andThen (fn nat ->
     (arch, _, _, _) = nat;
@@ -151,7 +151,7 @@ version sdk =
   B.sdkMeta sdk
   |> R.map (fn meta -> _ = C.say "QOS Portable {C.textOr "development" "release" meta} ({C.api}, {C.session})"; Unit).
 
-command : unsafe String -> List String -> Result Unit String .
+command : String -> List String -> Result Unit String .
 command _ Nil = usageError "choose a command (see --help)".
 command _ ("-h" :: _) = Ok (C.say helpText).
 command _ ("--help" :: _) = Ok (C.say helpText).

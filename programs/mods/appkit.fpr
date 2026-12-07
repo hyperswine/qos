@@ -45,7 +45,7 @@ Ak = Type (LogAdd sev line | LogSnap sev).
 AC = use "std/actor#2de24bf2bdd5cb87".
 EP = use "ep#d65056c9d7dc9c18".
 Core = use "coreutil".
-call : unsafe Int -> Int -> q -> Result r String .
+call : Int -> Int -> q -> Result r String .
 call me a q = AC.call me a q.
 
 # capability-routed logging (through /services -- an app actor's print):
@@ -72,26 +72,29 @@ envVfs (log, mt, rest) =
 # "/" (every registered url, kind 0 -- the kinds went with the vfs table);
 # a read is one open/read/close; a write one open/write/close.  An owner
 # that refused or ended is reported as text, the way "no such url" is.
-vfsList : unsafe Int -> Int -> List (String, Int) .
+vfsList : Int -> Int -> List (String, Int) .
 vfsList me ns = case EP.readOnce me ns "/" of
     Ok v -> (case v of EP.IStr s -> withKind (lines s) | o -> ("(not a listing)", 0) :: Nil)
   | Err e -> ("(namespace unavailable: {e})", 0) :: Nil.
-withKind : unsafe List String -> List (String, Int) .
+withKind : (l : List String | measure l) -> List (String, Int) .
 withKind l = case l of Nil -> Nil | u :: r -> (u, 0) :: withKind r.
-lines : unsafe String -> List String .
+lines : String -> List String .
 lines s = lnGo s 0 0 Nil.
-lnGo : unsafe String -> Int -> Int -> List String -> List String .
-lnGo s i st acc = if i >= strlen s
-    then lnRev (lnSeg s st i acc) Nil
-    else (if charAt s i == 10
-      then lnGo s (i + 1) (i + 1) (lnSeg s st i acc)
-      else lnGo s (i + 1) st acc).
+lnGo : String -> Int -> Int -> List String -> List String .
+lnGo s i st acc =
+  n = strlen s;
+  (_, _, outAcc) = Sys.loop (i, st, acc) (fn state ->
+    (curI, curSt, curAcc) = state;
+    if curI >= n then (False, (curI, curSt, lnSeg s curSt curI curAcc))
+    else if charAt s curI == 10 then (True, (curI + 1, curI + 1, lnSeg s curSt curI curAcc))
+    else (True, (curI + 1, curSt, curAcc)));
+  lnRev outAcc Nil.
 lnSeg s st i acc = if i > st then substr s st (i - st) :: acc else acc.
-lnRev : unsafe List a -> List a -> List a .
+lnRev : (l : List a | measure l) -> List a -> List a .
 lnRev l acc = case l of Nil -> acc | x :: r -> lnRev r (x :: acc).
-vfsRead : unsafe Int -> Int -> String -> String .
+vfsRead : Int -> Int -> String -> String .
 vfsRead me ns path = EP.text (EP.readOnce me ns path).
-vfsWrite : unsafe Int -> Int -> String -> String -> String .
+vfsWrite : Int -> Int -> String -> String -> String .
 vfsWrite me ns path text = case EP.writeOnce me ns path (EP.IStr text) of
     Ok v -> (case v of EP.IInt n -> "wrote {n} bytes to {path}" | o -> "wrote to {path}")
   | Err e -> e.
@@ -159,5 +162,7 @@ clockStr mt =
   "{pad2 (imodK (t / 60) 100)}:{pad2 (imodK t 60)}".
 
 # spin until `ticks` clint units pass (an app actor's crude pacing)
-waitTicks mt t0 n | read mt - t0 >= n = read mt.
-waitTicks mt t0 n = waitTicks mt t0 n.
+waitTicks mt t0 n =
+  Sys.loop 0 (fn _ ->
+    now = read mt;
+    if now - t0 >= n then (False, now) else (True, now)).

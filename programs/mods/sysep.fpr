@@ -48,7 +48,7 @@ Opened = EP.Opened. Refused = EP.Refused.
 # usvc is UART.qa (opened, armed, shared by System.qa), tsvc Timer.qa, clk
 # the CLINT mtime register, st the services record {has, act, uart,
 # timer, ns}.
-boot : unsafe Int -> Int -> Int -> Int -> Int -> _ -> Unit .
+boot : Int -> Int -> Int -> Int -> Int -> _ -> Unit .
 boot me ns usvc tsvc clk st =
   _ = claim me ns "/services/display" (spawnD (Endpoint.simple EP.noRead (dispW usvc)));
   _ = claim me ns "/services/keyboard" (spawnD (keyboard usvc));
@@ -65,7 +65,7 @@ spawnD f = AC.spawnWith (AC.Dynamic 64) f.
 # /services/uart/<n> (device 0 is also /services/uart, the console's).
 # The board is a list of (device name, PLIC source); the actor is
 # mods/uart.fpr's, with its device and interrupt injected.
-claimUarts : unsafe Int -> Int -> List Int -> Int -> Unit .
+claimUarts : Int -> Int -> (svcs : List Int | measure svcs) -> Int -> Unit .
 claimUarts me ns svcs n = case svcs of
     Nil -> Unit
   | u :: r -> claim me ns "/services/uart/{n}" (spawnD (Endpoint.simple (uartR u) (uartW u))) >> claimUarts me ns r (n + 1).
@@ -80,30 +80,26 @@ claim me ns url a = case EP.register me ns url a of
 # the budget cannot take (UOkI 0) waits for the drain (UFlush) and goes
 # again.  Console loss (no service, a service that ended) is not an
 # error here: the caller keeps running, as it would without a console.
-consoleWrite : unsafe Int -> Int -> String -> Unit .
+consoleWrite : Int -> Int -> String -> Unit .
 consoleWrite me u s = if u == 0
     then Unit
-    else cwGo me u s 0 (strlen s).
-cwGo : unsafe Int -> Int -> String -> Int -> Int -> Unit .
-cwGo me u s i n = if i >= n
-    then Unit
-    else cwChunk me u s i n (if n - i > 1024 then 1024 else n - i).
-cwChunk : unsafe Int -> Int -> String -> Int -> Int -> Int -> Unit .
-cwChunk me u s i n k = case uartRpc me u (UM.UWrite (substr s i k)) of
-    UM.UOkI a -> (if a == 0
-        then cwFlush me u s i n
-        else cwGo me u s (i + a) n)
-  | o -> Unit.
-cwFlush : unsafe Int -> Int -> String -> Int -> Int -> Unit .
-cwFlush me u s i n = case uartRpc me u UM.UFlush of
-    UM.UOk -> cwGo me u s i n
-  | o -> Unit.
+    else
+      n = strlen s;
+      _ = Sys.loop 0 (fn i ->
+        if i >= n then (False, i) else
+        k = if n - i > 1024 then 1024 else n - i;
+        case uartRpc me u (UM.UWrite (substr s i k)) of
+          UM.UOkI a -> if a == 0
+            then (case uartRpc me u UM.UFlush of UM.UOk -> (True, i) | o -> (False, i))
+            else (True, i + a)
+        | o -> (False, i));
+      Unit.
 
-dispW : unsafe Int -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
+dispW : Int -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
 dispW usvc me client url v = case v of
     IStr s -> dispPut usvc me url s
   | o -> Err "/services/display wants IStr".
-dispPut : unsafe Int -> Int -> String -> String -> Result EP.IoV String .
+dispPut : Int -> Int -> String -> String -> Result EP.IoV String .
 dispPut usvc me url s = if usvc == 0
     then Err "no uart service"
     else
@@ -119,7 +115,7 @@ dispPut usvc me url s = if usvc == 0
 clockR clk me client url = Ok (IInt (Sys.uptimeMs Unit)).
 
 # ---- modules: "/services/modules/<hash>/<fn>", a miss is data ------------------
-modR : unsafe Int -> Int -> String -> Result EP.IoV String .
+modR : Int -> Int -> String -> Result EP.IoV String .
 modR me client url =
   h = EP.segAfter url 18;
   f = EP.segAfter url (18 + strlen h + 1);
@@ -132,13 +128,13 @@ modRes r = case r of (ok, f) ->
 # capability (svc.fpr's kvScope) or granted to its pid by the launcher
 # (system.fpr scopeGrants): naming another app's stream stays
 # structurally impossible for a routed caller.
-kvR : unsafe _ -> Int -> Int -> String -> Result EP.IoV String .
+kvR : _ -> Int -> Int -> String -> Result EP.IoV String .
 kvR st me client url = kvOn st me url "" 3.
-kvW : unsafe _ -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
+kvW : _ -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
 kvW st me client url v = case v of
     IStr line -> kvOn st me url (strcat line (chr 10)) 2
   | o -> Err "/services/storage/kv wants IStr".
-kvOn : unsafe _ -> Int -> String -> String -> Int -> Result EP.IoV String .
+kvOn : _ -> Int -> String -> String -> Int -> Result EP.IoV String .
 kvOn st me url pay tag =
   id = EP.segAfter url 21;
   if strlen id == 0
@@ -146,7 +142,7 @@ kvOn st me url pay tag =
     else kvRes (storeCall me st tag "apps/{id}/{id}.kv" pay).
 # A storage call for the String-valued system paths (kv, boot records). The
 # reply is typed (std/storageprotocol); these callers keep its text.
-storeCall : unsafe Int -> _ -> Int -> String -> String -> Result String String .
+storeCall : Int -> _ -> Int -> String -> String -> Result String String .
 storeCall me st tag url pay =
   if st.has then SP.messageResult (SP.call Wire.defaultMs me (st.act) Wire.TimedRpc tag url pay) else Err "no disk".
 kvRes r = case r of Ok s -> Ok (IStr s) | Err e -> Err e.
@@ -196,21 +192,22 @@ timerArm tsvc client ms = if tsvc == 0
 # the only one that sets a pin's direction: what Pin.modeOf answers still
 # holds at the write.
 # A pin is a whole decimal number below the HAL's count.
-pinNumber : unsafe Int -> String -> Result Int String .
-pinNumber count s = pnDigits count s 0 (strlen s) 0.
-pnDigits : unsafe Int -> String -> Int -> Int -> Int -> Result Int String .
-pnDigits count s i n acc =
-  # acc is below count here, or this is the first digit, so it cannot overflow
-  if i >= n
-    then (if n == 0 then pnBad count s else Ok acc)
-    else pnDigit count s i n acc (charAt s i).
-pnDigit : unsafe Int -> String -> Int -> Int -> Int -> Int -> Result Int String .
-pnDigit count s i n acc c = if c < 48 or c > 57 then pnBad count s else
-  v = acc * 10 + (c - 48);
-  if v >= count then pnBad count s else pnDigits count s (i + 1) n v.
+pinNumber : Int -> String -> Result Int String .
+pinNumber count s =
+  n = strlen s;
+  if n == 0 then pnBad count s else
+  (_, res) = Sys.loop (0, Ok 0) (fn (i, cur) ->
+    case cur of
+      Err e -> (False, (i, Err e))
+    | Ok acc -> if i >= n then (False, (i, Ok acc)) else
+        c = charAt s i;
+        if c < 48 or c > 57 then (False, (i, pnBad count s)) else
+        v = acc * 10 + (c - 48);
+        if v >= count then (False, (i, pnBad count s)) else (True, (i + 1, Ok v)));
+  res.
 pnBad : Int -> String -> Result Int String .
 pnBad count s = Err "'{s}' is not a pin of this board ({count} pins)".
-pinR : unsafe Int -> Int -> String -> Result EP.IoV String .
+pinR : Int -> Int -> String -> Result EP.IoV String .
 pinR me client url =
   ns = EP.segAfter url 6;
   if EP.strEq (EP.segAfter url (6 + strlen ns + 1)) "mode"
@@ -218,11 +215,11 @@ pinR me client url =
     else (case pinNumber (Pin.count Unit) ns of
       Ok n -> Ok (IInt (Pin.read n))
     | Err e -> Err "/pins: {e}").
-pinW : unsafe Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
+pinW : Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
 pinW me client url v = case v of
     IInt x -> pinSet url x
   | o -> Err "/pins wants IInt".
-pinSet : unsafe String -> Int -> Result EP.IoV String .
+pinSet : String -> Int -> Result EP.IoV String .
 pinSet url x =
   ns = EP.segAfter url 6;
   case pinNumber (Pin.count Unit) ns of
@@ -249,7 +246,7 @@ pinDone u = Ok IUnit.
 # would otherwise share one sender, and a push queued before a reply would
 # be read as the reply (receiveFromRes takes the next message FROM the
 # service).  By sender they never mix.
-keyboard : unsafe Int -> Int -> Unit .
+keyboard : Int -> Int -> Unit .
 keyboard usvc me =
   _ = if usvc == 0
       then UM.UOk
@@ -257,9 +254,9 @@ keyboard usvc me =
   _ = Sys.loop (Nil, 1, (0, 0, 0), "") (kTurn usvc me); Unit.
 # Pushes reach the keyboard shaped like a request from sender 0 (no actor
 # has id 0 as a client here), so the keyboard's turn reads one message type.
-kbdSub : unsafe Int -> Int -> Unit .
+kbdSub : Int -> Int -> Unit .
 kbdSub kbd me = _ = Sys.loop Unit (kbdSubTurn kbd me); Unit.
-kbdSubTurn : unsafe Int -> Int -> Unit -> (Bool, Unit) .
+kbdSubTurn : Int -> Int -> Unit -> (Bool, Unit) .
 kbdSubTurn kbd me u =
   m = receive me;
   _ = case m of UM.URx s -> send kbd (0, 0, EP.Write 0 (EP.IStr (strcat s "")));
@@ -267,7 +264,7 @@ kbdSubTurn kbd me u =
 # One turn of Sys.loop per request, push or poll: the runtime rewinds the
 # turn's arena. As a hand-written recursion every poll's small allocations
 # stayed (about 23 KB/s while the launcher polled the keyboard).
-kTurn : unsafe Int -> Int -> (List (Int, String, Int), Int, (Int, Int, Int), String) -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
+kTurn : Int -> Int -> (List (Int, String, Int), Int, (Int, Int, Int), String) -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
 kTurn usvc me s =
   (hs, next, pend, rxq) = s;
   (pf, pi, ph) = pend;
@@ -275,7 +272,7 @@ kTurn usvc me s =
     then kTake usvc me hs next pend rxq (receive me)
     else kServe usvc me hs next pend rxq.
 # a held read: answer from the queue, else poll the service, else wait
-kServe : unsafe Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
+kServe : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
 kServe usvc me hs next pend rxq =
   (pf, pi, ph) = pend;
   q2 = if strlen rxq == 0
@@ -290,33 +287,33 @@ kPollUart me usvc = if usvc == 0
     else (case uartRpc me usvc UM.UGet of
       UM.UOkS s -> strcat s ""
     | o -> "").
-kIdle : unsafe Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> _ -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
+kIdle : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> _ -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
 kIdle usvc me hs next pend rxq r = case r of
     Ok m -> kTake usvc me hs next pend rxq m
   | Err e -> kWait usvc me hs next pend rxq (Sys.receiveUntil me (Sys.uptimeMs Unit + 20)).
 # between polls of the service: a request, a push or a Close wakes the
 # keyboard at once (a deadline receive, hal/timed_receive.c); the 20 ms
 # deadline only paces the UGet poll the Portable tier needs
-kWait : unsafe Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> _ -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
+kWait : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> _ -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
 kWait usvc me hs next pend rxq r = case r of
     Ok m -> kTake usvc me hs next pend rxq m
   | Err e -> (True, (hs, next, pend, rxq)).
 # a message: a request envelope, or the service's push
-kTake : unsafe Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> _ -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
+kTake : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> _ -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
 kTake usvc me hs next pend rxq m = case m of
     (from, id, q) -> if from == 0 then kPush usvc me hs next pend rxq q else kMsg usvc me hs next pend rxq (from, id) from q.
-kPush : unsafe Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> EP.Ep -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
+kPush : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> EP.Ep -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
 kPush usvc me hs next pend rxq q = case q of
     Write h v -> (case v of IStr s -> (True, (hs, next, pend, (strcat rxq s))) | other -> (True, (hs, next, pend, rxq)))
   | other -> (True, (hs, next, pend, rxq)).
-kMsg : unsafe Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> Int -> EP.Ep -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
+kMsg : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> Int -> EP.Ep -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
 kMsg usvc me hs next pend rxq ret from q = case q of
     EP.Timed until command -> AC.reply ret (Err "keyboard: timed reads require polling") >> (True, (hs, next, pend, rxq))
   | Open url mode -> AC.reply ret (Opened next) >> (True, (((next, strcat url "", from) :: hs), (next + 1), pend, rxq))
   | Read h n -> kRead usvc me hs next pend rxq ret h (EP.hFind hs h)
   | Write h v -> AC.reply ret (Err "/services/keyboard is read-only") >> (True, (hs, next, pend, rxq))
   | Close h -> kClose usvc me hs next pend rxq ret h.
-kRead : unsafe Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> Int -> (String, Int) -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
+kRead : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> Int -> (String, Int) -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
 kRead usvc me hs next pend rxq ret h b =
   (url, client) = b;
   if strlen url == 0
@@ -325,7 +322,7 @@ kRead usvc me hs next pend rxq ret h b =
       then kPoll usvc me hs next pend rxq ret
       else kHold usvc me hs next pend rxq ret h).
 # the nonblocking read: a queued byte, a freshly polled one, or 0
-kPoll : unsafe Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
+kPoll : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
 kPoll usvc me hs next pend rxq ret =
   q2 = if strlen rxq == 0
       then kPollUart me usvc
@@ -333,14 +330,14 @@ kPoll usvc me hs next pend rxq ret =
   if strlen q2 == 0
     then AC.reply ret (Ok (IInt 0)) >> (True, (hs, next, pend, ""))
     else AC.reply ret (Ok (IInt (charAt q2 0))) >> (True, (hs, next, pend, (substr q2 1 (strlen q2 - 1)))).
-kHold : unsafe Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> Int -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
+kHold : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> Int -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
 kHold usvc me hs next pend rxq ret h =
   (pf, pi, ph) = pend;
   (rf, ri) = ret;
   if ph != 0
     then AC.reply ret (Err "busy: a read is already held") >> (True, (hs, next, pend, rxq))
     else (True, (hs, next, (rf, ri, h), rxq)).
-kClose : unsafe Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> Int -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
+kClose : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> Int -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
 kClose usvc me hs next pend rxq ret h =
   (pf, pi, ph) = pend;
   _ = if ph == h

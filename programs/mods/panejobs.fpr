@@ -1,6 +1,5 @@
 # Effect interpreter/owner for pane commands. One active, bounded read job.
 # The existing MVU port is a string-pair wire; decoding validates its header.
-unsafe module.
 PN = use "panemvu".
 EP = use "ep#d65056c9d7dc9c18".
 AC = use "std/actor#2de24bf2bdd5cb87".
@@ -54,9 +53,9 @@ publish port gen source result =
       Ok text -> send port ("pane-ready", "{gen} {source}\n{text}")
     | Err why -> send port ("pane-failed", "{gen} {source}\n{why}");
   Unit.
-join Nil = "".
-join [line] = line.
-join (line :: rest) = strcat line (strcat "\n" (join rest)).
+join : (xs : List String | measure xs) -> String .
+join xs = case xs of Nil -> "" | [line] -> line | line :: rest -> strcat line (strcat "\n" (join rest)).
+run : Int -> Int -> (commands : List PN.Cmd | measure commands) -> Result Unit String .
 run me worker commands = case commands of
     Nil -> Ok Unit
   | command :: rest -> case send worker (me, 0, Execute command) of
@@ -69,9 +68,13 @@ decode tag text =
   if tag == "pane-ready" or tag == "pane-failed"
     then header tag text (findLf text 0)
     else Err "not a pane message".
-findLf s i | i >= strlen s or i > 20 = 0 - 1.
-findLf s i | charAt s i == 10 = i.
-findLf s i = findLf s (i + 1).
+findLf s i0 =
+  n = strlen s;
+  (_, res) = Sys.loop (i0, 0 - 1) (fn (i, _) ->
+    if i >= n or i > 20 then (False, (i, 0 - 1))
+    else if charAt s i == 10 then (False, (i, i))
+    else (True, (i + 1, 0 - 1)));
+  res.
 header tag text end = if end < 0
     then Err "invalid pane reply"
     else
@@ -88,10 +91,19 @@ header tag text end = if end < 0
           Ok (PN.Complete g s (if tag == "pane-ready" then Ok body else Err body))
         else Err "invalid pane reply".
 
-findSpace s i | i >= strlen s = 0 - 1.
-findSpace s i | charAt s i == 32 = i.
-findSpace s i = findSpace s (i + 1).
-digits s i | i >= strlen s = True.
-digits s i = charAt s i >= 48 and charAt s i <= 57 and digits s (i + 1).
+findSpace s i0 =
+  n = strlen s;
+  (_, res) = Sys.loop (i0, 0 - 1) (fn (i, _) ->
+    if i >= n then (False, (i, 0 - 1))
+    else if charAt s i == 32 then (False, (i, i))
+    else (True, (i + 1, 0 - 1)));
+  res.
+digits s i0 =
+  n = strlen s;
+  (_, ok) = Sys.loop (i0, True) (fn (i, _) ->
+    if i >= n then (False, (i, True))
+    else if charAt s i >= 48 and charAt s i <= 57 then (True, (i + 1, True))
+    else (False, (i, False)));
+  ok.
 
 cancelJob job = if job == 0 then Unit else kill job.

@@ -16,7 +16,6 @@
 #   let n = ls / | count ; echo there are $n urls
 #
 # Recursive MVU: viewport, focus and pointer capture are model values.
-unsafe module.
 AW = use "appwire".
 Qsh = use "qshsyntax".
 AS = use "appsession".
@@ -81,38 +80,77 @@ submit line m | m.running = (say ["(busy: a command is still running)"] m, Nil).
 submit line m =
   cmds = Qsh.commands line;
   next = say ["$ {line}"] {m | hist = take (Prefs.historyEntries m.preferences) (line :: m.hist), queue = cmds};
-  startNext next.
-startNext m = case m.queue of
-    Nil -> ({m | running = False}, Nil)
-  | cmd :: rest -> begin (trim cmd) {m | queue = rest, running = True}.
-begin cmd m | strlen cmd == 0 = startNext m.
-begin cmd m =
-  (target, body) = Qsh.letForm cmd;
-  stages = Qsh.parse body m.vars;
-  advance Nil {m | stages = stages, target = target, acc = Nil}.
-# work through the stages left; a stage that needs the namespace issues its
-# job and returns, `arrived` resumes with the rest
-advance : unsafe List String -> _ -> (_, List AW.Cmd) .
-advance input m = case m.stages of
-    Nil -> finish input m
-  | stage :: rest -> (case stage of
-      Nil -> advance input {m | stages = rest}
-    | word :: args -> (case job word args input m of
-        Ok (Some j) -> fetch j {m | stages = rest, acc = stage}
-      | Ok None -> (case pure word args input m of
-          Ok (lines, next) -> advance lines {next | stages = rest}
-        | Err why -> finish ["error: {why}"] {m | stages = Nil})
-      | Err why -> finish ["error: {why}"] {m | stages = Nil})).
-finish lines m =
-  shown = if strlen m.target == 0 then say lines m else {m | vars = (m.target, lines) :: without m.target m.vars};
-  startNext {shown | target = ""}.
+  runQueue next.
+
+# Drive queued commands and pure pipeline stages iteratively until either the
+# queue is empty or an async job is issued.
+runQueue m0 =
+  (_, res) = Sys.loop (True, (Nil, m0, Nil)) (fn (starting, (input, m, cmds)) ->
+    if starting then
+      case m.queue of
+        Nil -> (False, (False, (Nil, {m | running = False}, Nil)))
+      | cmd :: rest ->
+          t = trim cmd;
+          if strlen t == 0 then (True, (True, (Nil, {m | queue = rest, running = True}, Nil)))
+          else
+            (target, body) = Qsh.letForm t;
+            stages = Qsh.parse body m.vars;
+            (True, (False, (Nil, {m | queue = rest, running = True, stages = stages, target = target, acc = Nil}, Nil)))
+    else
+      case m.stages of
+        Nil ->
+          shown = if strlen m.target == 0 then say input m else {m | vars = (m.target, input) :: without m.target m.vars};
+          (True, (True, (Nil, {shown | target = ""}, Nil)))
+      | stage :: rest -> case stage of
+          Nil -> (True, (False, (input, {m | stages = rest}, Nil)))
+        | word :: args -> case job word args input m of
+            Ok (Some j) ->
+              (m2, c2) = fetch j {m | stages = rest, acc = stage};
+              (False, (False, (input, m2, c2)))
+          | Ok None -> (case pure word args input m of
+              Ok (lines, next) -> (True, (False, (lines, {next | stages = rest}, Nil)))
+            | Err why -> (True, (False, (["error: {why}"], {m | stages = Nil}, Nil))))
+          | Err why -> (True, (False, (["error: {why}"], {m | stages = Nil}, Nil))));
+  (_, mFinal, cFinal) = res;
+  (mFinal, cFinal).
+
+advance input0 m0 =
+  (_, res) = Sys.loop (False, (input0, m0, Nil)) (fn (starting, (input, m, cmds)) ->
+    if starting then
+      case m.queue of
+        Nil -> (False, (False, (Nil, {m | running = False}, Nil)))
+      | cmd :: rest ->
+          t = trim cmd;
+          if strlen t == 0 then (True, (True, (Nil, {m | queue = rest, running = True}, Nil)))
+          else
+            (target, body) = Qsh.letForm t;
+            stages = Qsh.parse body m.vars;
+            (True, (False, (Nil, {m | queue = rest, running = True, stages = stages, target = target, acc = Nil}, Nil)))
+    else
+      case m.stages of
+        Nil ->
+          shown = if strlen m.target == 0 then say input m else {m | vars = (m.target, input) :: without m.target m.vars};
+          (True, (True, (Nil, {shown | target = ""}, Nil)))
+      | stage :: rest -> case stage of
+          Nil -> (True, (False, (input, {m | stages = rest}, Nil)))
+        | word :: args -> case job word args input m of
+            Ok (Some j) ->
+              (m2, c2) = fetch j {m | stages = rest, acc = stage};
+              (False, (False, (input, m2, c2)))
+          | Ok None -> (case pure word args input m of
+              Ok (lines, next) -> (True, (False, (lines, {next | stages = rest}, Nil)))
+            | Err why -> (True, (False, (["error: {why}"], {m | stages = Nil}, Nil))))
+          | Err why -> (True, (False, (["error: {why}"], {m | stages = Nil}, Nil))));
+  (_, mFinal, cFinal) = res;
+  (mFinal, cFinal).
+
 fetch j m = ({m | token = m.token + 1, busy = True}, [AW.Fetch (m.token + 1) j]).
 arrived result m = case result of
     Ok (AW.Lines lines label) -> advance (fromListing lines m) m
   | Ok (AW.Text text) -> advance (ST.lines text) m
   | Ok (AW.Done note) -> advance [note] m
-  | Err why -> finish ["error: {why}"] {m | stages = Nil}
-  | other -> finish ["error: unexpected result"] {m | stages = Nil}.
+  | Err why -> advance ["error: {why}"] {m | stages = Nil}
+  | other -> advance ["error: unexpected result"] {m | stages = Nil}.
 # the listing came back as every url: `ls` keeps what is under its prefix
 # (`acc` holds the words of the stage that asked)
 fromListing lines m = case m.acc of
@@ -141,8 +179,8 @@ job word args input m = case word of
 # `ls` remembers its argument for the listing filter
 textOf Nil input = unlines input.
 textOf text input = strcat (unwords text) "\n".
-unlines Nil = "".
-unlines (l :: rest) = strcat (strcat l "\n") (unlines rest).
+unlines : (xs : List String | measure xs) -> String .
+unlines xs = case xs of Nil -> "" | l :: rest -> strcat (strcat l "\n") (unlines rest).
 
 # the pure stages
 pure word args input m = case word of
@@ -178,11 +216,13 @@ actorRow other = "  ?".
 # ---- paths ----------------------------------------------------------------------
 resolve p cwd = normalize (if strlen p > 0 and charAt p 0 == 47 then p else "{cwd}/{p}").
 normalize p = joinPath (normGo (split "/" p) Nil).
-normGo Nil acc = reverse acc.
-normGo ("" :: rest) acc = normGo rest acc.
-normGo ("." :: rest) acc = normGo rest acc.
-normGo (".." :: rest) acc = normGo rest (case acc of Nil -> Nil | _ :: up -> up).
-normGo (seg :: rest) acc = normGo rest (seg :: acc).
+normGo : (xs : List String | measure xs) -> List String -> List String .
+normGo xs acc = case xs of
+    Nil -> reverse acc
+  | "" :: rest -> normGo rest acc
+  | "." :: rest -> normGo rest acc
+  | ".." :: rest -> normGo rest (case acc of Nil -> Nil | _ :: up -> up)
+  | seg :: rest -> normGo rest (seg :: acc).
 joinPath Nil = "/".
 joinPath segs = strcat "/" (join "/" segs).
 # what is directly under a prefix: folders (deeper paths) end in "/"
@@ -207,30 +247,36 @@ view vp m =
 lastLine m = case reverse m.out of Nil -> "" | l :: _ -> l.
 
 # ---- small list and string helpers ------------------------------------------------
-count Nil = 0.
-count (_ :: r) = 1 + count r.
-append Nil ys = ys.
-append (x :: r) ys = x :: append r ys.
+count : (xs : List a | measure xs) -> Int .
+count xs = case xs of Nil -> 0 | _ :: r -> 1 + count r.
+append : (xs : List a | measure xs) -> List a -> List a .
+append xs ys = case xs of Nil -> ys | x :: r -> x :: append r ys.
 reverse xs = revGo xs Nil.
-revGo Nil acc = acc.
-revGo (x :: r) acc = revGo r (x :: acc).
-map f Nil = Nil.
-map f (x :: r) = f x :: map f r.
-filter f Nil = Nil.
-filter f (x :: r) = if f x then x :: filter f r else filter f r.
-take n xs = if n <= 0 then Nil else (case xs of Nil -> Nil | x :: r -> x :: take (n - 1) r).
-drop n xs = if n <= 0 then xs else (case xs of Nil -> Nil | x :: r -> drop (n - 1) r).
-nth Nil i d = d.
-nth (x :: r) i d = if i == 0 then x else nth r (i - 1) d.
-without k Nil = Nil.
-without k ((k2, v) :: r) = if k == k2 then without k r else (k2, v) :: without k r.
-join sep Nil = "".
-join sep (x :: Nil) = x.
-join sep (x :: r) = strcat (strcat x sep) (join sep r).
+revGo : (xs : List a | measure xs) -> List a -> List a .
+revGo xs acc = case xs of Nil -> acc | x :: r -> revGo r (x :: acc).
+map : (a -> b) -> (xs : List a | measure xs) -> List b .
+map f xs = case xs of Nil -> Nil | x :: r -> f x :: map f r.
+filter : (a -> Bool) -> (xs : List a | measure xs) -> List a .
+filter f xs = case xs of Nil -> Nil | x :: r -> if f x then x :: filter f r else filter f r.
+take : Int -> (xs : List a | measure xs) -> List a .
+take n xs = if n <= 0 then Nil else case xs of Nil -> Nil | x :: r -> x :: take (n - 1) r.
+drop : Int -> (xs : List a | measure xs) -> List a .
+drop n xs = if n <= 0 then xs else case xs of Nil -> Nil | x :: r -> drop (n - 1) r.
+nth : (xs : List a | measure xs) -> Int -> a -> a .
+nth xs i d = case xs of Nil -> d | x :: r -> if i == 0 then x else nth r (i - 1) d.
+without : String -> (xs : List (String, a) | measure xs) -> List (String, a) .
+without k xs = case xs of Nil -> Nil | (k2, v) :: r -> if k == k2 then without k r else (k2, v) :: without k r.
+join : String -> (xs : List String | measure xs) -> String .
+join sep xs = case xs of Nil -> "" | x :: Nil -> x | x :: r -> strcat (strcat x sep) (join sep r).
 unwords ws = join " " ws.
 trim s = trimEnd (trimStart s).
-trimStart s = if strlen s > 0 and charAt s 0 == 32 then trimStart (substr s 1 (strlen s - 1)) else s.
-trimEnd s = if strlen s > 0 and charAt s (strlen s - 1) == 32 then trimEnd (substr s 0 (strlen s - 1)) else s.
+trimStart s =
+  n = strlen s;
+  i = Sys.loop 0 (fn j -> if j < n and charAt s j == 32 then (True, j + 1) else (False, j));
+  substr s i (n - i).
+trimEnd s =
+  n = Sys.loop (strlen s) (fn j -> if j > 0 and charAt s (j - 1) == 32 then (True, j - 1) else (False, j));
+  substr s 0 n.
 split sep s = splitGo sep s 0 0 (strlen s) Nil.
 splitGo : String -> String -> Int -> (i : Int | measure (n - i)) -> (n : Int) -> List String -> List String .
 splitGo sep s st i n acc =
@@ -276,8 +322,8 @@ step me state =
         else _ = AC.reply ret (AW.Refused "stale session or sequence"); (True, state).
 
 preferenceText m = "{Prefs.encode m.preferenceRevision m.preferences}\npersistence={m.preferencePersistence}\ninputUsed={strlen m.input} draftUsed={strlen m.draft} outputUsed={count m.out} historyUsed={count m.hist} historyMaxBytes={longest m.hist}\n".
-longest Nil = 0.
-longest (line :: rest) = n = longest rest; if strlen line > n then strlen line else n.
+longest : (xs : List String | measure xs) -> Int .
+longest xs = case xs of Nil -> 0 | line :: rest -> n = longest rest; if strlen line > n then strlen line else n.
 applyPreferences p m = case Prefs.validate p of Err why -> Err why
   | Ok valid ->
       retained = take (Prefs.historyEntries p) m.hist;

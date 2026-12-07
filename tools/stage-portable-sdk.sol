@@ -125,7 +125,7 @@ withProfile root compiler fprisc sdk profileDir abi meta0 =
                                  ("runtimeFiles", J.JObj hosts), ("diskLockContract", J.JNum 1), ("archiveDigestContract", J.JNum 1)])
   | other -> other.
 
-main : unsafe Unit .
+main : Unit .
 main = parsed = K.need (CLI.parse options (args Unit));
   _ = K.check "--fprisc and --output are required" (opt parsed "fprisc" != "" and opt parsed "output" != "");
   root = K.trimEnd (K.command ["/usr/bin/git", "rev-parse", "--show-toplevel"]);

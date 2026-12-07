@@ -1,5 +1,5 @@
 K = use "sdk/sdk".
-splitArgs : unsafe List String -> List String -> (List String,List String) .
+splitArgs : (argv : List String | measure argv) -> List String -> (List String,List String) .
 splitArgs argv flags = case argv of
     "--" :: sources -> (List.rev flags,sources)
   | flag :: rest -> splitArgs rest (flag :: flags)
@@ -10,13 +10,13 @@ start prefix cc source =
 finish job = case K.need (Proc.wait job) of
     PipelineResult 0 _ out _ -> Str.trim (unwrap (Utf8.decode out))
   | PipelineResult code _ _ _ -> error "object worker exited {code}".
-compile : unsafe List String -> List String -> List String -> List String .
-compile prefix cc sources = case sources of
+compile : List String -> List String -> List String -> (rem : Int | measure rem) -> List String .
+compile prefix cc sources rem = if rem <= 0 then [] else case sources of
     [] -> []
   | _ -> jobs = List.map (start prefix cc) (List.take 8 sources);
          objects = List.map finish jobs;
-         objects + compile prefix cc (List.drop 8 sources).
-build : unsafe String -> String -> List String -> Unit .
+         objects + compile prefix cc (List.drop 8 sources) (rem - 1).
+build : String -> String -> List String -> Unit .
 build worker cache argv =
   (cc,sources) = splitArgs argv [];
   driver = (case cc of first :: _ -> first | [] -> error "expected compiler");
@@ -27,6 +27,5 @@ build worker cache argv =
   spec = ProcessSpec [driver,"--version"] "" [] "" 0;
   job = K.need (Proc.start (PipelineSpec [spec] (PipeBytes (Bytes.empty Unit)) (PipeFileNew version) PipeOutputInherit 0 PipeFail));
   _ = finish job;
-  print (Str.join " " (compile (runner + [worker,cache,version]) cc sources)).
-main : unsafe Unit -> Unit .
+  print (Str.join " " (compile (runner + [worker,cache,version]) cc sources (List.len sources))).
 >! case args Unit of worker :: cache :: rest -> build worker cache rest | _ -> error "expected WORKER CACHE CC FLAGS... -- SOURCE...".
