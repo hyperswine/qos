@@ -2,8 +2,8 @@
 # The old pinned client also verifies that service changes preserve wire tags.
 #: expect epmemory: HOLDS
 unsafe program.
-EP = use "../programs/mods/epservice#436f606333c44f26".
-Wire = use "ep#d65056c9d7dc9c18".
+EP = use "../programs/mods/epservice#21dcfa67a3fc3e5c".
+Wire = use "ep#f60b705f3264304d".
 AC = use "std/actor#2de24bf2bdd5cb87".
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
 must r = case r of Ok v -> v | Err e -> error "epmemory: {e}".

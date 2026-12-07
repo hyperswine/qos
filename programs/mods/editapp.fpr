@@ -99,7 +99,10 @@ geo m =
   {s = s, em = em, pitch = pitch, headH = headH, gap = gap, barH = barH, panelH = panelH, panelRows = panelRows,
    margin = a.margin, textY = textY, textH = textH, rows = E.imax 1 (textH / pitch), gutterW = gutterW,
    textX = a.margin + gutterW, textW = E.imax 1 (m.w - 2 * a.margin - gutterW), contentW = E.imax 1 (m.w - 2 * a.margin)}.
-digitsOf n = if n < 10 then 1 else 1 + digitsOf (n / 10).
+# 64-bit Ints have at most 19 digits, so 20 steps of fuel never run out
+digitsOf n = digitsOfGo n 20.
+digitsOfGo : Int -> (fuel : Int | measure fuel) -> Int .
+digitsOfGo n fuel = if fuel <= 0 then 1 else if n < 10 then 1 else 1 + digitsOfGo (n / 10) (fuel - 1).
 
 # keep the caret in view: the rows, and the columns of a long line
 follow m =
@@ -302,36 +305,46 @@ tidy nm at line = i = strIndexOf ".fpr:" line;
 # one in our file numbered as the buffer numbers them ("3 | x = ." is the
 # buffer's line 2 after a Run's entry), right-aligned where the number was so
 # the caret line under it still points at the column
-tidyLines nm at mine Nil = Nil.
-tidyLines nm at mine (l :: rest) = i = strIndexOf ".fpr:" l;
+tidyLines : _ -> _ -> _ -> (zs : List _ | measure zs) -> _ .
+tidyLines nm at mine zs = case zs of
+    Nil -> Nil
+  | l :: rest -> ( i = strIndexOf ".fpr:" l;
   if i >= 0 then tidy nm at l :: tidyLines nm at (ours (substr l (lastSpace l i) (i + 4 - lastSpace l i))) rest
   else if mine then excerpt at l :: tidyLines nm at mine rest
-  else l :: tidyLines nm at mine rest.
+  else l :: tidyLines nm at mine rest).
 excerpt at l = u = trimStartS l; lead = strlen l - strlen u; d = digitsAt u 0;
   if d == 0 or not (E.startsWith " |" (substr u d (strlen u - d))) then l else
     shown = "{at (parseInt (substr u 0 d))}";
     strcat (strcat (spacesS (lead + d - strlen shown)) shown) (substr u d (strlen u - d)).
+spacesS : (k : Int | measure k) -> String .
 spacesS k = if k <= 0 then "" else strcat " " (spacesS (k - 1)).
 ours path = E.endsWith "/in.fpr" path or E.endsWith "/qedbuild.fpr" path or E.endsWith "/qedrun.fpr" path or E.endsWith "/qedcheck.fpr" path.
+lastSpace : String -> (i : Int | measure i) -> Int .
 lastSpace s i = if i <= 0 then 0 else if charAt s (i - 1) == 32 or charAt s (i - 1) == 40 then i else lastSpace s (i - 1).
 # the first "<our file>:<line>:<column>" in the diagnostics (not an imported
 # module's); (0, 0) when there is none
-errorAt Nil = (0, 0).
-errorAt (l :: rest) = i = strIndexOf ".fpr:" l;
+errorAt : (zs : List _ | measure zs) -> _ .
+errorAt zs = case zs of
+    Nil -> (0, 0)
+  | l :: rest -> ( i = strIndexOf ".fpr:" l;
   if i >= 0 and ours (substr l (lastSpace l i) (i + 4 - lastSpace l i)) then
     after = substr l (i + 5) (strlen l - i - 5);
     j = strIndexOf ":" after;
     (leadInt after, (if j >= 0 then leadInt (substr after (j + 1) (strlen after - j - 1)) else 0))
-  else errorAt rest.
+  else errorAt rest).
 
 # ---- what the worker answers ----------------------------------------------------
 arrived token result m = case findJob token m.pending of
     Nil -> (m, Nil)
   | p :: rest -> settle p result {m | pending = withoutJob token m.pending}.
-findJob token Nil = Nil.
-findJob token (p :: rest) = if p.token == token then [p] else findJob token rest.
-withoutJob token Nil = Nil.
-withoutJob token (p :: rest) = if p.token == token then rest else p :: withoutJob token rest.
+findJob : _ -> (zs : List _ | measure zs) -> _ .
+findJob token zs = case zs of
+    Nil -> Nil
+  | p :: rest -> ( if p.token == token then [p] else findJob token rest).
+withoutJob : _ -> (zs : List _ | measure zs) -> _ .
+withoutJob token zs = case zs of
+    Nil -> Nil
+  | p :: rest -> ( if p.token == token then rest else p :: withoutJob token rest).
 settle p result m = case p.kind of
     State.RestoreSession -> restore result m
   | State.OpenDocument -> opened p result m
@@ -457,10 +470,12 @@ poll m = if not m.running then (m, Nil) else
   case RP.pollActor (myself 0) m.proc of
     RP.Step text said True how -> heard said (printed text m) Nil
   | RP.Step text said False how -> (ended text how m, Nil).
-heard Nil m cmds = (m, cmds).
-heard (x :: rest) m cmds = case x of
+heard : (zs : List _ | measure zs) -> _ -> _ -> _ .
+heard zs m cmds = case zs of
+    Nil -> (m, cmds)
+  | x :: rest -> ( case x of
     PG.Frame lines -> heard rest {m | progView = lines} cmds
-  | PG.Ask token req -> (m2, c) = asked token req m; heard rest m2 (E.append cmds c).
+  | PG.Ask token req -> (m2, c) = asked token req m; heard rest m2 (E.append cmds c)).
 # Every hosted-program request is admitted under the current policy. The
 # program owns no file capability. Retain its grant with the pending job so
 # later listing replies use the same scope even after a policy update.
@@ -538,8 +553,10 @@ checked p result m = if p.version != m.version then {m | checking = False} else 
 # with no location that names a definition ("* spin is unsafe ...") is put
 # on the line that defines it.
 diagnose wrapped src lines texts = diagGo (if wrapped then fn n -> RP.userLine src n else fn n -> n) lines texts Nil.
-diagGo at lines Nil acc = E.reverse acc.
-diagGo at lines (t :: rest) acc = i = strIndexOf ".fpr:" t;
+diagGo : _ -> _ -> (zs : List _ | measure zs) -> _ -> _ .
+diagGo at lines zs acc = case zs of
+    Nil -> E.reverse acc
+  | t :: rest -> ( i = strIndexOf ".fpr:" t;
   if i >= 0 and ours (substr t (lastSpace t i) (i + 4 - lastSpace t i)) then
     after = substr t (i + 5) (strlen t - i - 5);
     n = leadInt after;
@@ -551,7 +568,7 @@ diagGo at lines (t :: rest) acc = i = strIndexOf ".fpr:" t;
     what = substr t 4 (strlen t - 4);
     row = definedAt (firstWord what) lines 1;
     diagGo at lines rest (if row > 0 then (row, 1, unhash what) :: acc else acc)
-  else diagGo at lines rest acc.
+  else diagGo at lines rest acc).
 # "12:5: rest" -> "5: rest" -> "rest": a number and its colon off the front
 dropNumber s = d = digitsAt s 0; if d > 0 and d < strlen s and charAt s d == 58 then trimStartS (substr s (d + 1) (strlen s - d - 1)) else s.
 # The decimal digits at the start of s, as a number (none: 0). The prelude's
@@ -560,25 +577,40 @@ dropNumber s = d = digitsAt s 0; if d > 0 and d < strlen s and charAt s d == 58 
 # more text may follow, or a query that may not be a number.
 leadInt s = d = digitsAt s 0; if d == 0 then 0 else parseInt (substr s 0 d).
 colonNumber s = d = digitsAt s 0; d > 0 and d + 1 < strlen s and charAt s d == 58 and digitsAt s (d + 1) > 0.
-digitsAt s i = if i < strlen s and charAt s i >= 48 and charAt s i <= 57 then 1 + digitsAt s (i + 1) else 0.
-trimStartS s = if strlen s > 0 and charAt s 0 == 32 then trimStartS (substr s 1 (strlen s - 1)) else s.
+digitsAt s i = digitsGo s i (strlen s).
+digitsGo : String -> (i : Int | measure (n - i)) -> (n : Int) -> Int .
+digitsGo s i n = if i < n and charAt s i >= 48 and charAt s i <= 57 then 1 + digitsGo s (i + 1) n else 0.
+trimStartS s = n = strlen s; i = leadSpaces s 0 n; substr s i (n - i).
+leadSpaces : String -> (i : Int | measure (n - i)) -> (n : Int) -> Int .
+leadSpaces s i n = if i < n and charAt s i == 32 then leadSpaces s (i + 1) n else i.
 # a parse error's message: the first line that is not its excerpt
-firstPlain Nil = "".
-firstPlain (t :: rest) = u = trimStartS t;
-  if strlen u == 0 or charAt u 0 == 124 or (digitsAt u 0 > 0 and strIndexOf " | " u >= 0) then firstPlain rest else u.
+firstPlain : (zs : List _ | measure zs) -> _ .
+firstPlain zs = case zs of
+    Nil -> ""
+  | t :: rest -> ( u = trimStartS t;
+  if strlen u == 0 or charAt u 0 == 124 or (digitsAt u 0 > 0 and strIndexOf " | " u >= 0) then firstPlain rest else u).
 firstWord s = i = strIndexOf " " s; if i < 0 then s else substr s 0 i.
-definedAt nm Nil r = 0.
-definedAt nm (l :: rest) r = if E.startsWith (strcat nm " ") l or E.startsWith (strcat nm ":") l then r else definedAt nm rest (r + 1).
+definedAt : _ -> (zs : List _ | measure zs) -> _ -> _ .
+definedAt nm zs r = case zs of
+    Nil -> 0
+  | l :: rest -> ( if E.startsWith (strcat nm " ") l or E.startsWith (strcat nm ":") l then r else definedAt nm rest (r + 1)).
 # a definition's content hash ("output@73a503859861e1a8") is the compiler's, not the reader's
-unhash s = i = strIndexOf "@" s;
+# each step drops at least 17 characters, so strlen s steps of fuel suffice
+unhash s = unhashGo s (strlen s).
+unhashGo : String -> (fuel : Int | measure fuel) -> String .
+unhashGo s fuel = if fuel <= 0 then s else
+  i = strIndexOf "@" s;
   if i < 0 or i + 17 > strlen s or not (hexRun s (i + 1) 16) then s
-  else strcat (substr s 0 i) (unhash (substr s (i + 17) (strlen s - i - 17))).
-hexRun s i n = n == 0 or (i < strlen s and hexDigit (charAt s i) and hexRun s (i + 1) (n - 1)).
+  else strcat (substr s 0 i) (unhashGo (substr s (i + 17) (strlen s - i - 17)) (fuel - 1)).
+hexRun : String -> Int -> (n : Int | measure n) -> Bool .
+hexRun s i n = if n <= 0 then True else i < strlen s and hexDigit (charAt s i) and hexRun s (i + 1) (n - 1).
 hexDigit c = (c >= 48 and c <= 57) or (c >= 97 and c <= 102).
 # the problem on the caret's line, if any
 problemAt m = row = m.buf.row + 1; problemGo row m.diags.
-problemGo row Nil = "".
-problemGo row ((l, c, what) :: rest) = if l == row then what else problemGo row rest.
+problemGo : _ -> (zs : List _ | measure zs) -> _ .
+problemGo row zs = case zs of
+    Nil -> ""
+  | (l, c, what) :: rest -> ( if l == row then what else problemGo row rest).
 hasProblem row diags = strlen (problemGo row diags) > 0.
 
 # ---- the session record, kept shortly after the buffer settles ------------------
@@ -595,8 +627,10 @@ keepSession now m =
     path = Prefs.recoveryPath m.preferences;
     issue State.KeepSession m.version path (AW.SaveRecovery path record) {m | recorded = key}
   else (m, Nil).
-pendingKind k Nil = False.
-pendingKind k (p :: rest) = p.kind == k or pendingKind k rest.
+pendingKind : _ -> (zs : List _ | measure zs) -> _ .
+pendingKind k zs = case zs of
+    Nil -> False
+  | p :: rest -> ( p.kind == k or pendingKind k rest).
 
 # ---- the pointer and the wheel ----------------------------------------------------
 pointer x y buttons m =
@@ -646,8 +680,10 @@ position m = b = m.buf;
 # the visible rows: a gutter with the line number, then the text in runs
 textRows m g = rowsGo m g m.top (E.take g.rows (E.dropN m.top m.buf.lines)) (E.selection m.buf) (colored m).
 colored m = m.path == "" or E.endsWith ".fpr" m.path or E.endsWith ".sol" m.path.
-rowsGo m g r Nil span color = Nil.
-rowsGo m g r (l :: rest) span color = rowNode m g r l span color :: rowsGo m g (r + 1) rest span color.
+rowsGo : _ -> _ -> _ -> (zs : List _ | measure zs) -> _ -> _ -> _ .
+rowsGo m g r zs span color = case zs of
+    Nil -> Nil
+  | l :: rest -> ( rowNode m g r l span color :: rowsGo m g (r + 1) rest span color).
 rowNode m g r l span color =
   isCur = r == m.buf.row;
   num = "{r + 1}";
@@ -674,35 +710,53 @@ segments g l sel cur runs =
   cuts = sortI (E.append [0, strlen l] (E.append (runCuts runs) (E.append (if s >= 0 then [s, e] else Nil) (if cur >= 0 then [cur] else Nil))));
   E.append (segGo g l (pairs cuts) runs s e cur)
     (E.append (if cur == strlen l then [caret g] else Nil) (if cont then [S2.Box [S2.W (g.em / 3), S2.H (g.em * 12 / 10), S2.Bg selBg] Nil] else Nil)).
-segGo g l Nil runs s e cur = Nil.
-segGo g l ((p, q) :: rest) runs s e cur =
+segGo : _ -> _ -> (zs : List _ | measure zs) -> _ -> _ -> _ -> _ -> _ .
+segGo g l zs runs s e cur = case zs of
+    Nil -> Nil
+  | (p, q) :: rest -> (
   text = S2.Lbl [S2.Fs g.em, S2.Fg (kindColor (kindAt runs p))] (E.shown (substr l p (q - p)));
   node = (if s >= 0 and p >= s and q <= e then S2.Box [S2.Bg selBg] [text] else text);
-  E.append (if cur == p then [caret g] else Nil) (node :: segGo g l rest runs s e cur).
+  E.append (if cur == p then [caret g] else Nil) (node :: segGo g l rest runs s e cur)).
 caret g = S2.Box [S2.W (E.imax 2 (2 * g.s / 1000)), S2.H (g.em * 13 / 10), S2.Bg accent] Nil.
 kindColor 1 = commentC.
 kindColor 2 = stringC.
 kindColor 3 = keywordC.
 kindColor other = ink.
-kindAt Nil p = 0.
-kindAt ((a, b, k) :: rest) p = if p >= a and p < b then k else kindAt rest p.
-runCuts Nil = Nil.
-runCuts ((a, b, k) :: rest) = a :: b :: runCuts rest.
-pairs (a :: b :: rest) = if a < b then (a, b) :: pairs (b :: rest) else pairs (b :: rest).
-pairs other = Nil.
+kindAt : (zs : List _ | measure zs) -> _ -> _ .
+kindAt zs p = case zs of
+    Nil -> 0
+  | (a, b, k) :: rest -> ( if p >= a and p < b then k else kindAt rest p).
+runCuts : (zs : List _ | measure zs) -> _ .
+runCuts zs = case zs of
+    Nil -> Nil
+  | (a, b, k) :: rest -> ( a :: b :: runCuts rest).
+pairs : (zs : List Int | measure zs) -> List (Int, Int) .
+pairs zs = case zs of
+    Nil -> Nil
+  | a :: r -> (case r of
+        Nil -> Nil
+      | b :: _ -> if a < b then (a, b) :: pairs r else pairs r).
 # FP-RISC's light syntax: a comment from #, strings, the keywords
 syntax l = synGo l 0 (strlen l) Nil.
-synGo l i n acc = if i >= n then E.reverse acc else
-  c = charAt l i;
-  if c == 35 then E.reverse (push (i, n, 1) acc)
-  else if c == 34 then e = strEnd l (i + 1) n; synGo l e n (push (i, e, 2) acc)
-  else if E.isWord c then e = wordEnd l i n; synGo l e n (push (i, e, (if keyword (substr l i (e - i)) then 3 else 0)) acc)
-  else synGo l (i + 1) n (push (i, i + 1, 0) acc).
+# one pass over the line; each step moves i forward (strEnd and wordEnd
+# return at least i + 1 here), so the loop ends at n
+synGo l i n acc =
+  (_, out) = Sys.loop (i, acc) (fn st ->
+    (j, a) = st;
+    if j >= n then (False, (j, a)) else
+    c = charAt l j;
+    if c == 35 then (False, (n, push (j, n, 1) a))
+    else if c == 34 then e = strEnd l (j + 1) n; (True, (e, push (j, e, 2) a))
+    else if E.isWord c then e = wordEnd l j n; (True, (e, push (j, e, (if keyword (substr l j (e - j)) then 3 else 0)) a))
+    else (True, (j + 1, push (j, j + 1, 0) a)));
+  E.reverse out.
 push run acc = (s, e, k) = run;
   case acc of
     (s0, e0, k0) :: rest -> if k0 == k and e0 == s then (s0, e, k) :: rest else run :: acc
   | Nil -> [run].
+strEnd : String -> (j : Int | measure (n - j)) -> (n : Int) -> Int .
 strEnd l j n = if j >= n then n else if charAt l j == 92 then strEnd l (j + 2) n else if charAt l j == 34 then j + 1 else strEnd l (j + 1) n.
+wordEnd : String -> (i : Int | measure (n - i)) -> (n : Int) -> Int .
 wordEnd l i n = if i < n and E.isWord (charAt l i) then wordEnd l (i + 1) n else i.
 keyword w = memberS w ["case", "of", "if", "then", "else", "fn", "use", "unsafe", "profile", "module", "program",
   "Type", "True", "False", "Nil", "Unit", "and", "or", "not"].
@@ -734,11 +788,13 @@ picker m g =
   S2.Box [S2.Col, S2.W g.contentW, S2.H g.panelH, S2.Pad g.gap, S2.Round (10 * g.s / 1000), S2.Bg (24, 38, 74), S2.Clip]
     (lbl g 11 dim (if not m.listed then "LISTING..." else if n == 0 then "NO MATCH -- ENTER OPENS (OR CREATES) THE PATH YOU TYPED" else "{n} FILES -- UP/DOWN, ENTER")
       :: pickRows m g (E.take shownN (E.dropN first items)) first).
-pickRows m g Nil i = Nil.
-pickRows m g (u :: rest) i =
+pickRows : _ -> _ -> (zs : List _ | measure zs) -> _ -> _ .
+pickRows m g zs i = case zs of
+    Nil -> Nil
+  | u :: rest -> (
   attrs = [S2.Row, S2.W (g.contentW - 2 * g.gap), S2.H g.pitch, S2.Mid, S2.Gap (12 * g.s / 1000), S2.Pad (4 * g.s / 1000), S2.Round (6 * g.s / 1000)];
   S2.Box (if i == m.pick then S2.Bg selBg :: attrs else attrs) [lbl g 15 ink (baseName u), lbl g 12 dim (dirOf u)]
-    :: pickRows m g rest (i + 1).
+    :: pickRows m g rest (i + 1)).
 
 bottom m g = if m.mode != State.Editing then promptBar m g else statusBar m g.
 statusBar m g =
@@ -768,36 +824,59 @@ promptHint m = case m.mode of
 # ---- small helpers ------------------------------------------------------------------
 baseName p = i = lastSlash p (strlen p - 1); substr p (i + 1) (strlen p - i - 1).
 dirOf p = i = lastSlash p (strlen p - 1); if i <= 0 then "/" else substr p 0 i.
+lastSlash : String -> (i : Int | measure (i + 1)) -> Int .
 lastSlash s i = if i < 0 then 0 - 1 else if charAt s i == 47 then i else lastSlash s (i - 1).
 lower s = lowerGo s 0 (strlen s) "".
+lowerGo : String -> (i : Int | measure (n - i)) -> (n : Int) -> String -> String .
 lowerGo s i n acc = if i >= n then acc else
   c = charAt s i;
   lowerGo s (i + 1) n (strcat acc (if c >= 65 and c <= 90 then chr (c + 32) else substr s i 1)).
-filterS f Nil = Nil.
-filterS f (x :: r) = if f x then x :: filterS f r else filterS f r.
-mapS f Nil = Nil.
-mapS f (x :: r) = f x :: mapS f r.
-memberS x Nil = False.
-memberS x (y :: r) = x == y or memberS x r.
-sortS Nil = Nil.
-sortS (x :: r) = insS x (sortS r).
-insS x Nil = [x].
-insS x (y :: r) = if strCmp x y <= 0 then x :: y :: r else y :: insS x r.
+filterS : (a -> Bool) -> (zs : List a | measure zs) -> List a .
+filterS f zs = case zs of
+    Nil -> Nil
+  | x :: r -> ( if f x then x :: filterS f r else filterS f r).
+mapS : (a -> b) -> (zs : List a | measure zs) -> List b .
+mapS f zs = case zs of
+    Nil -> Nil
+  | x :: r -> ( f x :: mapS f r).
+memberS : String -> (zs : List String | measure zs) -> Bool .
+memberS x zs = case zs of
+    Nil -> False
+  | y :: r -> ( x == y or memberS x r).
+sortS : (zs : List String | measure zs) -> List String .
+sortS zs = case zs of
+    Nil -> Nil
+  | x :: r -> ( insS x (sortS r)).
+insS : String -> (zs : List String | measure zs) -> List String .
+insS x zs = case zs of
+    Nil -> [x]
+  | y :: r -> ( if strCmp x y <= 0 then x :: y :: r else y :: insS x r).
 sortI xs = uniqI (sortIGo xs).
-sortIGo Nil = Nil.
-sortIGo (x :: r) = insI x (sortIGo r).
-insI x Nil = [x].
-insI x (y :: r) = if x <= y then x :: y :: r else y :: insI x r.
-uniqI (a :: b :: r) = if a == b then uniqI (b :: r) else a :: uniqI (b :: r).
-uniqI other = other.
-lastOf (x :: Nil) = x.
-lastOf (x :: rest) = lastOf rest.
-lastOf Nil = "".
+sortIGo : (zs : List Int | measure zs) -> List Int .
+sortIGo zs = case zs of
+    Nil -> Nil
+  | x :: r -> ( insI x (sortIGo r)).
+insI : Int -> (zs : List Int | measure zs) -> List Int .
+insI x zs = case zs of
+    Nil -> [x]
+  | y :: r -> ( if x <= y then x :: y :: r else y :: insI x r).
+uniqI : (zs : List Int | measure zs) -> List Int .
+uniqI zs = case zs of
+    Nil -> Nil
+  | a :: r -> (case r of
+        Nil -> zs
+      | b :: _ -> if a == b then uniqI r else a :: uniqI r).
+lastOf : (zs : List String | measure zs) -> String .
+lastOf zs = case zs of
+    Nil -> ""
+  | x :: rest -> (case rest of Nil -> x | _ -> lastOf rest).
 
 # Typed snapshots do not retain editable job payloads or the document buffer.
 inspect revision m = State.Snapshot revision m.mode m.query m.confirm m.lastKind (dirty m) m.runAdmission (inspectJobs m.pending).
-inspectJobs Nil = Nil.
-inspectJobs (p :: rest) = State.PendingJob p.token p.kind p.version :: inspectJobs rest.
+inspectJobs : (zs : List _ | measure zs) -> _ .
+inspectJobs zs = case zs of
+    Nil -> Nil
+  | p :: rest -> ( State.PendingJob p.token p.kind p.version :: inspectJobs rest).
 transition State.ShowOpen m = openPicker m.
 transition (State.ShowSaveAs query) m = (prompt State.SaveAsPrompt query m, Nil).
 transition (State.ShowFind query) m = (prompt State.FindPrompt query m, Nil).

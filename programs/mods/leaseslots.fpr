@@ -1,6 +1,6 @@
 # Deadline-aware endpoint owner. Six binary decisions select one of 64 slots.
 # A fresh handle carries its generation in its high bits.
-EP = use "ep#d65056c9d7dc9c18".
+EP = use "ep#f60b705f3264304d".
 AC = use "std/actor#2de24bf2bdd5cb87".
 Sys.alive : Int -> Bool .
 Slots = Type (Empty | Branch Slots Slots | Occupied Int String Int Int).
