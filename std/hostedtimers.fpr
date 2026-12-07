@@ -114,7 +114,7 @@ closeChain chain = case chain of
     Empty -> Unit
   | Armed token ms msg repeating actor rest -> _ = kill actor; closeChain rest.
 
-# Immutable inspection hands the owner back, as Vec.len does. Used by focused
+# Immutable inspection hands the owner back, as Vector.len does. Used by focused
 # lifecycle tests; application models do not receive this resource.
 usage : Pool msg -> (Int, Pool msg) .
 usage pool = Pool limit used chain = pool; (used, Pool limit used chain).
