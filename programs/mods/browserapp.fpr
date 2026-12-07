@@ -64,8 +64,10 @@ parentOf dir = case lastSlash dir (strlen dir - 1) of
 lastSlash : String -> (i : Int | measure (i + 1)) -> Int .
 lastSlash s i = if i <= 0 then 0 else if charAt s i == 47 then i else lastSlash s (i - 1).
 segAfter path parent = substr path (strlen parent + 1) (strlen path - strlen parent - 1).
-indexOf name Nil i = 0.
-indexOf name ((n, k) :: rest) i = if n == name then i else indexOf name rest (i + 1).
+indexOf : String -> (xs : List (String, Int) | measure xs) -> Int -> Int .
+indexOf name xs i = case xs of
+    Nil -> 0
+  | (n, k) :: rest -> if n == name then i else indexOf name rest (i + 1).
 # what is directly under a prefix, folders first then files, each once; a
 # name that is both a registered url and a prefix (/home, the manager, and
 # /home/notes under it) shows as the folder
@@ -74,41 +76,57 @@ children all dir =
   entries = entriesUnder all pre Nil;
   folderNames = uniqSorted (sortBy 1 entries);
   append folderNames (notFolders (uniqSorted (sortBy 0 entries)) folderNames).
-notFolders Nil fs = Nil.
-notFolders ((n, k) :: rest) fs = if isFolder n fs then notFolders rest fs else (n, k) :: notFolders rest fs.
-isFolder n Nil = False.
-isFolder n ((f, k) :: rest) = if n == f then True else isFolder n rest.
-entriesUnder Nil pre acc = acc.
-entriesUnder (u :: rest) pre acc =
+notFolders : (xs : List (String, Int) | measure xs) -> List (String, Int) -> List (String, Int) .
+notFolders xs fs = case xs of
+    Nil -> Nil
+  | (n, k) :: rest -> if isFolder n fs then notFolders rest fs else (n, k) :: notFolders rest fs.
+isFolder : String -> (xs : List (String, Int) | measure xs) -> Bool .
+isFolder n xs = case xs of
+    Nil -> False
+  | (f, k) :: rest -> if n == f then True else isFolder n rest.
+entriesUnder : (us : List String | measure us) -> String -> List (String, Int) -> List (String, Int) .
+entriesUnder us pre acc = case us of
+    Nil -> acc
+  | u :: rest ->
   if strlen u > strlen pre and substr u 0 (strlen pre) == pre then
     tail = substr u (strlen pre) (strlen u - strlen pre);
     i = strIndexOf "/" tail;
     entriesUnder rest pre ((if i < 0 then (tail, 0) else (substr tail 0 i, 1)) :: acc)
   else entriesUnder rest pre acc.
 sortBy kind entries = sortNames (names kind entries).
-names kind Nil = Nil.
-names kind ((n, k) :: rest) = if k == kind then (n, k) :: names kind rest else names kind rest.
-sortNames Nil = Nil.
-sortNames (x :: rest) = insertName x (sortNames rest).
-insertName x Nil = x :: Nil.
-insertName x (y :: rest) = (n, k) = x; (n2, k2) = y; if strCmp n n2 <= 0 then x :: y :: rest else y :: insertName x rest.
-uniqSorted Nil = Nil.
-uniqSorted (x :: Nil) = x :: Nil.
-uniqSorted (x :: y :: rest) = (n, k) = x; (n2, k2) = y; if n == n2 then uniqSorted (y :: rest) else x :: uniqSorted (y :: rest).
-append Nil ys = ys.
-append (x :: r) ys = x :: append r ys.
-folders Nil = 0.
-folders ((n, k) :: rest) = k + folders rest.
+names : Int -> (xs : List (String, Int) | measure xs) -> List (String, Int) .
+names kind xs = case xs of
+    Nil -> Nil
+  | (n, k) :: rest -> if k == kind then (n, k) :: names kind rest else names kind rest.
+sortNames : (xs : List (String, Int) | measure xs) -> List (String, Int) .
+sortNames xs = case xs of Nil -> Nil | x :: rest -> insertName x (sortNames rest).
+insertName : (String, Int) -> (ys : List (String, Int) | measure ys) -> List (String, Int) .
+insertName x ys = case ys of
+    Nil -> x :: Nil
+  | y :: rest -> (n, k) = x; (n2, k2) = y; if strCmp n n2 <= 0 then x :: y :: rest else y :: insertName x rest.
+uniqSorted : (xs : List (String, Int) | measure xs) -> List (String, Int) .
+uniqSorted xs = case xs of
+    Nil -> Nil
+  | x :: r -> (case r of
+        Nil -> x :: Nil
+      | y :: _ -> (n, k) = x; (n2, k2) = y; if n == n2 then uniqSorted r else x :: uniqSorted r).
+append : (xs : List a | measure xs) -> List a -> List a .
+append xs ys = case xs of Nil -> ys | x :: r -> x :: append r ys.
+folders : (xs : List (String, Int) | measure xs) -> Int .
+folders xs = case xs of Nil -> 0 | (n, k) :: rest -> k + folders rest.
 move delta m = if m.mode == 1 then AV.scroll (rows m) delta m else
   c = clamp (m.cursor + delta) (ST.count m.paths); spec = AV.metrics m;
   off = if c < m.scroll then c else if c >= m.scroll + spec.visible then c - spec.visible + 1 else m.scroll;
   {m | cursor = c, scroll = ST.offsetWith spec (ST.count m.paths) off}.
 clamp c n = L.clamp 0 (L.max 0 (n - 1)) c.
-nth Nil n = ("", 0).
-nth (x :: rest) 0 = x.
-nth (x :: rest) n = nth rest (n - 1).
-pathRows Nil cursor index = Nil.
-pathRows ((name, kind) :: rest) cursor index =
+nth : (xs : List (String, Int) | measure xs) -> Int -> (String, Int) .
+nth xs n = case xs of
+    Nil -> ("", 0)
+  | x :: rest -> if n == 0 then x else nth rest (n - 1).
+pathRows : (xs : List (String, Int) | measure xs) -> Int -> Int -> List String .
+pathRows xs cursor index = case xs of
+    Nil -> Nil
+  | (name, kind) :: rest ->
   "{if index == cursor then "> " else "  "}{name}{if kind == 1 then "/" else ""}" :: pathRows rest cursor (index + 1).
 rows m = if m.mode == 0 then pathRows m.paths m.cursor 0 else ST.wrapWith (AV.metrics m) m.text.
 view vp m = (AV.frame vp "Files" (if m.mode == 0 then
