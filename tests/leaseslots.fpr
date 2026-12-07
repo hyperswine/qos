@@ -1,7 +1,7 @@
 #: expect leaseslots: HOLDS
 unsafe program.
 S = use "../programs/mods/leaseslots".
-EP = use "../programs/mods/ep#d65056c9d7dc9c18".
+EP = use "../programs/mods/ep#f60b705f3264304d".
 AC = use "std/actor#2de24bf2bdd5cb87".
 rd until me client url = Ok (EP.IStr url).
 wr until me client url value = Ok value.

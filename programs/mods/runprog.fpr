@@ -211,24 +211,32 @@ boot self owner qa budget cols rows =
         Err why -> _ = stop held; Unit
       | Ok u -> serve self owner held.
 
-serve : unsafe Int -> Int -> Proc -> Unit .
-serve self owner proc = case receiveFromRes self owner of
-    Err why -> _ = stop proc; Unit
-  | Ok (from, id, cmd) -> case cmd of
-      Tell x ->
-        (sent, next) = tell proc x;
-        serve self owner next
-    | Stop ->
-        last = stop proc;
-        _ = AC.reply (from, id) (Step last Nil False "stopped");
-        Unit
-    | Poll -> case poll self proc of
-        (text, said, Running next) ->
-          _ = AC.reply (from, id) (Step text said True "");
-          serve self owner next
-      | (text, said, Ended how) ->
-          _ = AC.reply (from, id) (Step text said False how);
-          Unit.
+# The actor's receive loop: Sys.loop is the bounded loop primitive, so the
+# serving actor is not an unsafe recursion. Done carries no Proc: every
+# branch that ends the loop has already stopped (consumed) it.
+Serving = Type (Live Proc | Done).
+serve : Int -> Int -> Proc -> Unit .
+serve self owner proc =
+  _ = Sys.loop (Live proc) (fn st -> case st of
+      Done -> (False, Done)
+    | Live p -> case receiveFromRes self owner of
+        Err why -> _ = stop p; (False, Done)
+      | Ok (from, id, cmd) -> case cmd of
+          Tell x ->
+            (sent, next) = tell p x;
+            (True, Live next)
+        | Stop ->
+            last = stop p;
+            _ = AC.reply (from, id) (Step last Nil False "stopped");
+            (False, Done)
+        | Poll -> case poll self p of
+            (text, said, Running next) ->
+              _ = AC.reply (from, id) (Step text said True "");
+              (True, Live next)
+          | (text, said, Ended how) ->
+              _ = AC.reply (from, id) (Step text said False how);
+              (False, Done));
+  Unit.
 
 pollActor : Int -> Int -> Step .
 pollActor me actor = case AC.call me actor Poll of

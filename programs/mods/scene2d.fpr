@@ -258,7 +258,7 @@ buildAt vp root d0 =
   fin (node (C2 Nil Nil vp) root 0 0 d0).
 fin (C2 es sl vp) = (rev Nil es, rev Nil sl).
 
-rev : _ -> (xs : List _ | measure xs) -> _ .
+rev : List a -> (xs : List a | measure xs) -> List a .
 rev acc xs = case xs of Nil -> acc | x :: r -> rev (x :: acc) r.
 
 Work = Type (WNode n x y d | WClipOff).
@@ -528,8 +528,9 @@ glCell c bits rem x y sc col d =
 imod a b = a - (a / b) * b.
 
 # dynamics: current text for every slot, clipped to its reservation
+dyns : List Gfx -> List String -> _ .
 dyns slots vals = dynGo (C2 Nil Nil (320, 240)) slots vals.  # vp comes from each Sl
-dynGo : _ -> (xs : List Gfx | measure xs) -> _ -> _ .
+dynGo : C2 -> (xs : List Gfx | measure xs) -> List String -> _ .
 dynGo c xs vals = case xs of
     Nil -> (case c of C2 es sl vp -> rev Nil es)
   | Sl i x y sc col cap vp fs :: r ->
@@ -541,7 +542,7 @@ dynGo c xs vals = case xs of
   | other :: r -> error "scene2d.dyns: expected Sl in dynamic slots".
 setVp (C2 es sl old) vp = C2 es sl vp.
 
-nth : (xs : List _ | measure xs) -> Int -> _ .
+nth : (xs : List String | measure xs) -> Int -> String .
 nth xs i = case xs of
     Nil -> ""
   | v :: r -> if i == 0 then v else nth r (i - 1).

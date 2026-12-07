@@ -2,13 +2,13 @@
 # snapshots, never delete-then-append. Live app sessions own their own models.
 E = use "editorpreferences".
 T = use "terminalpreferences".
-EP = use "ep#d65056c9d7dc9c18".
+EP = use "ep#f60b705f3264304d".
 ED = use "epclient".
-Endpoint = use "leaseslots#78d60059b4496df9".
+Endpoint = use "leaseslots#7277df3d4ce1b103".
 AC = use "std/actor#2de24bf2bdd5cb87".
 Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
-Wire = use "std/storage#24a767bd78d9c48c".
+Wire = use "std/storage#043f94631130f5d4".
 PC = use "preferencecontrol".
 Snapshot = Type (Editor E.Snapshot | Terminal T.Snapshot).
 url app = "/services/preferences/{app}".

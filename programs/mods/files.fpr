@@ -2,10 +2,10 @@
 # /services/files/<record>/{latest,replay,snapshot,generation,stats,append,replace,replace-at,delete}
 # Only System (pid 0) may compact the whole log. Apps receive grants to
 # their record prefix; opening a record does not give them a raw disk.
-Endpoint = use "./leaseslots#78d60059b4496df9".
-EP = use "ep#d65056c9d7dc9c18".
-Storage = use "std/storageclient#16b77565bbc4d633".
-SP = use "std/storageprotocol#1f8b1c625d7c3509".
+Endpoint = use "./leaseslots#7277df3d4ce1b103".
+EP = use "ep#f60b705f3264304d".
+Storage = use "std/storageclient#49299828b53c4c0d".
+SP = use "std/storageprotocol#82b82ad992bf9623".
 AC = use "std/actor#2de24bf2bdd5cb87".
 
 serve : Int -> Int -> Unit .

@@ -1,14 +1,14 @@
 # One storage budget through a live relay, recovery, namespace and shutdown.
 unsafe program.
-FS = use "std/fs#e8a32ddb62eb1b7d".
-B = use "std/blockio#aeabd3b6704bc433".
+FS = use "std/fs#5ddd863eaeac1369".
+B = use "std/blockio#14550f768ad4bdba".
 AC = use "std/actor#2de24bf2bdd5cb87".
-W = use "std/storage#24a767bd78d9c48c".
+W = use "std/storage#043f94631130f5d4".
 SP = use "std/storageprotocol".
-EP = use "../programs/mods/ep#d65056c9d7dc9c18".
-ED = use "../programs/mods/epclient#e843297bdf07a846".
-Endpoint = use "../programs/mods/epservice#436f606333c44f26".
-Files = use "../programs/mods/files#d77735647de1a79f".
+EP = use "../programs/mods/ep#f60b705f3264304d".
+ED = use "../programs/mods/epclient#1ef566879a5f1f1c".
+Endpoint = use "../programs/mods/epservice#21dcfa67a3fc3e5c".
+Files = use "../programs/mods/files#5e124dbef2ac5508".
 Sys.alive : Int -> Bool .
 ok (Ok value) = value.
 ok (Err why) = error why.
