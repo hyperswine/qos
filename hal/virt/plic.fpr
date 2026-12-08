@@ -38,8 +38,10 @@ base u = Addr.ofI64 (w 201326592).                       # 0x0c000000
 context u = 2 * I64.toInt (Mem.read64 (Addr.symbol "fpr_irq_hart")).
 ctx u = Ctx.at (Addr.add (base Unit) (2097152 + 4096 * context Unit)).
 priority src = Reg.index (Reg.at (base Unit)) (I64.toInt src).
-enables src = Reg.index (Reg.at (Addr.add (base Unit) (8192 + 128 * context Unit))) (I64.toInt (I64.shr src 5)).
-bitOf src = I32.shl (I32.trunc 1) (I64.toInt (I64.and src (w 31))).
+enables src = Reg.index (Reg.at (Addr.add (base Unit) (8192 + 128 * context Unit))) (I64.toInt (I64.shrU src 5)).
+# the shift count is src & 31: a shift builtin's count is proved 0 <= k < 32, so
+# the (unreachable) out-of-range arm is spelled out
+bitOf src = n = I64.toInt (I64.and src (w 31)); case n >= 0 and n < 32 of True -> I32.shl (I32.trunc 1) n | False -> I32.trunc 0.
 
 enable src = r = enables src; Reg.setBits r (I32.or (Reg.bits r) (bitOf src)).
 disable src = r = enables src; Reg.setBits r (I32.and (Reg.bits r) (I32.not (bitOf src))).

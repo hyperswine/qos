@@ -13,7 +13,9 @@ load at = Half.value (Half.at at) + 65536 * Half.value (Half.at (Addr.add at 2))
 store at v = _ = Half.setValue (Half.at at) (bit v 65535); Half.setValue (Half.at (Addr.add at 2)) (bit (shr v 16) 65535).
 b p i = Byte.value (Byte.at (Addr.add p i)).
 put p i v = Byte.setValue (Byte.at (Addr.add p i)) v.
-shr n shift = I64.toInt (I64.shr (w n) shift).
+# a logical shift right; the builtin's count must be proved 0 <= k < 64, and
+# every caller passes 8 or 16 (the out-of-range arm is never taken)
+shr n shift = case shift >= 0 and shift < 64 of True -> I64.toInt (I64.shrU (w n) shift) | False -> 0.
 bit n mask = I64.toInt (I64.and (w n) (w mask)).
 u16 p i = b p i * 256 + b p (i + 1).
 u32 p i = u16 p i * 65536 + u16 p (i + 2).

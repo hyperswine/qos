@@ -5,7 +5,7 @@ profile builtin.
 w n = I64.trunc n.
 # Int has fewer bits than I64, and I64 orders as signed. Compare the top two bits separately rather
 # than truncating an unsigned clock/elapsed value into a signed tagged Int.
-high x = I64.toInt (I64.shr x 62).
+high x = I64.toInt (I64.shrU x 62).
 low x = I64.toInt (I64.and x (I64.not (I64.shl (w 3) 62))).
 ge a b = if high a == high b then low a >= low b else high a > high b.
 expired : I64 -> I64 -> I64 -> I64 -> I64 -> Int .
