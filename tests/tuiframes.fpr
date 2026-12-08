@@ -75,7 +75,7 @@ screenRun w last =
   h0 = heapUsed Unit;
   ((n, fo), v) = Sys.loopWith (TUI.screenNew 80 24) (1, 0) (fn st v -> screenStep w last st v);
   grew = heapUsed Unit - h0;
-  _ = Vector.free v;
+  _ = Vector.Lin.free v;
   grew.
 
 settle me k = case k <= 0 of
