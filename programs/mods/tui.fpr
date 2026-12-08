@@ -254,16 +254,16 @@ frame w old widget sz =
 #   v = TUI.screenNew 80 24          fo = 0: the front starts invalid
 #   (fo2, v2) = TUI.frameV w v fo widget (80, 24)
 #   v3 = TUI.screenInvalidate v2 fo2 (80 * 24)   # repaint all next frame
-screenNew w h = Vector.axpb 0 1 (Vector.iota (2 * (w * h))).
+screenNew w h = Vector.Lin.axpb 0 1 (Vector.Lin.iota (2 * (w * h))).
 
-frameV : (String -> a292) -> (Vector Int) -> Int -> ((Int, Int) -> List (List Int)) -> (Int, Int) -> (Int, (Vector Int)) .
+frameV : (String -> a292) -> (Vector 1 Int) -> Int -> ((Int, Int) -> List (List Int)) -> (Int, Int) -> (Int, (Vector 1 Int)) .
 frameV w v fo widget sz =
   (cw, ch) = sz;
   bo = cw * ch - fo;
   (fb, v2) = fvRows w v fo bo cw ch (widget sz) 0 9999;
   (bo, v2).
 
-fvRows : (String -> b292) -> (Vector Int) -> Int -> Int -> Int -> Int -> (rows : List (List Int) | measure rows) -> Int -> Int -> (Int, (Vector Int)) .
+fvRows : (String -> b292) -> (Vector 1 Int) -> Int -> Int -> Int -> Int -> (rows : List (List Int) | measure rows) -> Int -> Int -> (Int, (Vector 1 Int)) .
 fvRows w v fo bo cw ch rows r fb =
   if r >= ch then (fb, v)
   else case rows of
@@ -281,30 +281,30 @@ tlOr : List e292 -> List e292 .
 tlOr xs = case xs of Nil -> Nil | _ :: t -> t.
 
 # the columns of a new row that differ from the front's cells at `at`
-dirtyV : (Vector Int) -> Int -> (nrow : List Int | measure nrow) -> Int -> Int -> (List Int, (Vector Int)) .
+dirtyV : (Vector 1 Int) -> Int -> (nrow : List Int | measure nrow) -> Int -> Int -> (List Int, (Vector 1 Int)) .
 dirtyV v at nrow c cw =
   if c >= cw then (Nil, v)
   else case nrow of
     Nil -> (Nil, v)
   | x :: rest ->
-      (o, v2) = Vector.at (at + c) v;
+      (o, v2) = Vector.Lin.at (at + c) v;
       (ds, v3) = dirtyV v2 at rest (c + 1) cw;
       (dirtyCons (o == x) c ds, v3).
 dirtyCons same c ds = case same of True -> ds | False -> c :: ds.
 
 # a row's cells into the back half (at most cw of them)
-putRow : (Vector Int) -> Int -> (nrow : List Int | measure nrow) -> Int -> (Vector Int) .
+putRow : (Vector 1 Int) -> Int -> (nrow : List Int | measure nrow) -> Int -> (Vector 1 Int) .
 putRow v at nrow n =
   if n <= 0 then v
   else case nrow of
     Nil -> v
-  | x :: rest -> putRow (Vector.put at x v) (at + 1) rest (n - 1).
+  | x :: rest -> putRow (Vector.Lin.put at x v) (at + 1) rest (n - 1).
 
 # mark the front invalid (1 matches no cell): the next frame repaints all
-screenInvalidate : (Vector Int) -> Int -> Int -> (Vector Int) .
+screenInvalidate : (Vector 1 Int) -> Int -> Int -> (Vector 1 Int) .
 screenInvalidate v fo n = fillV v fo n.
-fillV : (Vector Int) -> Int -> (rem : Int | measure rem) -> (Vector Int) .
-fillV v i rem = if rem <= 0 then v else fillV (Vector.put i 1 v) (i + 1) (rem - 1).
+fillV : (Vector 1 Int) -> Int -> (rem : Int | measure rem) -> (Vector 1 Int) .
+fillV v i rem = if rem <= 0 then v else fillV (Vector.Lin.put i 1 v) (i + 1) (rem - 1).
 
 enterScreen w = w (esc "[?1049h") >> w (esc "[?25l") >> w (esc "[2J").
 leaveScreen w = w (esc "[0m") >> w (esc "[?25h") >> w (esc "[?1049l").

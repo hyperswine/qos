@@ -21,7 +21,7 @@
 
 unsafe program.
 
-TUI = use "mods/tui#e1fd3bbe0c5bcab1".
+TUI = use "mods/tui#9d17924604ccabae".
 
 frames = 300.
 long = 5000.
@@ -75,7 +75,7 @@ screenRun w last =
   h0 = heapUsed Unit;
   ((n, fo), v) = Sys.loopWith (TUI.screenNew 80 24) (1, 0) (fn st v -> screenStep w last st v);
   grew = heapUsed Unit - h0;
-  _ = Vector.free v;
+  _ = Vector.Lin.free v;
   grew.
 
 settle me k = case k <= 0 of

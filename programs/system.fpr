@@ -82,7 +82,7 @@ BlockIO = use "std/blockio".
 UartM   = use "mods/uart".
 TimerM  = use "mods/timer".
 MK      = use "mods/matrixkpd".
-TUI     = use "mods/tui#e1fd3bbe0c5bcab1".
+TUI     = use "mods/tui#9d17924604ccabae".
 
 # ---- small prelude ----------------------------------------------------------
 
@@ -897,11 +897,11 @@ launcherLoop : Caps -> List String -> Int -> Unit .
 launcherLoop caps ids page =
   _ = TUI.enterScreen (svcWrite caps);
   (st, v) = Sys.loopWith (TUI.screenNew 80 24) (1, page, 0) (fn st v -> lStep caps ids st v);
-  _ = Vector.free v;
+  _ = Vector.Lin.free v;
   lQuit caps.
 
 # one step: a frame, then a key (> 0) or 0 when the clock second changed
-lStep : Caps -> List String -> (Int, Int, Int) -> (Vector Int) -> (Bool, (Int, Int, Int), (Vector Int)) .
+lStep : Caps -> List String -> (Int, Int, Int) -> (Vector 1 Int) -> (Bool, (Int, Int, Int), (Vector 1 Int)) .
 lStep caps ids st v =
   (sel, page, fo) = st;
   sec = secsOf (svcClock caps);
@@ -923,7 +923,7 @@ lPoll caps sec =
           then _ = Sys.sleepUs 20000; (True, 0)
           else (False, 0))
       else (False, k)).
-lKey : Caps -> List String -> Int -> Int -> Int -> Int -> (Vector Int) -> (Bool, (Int, Int, Int), (Vector Int)) .
+lKey : Caps -> List String -> Int -> Int -> Int -> Int -> (Vector 1 Int) -> (Bool, (Int, Int, Int), (Vector 1 Int)) .
 lKey caps ids sel page fo k v =
   if k == 113                                        # q
     then (False, (sel, page, fo), v)
@@ -953,7 +953,7 @@ nextPage : List a -> Int -> Int .
 nextPage ids page = if page + 1 >= nPages ids then page else page + 1.
 prevPage page = if page <= 0 then 0 else page - 1.
 
-lPick : Caps -> List String -> Int -> Int -> Int -> (Vector Int) -> (Bool, (Int, Int, Int), (Vector Int)) .
+lPick : Caps -> List String -> Int -> Int -> Int -> (Vector 1 Int) -> (Bool, (Int, Int, Int), (Vector 1 Int)) .
 lPick caps ids slot page fo v =
   gi = page * launcherPageN + slot;
   case nth ids (gi - 1) of
@@ -962,7 +962,7 @@ lPick caps ids slot page fo v =
 
 # nested launch: DROP to the plain screen (the permission gate is line
 # chrome), run the app, come back and repaint from an invalid front.
-lRun : Caps -> List String -> Int -> Int -> Int -> String -> (Vector Int) -> (Bool, (Int, Int, Int), (Vector Int)) .
+lRun : Caps -> List String -> Int -> Int -> Int -> String -> (Vector 1 Int) -> (Bool, (Int, Int, Int), (Vector 1 Int)) .
 lRun caps ids sel page fo id v =
   _ = TUI.leaveScreen (svcWrite caps);
   _ = svcWriteLn caps "";
