@@ -2,9 +2,9 @@
 # caller owns queue memory and device-specific DMA/completion lifetimes.
 profile builtin.
 Reg = Layout { value : U32 }.
-w n = I32.trunc n.
+w n = I32.truncN n.
 # the low 32 bits of a 64-bit value, as a register holds them
-low32 x = I32.trunc (I64.toInt x).
+low32 x = I32.truncN (I64.toInt x).
 reg base off = Reg.at (Addr.add base off).
 read base off = _ = Mem.fence Unit; v = Reg.value (reg base off); _ = Mem.fence Unit; v.
 write base off v = _ = Mem.fence Unit; _ = Reg.setValue (reg base off) v; Mem.fence Unit.
@@ -25,7 +25,7 @@ versioned base slots stride device i at version = if version == w 1 or version =
     then at
     else scan base slots stride device (i + 1).
 probe : Int -> Addr .
-probe device = probeAt (Addr.ofI64 (I64.trunc 268439552)) 8 4096 device.
+probe device = probeAt (Addr.ofI64 (I64.truncN 268439552)) 8 4096 device.
 
 # Reset is separate: recovery must confirm reset before reusing DMA memory.
 negotiate : Addr -> I64 -> Int .

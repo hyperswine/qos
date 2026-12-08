@@ -4,7 +4,7 @@
 profile builtin.
 Byte = Layout { value : U8 }.
 Conn = Layout { active : U32 @ 0, port : U16 @ 14, receive : U32 @ 16, sequence : U32 @ 20, fin : U32 @ 24, length : U32 @ 28 }.
-w n = I64.trunc n.
+w n = I64.truncN n.
 # The U32 fields are read and written as two 16-bit halves (little-endian, plain
 # memory): as unsigned Ints, with no I32 a raw unit could not convert. A store
 # keeps the low 32 bits, so sequence arithmetic wraps there.

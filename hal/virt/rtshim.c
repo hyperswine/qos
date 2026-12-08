@@ -18,7 +18,7 @@ size_t strlen(const char *s) {
  * operations as calls to $arc.I32*. The builtin runtime has those (fprisc
  * machine/builtin/arc.c); this image links the core runtime and rawunit.c,
  * which at 0.17.0 stops at I64, although fprisc's own clint.fpr needs
- * I32.trunc. On RV64 an I32 is a tagged immediate, so there is nothing to own:
+ * I32.truncN. On RV64 an I32 is a tagged immediate, so there is nothing to own:
  * each adapter is the runtime's own operation (runtime/i32.c). rv32 links no
  * raw unit. */
 #if __riscv_xlen == 64
@@ -26,7 +26,7 @@ size_t strlen(const char *s) {
   __attribute__((weak)) V fpr_fn__x24arc_x2eI32##name(V a) { return fpr_g_I32_x2e##name##_call1(a); }
 #define RAW2(name, sym) extern V fpr_g_I32_x2e##sym##_call2(V, V); \
   __attribute__((weak)) V fpr_fn__x24arc_x2eI32##name(V a, V b) { return fpr_g_I32_x2e##sym##_call2(a, b); }
-RAW1(trunc)
+RAW1(truncN)
 RAW1(not)
 RAW2(and, and)
 RAW2(or, or)
