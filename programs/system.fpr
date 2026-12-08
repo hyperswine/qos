@@ -82,7 +82,7 @@ BlockIO = use "std/blockio".
 UartM   = use "mods/uart".
 TimerM  = use "mods/timer".
 MK      = use "mods/matrixkpd".
-TUI     = use "mods/tui#265e2864e995a14e".
+TUI     = use "mods/tui#e1fd3bbe0c5bcab1".
 
 # ---- small prelude ----------------------------------------------------------
 
@@ -897,7 +897,7 @@ launcherLoop : Caps -> List String -> Int -> Unit .
 launcherLoop caps ids page =
   _ = TUI.enterScreen (svcWrite caps);
   (st, v) = Sys.loopWith (TUI.screenNew 80 24) (1, page, 0) (fn st v -> lStep caps ids st v);
-  _ = Vec.free v;
+  _ = Vector.free v;
   lQuit caps.
 
 # one step: a frame, then a key (> 0) or 0 when the clock second changed
