@@ -219,9 +219,10 @@ runSheet m =
 sheetResult (terminal, jobs) m =
   ({m | terminal = terminal, out = trimOutput (Prefs.outputLines m.preferences) terminal.out,
      msg = (if terminal.running then "Running worksheet" else "Worksheet finished")}, sheetJobs jobs).
-sheetJobs Nil = Nil.
-sheetJobs (AW.Fetch t job :: rest) = AW.Fetch (0 - t) job :: sheetJobs rest.
-sheetJobs (_ :: rest) = sheetJobs rest.
+sheetJobs : (zs : List _ | measure zs) -> _ .
+sheetJobs zs = case zs of
+    Nil -> Nil
+  | (AW.Fetch t job) :: rest -> AW.Fetch (0 - t) job :: sheetJobs rest.
 
 # ---- the prompt: open, save as, find, go to line ------------------------------
 cancelPrompt m = {m | mode = State.Editing, confirm = State.NoConfirmation}.

@@ -13,6 +13,7 @@ stage input words = case words of
     | other -> if sessionWord w then Runtime else case Q.textStage w args (case input of Known xs -> xs | _ -> Nil) of
         Err why -> Invalid why
       | Ok xs -> if input == Runtime and w != "echo" then Runtime else Known xs.
+variable : String -> (vars : List (String, Value) | measure vars) -> Value .
 variable name vars = case vars of
     Nil -> Known Nil
   | (key,v) :: rest -> if key == name then v else variable name rest.
@@ -35,8 +36,10 @@ command (vars,notes) cmd = if Q.words cmd == Nil then (vars,notes) else
   (name,body) = Q.letForm cmd;
   value = L.fold (pipeline vars) (Known Nil) (S.split "|" body);
   ((if name == "" then vars else (name,value) :: vars), describe value :: notes).
-rows vars Nil = Nil.
-rows vars (line :: rest) =
-  (next,notes) = L.fold command (vars,Nil) (Q.commands line);
-  strJoin " ; " (L.reverse notes) :: rows next rest.
+rows : _ -> (zs : List String | measure zs) -> List String .
+rows vars zs = case zs of
+    Nil -> Nil
+  | line :: rest ->
+      (next,notes) = L.fold command (vars,Nil) (Q.commands line);
+      strJoin " ; " (L.reverse notes) :: rows next rest.
 annotations lines = rows Nil lines.
