@@ -2,8 +2,8 @@
 #: expect HOLDS
 # Queued cancellation, active cancellation, global queue bound and drain.
 unsafe program.
-B = use "../std/blockio#14550f768ad4bdba".
-Native = use "../std/block#048edbdac2726577".
+B = use "../std/blockio#8ac0e1fcb7b2466e".
+Native = use "../std/block#1ad596c44a6cc6ce".
 blkTestStall : Unit -> Int .
 blkTestBusy : Unit -> Int .
 err why (Err text) = why == text.

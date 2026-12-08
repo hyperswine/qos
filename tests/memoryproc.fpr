@@ -1,5 +1,5 @@
 unsafe program.
-A = use "std/actor#2de24bf2bdd5cb87".
+A = use "std/actor#ce4f4990d28daef0".
 Pair = {x : Int, y : Int}.
 add acc p = acc + p.x + p.y.
 worker boss self =
@@ -14,7 +14,7 @@ worker boss self =
 junk n = case n == 0 of True -> Nil | False -> n :: junk (n - 1).
 length xs = case xs of Nil -> 0 | _ :: rest -> 1 + length rest.
 overflow boss self = _ = length (junk 1000); send boss False >> Unit.
-share value boss self = _ = sendArc boss value; Unit.
+share value boss self = _ = sendFrozen boss value; Unit.
 require (Ok a) = a.
 require (Err why) = error why.
 refused (Err _) = True.

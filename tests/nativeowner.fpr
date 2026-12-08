@@ -1,9 +1,9 @@
 unsafe program.
 # Bind once, then keep using that syscall address across Qlog replacement.
-FS = use "std/fs#5ddd863eaeac1369".
-B = use "std/blockio#14550f768ad4bdba".
-Native = use "std/block#048edbdac2726577".
-S = use "std/storage#043f94631130f5d4".
+FS = use "std/fs#a77a39c3b5075082".
+B = use "std/blockio#8ac0e1fcb7b2466e".
+Native = use "std/block#1ad596c44a6cc6ce".
+S = use "std/storage#38c7a237149165a8".
 NI = use "nativeimage".
 blkTestStallNth : Int -> Int .
 Sys.bindStore : Int -> S.Rpc -> Unit .

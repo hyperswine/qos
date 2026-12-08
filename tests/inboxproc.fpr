@@ -53,7 +53,7 @@ main =
   shared = ok (Sys.spawnInbox (0 - 1) 2 4194304 (inspect me));
   value = S.repeat 1000 "a";
   address = Inbox.address value;
-  _ = ok (sendArc shared value);
+  _ = ok (sendFrozen shared value);
   got = receiveFrom me shared;
   _ = check (got == address and strlen value == 1000) "ARC share copied or consumed";
   _ = drop value;
@@ -88,7 +88,7 @@ main =
   _ = case Sys.sendConcat full "a" "b" of Err "mailbox full" -> Unit | other -> error "concat admission";
   _ = case Sys.sendIntPair full 1 2 of Err "mailbox full" -> Unit | other -> error "packed pair admission";
   blocked = S.repeat 1000 "c";
-  _ = case sendArc full blocked of Err "mailbox full" -> Unit | Err why -> error "inboxownership: share refusal: {why}" | Ok _ -> error "inboxownership: share unexpectedly admitted";
+  _ = case sendFrozen full blocked of Err "mailbox full" -> Unit | Err why -> error "inboxownership: share refusal: {why}" | Ok _ -> error "inboxownership: share unexpectedly admitted";
   _ = check (strlen blocked == 1000) "refusal consumed ARC owner";
   _ = drop blocked;
   _ = kill full;

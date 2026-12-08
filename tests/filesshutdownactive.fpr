@@ -1,7 +1,7 @@
 # A shutdown queued behind interrupted Files I/O must never start recovery.
-FS = use "../std/fs#5ddd863eaeac1369".
-B = use "../std/blockio#14550f768ad4bdba".
-Native = use "../std/block#048edbdac2726577".
+FS = use "../std/fs#a77a39c3b5075082".
+B = use "../std/blockio#8ac0e1fcb7b2466e".
+Native = use "../std/block#1ad596c44a6cc6ce".
 blkTestStallNth : Int -> Int .
 blkTestBusy : Unit -> Int .
 ok (Ok _) = True.
