@@ -6,7 +6,7 @@ J = use "lib/json".
 CLI = use "sol/lib/cli".
 
 options = List.map (fn k -> CLI.Option k "" CLI.One) ["root","fprisc","output","arch","cc"] +
-  List.map (fn k -> CLI.Option k "" CLI.Switch) ["force","run","no-compiler"].
+  List.map (fn k -> CLI.Option k "" CLI.Switch) ["force","run","compiler","no-compiler"].
 
 setting name fallback = case K.need (Env.get name) of EnvText s -> if s == "" then fallback else s | EnvMissing -> fallback.
 execute root env argv = status = K.need (Proc.streamNow (ProcessSpec argv root env "" 0));
@@ -44,7 +44,7 @@ profileBuild argv =
   if CLI.flag "run" parsed then
     _ = K.check "cross-built profiles cannot run on this host" (arch == "" or arch == (if K.command ["uname","-m"] == "riscv64" then "rv64" else "a64"));
     _ = execute root env (runner + ["{root}/tools/build-host.sol","gl"]);
-    compiler = if CLI.flag "no-compiler" parsed then [] else [startCompiler root fpr out env runner];
+    compiler = if CLI.flag "compiler" parsed and not (CLI.flag "no-compiler" parsed) then [startCompiler root fpr out env runner] else [];
     _ = execute out (("FPR_DISK",disk)::env) ["{root}/qos/qosp-gl","--yes","{out}/main.qa"];
     _ = List.map (fn job -> Proc.cancel job) compiler;
     Unit

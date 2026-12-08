@@ -37,6 +37,8 @@ AV = use "appview".
 L = use "shelllayout".
 AK = use "appkit".
 E = use "editbuf".
+Sheet = use "qshworksheet".
+Terminal = use "termapp".
 State = use "editorstate".
 Control = use "editorcontrol".
 Prefs = use "editorpreferences".
@@ -59,7 +61,8 @@ persistedInit (PS.Editor (Prefs.Snapshot rev p)) = initWith rev p.
 persistedInit other = error "wrong Editor preference type".
 initWith rev p =
   sessionPath = Prefs.recoveryPath p;
-  ({preferences = p, preferenceRevision = rev, preferenceAdapter = 0, preferencePersistence = PS.mode 0, policyNamespace = 0, runAdmission = RunPolicy.Unadmitted, buf = E.empty, baseline = Nil, document = 0, path = "", version = 0, savedVersion = 0, nextStamp = 1, recorded = "", idle = 0,
+  (terminal, _) = Terminal.init;
+  ({terminal = terminal, notes = Nil, notesVersion = 0 - 1, preferences = p, preferenceRevision = rev, preferenceAdapter = 0, preferencePersistence = PS.mode 0, policyNamespace = 0, runAdmission = RunPolicy.Unadmitted, buf = E.empty, baseline = Nil, document = 0, path = "", version = 0, savedVersion = 0, nextStamp = 1, recorded = "", idle = 0,
          top = 0, left = 0, undo = Nil, redo = Nil, lastKind = State.NoEdit, clip = "",
          mode = State.Editing, query = "", files = Nil, listed = False, pick = 0, findText = "", msg = "", warn = False,
          out = Nil, outOpen = False, confirm = State.NoConfirmation, pending = [{token = 1, kind = State.RestoreSession, document = 0, submitted = "", version = 0, path = sessionPath, wrapped = False, grant = FA.NoGrant}],
@@ -78,6 +81,7 @@ update (AW.Wheel dy dx) m = (wheelBy dy m, Nil).
 update (AW.Pointer x y buttons) m = (pointer x y buttons m, Nil).
 update (AW.Key k) m = if appKeys m and k != AW.ctrl AW.keyR and k != AW.ctrl AW.keyJ then (tellProg (PG.KeyIn k) m, Nil)
   else if m.mode == State.Editing then editKey k m else promptKey k m.
+update (AW.Arrived token result) m | token < 0 = sheetResult (Terminal.update (AW.Arrived (0 - token) result) m.terminal) m.
 update (AW.Arrived token result) m = arrived token result m.
 update other m = (m, Nil).
 
@@ -123,6 +127,9 @@ editKey k m | k == AW.ctrl AW.keyN = (newFile m, Nil).
 editKey k m | k == AW.ctrl AW.keyF = (prompt State.FindPrompt (findSeed m) m, Nil).
 editKey k m | k == AW.ctrl AW.keyG = (prompt State.GotoPrompt "" m, Nil).
 editKey k m | k == AW.ctrl AW.keyJ = if m.running and m.appRun then ({m | progFocus = not m.progFocus}, Nil) else ({m | outOpen = not m.outOpen}, Nil).
+editKey k m | k == AW.ctrl AW.keyB and worksheet m = (refreshSheet m, Nil).
+editKey k m | k == AW.ctrl AW.keyR and m.terminal.running = ({m | msg = "Worksheet is running"}, Nil).
+editKey k m | k == AW.ctrl AW.keyR and worksheet m and not m.running = runSheet m.
 editKey k m | k == AW.ctrl AW.keyB = build m.
 editKey k m | k == AW.ctrl AW.keyR = if m.running then halt m else runIt m.
 editKey k m | k == AW.ctrl AW.keyZ = (undo m, Nil).
@@ -199,6 +206,19 @@ paste m = if strlen m.clip == 0 then {m | msg = "Nothing to paste", warn = False
     b = m.buf; edit State.Clipboard (E.at (b.row + E.count (E.splitLines m.clip) - 1) b.col (E.insert m.clip (E.at b.row 0 b))) m
   else edit State.Clipboard (E.insert m.clip m.buf) m.
 dirty m = m.version != m.savedVersion.
+
+worksheet m = m.path == "" or E.endsWith ".qsh" m.path.
+refreshSheet m = {m | notes = Sheet.annotations m.buf.lines, notesVersion = m.version}.
+runSheet m =
+  (terminal, _) = Terminal.init;
+  commands = strJoin ";" m.buf.lines;
+  sheetResult (Terminal.submit commands {terminal | out = Nil}) {m | outOpen = True, outBack = 0}.
+sheetResult (terminal, jobs) m =
+  ({m | terminal = terminal, out = trimOutput (Prefs.outputLines m.preferences) terminal.out,
+     msg = (if terminal.running then "Running worksheet" else "Worksheet finished")}, sheetJobs jobs).
+sheetJobs Nil = Nil.
+sheetJobs (AW.Fetch t job :: rest) = AW.Fetch (0 - t) job :: sheetJobs rest.
+sheetJobs (_ :: rest) = sheetJobs rest.
 
 # ---- the prompt: open, save as, find, go to line ------------------------------
 cancelPrompt m = {m | mode = State.Editing, confirm = State.NoConfirmation}.
@@ -524,6 +544,7 @@ dropUnit lines = case E.reverse lines of
 # goes to fprd's check op.  An answer for an older version of the buffer is
 # dropped (the next pause checks again); with no compiler server the checks
 # stop and say so once.
+liveCheck m | worksheet m = (if m.idle >= 3 and m.notesVersion != m.version then refreshSheet m else m, Nil).
 liveCheck m = if not m.checker or m.checking or m.idle < 3 or m.version == m.checkedVersion or not (colored m) then (m, Nil) else
   (wrapped, src) = package m;
   issueAs wrapped State.CheckSource m.version m.path (AW.Compile "check" src) {m | checking = True, checkedVersion = m.version}.
@@ -641,11 +662,11 @@ problems m g = n = E.count m.diags;
 position m = b = m.buf;
   sel = E.selected b;
   n = E.count b.lines;
-  "{(if strlen sel > 0 then "{strlen sel} selected   " else "")}Ln {b.row + 1}, Col {b.col + 1}   {n} line{(if n == 1 then "" else "s")}{(if E.endsWith ".fpr" m.path or m.path == "" then "   FP-RISC" else "")}".
+  "{(if strlen sel > 0 then "{strlen sel} selected   " else "")}Ln {b.row + 1}, Col {b.col + 1}   {n} line{(if n == 1 then "" else "s")}{(if worksheet m then "   qsh worksheet" else if E.endsWith ".fpr" m.path then "   FP-RISC" else "")}".
 
 # the visible rows: a gutter with the line number, then the text in runs
 textRows m g = rowsGo m g m.top (E.take g.rows (E.dropN m.top m.buf.lines)) (E.selection m.buf) (colored m).
-colored m = m.path == "" or E.endsWith ".fpr" m.path or E.endsWith ".sol" m.path.
+colored m = E.endsWith ".fpr" m.path or E.endsWith ".sol" m.path.
 rowsGo m g r Nil span color = Nil.
 rowsGo m g r (l :: rest) span color = rowNode m g r l span color :: rowsGo m g (r + 1) rest span color.
 rowNode m g r l span color =
@@ -662,7 +683,11 @@ rowNode m g r l span color =
   segs = segments g l (selOn r span (strlen l)) cur (if color then syntax l else [(0, strlen l, 0)]);
   attrs = [S2.Row, S2.W g.contentW, S2.H g.pitch, S2.Mid];
   S2.Box (if isCur then S2.Bg curLineBg :: attrs else attrs)
-    [gutter, S2.Box [S2.Row, S2.W g.textW, S2.H g.pitch, S2.Mid, S2.Clip, S2.Scroll m.left 0] segs].
+    [gutter, S2.Box [S2.Row, S2.W g.textW, S2.H g.pitch, S2.Mid, S2.Clip, S2.Scroll m.left 0] (E.append segs (sheetNote m g r))].
+sheetNote m g r = if worksheet m and m.notesVersion == m.version then case E.dropN r m.notes of
+    note :: _ -> if note == "" then Nil else [lbl g 13 commentC "   # {note}"]
+  | Nil -> Nil
+  else Nil.
 # the part of row r the selection covers: (from, to, continues past the end)
 selOn r span n = case span of
     E.NoSpan -> (0 - 1, 0 - 1, False)
@@ -742,7 +767,7 @@ pickRows m g (u :: rest) i =
 
 bottom m g = if m.mode != State.Editing then promptBar m g else statusBar m g.
 statusBar m g =
-  hints = (if m.running and m.appRun then "^J keys   ^R stop" else if m.running then "^R stop   ^J output   ^S save" else "^S save   ^O open   ^N new   ^F find   ^B build   ^R run   ^J output");
+  hints = (if worksheet m then "^S save   ^O open   ^B annotate   ^R run worksheet   ^J output" else if m.running and m.appRun then "^J keys   ^R stop" else if m.running then "^R stop   ^J output   ^S save" else "^S save   ^O open   ^N new   ^F find   ^B build   ^R run   ^J output");
   hintsW = Fm.width hints * (12 * g.s / 1000) / 1000;
   S2.Box [S2.Row, S2.W g.contentW, S2.H g.barH, S2.Mid, S2.Gap (12 * g.s / 1000)]
     [status m g (E.imax 1 (g.contentW - hintsW - 24 * g.s / 1000)), S2.Box [S2.Grow] Nil, lbl g 12 dim hints].

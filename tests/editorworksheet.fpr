@@ -1,0 +1,22 @@
+#: expect editorworksheet: HOLDS
+unsafe program.
+ED = use "../programs/mods/editapp".
+E = use "../programs/mods/editbuf".
+AW = use "../programs/mods/appwire".
+check True msg = Unit.
+check False msg = error msg.
+main =
+  (initial, _) = ED.init;
+  src = "let msg = echo hello\necho $msg | count\ncat /home/a | grep hello";
+  m = ED.fresh "" (E.fromText src) initial;
+  (preview, jobs) = ED.liveCheck {m | idle = 4};
+  _ = check (jobs == Nil and preview.notes == ["List String = [\"hello\"]","List String = [\"1\"]","List String (at run time)"]) "inline results";
+  _ = check (E.toText preview.buf == src and not (ED.dirty preview)) "annotation modified source";
+  (started, requests) = ED.editKey (AW.ctrl AW.keyR) preview;
+  fetch = case requests of [AW.Fetch token (AW.ReadPath "/home/a")] -> token | _ -> error "expected read";
+  (done, more) = ED.update (AW.Arrived fetch (Ok (AW.Text "hello world\nother"))) started;
+  _ = check (not done.terminal.running and more == Nil and ED.memberS "hello world" done.out and ED.memberS "1" done.out) "pipeline continuation";
+  changed = ED.fresh "/home/example.qsh" (E.fromText "badword") done;
+  (again, _) = ED.editKey (AW.ctrl AW.keyB) changed;
+  _ = check (again.notes == ["error: badword: no such word (help)"]) "unknown word";
+  "editorworksheet: HOLDS".
