@@ -124,10 +124,10 @@ main =
   _ = check "application writes refused" (get (receiveFromRes me child));
   _ = updates me ns tpUrl 1 51;
   _ = Sys.sleepUs 10000;
-  roots = arcLive 0; memory = memoryUsed Unit;
+  roots = Debug.arcLive 0; memory = memoryUsed Unit;
   _ = updates me ns tpUrl 51 551;
   _ = Sys.sleepUs 10000;
-  _ = check "preference endpoint retention" (arcLive 0 <= roots + 8 and memoryUsed Unit < memory + 2048);
+  _ = check "preference endpoint retention" (Debug.arcLive 0 <= roots + 8 and memoryUsed Unit < memory + 2048);
   _ = AC.callWithin 1500 me editor (AW.Close 91);
   _ = AC.callWithin 1500 me term (AW.Close 92);
   _ = removed (AC.nowMs Unit + 1000) me ns ep;

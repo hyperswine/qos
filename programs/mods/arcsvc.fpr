@@ -51,12 +51,12 @@ arcTurn me base =
 
 # the baseline after one request
 arcStep : Int -> Int -> Int -> Int -> Int .
-arcStep me base replyTo 1 = send replyTo (arcLive 0, 0) >> base .
+arcStep me base replyTo 1 = send replyTo (Debug.arcLive 0, 0) >> base .
 arcStep me base replyTo 2 =
-  lv = arcLive 0;
+  lv = Debug.arcLive 0;
   _ = send replyTo (lv, 0);
   lv .
-arcStep me base replyTo 3 = send replyTo (arcLive 0 - base, 0) >> base .
+arcStep me base replyTo 3 = send replyTo (Debug.arcLive 0 - base, 0) >> base .
 # an op this service does not know.  Without this clause the value fell
 # through to a runtime "no matching clause" that takes the whole service
 # with it -- a dispatcher over Int codes can never be complete, so the

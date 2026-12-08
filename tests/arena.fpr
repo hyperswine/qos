@@ -22,10 +22,10 @@ lenOf Nil = 0.
 lenOf (x :: r) = 1 + lenOf r.
 
 main =
-  a0 = arcLive 0;
+  a0 = Debug.arcLive 0;
   (n, pick) = Sys.arena scratch;
   # nested arenas: the override save/restore
   (n2, p2) = Sys.arena (fn u -> Sys.arena scratch);
   _ = print "arena: {n} rows, kept '{pick}' (nested: {n2} '{p2}')";
-  _ = print "arena arc delta: {arcLive 0 - a0} (0 = nothing leaked out)";
+  _ = print "arena arc delta: {Debug.arcLive 0 - a0} (0 = nothing leaked out)";
   0.
