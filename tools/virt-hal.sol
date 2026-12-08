@@ -6,6 +6,6 @@ exports unit = case unit of
   | _ -> error "unknown virt HAL unit: {unit}".
 compile env compiler hal build unit =
   source = "{hal}/virt/{unit}.fpr"; target = "{build}/qos-{unit}.s";
-  argv = [compiler,"--profile=bare-metal-builtin","--arc","--raw","--lib","--export={exports unit}",source,target];
+  argv = [compiler,"--profile=bare-metal-builtin","--raw","--lib","--export={exports unit}",source,target];
   ProcessResult status out err = unwrap (Proc.runNow (ProcessSpec argv "" env "" 0));
   if status == 0 then Unit else error "compiling {source}: {out}{err}".
