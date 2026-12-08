@@ -2,7 +2,7 @@
 # scheduling or device effects here. Ownership transitions are interpreted by
 # the caller using one atomic state; physical DMA/reset effects remain there.
 profile builtin.
-w n = I64.trunc n.
+w n = I64.truncN n.
 # Int has fewer bits than I64, and I64 orders as signed. Compare the top two bits separately rather
 # than truncating an unsigned clock/elapsed value into a signed tagged Int.
 high x = I64.toInt (I64.shrU x 62).
