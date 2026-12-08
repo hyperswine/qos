@@ -433,6 +433,8 @@ run hub tag app =
   _ = EC.close me session;
   _ = print "dungeon over";
   result.
+# unsafe: starts the graphics service (Services.withGraphics)
+main : unsafe _ .
 main =
   hub = Services.withGraphics Services.boot uiW uiH;
   run hub "dungeon" (App init update subs view).

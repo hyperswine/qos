@@ -10,6 +10,7 @@ unsafe program.
 #: fprd
 #: expect runprog: HOLDS
 RP = use "../programs/mods/runprog".
+S = use "std/string".
 PG = use "std/hosted".
 Sys.killPid : (pid : Int | pid > 0) -> String -> Int .
 Sys.alive : Int -> Bool .
@@ -144,7 +145,7 @@ main =
   lost = 5000 * 41 + 3 - 65536;
   notice = "[{lost} earlier bytes not kept]\n";
   _ = check "an undrained flood keeps its last 64 KiB and says what it lost: {how5}, {strlen out5} bytes"
-    (how5 == "finished" and RP.startsWith notice out5 and strlen out5 == 65536 + strlen notice
+    (how5 == "finished" and S.startsWith notice out5 and strlen out5 == 65536 + strlen notice
      and substr out5 (strlen notice) 15 == "67890123456789\n"
      and substr out5 (strlen out5 - 3) 3 == "()\n");
   # confinement: what would have stopped the machine ends the program, with its reason

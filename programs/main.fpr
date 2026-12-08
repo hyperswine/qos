@@ -1,4 +1,7 @@
 # Main Profile: graphical boot entry. The disk supplies onboard .qa tiles.
 #: host gl
+# unsafe program: the shell and the frozen store modules it pins (std/fs,
+# std/storage) carry markers this compiler's safety check refuses in a safe root.
+unsafe program.
 Shell = use "../external/qos-guishell/src/guishell".
 main = Shell.main.
