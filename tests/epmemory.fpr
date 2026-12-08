@@ -52,11 +52,11 @@ main =
   ctx = {me=me, ns=ns, listing=listing, service=service};
   _ = samples ctx 5000;
   before = freeKiB Unit;
-  arcBefore = arcLive 0;
+  arcBefore = Debug.arcLive 0;
   _ = samples ctx 20000;
   retained = before - freeKiB Unit;
-  _ = print "epmemory: growthKiB={retained} arcGrowth={arcLive 0 - arcBefore}";
-  arcGrowth = arcLive 0 - arcBefore;
+  _ = print "epmemory: growthKiB={retained} arcGrowth={Debug.arcLive 0 - arcBefore}";
+  arcGrowth = Debug.arcLive 0 - arcBefore;
   _ = check (arcGrowth < 16) "retained message roots: {arcGrowth}";
   _ = check (retained < 4096) "endpoint requests retain over 4 MiB";
   _ = send granted 1;

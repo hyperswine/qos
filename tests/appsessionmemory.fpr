@@ -49,11 +49,11 @@ main =
   pane = spawn (PJ.readWorker ns me 1000);
   _ = batch me app owner worker pane 1 101;
   _ = Sys.sleepUs 10000;
-  roots = arcLive 0;
+  roots = Debug.arcLive 0;
   memory = used Unit;
   _ = batch me app owner worker pane 101 3101;
   _ = Sys.sleepUs 10000;
-  _ = check (arcLive 0 <= roots + 8);
+  _ = check (Debug.arcLive 0 <= roots + 8);
   _ = check (used Unit < memory + 2048);
   _ = check (case AC.callWithin 1500 me app (AW.Close 1) of Ok (AW.Closed 1 (Ok u)) -> True | other -> False);
   _ = check (case AP.stop me owner of Ok u -> True | other -> False);

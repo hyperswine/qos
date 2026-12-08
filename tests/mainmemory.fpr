@@ -5,7 +5,7 @@ Shell = use "../external/qos-guishell/src/guishell".
 MV = use "std/mvu".
 probe me env (MV.EKey 88) model =
   ledger = Sys.memInfo 0;
-  roots = arcLive 0;
+  roots = Debug.arcLive 0;
   bumped = heapUsed Unit;
   _ = case ledger of
       arena :: free :: _ -> print "main-memory: arena_kib={arena} free_kib={free} roots={roots} owner_bumped_bytes={bumped}"
