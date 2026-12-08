@@ -14,7 +14,7 @@ worker boss self =
 junk n = case n == 0 of True -> Nil | False -> n :: junk (n - 1).
 length xs = case xs of Nil -> 0 | _ :: rest -> 1 + length rest.
 overflow boss self = _ = length (junk 1000); send boss False >> Unit.
-share value boss self = _ = sendArc boss value; Unit.
+share value boss self = _ = sendFrozen boss value; Unit.
 require (Ok a) = a.
 require (Err why) = error why.
 refused (Err _) = True.
