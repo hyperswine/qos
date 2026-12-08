@@ -5,8 +5,8 @@ AP = use "../programs/mods/appclient".
 AJ = use "../programs/mods/appjobs".
 AS = use "../programs/mods/appsession".
 AW = use "../programs/mods/appwire".
-EP = use "../programs/mods/ep#d65056c9d7dc9c18".
-Endpoint = use "../programs/mods/epservice#436f606333c44f26".
+EP = use "../programs/mods/ep#f60b705f3264304d".
+Endpoint = use "../programs/mods/epservice#21dcfa67a3fc3e5c".
 AC = use "std/actor#2de24bf2bdd5cb87".
 S2 = use "../programs/mods/scene2d".
 check tag True = Unit.
@@ -62,12 +62,14 @@ appStep me ctx = case AS.next me ctx of
 # A caller obtains one policy snapshot, then the shared policy changes while
 # the owner is queued. Its wait and execution still use the admitted snapshot.
 pinnedOwner parent policies me =
-  (from, id, AP.PolicyNow) = receive me;
+  (from, id, ask) = receive me;
+  _ = (case ask of AP.PolicyNow -> Unit | _ -> error "apppolicy: pinnedOwner expected PolicyNow");
   snapshot = get "pinned policy" (CP.current me policies);
   _ = AC.reply (from, id) (Ok snapshot);
   _ = send parent Unit;
   _ = receiveFromRes me parent;
-  (caller, nextId, AP.Using admitted AP.Home) = receive me;
+  (caller, nextId, using) = receive me;
+  admitted = (case using of AP.Using a AP.Home -> a | _ -> error "apppolicy: pinnedOwner expected Using Home");
   _ = check "caller and owner use identical snapshot" (admitted == snapshot);
   _ = Sys.sleepUs 2700000;
   AC.reply (caller, nextId) (Ok (AW.Refused "pinned" )).

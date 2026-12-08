@@ -58,11 +58,11 @@ queue base index size memory =
 queueSize base size memory =
   _ = write base 56 (w size);
   if read base 4 == w 1
-    then _ = write base 60 (w 4096); _ = write base 64 (low32 (I64.shr (Addr.toI64 memory) 12)); 1
+    then _ = write base 60 (w 4096); _ = write base 64 (low32 (I64.shrU (Addr.toI64 memory) 12)); 1
     else _ = address base 128 memory;
              _ = address base 144 (Addr.add memory (size * 16));
              _ = address base 160 (Addr.add memory 4096);
              _ = write base 68 (w 1); 1.
-address base off ptr = bits = Addr.toI64 ptr; _ = write base off (low32 bits); write base (off + 4) (low32 (I64.shr bits 32)).
+address base off ptr = bits = Addr.toI64 ptr; _ = write base off (low32 bits); write base (off + 4) (low32 (I64.shrU bits 32)).
 ready : Addr -> Unit .
 ready base = write base 112 (w (if read base 4 == w 2 then 15 else 7)).

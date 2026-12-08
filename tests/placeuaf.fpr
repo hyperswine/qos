@@ -5,19 +5,23 @@
 # the record, and the entry's epilogue is image code).  A freed record is
 # poisoned in test builds, so a read after the free returns garbage.
 # (retired) tools/placement-uaf-check.py builds and boots it.
-FS = use "std/fs#e8a32ddb62eb1b7d".
+FS = use "std/fs#5ddd863eaeac1369".
 QAR = use "../programs/mods/qar".
 QI = use "../programs/mods/qaimg".
 Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String,String) -> (Int,String,Int).
 Sys.images : Int -> Int.
 Sys.testPlaceDelay : Int -> Unit.
 
+# an archive part the test fixture always has; its absence is a test failure
+must what r = case r of
+    Ok v -> v
+  | Err _ -> error "placeuaf: no {what}".
 prepare qa =
-  Ok load = QAR.sectionBytes qa "LOAD";
-  Ok m = QI.parse load;
-  Ok image = QAR.extent qa "IMAGE";
-  Ok reloc = QAR.extent qa "RELOC";
-  Ok import = QAR.optionalExtent qa "IMPORT";
+  load = must "load" (QAR.sectionBytes qa "LOAD");
+  m = must "m" (QI.parse load);
+  image = must "image" (QAR.extent qa "IMAGE");
+  reloc = must "reloc" (QAR.extent qa "RELOC");
+  import = must "import" (QAR.optionalExtent qa "IMPORT");
   (i,n) = image; (r,rn) = reloc; (b,bn) = import;
   (i :: n :: r :: rn :: b :: bn :: Nil, QI.nativeNums m load, QI.sha m, QI.relsha m).
 result me root = case receiveFromRes me root of Ok m -> kept m | Err e -> "failed: {e}".
@@ -40,7 +44,7 @@ rounds : unsafe Int -> String -> Int -> Int -> Bool -> Bool .
 rounds me qa k n acc = if k == n then acc else rounds me qa (k + 1) n (acc and placeOnce me qa k).
 main =
   me = myself 0; fs = FS.serve (device "blk");
-  Ok qa = FS.readLatest me fs "apps/CkVector.qa";
+  qa = must "archive" (FS.readLatest me fs "apps/CkVector.qa");
   _ = Sys.testPlaceDelay 300000;
   good = rounds me qa 0 3 True;
   verdict = if good then "HOLDS" else "FAILED";

@@ -1,8 +1,8 @@
 # Session-local preferences, over ordinary leased
 # endpoints. A parked watcher removes the endpoints if the owning app dies.
 
-EP = use "ep#d65056c9d7dc9c18".
-Endpoint = use "leaseslots#78d60059b4496df9".
+EP = use "ep#f60b705f3264304d".
+Endpoint = use "leaseslots#7277df3d4ce1b103".
 AC = use "std/actor#2de24bf2bdd5cb87".
 Request = Type (Inspect Int | Change Int Int String).
 controlMs = 250.

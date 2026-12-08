@@ -1,5 +1,5 @@
 # Mixed traffic stays queued; storage send refusal and death are results.
-S = use "std/storage#24a767bd78d9c48c".
+S = use "std/storage#043f94631130f5d4".
 Rpc = S.Rpc.
 store me = (ret, _) = S.requestFields (receive me); S.reply ret (Ok "storage reply").
 event target me = send target (Err "unrelated event").

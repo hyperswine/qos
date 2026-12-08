@@ -4,9 +4,9 @@ Pair = {x : Int, y : Int}.
 add acc p = acc + p.x + p.y.
 worker boss self =
   (before, _) = Sys.memStats 0;
-  v = Vec.fromList [{x = 1, y = 2}, {x = 3, y = 4}];
-  (sum, v) = Vec.fold add 0 v;
-  _ = Vec.free v;
+  v = Vector.fromList [{x = 1, y = 2}, {x = 3, y = 4}];
+  (sum, v) = Vector.fold add 0 v;
+  _ = Vector.free v;
   _ = Sys.poolReset 0;
   (after, _) = Sys.memStats 0;
   _ = send boss (sum == 10 and before == after, myPid 0);

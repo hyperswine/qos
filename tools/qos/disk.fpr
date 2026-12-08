@@ -3,7 +3,7 @@
 C = use "common".
 H = use "host".
 L = use "std/list".
-M = use "std/map".
+M = use "std/sortedmap".
 O = use "std/option".
 P = use "std/parse".
 R = use "std/result".
@@ -109,10 +109,10 @@ newest (a :: _) = a.
 newest Nil = { head = 0, w = 0, c = 0, dataEnd = 0, swap = 0, merkle = 0, generation = 0, stage = 0 }.
 
 # the record headers from page 1 to head: key -> (offset, size) of the latest value
-scan : Int -> Meta -> Result (M.Map String (Int, Int)) String .
+scan : Int -> Meta -> Result (M.SortedMap String (Int, Int)) String .
 scan fd meta = scanGo fd meta 1 (meta.head - 1) (M.empty S.compare).
 
-scanGo : Int -> Meta -> Int -> (rem : Int | measure rem) -> M.Map String (Int, Int) -> Result (M.Map String (Int, Int)) String .
+scanGo : Int -> Meta -> Int -> (rem : Int | measure rem) -> M.SortedMap String (Int, Int) -> Result (M.SortedMap String (Int, Int)) String .
 scanGo fd meta at rem latest =
   # rem is fuel (one per page at most); the scan ends at the head
   if rem <= 0 then Ok latest
@@ -154,7 +154,7 @@ apply r start value latest = case r.tag of
       if not (num r.key) then Err "invalid bulk count"
       else frames value start 0 (toNum r.key) latest.
 
-frames : String -> Int -> Int -> (count : Int | measure count) -> M.Map String (Int, Int) -> Result (M.Map String (Int, Int)) String .
+frames : String -> Int -> Int -> (count : Int | measure count) -> M.SortedMap String (Int, Int) -> Result (M.SortedMap String (Int, Int)) String .
 frames value start pos count latest =
   if count <= 0 then
     if pos == strlen value then Ok latest else Err "bulk trailing bytes"

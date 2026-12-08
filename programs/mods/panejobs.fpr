@@ -1,7 +1,7 @@
 # Effect interpreter/owner for pane commands. One active, bounded read job.
 # The existing MVU port is a string-pair wire; decoding validates its header.
 PN = use "panemvu".
-EP = use "ep#d65056c9d7dc9c18".
+EP = use "ep#f60b705f3264304d".
 AC = use "std/actor#2de24bf2bdd5cb87".
 Work = Type (Execute PN.Cmd | Completed Int Int (Result String String) | Inspect | Stop).
 owner ns port budget me =

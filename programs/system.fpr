@@ -51,11 +51,11 @@ getcRes r = case r of
 # evaluates to the hash string, so "{TimeFmt}/pad2" is a complete
 # mod-service URL; the app that asks for it never links the module's
 # name, only the (hash, fn) identity -- the FPRLive wire shape.
-TimeFmt = use "mods/timefmt#39dff276efd647a1".
-SVCM    = use "std/storage#24a767bd78d9c48c".
+TimeFmt = use "mods/timefmt#67151d5ec6992f97".
+SVCM    = use "std/storage#043f94631130f5d4".
 SysAbi  = use "mods/sysabi".
-EP      = use "mods/ep#d65056c9d7dc9c18".
-EC      = use "mods/epclient#e843297bdf07a846".
+EP      = use "mods/ep#f60b705f3264304d".
+EC      = use "mods/epclient#1ef566879a5f1f1c".
 SysEp   = use "mods/sysep".
 AppsEP  = use "mods/appsep".
 AC      = use "std/actor#2de24bf2bdd5cb87".
@@ -72,17 +72,17 @@ IInt = EP.IInt.
 IStr = EP.IStr.
 IFn  = EP.IFn.
 IErr = EP.IErr.
-Net = use "std/net#0e7c699bca3ce421".
+Net = use "std/net#c7a3c211f2f3ef3d".
 Lifecycle = use "std/lifecycle".
 FS = use "std/fs".
 Block = use "std/block".
-Endpoint = use "mods/epservice#436f606333c44f26".
-BlockEP = use "mods/blockep#b77fe15d0d2fdfd2".
+Endpoint = use "mods/epservice#21dcfa67a3fc3e5c".
+BlockEP = use "mods/blockep#82bba57a0fb49363".
 BlockIO = use "std/blockio".
 UartM   = use "mods/uart".
 TimerM  = use "mods/timer".
 MK      = use "mods/matrixkpd".
-TUI     = use "mods/tui#af7fad6c6e992699".
+TUI     = use "mods/tui#e1fd3bbe0c5bcab1".
 
 # ---- small prelude ----------------------------------------------------------
 
@@ -897,7 +897,7 @@ launcherLoop : Caps -> List String -> Int -> Unit .
 launcherLoop caps ids page =
   _ = TUI.enterScreen (svcWrite caps);
   (st, v) = Sys.loopWith (TUI.screenNew 80 24) (1, page, 0) (fn st v -> lStep caps ids st v);
-  _ = Vec.free v;
+  _ = Vector.free v;
   lQuit caps.
 
 # one step: a frame, then a key (> 0) or 0 when the clock second changed

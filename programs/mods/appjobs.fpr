@@ -4,13 +4,13 @@ CP = use "apppolicy".
 AW = use "appwire".
 M = use "manifest".
 E = use "std/encoding".
-EP = use "ep#d65056c9d7dc9c18".
+EP = use "ep#f60b705f3264304d".
 ED = use "epclient".
 ES = use "endpointstate".
 AC = use "std/actor#2de24bf2bdd5cb87".
 Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
-Wire = use "std/storage#24a767bd78d9c48c".
+Wire = use "std/storage#043f94631130f5d4".
 AK = use "appkit".
 Worker 1 = Type (Worker CP.Snapshot ES.State).
 run owner ns storage me = runWithPolicies 0 owner ns storage me.
@@ -83,7 +83,7 @@ readPathWith io me ns path state =
   (cleaned, ready) = ES.cleanupWithin (CP.cleanupMs io) me state;
   case cleaned of
     Err why -> (Err why, ready)
-  | Ok u -> ES.Vacant = ready; case AC.deadlineAfter (CP.readMs io) of
+  | Ok u -> _ = vacant ready; case AC.deadlineAfter (CP.readMs io) of
       Err why -> (Err why, ES.Vacant)
     | Ok deadline -> case openTracked deadline me ns path "read" of
         Err failure -> ES.failed failure
@@ -130,7 +130,7 @@ writeDirect io me ns path mode text state =
   (cleaned, ready) = ES.cleanupWithin (CP.cleanupMs io) me state;
   case cleaned of
     Err why -> (Err why, ready)
-  | Ok u -> ES.Vacant = ready; case AC.deadlineAfter (CP.writeMs io) of
+  | Ok u -> _ = vacant ready; case AC.deadlineAfter (CP.writeMs io) of
       Err why -> (Err why, ES.Vacant)
     | Ok deadline -> case openTracked deadline me ns path mode of
         Err failure -> ES.failed failure
@@ -147,7 +147,7 @@ writeChecked io me ns path mode expected text state =
   (cleaned, ready) = ES.cleanupWithin (CP.cleanupMs io) me state;
   case cleaned of
     Err why -> (Err why, ready)
-  | Ok u -> ES.Vacant = ready; case AC.deadlineAfter (CP.writeMs io) of
+  | Ok u -> _ = vacant ready; case AC.deadlineAfter (CP.writeMs io) of
       Err why -> (Err why, ES.Vacant)
     | Ok deadline -> case openTracked deadline me ns path mode of
         Err (ES.Refused why) -> (case expected of
@@ -172,7 +172,7 @@ deletePathWith io me ns path state =
   (cleaned, ready) = ES.cleanupWithin (CP.cleanupMs io) me state;
   case cleaned of
     Err why -> (Err why, ready)
-  | Ok u -> ES.Vacant = ready; case AC.deadlineAfter (CP.deleteMs io) of
+  | Ok u -> _ = vacant ready; case AC.deadlineAfter (CP.deleteMs io) of
       Err why -> (Err why, ES.Vacant)
     | Ok deadline -> case openTracked deadline me ns path "delete" of
         Err failure -> ES.failed failure
@@ -215,3 +215,8 @@ storeRemove ms me storage appId key = case storeAddress appId key of
   | Ok url -> case Storage.within ms me (Storage.Owner storage) (SP.Delete url) of
       Ok head -> Ok AW.StoreRemoved
     | Err why -> Err (SP.message why).
+
+# cleanup hands back a Vacant endpoint state; anything else is a bug here
+vacant ready = case ready of
+    ES.Vacant -> Unit
+  | other -> _ = ES.ended other; error "appjobs: cleanup answered Ok without leaving the endpoint vacant".

@@ -258,7 +258,7 @@ buildAt vp root d0 =
   fin (node (C2 Nil Nil vp) root 0 0 d0).
 fin (C2 es sl vp) = (rev Nil es, rev Nil sl).
 
-rev : _ -> (xs : List _ | measure xs) -> _ .
+rev : List a -> (xs : List a | measure xs) -> List a .
 rev acc xs = case xs of Nil -> acc | x :: r -> rev (x :: acc) r.
 
 Work = Type (WNode n x y d | WClipOff).
@@ -528,8 +528,9 @@ glCell c bits rem x y sc col d =
 imod a b = a - (a / b) * b.
 
 # dynamics: current text for every slot, clipped to its reservation
+dyns : List Gfx -> List String -> _ .
 dyns slots vals = dynGo (C2 Nil Nil (320, 240)) slots vals.  # vp comes from each Sl
-dynGo : _ -> (xs : List Gfx | measure xs) -> _ -> _ .
+dynGo : C2 -> (xs : List Gfx | measure xs) -> List String -> _ .
 dynGo c xs vals = case xs of
     Nil -> (case c of C2 es sl vp -> rev Nil es)
   | Sl i x y sc col cap vp fs :: r ->
@@ -541,7 +542,7 @@ dynGo c xs vals = case xs of
   | other :: r -> error "scene2d.dyns: expected Sl in dynamic slots".
 setVp (C2 es sl old) vp = C2 es sl vp.
 
-nth : (xs : List _ | measure xs) -> Int -> _ .
+nth : (xs : List String | measure xs) -> Int -> String .
 nth xs i = case xs of
     Nil -> ""
   | v :: r -> if i == 0 then v else nth r (i - 1).
@@ -686,7 +687,7 @@ dbgLen xs = case xs of Nil -> 0 | x :: r -> 1 + dbgLen r.
 #
 #     [x y z yaw sx sy sz r g b] per cube instance (milli-units)
 #
-# and per frame the slot text is written straight into it with Vec.set
+# and per frame the slot text is written straight into it with Vector.set
 # -- mutation through a linear handle, the same discipline as
 # voxel-interactive's framebuffer.  Render then takes (fb, n) as the
 # scene's dynamics.  cap is in INSTANCES; make the vector 10*cap long
@@ -696,7 +697,7 @@ dbgLen xs = case xs of Nil -> 0 | x :: r -> 1 + dbgLen r.
 #     (fb2, n) = S2.dynsInto fb slots vals;  # every frame
 #     ... Scene statics (fb2, n) ...
 
-cvec2 n k = Vec.axpb 0 k (Vec.iota n).
+cvec2 n k = Vector.axpb 0 k (Vector.iota n).
 fbNew cap = cvec2 (cap * 10) 0.
 
 dynsInto fb slots vals = diGo fb slots vals 0.
@@ -737,13 +738,13 @@ cellInto fb x y sc col d vp n =
   (r, g, bl) = col;
   (vw, vh) = vp;
   base = n * 10;
-  f1 = Vec.set base (idiv2 ((2 * x + sc - vw) * pxm)) fb;
-  f2 = Vec.set (base + 1) (idiv2 ((vh - 2 * y - sc) * pxm)) f1;
-  f3 = Vec.set (base + 2) (d * 5) f2;
-  f4 = Vec.set (base + 3) 0 f3;
-  f5 = Vec.set (base + 4) (sc * pxm) f4;
-  f6 = Vec.set (base + 5) (sc * pxm) f5;
-  f7 = Vec.set (base + 6) 2 f6;
-  f8 = Vec.set (base + 7) r f7;
-  f9 = Vec.set (base + 8) g f8;
-  Vec.set (base + 9) bl f9.
+  f1 = Vector.set base (idiv2 ((2 * x + sc - vw) * pxm)) fb;
+  f2 = Vector.set (base + 1) (idiv2 ((vh - 2 * y - sc) * pxm)) f1;
+  f3 = Vector.set (base + 2) (d * 5) f2;
+  f4 = Vector.set (base + 3) 0 f3;
+  f5 = Vector.set (base + 4) (sc * pxm) f4;
+  f6 = Vector.set (base + 5) (sc * pxm) f5;
+  f7 = Vector.set (base + 6) 2 f6;
+  f8 = Vector.set (base + 7) r f7;
+  f9 = Vector.set (base + 8) g f8;
+  Vector.set (base + 9) bl f9.

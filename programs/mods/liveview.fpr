@@ -1,4 +1,4 @@
-N = use "std/net#0e7c699bca3ce421".
+N = use "std/net#c7a3c211f2f3ef3d".
 # ============================================================================
 # liveview.fpr -- LV.server: the BROWSER driver for std.MVU's App.
 #
@@ -218,7 +218,7 @@ server app = serve { env = 0, css = G.cssFor } app.
 
 serve : _ -> App -> String .
 serve cfg app =
-  App ini upd sbs vw = app;
+  (ini, upd, sbs, vw) = appParts app;
   nic = case N.start (myself 0) of Ok owner -> owner | Err why -> error why;              # brings the listener up (FPR_PORT / slirp)
   clint = device "clint";
   mt = reg32 clint 49144;
@@ -232,7 +232,7 @@ srvStep mt cfg app sv =
 
 # idle: run a due server-side tick, else sleep a beat off the socket
 srvIdle mt cfg app sv =
-  App ini upd sbs vw = app;
+  (ini, upd, sbs, vw) = appParts app;
   Sv model sess nsid ltt bufs = sv;
   tickMs = tickMsOf (sbs model);
   now = read mt;
@@ -266,7 +266,7 @@ srvRoute2 mt cfg app sv cid req mth pth =
 # GET /: mint (or re-read) the client's session, render the CURRENT
 # model, remember what THIS client now has, ship page + cookie
 srvPage mt cfg app sv cid req =
-  App ini upd sbs vw = app;
+  (ini, upd, sbs, vw) = appParts app;
   Sv model sess nsid ltt bufs = sv;
   sid0 = cookieSid req;
   sid = if sid0 > 0 then sid0 else nsid;
@@ -284,12 +284,12 @@ srvEvent mt cfg app sv cid req =
   srvEv2 mt cfg app sv cid (cookieSid req) (jStr body "msg") (jStr body "arg").
 srvEv2 mt cfg app sv cid sid msg arg | G.strEq msg "__poll" = srvReply app sv cid sid 0.
 srvEv2 mt cfg app sv cid sid msg arg =
-  App ini upd sbs vw = app;
+  (ini, upd, sbs, vw) = appParts app;
   Sv model sess nsid ltt bufs = sv;
   (m2, cs) = upd cfg.env (EMsg msg arg) model;
   srvReply app (Sv m2 sess nsid ltt bufs) cid sid (quitOf cs 0).
 srvReply app sv cid sid quit =
-  App ini upd sbs vw = app;
+  (ini, upd, sbs, vw) = appParts app;
   Sv model sess nsid ltt bufs = sv;
   (s2, d2) = G.render (vw model);
   (found, ls, ld) = sessGet sess sid;
@@ -314,3 +314,8 @@ srvBye sv =
   "lv: server closed ({lvLen sess} client session(s))".
 lvLen : (xs : List a | measure xs) -> Int .
 lvLen xs = case xs of Nil -> 0 | _ :: r -> 1 + lvLen r.
+
+# the four parts of a plain App; a LiveApp is served by MV.serveLive, never here
+appParts app = case app of
+    App ini upd sbs vw -> (ini, upd, sbs, vw)
+  | _ -> error "liveview: a LiveApp reached the App server".

@@ -1,9 +1,9 @@
 # Namespace adapter over the system-owned block protocol, with no Device handle.
 # Explicit grants authorize raw pages; no application gets such a grant by default.
 # Lifecycle administration stays with the direct protocol's creator.
-EP = use "ep#d65056c9d7dc9c18".
+EP = use "ep#f60b705f3264304d".
 AC = use "std/actor#2de24bf2bdd5cb87".
-B = use "std/blockio#aeabd3b6704bc433".
+B = use "std/blockio#14550f768ad4bdba".
 serve : Int -> Int -> a .
 Handle = Type (Handle Int String Int String).
 serve block me = loop block Nil me.

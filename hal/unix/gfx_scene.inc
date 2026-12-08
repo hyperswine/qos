@@ -230,7 +230,7 @@ static int gfx_render_pass(uint64_t scenev, int64_t *draws_out, int64_t *dyn_byt
    *                           out [x y z yaw sx sy sz r g b] * n in
    *                           one Int vector.  The app owns the vector
    *                           (typically double-buffered, mutated in
-   *                           place with Vec.set) and no per-frame
+   *                           place with Vector.set) and no per-frame
    *                           list is ever allocated -- the gen_view
    *                           delta as a linear framebuffer handle. */
   stage_clear();
