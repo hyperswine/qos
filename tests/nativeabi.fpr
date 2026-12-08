@@ -1,4 +1,3 @@
-unsafe program.
 Q = use "../programs/mods/qaimg".
 main =
   valid = Q.nativeAbi "base 0\nnativeabi 1\nentry 2\n" == 1;

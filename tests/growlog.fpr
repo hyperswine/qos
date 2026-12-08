@@ -6,13 +6,14 @@
 # loaded process, so the ring must name a big-block or stack site.
 child self = receive.
 # `a` promised any type at all for something these walk as a list
-lgNth : unsafe List String -> Int -> String .
-lgNth Nil i = "".
-lgNth (v :: r) 0 = v.
-lgNth (v :: r) i = lgNth r (i - 1).
-lgLen : unsafe List String -> Int .
-lgLen Nil = 0.
-lgLen (v :: r) = 1 + lgLen r.
+lgNth : (xs : List String | measure xs) -> Int -> String .
+lgNth xs i = case xs of
+    Nil -> ""
+  | v :: r -> if i == 0 then v else lgNth r (i - 1).
+lgLen : (xs : List String | measure xs) -> Int .
+lgLen xs = case xs of
+    Nil -> 0
+  | v :: r -> 1 + lgLen r.
 main =
   a = spawn child;
   evs = Sys.growLog 0;

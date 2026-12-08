@@ -1,7 +1,6 @@
 # appb -- the second app image: spawns a helper of its own, which
 # inherits the app's pid (the process is the pid, not the actor), and
 # reports (name, pid, helper's pid, result).
-unsafe program.
 helper parent me =
   _ = send parent (myPid 0, 7 * 6);
   0.

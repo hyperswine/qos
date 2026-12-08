@@ -1,7 +1,6 @@
 # The Editor's buffer (programs/mods/editbuf.fpr): pure edits, checked on
 # their text and cursor.  Runs on the host (`fpr run`) and on QOS alike.
 #: expect editbuf: HOLDS
-unsafe program.
 E = use "../programs/mods/editbuf".
 
 check what ok = if ok then Unit else error "editbuf: {what}".

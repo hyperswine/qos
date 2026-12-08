@@ -1,9 +1,9 @@
-unsafe program.
 # A loaded native app, starting with an empty app-state log. Time one append
 # and its replay per iteration. Validate the replay outside the timed path.
 Sys.mtime : Unit -> Int .
+run : (n : Int | measure n) -> String -> String .
 run n expected =
-  if n == 0 then "storewait: DONE" else
+  if n <= 0 then "storewait: DONE" else
     next = strcat expected "event-1\n";
     t0 = Sys.mtime Unit;
     a = Sys.storeReq 2 "event-1\n";

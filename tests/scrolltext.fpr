@@ -1,19 +1,20 @@
 # Newlines, font-aware wrapping, long tokens and bounded row virtualization.
 #: expect scrolltext: HOLDS
-unsafe program.
 ST = use "../programs/mods/scrolltext".
 Fm = use "../programs/mods/fontm".
 check True = Unit.
 check False = error "scrolltext: invariant failed".
-same Nil Nil = True.
-same (a :: r) (b :: s) = a == b and same r s.
-same a b = False.
-join Nil = "".
-join (s :: r) = s + join r.
-fits Nil width size = True.
-fits (s :: r) width size = Fm.width s * size <= width * 1000 and fits r width size.
-rows i | i >= 100 = Nil.
-rows i = "row {i}" :: rows (i + 1).
+same : (a : List String | measure a) -> List String -> Bool .
+same a b = case a of
+    Nil -> (case b of Nil -> True | _ -> False)
+  | x :: r -> (case b of y :: s -> x == y and same r s | Nil -> False).
+join : (xs : List String | measure xs) -> String .
+join xs = case xs of Nil -> "" | s :: r -> s + join r.
+fits : (xs : List String | measure xs) -> Int -> Int -> Bool .
+fits xs width size = case xs of Nil -> True | s :: r -> Fm.width s * size <= width * 1000 and fits r width size.
+rowsGo : Int -> (rem : Int | measure rem) -> List String .
+rowsGo i rem = if rem <= 0 then Nil else "row {i}" :: rowsGo (i + 1) (rem - 1).
+rows i = rowsGo i (100 - i).
 main =
   _ = check (same (ST.lines "alpha\r\n\nbeta") ["alpha", "", "beta"]);
   _ = check (same (ST.wrap "") Nil);

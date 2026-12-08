@@ -1,5 +1,4 @@
 # Same-process ARC shares and movable roots retain pointer/ownership semantics.
-unsafe program.
 Sys.sendIntPair : Int -> Int -> Int -> Result Unit String .
 Sys.sendConcat : Int -> String -> String -> Result Unit String .
 Sys.alive : Int -> Bool .
@@ -24,7 +23,8 @@ inspectAfterExit boss me =
   _ = drop value;
   _ = send boss address;
   Unit.
-awaitExit actor n = if not (Sys.alive actor) then Unit else if n == 0 then error "relay did not exit" else
+awaitExit : Int -> (n : Int | measure n) -> Unit .
+awaitExit actor n = if not (Sys.alive actor) then Unit else if n <= 0 then error "relay did not exit" else
   _ = Sys.sleepUs 1000; awaitExit actor (n - 1).
 build target me =
   part = S.repeat 98304 "b";

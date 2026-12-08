@@ -1,4 +1,3 @@
-unsafe program.
 # Kill only after the test driver confirms submission. The next sender
 # must not reuse the DMA buffer until the real used ring advances.
 netTestStall : Unit -> Int .
@@ -7,6 +6,7 @@ netTestPending : Unit -> Int .
 netTestRelease : Unit -> Int .
 netTestNow : Unit -> Int .
 sender boss self = send boss (netTestSend Unit) >> Unit.
+submitted : (n : Int | measure n) -> Unit .
 submitted n = case netTestPending Unit of
     1 -> Unit
   | _ -> case n <= 0 of True -> error "TX never submitted" | False -> Sys.sleepUs 1000 >> submitted (n - 1).
