@@ -1,6 +1,6 @@
 # Native virt composition of the shared correlated page protocol.
 
-IO = use "std/blockio#8ac0e1fcb7b2466e".
+IO = use "std/blockio#b3:50d46ec99d603aec6d8bcc5e68d80758".
 
 blkBudgetGet : Unit -> (Int, Int, Int, Int) .
 blkBudgetSet : (Int, Int, Int, Int) -> Int .

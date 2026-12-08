@@ -58,7 +58,7 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
 import Data.Char (isDigit, isHexDigit, isLower)
 import Data.IORef
-import Data.List (isPrefixOf, isSuffixOf, sort)
+import Data.List (intercalate, isPrefixOf, isSuffixOf, sort)
 import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Word (Word32)
@@ -413,9 +413,9 @@ packageVersionLocked cfg plugid source work = do
           case (codegen, abi) of
             (Just cg, Just a) -> do
               let artifacts = work </> "packages" </> (Info.os ++ "-" ++ Info.arch ++ "-abi" ++ a ++ "-cg" ++ cg)
-                  image = artifacts </> (identity ++ ".qa")
-                  pending = artifacts </> (identity ++ ".pending.qa")
-                  blob = work </> ".fpr/store" </> (identity ++ ".fpr")
+                  image = artifacts </> (fileStem identity ++ ".qa")
+                  pending = artifacts </> (fileStem identity ++ ".pending.qa")
+                  blob = work </> ".fpr/store" </> (fileStem identity ++ ".fpr")
               createDirectoryIfMissing True artifacts
               have <- doesFileExist image
               built <-
@@ -442,8 +442,24 @@ packageVersionLocked cfg plugid source work = do
             _ -> pure (err "cannot read the codegen revision or the QOS ABI version")
         _ -> pure (err "invalid committed publication binding")
 
+-- a module identity as fpr writes it: b3: and 32 lower-case hex digits
+-- (BLAKE3, fprisc docs/2026-12-09-BLAKE3-MODULE-HASH.md)
 isIdentity :: String -> Bool
-isIdentity s = length s == 16 && all (\c -> isDigit c || (isHexDigit c && isLower c)) s
+isIdentity s = case splitAt 3 s of
+  ("b3:", h) -> length h == 32 && all (\c -> isDigit c || (isHexDigit c && isLower c)) h
+  _ -> False
+
+-- its file name stem (a store blob is b3-<hex>.fpr: no colon in a file name)
+fileStem :: String -> String
+fileStem s = case splitAt 3 s of
+  ("b3:", h) -> "b3-" ++ h
+  _ -> s
+
+-- the identity a file stem names
+stemIdentity :: String -> String
+stemIdentity s = case splitAt 3 s of
+  ("b3-", h) -> "b3:" ++ h
+  _ -> s
 
 readOr :: FilePath -> IO String
 readOr p = (BC.unpack <$> B.readFile p) `catch` \(_ :: IOException) -> pure ""
@@ -470,7 +486,7 @@ preferShippedDependencies cfg work = do
   forM_ [cfHome cfg, cfRoot cfg] $ \parent -> do
     shipped <- filter (".fpr" `isSuffixOf`) <$> listOr (parent </> ".fpr/store")
     forM_ shipped $ \name -> do
-      let stem = dropExtension name
+      let stem = stemIdentity (dropExtension name)
           candidate = local </> name
       unless (stem `elem` roots || not (isIdentity stem)) $ do
         isFile <- doesFileExist candidate
@@ -525,7 +541,7 @@ parseRequest p
   | p == "check" = Check
   | ["plugin", [s], i] <- splitOn ':' p, s >= '0', s <= '7', isId i = Plugin (fromEnum s - fromEnum '0') i
   | ["publication", i] <- splitOn ':' p, isId i = Publication i
-  | ["watch", i, h] <- splitOn ':' p, isId i, h == "-" || isIdentity h = Watch i h
+  | ("watch" : i : hs@(_ : _)) <- splitOn ':' p, h <- intercalate ":" hs, isId i, h == "-" || isIdentity h = Watch i h
   | otherwise = Unknown p
 
 splitOn :: Char -> String -> [String]
@@ -690,7 +706,7 @@ selftest = do
   let cp = (proc exe ["daemon", "--socket", sock, "--work", dir]) {std_out = UseHandle logH, std_err = UseHandle logH, std_in = NoStream}
   outcome <- try $ bracket (createProcess cp) (\(_, _, _, ph) -> stopChild ph) $ \(_, _, _, ph) -> do
     awaitReady ph sock
-    let source = BC.pack "A = use \"std/actor#32ab963a39ed95c4\".\nadd a b = a + b.\nmain = \"native Pi SDK\".\n"
+    let source = BC.pack "A = use \"std/actor#b3:61a319211efe56528a7f3b515267c5b5\".\nadd a b = a + b.\nmain = \"native Pi SDK\".\n"
         expect what ok reply = unless ok (throwIO (userError (what ++ ": " ++ BC.unpack (B.take 8192 reply))))
     checked <- request sock "check" source
     expect "check failed" (checked == BC.pack "ok\n") checked
@@ -701,7 +717,7 @@ selftest = do
     let (header, image) = BC.break (== '\n') (B.drop 3 publication)
         fields = BC.split '\t' header
     expect "invalid frozen publication"
-      (length fields == 3 && head fields == BC.pack "sdkpub" && B.length (fields !! 2) == 16 && BC.pack "\nQAR2\n" `B.isPrefixOf` image) publication
+      (length fields == 3 && head fields == BC.pack "sdkpub" && isIdentity (BC.unpack (fields !! 2)) && BC.pack "\nQAR2\n" `B.isPrefixOf` image) publication
     repeated <- request sock "publication:sdkpub" source
     expect "unchanged publication was not stable" (repeated == publication) repeated
     changed <- request sock "publication:sdkpub" (replaceOnce (BC.pack "a + b.") (BC.pack "a + b + 1.") source)

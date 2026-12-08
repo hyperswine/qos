@@ -1,6 +1,6 @@
 # The main actor waits while the lifecycle actor owns shutdown administration.
-Lifecycle = use "std/lifecycle#15b2711eceb01699".
-FS = use "std/fs#a77a39c3b5075082".
+Lifecycle = use "std/lifecycle#b3:0c2cfe7abf18e32963c84016f57863ee".
+FS = use "std/fs#b3:003341b238aa26c8ac496e32371dc6ec".
 wait : unsafe Lifecycle.Context -> Unit .
 wait ctx = _ = Sys.sleepUs 10000; wait ctx.
 main : unsafe Unit .

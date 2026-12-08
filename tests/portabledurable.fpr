@@ -3,7 +3,7 @@
 unsafe program.
 QL = use "../programs/mods/qlog".
 B = use "std/blockio".
-Wire = use "std/storage#38c7a237149165a8".
+Wire = use "std/storage#b3:5ab9ec3bb7e7866df19e137bf5ea1898".
 P = use "std/storageprotocol".
 # one TimedRpc to the qlog actor, and its correlated (id, typed result) reply
 request child me tag key pay = send child (Wire.TimedRpc me (Sys.nextId Unit) (Wire.now Unit + Wire.defaultMs) tag key pay).

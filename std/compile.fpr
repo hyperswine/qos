@@ -61,7 +61,7 @@ packageHeader bytes at = if at < 0
     else packageFields (substr bytes (at + 1) (strlen bytes - at - 1)) (S.split "\t" (substr bytes 0 at)).
 
 packageFields qa fields = case fields of
-    name :: version :: hash :: Nil -> (if strlen name > 0 and strlen version > 0 and strlen hash == 16 and strlen qa > 0
+    name :: version :: hash :: Nil -> (if strlen name > 0 and strlen version > 0 and strlen hash == 35 and substr hash 0 3 == "b3:" and strlen qa > 0
       then Ok (Built {name = name, version = version, hash = hash, qa = qa})
       else Err "compile publication: invalid package fields")
   | _ -> Err "compile publication: invalid package header".

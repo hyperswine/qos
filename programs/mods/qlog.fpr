@@ -77,15 +77,15 @@
 # ============================================================================
 
 # ---- format helpers over the shared pure core -------------------------------
-Core = use "./coreutil#dcb504f67d3c44ba".
+Core = use "./coreutil#b3:855c27364d84e92467edaa43cc9e67ef".
 Rpc = Wire.Rpc.
-Wire = use "std/storage#38c7a237149165a8".
-P = use "std/storageprotocol#c05f33eaa55a7a6b".
+Wire = use "std/storage#b3:5ab9ec3bb7e7866df19e137bf5ea1898".
+P = use "std/storageprotocol#b3:675dcc2922ad88289462745faa7d3a2f".
 
 # Page-source choice is explicit. Raw access is for standalone tools/tests;
 # all storage actors and native bootstrap use a routed block service.
-B = use "std/blockio#8ac0e1fcb7b2466e".
-AC = use "std/actor#ce4f4990d28daef0".
+B = use "std/blockio#b3:50d46ec99d603aec6d8bcc5e68d80758".
+AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 PageSource = Type (Direct Device | Routed Int | Bounded Int Int).
 baseSource source = case source of Bounded service until -> Routed service | other -> other.
 withDeadline source until = case source of

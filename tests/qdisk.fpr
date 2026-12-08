@@ -14,7 +14,7 @@
 # exists.  URLs are boot-scoped ({boot}) so every run's own assertions
 # stay deterministic while the log underneath only ever grows.
 
-QL = use "../programs/mods/qlog#3ddce36982b87cc4".
+QL = use "../programs/mods/qlog#b3:1ed63e53ba8c28b7099d87d4fed55104".
 
 rep : String -> Int -> String .
 rep s n = repGo s n "".

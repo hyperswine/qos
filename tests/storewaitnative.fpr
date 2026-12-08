@@ -1,6 +1,6 @@
 unsafe program.
-FS = use "std/fs#a77a39c3b5075082".
-S = use "std/storage#38c7a237149165a8".
+FS = use "std/fs#b3:003341b238aa26c8ac496e32371dc6ec".
+S = use "std/storage#b3:5ab9ec3bb7e7866df19e137bf5ea1898".
 NI = use "nativeimage".
 Sys.bindStore : Int -> S.Rpc -> Unit .
 Sys.bindApp : String -> Unit .

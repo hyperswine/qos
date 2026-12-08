@@ -1,9 +1,9 @@
 # Session-local inspection and prompt transitions, over ordinary leased
 # endpoints. A parked watcher removes the endpoints if the Editor dies.
 State = use "editorstate".
-EP = use "ep#20b696e3cf855b69".
-Endpoint = use "leaseslots#f74a1d5e678c8b3a".
-AC = use "std/actor#ce4f4990d28daef0".
+EP = use "ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
+Endpoint = use "leaseslots#b3:59ffb0c13d1ade7823cd029440665b0c".
+AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 Request = Type (Inspect Int | Change Int Int Int State.Action).
 controlMs = 250.
 url session = "/apps/editor/{session}/state".

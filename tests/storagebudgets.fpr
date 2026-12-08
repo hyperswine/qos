@@ -1,11 +1,11 @@
 # Service-owned limits: page bytes, pending count, handles and finite helpers.
 unsafe program.
-B = use "std/blockio#8ac0e1fcb7b2466e".
-FS = use "std/fs#a77a39c3b5075082".
-AC = use "std/actor#ce4f4990d28daef0".
-W = use "std/storage#38c7a237149165a8".
-EP = use "../programs/mods/ep#20b696e3cf855b69".
-Endpoint = use "../programs/mods/epservice#2cc3a8b1ba5c1541".
+B = use "std/blockio#b3:50d46ec99d603aec6d8bcc5e68d80758".
+FS = use "std/fs#b3:003341b238aa26c8ac496e32371dc6ec".
+AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+W = use "std/storage#b3:5ab9ec3bb7e7866df19e137bf5ea1898".
+EP = use "../programs/mods/ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
+Endpoint = use "../programs/mods/epservice#b3:2cf0113f2d9dbfe09f6d3d2f5fa07499".
 S = use "std/string".
 ok (Ok value) = value.
 ok (Err why) = error why.
