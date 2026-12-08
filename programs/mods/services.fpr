@@ -1,16 +1,16 @@
 # The Portable system composition root. Device handles stay here; apps
 # attach to Graphics.qa and access Files.qa through their namespace.
 # Clock capability remains the legacy MVU mtime handle for now.
-Endpoint = use "epservice#2cc3a8b1ba5c1541".
-EP = use "ep#20b696e3cf855b69".
-EC = use "epclient#d5a2a7cb3931f4eb".
-AC = use "std/actor#ce4f4990d28daef0".
+Endpoint = use "epservice#b3:2cf0113f2d9dbfe09f6d3d2f5fa07499".
+EP = use "ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
+EC = use "epclient#b3:46fc628cd3970ebbd31625e3794265c2".
+AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 Lifecycle = use "std/lifecycle".
-BlockEP = use "blockep#7290b7f3103f95eb".
+BlockEP = use "blockep#b3:320975dbabc361e21ba2175cc9beb3dc".
 Files = use "files".
 GX = use "graphics".
 GL = use "glsvc".
-Wire = use "std/storage#38c7a237149165a8".
+Wire = use "std/storage#b3:5ab9ec3bb7e7866df19e137bf5ea1898".
 
 claim me ns url owner = case EP.register me ns url owner of
     Ok _ -> Unit

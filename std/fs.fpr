@@ -22,13 +22,13 @@
 # records are length-carried end to end.
 # ============================================================================
 
-QL = use "../programs/mods/qlog#3ddce36982b87cc4".
-AC = use "std/actor#ce4f4990d28daef0".
-B = use "std/blockio#8ac0e1fcb7b2466e".
-EP = use "../programs/mods/ep#20b696e3cf855b69".
-Wire = use "std/storage#38c7a237149165a8".
-P = use "std/storageprotocol#c05f33eaa55a7a6b".
-ED = use "../programs/mods/epclient#d5a2a7cb3931f4eb".
+QL = use "../programs/mods/qlog#b3:1ed63e53ba8c28b7099d87d4fed55104".
+AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+B = use "std/blockio#b3:50d46ec99d603aec6d8bcc5e68d80758".
+EP = use "../programs/mods/ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
+Wire = use "std/storage#b3:5ab9ec3bb7e7866df19e137bf5ea1898".
+P = use "std/storageprotocol#b3:675dcc2922ad88289462745faa7d3a2f".
+ED = use "../programs/mods/epclient#b3:46fc628cd3970ebbd31625e3794265c2".
 
 # spawn the service on a device the caller opened; the returned actor
 # handle IS the filesystem from here on

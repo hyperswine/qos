@@ -8,9 +8,9 @@ C = use "std/reloadcatalog".
 LR = use "std/mvureload".
 Plug = use "../programs/mods/plug".
 MV = use "std/mvu".
-SVC = use "std/storage#38c7a237149165a8".
+SVC = use "std/storage#b3:5ab9ec3bb7e7866df19e137bf5ea1898".
 SP = use "std/storageprotocol".
-AC = use "std/actor#ce4f4990d28daef0".
+AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 S = use "std/string".
 Sys.alive : Int -> Bool .
 ok r = case r of Ok x -> x | Err why -> error why.

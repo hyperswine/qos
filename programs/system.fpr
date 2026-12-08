@@ -51,14 +51,14 @@ getcRes r = case r of
 # evaluates to the hash string, so "{TimeFmt}/pad2" is a complete
 # mod-service URL; the app that asks for it never links the module's
 # name, only the (hash, fn) identity -- the FPRLive wire shape.
-TimeFmt = use "mods/timefmt#67151d5ec6992f97".
-SVCM    = use "std/storage#38c7a237149165a8".
+TimeFmt = use "mods/timefmt#b3:dccf5d0ace5b8be3838fa3eb26124614".
+SVCM    = use "std/storage#b3:5ab9ec3bb7e7866df19e137bf5ea1898".
 SysAbi  = use "mods/sysabi".
-EP      = use "mods/ep#20b696e3cf855b69".
-EC      = use "mods/epclient#d5a2a7cb3931f4eb".
+EP      = use "mods/ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
+EC      = use "mods/epclient#b3:46fc628cd3970ebbd31625e3794265c2".
 SysEp   = use "mods/sysep".
 AppsEP  = use "mods/appsep".
-AC      = use "std/actor#ce4f4990d28daef0".
+AC      = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 QAR     = use "mods/qar".
 Manifest = use "mods/manifest".
 Core = use "mods/coreutil".
@@ -72,17 +72,17 @@ IInt = EP.IInt.
 IStr = EP.IStr.
 IFn  = EP.IFn.
 IErr = EP.IErr.
-Net = use "std/net#a3d71901620931e9".
+Net = use "std/net#b3:08db63ae1defd22363f22903eaa13e45".
 Lifecycle = use "std/lifecycle".
 FS = use "std/fs".
 Block = use "std/block".
-Endpoint = use "mods/epservice#2cc3a8b1ba5c1541".
-BlockEP = use "mods/blockep#7290b7f3103f95eb".
+Endpoint = use "mods/epservice#b3:2cf0113f2d9dbfe09f6d3d2f5fa07499".
+BlockEP = use "mods/blockep#b3:320975dbabc361e21ba2175cc9beb3dc".
 BlockIO = use "std/blockio".
 UartM   = use "mods/uart".
 TimerM  = use "mods/timer".
 MK      = use "mods/matrixkpd".
-TUI     = use "mods/tui#9d17924604ccabae".
+TUI     = use "mods/tui#b3:e163beae00c872dae3bff23cd72ccfcc".
 
 # ---- small prelude ----------------------------------------------------------
 

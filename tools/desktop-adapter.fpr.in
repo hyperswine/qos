@@ -3,7 +3,7 @@ App = use "__ENTRY__".
 D = use "qos/desktop".
 AS = use "programs/mods/appsession".
 AW = use "programs/mods/appwire".
-AC = use "std/actor#ce4f4990d28daef0".
+AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 issue me ctx cmds = _ = D.performLogs cmds; AS.issue me ctx (D.commands cmds).
 appMain : Int -> Unit.
 appMain me = case AS.start me of

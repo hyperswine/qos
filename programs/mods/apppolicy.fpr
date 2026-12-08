@@ -1,9 +1,9 @@
 profile base, effects.
 # One live owner for app I/O and recovery policy. Jobs take immutable
 # snapshots; updates cannot reset endpoint ownership or recovery counters.
-AC = use "std/actor#ce4f4990d28daef0".
-EP = use "ep#20b696e3cf855b69".
-Endpoint = use "leaseslots#f74a1d5e678c8b3a".
+AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+EP = use "ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
+Endpoint = use "leaseslots#b3:59ffb0c13d1ade7823cd029440665b0c".
 Text = use "policytext".
 IoPolicy = Type (IoPolicy Int Int Int Int).
 RecoveryPolicy = Type (RecoveryPolicy Int Int Int Int Int).

@@ -1,15 +1,15 @@
 # Prebuilt acceptance driver for the installed durable counter.
 # Run twice against one disk: the second process must load the first's state.
 unsafe program.
-QL = use "../programs/mods/qlog#3ddce36982b87cc4".
+QL = use "../programs/mods/qlog#b3:1ed63e53ba8c28b7099d87d4fed55104".
 Plug = use "../programs/mods/plug".
 AP = use "../programs/mods/appclient".
 AW = use "../programs/mods/appwire".
 S = use "../programs/mods/scene2d".
-FS = use "std/fs#a77a39c3b5075082".
-B = use "std/blockio#8ac0e1fcb7b2466e".
+FS = use "std/fs#b3:003341b238aa26c8ac496e32371dc6ec".
+B = use "std/blockio#b3:50d46ec99d603aec6d8bcc5e68d80758".
 Str = use "std/string".
-AC = use "std/actor#ce4f4990d28daef0".
+AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 get (Ok value) = value.
 get (Err why) = error "sdkdesktop: {why}".
 checked stage (Ok value) = value.
