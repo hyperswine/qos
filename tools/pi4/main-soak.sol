@@ -17,7 +17,7 @@ options = List.map (fn k -> CLI.Option k "" CLI.One) ["host","remote-dir","outpu
 clockNow u = parseInt (R.local ["date","+%s"]).
 logCount ctx boot text = parseInt (Str.trim (R.ssh ctx.host 20 "grep -c -F {R.q text} {R.q ctx.work}/boot{boot}.log || true")).
 bootPanicked ctx boot = Str.trim (R.ssh ctx.host 20 "grep -c -E 'PANIC|SIGSEGV' {R.q ctx.work}/boot{boot}.log || true") != "0".
-Ctx = { host : String, base : String, work : String, store : String, output : String, harts : Int, viewport : String, shortcuts : Int }.
+Ctx = Shape { host : String, base : String, work : String, store : String, output : String, harts : Int, viewport : String, shortcuts : Int }.
 awaitLog : Ctx -> Int -> String -> Int -> (tries : Int | measure tries) -> Unit .
 awaitLog ctx boot text n tries =
   if tries <= 0 then error "boot {boot}: waiting for {text} #{n}\n{R.ssh ctx.host 20 "tail -c 2000 {R.q ctx.work}/boot{boot}.log"}" else

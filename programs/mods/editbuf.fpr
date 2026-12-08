@@ -13,7 +13,7 @@ profile base, effects.
 Fm = use "fontm".
 S = use "std/string".
 
-Buf = { lines : List String, row : Int, col : Int, goal : Int, marked : Bool, mrow : Int, mcol : Int }.
+Buf = Shape { lines : List String, row : Int, col : Int, goal : Int, marked : Bool, mrow : Int, mcol : Int }.
 
 empty = { lines = [""], row = 0, col = 0, goal = 0, marked = False, mrow = 0, mcol = 0 }.
 

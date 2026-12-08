@@ -12,7 +12,7 @@ R = use "std/result".
 S = use "std/string".
 V = use "std/semver".
 
-Project = { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String }.
+Project = Shape { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String }.
 
 empty = J.Object (M.empty S.compare).
 keys (J.Object m) = M.keys m.

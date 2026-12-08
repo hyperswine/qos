@@ -51,8 +51,8 @@ L = use "std/lens".
 MApp = MV.MApp.  MQuit = MV.MQuit.
 EMsg = MV.EMsg.  SPort = MV.SPort.
 
-Ui = {tag : String, fg : Int}.
-Model = {notes : List String, input : String, count : Int, cap : Int,
+Ui = Shape {tag : String, fg : Int}.
+Model = Shape {notes : List String, input : String, count : Int, cap : Int,
          ver : String, log : String, ui : Ui, port : Int}.
 
 # ---- helpers ----------------------------------------------------------------
