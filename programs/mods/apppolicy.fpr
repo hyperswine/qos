@@ -33,7 +33,7 @@ revision (Snapshot revision p) = revision.
 # Covers old-session close, startup, response and failure cleanup. The
 # caller and owner use the SAME snapshot, even across a concurrent update.
 ownerMs p = r = recovery p; 2 * closeMs r + startupMs r + responseMs r + controlMs.
-maxMs = (intMax Unit / 1000 - controlMs) / 4.
+maxMs = (oneWordMax / 1000 - controlMs) / 4.
 validMs n = n > 0 and n <= maxMs.
 validate p = i = io p; r = recovery p;
   if not (validMs (readMs i) and validMs (writeMs i) and validMs (deleteMs i) and validMs (cleanupMs i)
@@ -85,7 +85,7 @@ update until client expected next snapshot =
   rev = revision snapshot;
   if Sys.pidOf client != 0 then Err "app policy: updates are system-only"
   else if expected != rev then Err "app policy: stale revision; current revision={rev}"
-  else if rev == intMax Unit then Err "app policy: revision exhausted"
+  else if rev == oneWordMax then Err "app policy: revision exhausted"
   else case validate next of
     Err why -> Err "app policy: {why}"
   | Ok p -> (case AC.deadlineAfter (ownerMs p) of
@@ -107,3 +107,6 @@ writePolicy owner until me client path value =
 answer (Err why) = Err "app policy: {why}; read the revision before retrying".
 answer (Ok (Err why)) = Err why.
 answer (Ok (Ok snapshot)) = Ok (EP.IStr (render snapshot)).
+# 2^62 - 1, the largest one-word Int: the value of the `intMax` builtin
+# fprisc v1.0 removed (Int is exact and has no maximum).
+oneWordMax = 4611686018427387903.

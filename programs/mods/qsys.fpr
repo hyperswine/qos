@@ -304,7 +304,7 @@ fileLoaded st path me body = case body of
     Ok b -> body
   | Err e -> storage me st (SP.Replay path).
 unwrapTimed q0 =
-  Sys.loop (False, intMax Unit, q0) (fn (hasLim, lim, q) -> case q of
+  Sys.loop (False, noLimit, q0) (fn (hasLim, lim, q) -> case q of
       EP.Timed until cmd ->
         nextLim = if hasLim and lim < until then lim else until;
         (True, (True, nextLim, cmd))
@@ -773,3 +773,5 @@ bootDiskUrls me ns st =
   # every file a previous boot made (and the two seeded ones), owned by the
   # manager: its actor is spawned on the first open
   filesRegister me ns mgr known.
+# "No limit": 2^62 - 1, the value of the `intMax` builtin fprisc v1.0 removed.
+noLimit = 4611686018427387903.

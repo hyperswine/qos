@@ -31,7 +31,7 @@ step me state =
 checkUpdate client expected revision =
   if Sys.pidOf client != 0 then Err "updates are system-only"
   else if expected != revision then Err "stale revision; current revision={revision}"
-  else if revision == intMax Unit then Err "revision exhausted" else Ok Unit.
+  else if revision == oneWordMax then Err "revision exhausted" else Ok Unit.
 updateRun until client expected p snapshot = case checkUpdate client expected (RP.revision snapshot) of
     Err why -> Err why
   | Ok u -> case RP.validate p of Err why -> Err why
@@ -71,3 +71,6 @@ readText me ns path = case AC.deadlineAfter controlMs of Err why -> Err why
       Err why -> Err "editor policy unavailable: {why}"
     | Ok (EP.IStr text) -> Ok text
     | Ok other -> Err "editor policy returned non-text".
+# 2^62 - 1, the largest one-word Int: the value of the `intMax` builtin
+# fprisc v1.0 removed (Int is exact and has no maximum).
+oneWordMax = 4611686018427387903.

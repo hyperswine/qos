@@ -29,7 +29,7 @@ pressure me owner =
   live = AC.call me owner (EP.Read replacement 0);
   check (case live of Ok (Ok (EP.IStr path)) -> path == "/replacement" | other -> False) "stale close preserved new lease".
 gone me = Unit.
-lastOwner me = _ = Sys.loop (S.Empty, intMax Unit, 0) (S.step rd wr me); Unit.
+lastOwner me = _ = Sys.loop (S.Empty, oneWordMax, 0) (S.step rd wr me); Unit.
 main =
   me = myself 0;
   full = fill S.Empty me 0;
@@ -47,19 +47,19 @@ main =
   closed = S.close full 73 me;
   _ = check (S.access closed 72 me 999 == "old" and S.access closed 74 me 999 == "old") "clear preserves neighbors";
   _ = check (S.freeHandle closed 190 999 11 == 0 and S.freeHandle closed 190 999 12 == 201) "wrapped probe budget";
-  lastIndex = intMax Unit % 64;
+  lastIndex = oneWordMax % 64;
   lastFree = S.close full (64 + lastIndex) me;
-  _ = check (S.freeHandle lastFree (intMax Unit - 2) 999 64 == intMax Unit) "final reachable hole";
-  _ = check (S.freeHandle closed (intMax Unit - 2) 999 64 == 0) "no wrap beyond last handle";
+  _ = check (S.freeHandle lastFree (oneWordMax - 2) 999 64 == oneWordMax) "final reachable hole";
+  _ = check (S.freeHandle closed (oneWordMax - 2) 999 64 == 0) "no wrap beyond last handle";
   fresh = S.freeHandle closed 128 999 64;
   _ = check (fresh == 137) "pressure probe";
   reused = S.put closed 9 32 (S.Occupied fresh "new" me 2000);
   _ = check (S.access reused 73 me 999 == "" and S.access reused fresh me 999 == "new") "generation";
-  _ = check (S.freeHandle full (intMax Unit) 999 64 == 0) "probe at last generation";
+  _ = check (S.freeHandle full oneWordMax 999 64 == 0) "probe at last generation";
   last = spawn lastOwner;
   opened = AC.call me last (EP.Open "/last" "rw");
-  _ = check (case opened of Ok (EP.Opened handle) -> handle == intMax Unit | other -> False) "last generation";
-  _ = AC.call me last (EP.Close (intMax Unit));
+  _ = check (case opened of Ok (EP.Opened handle) -> handle == oneWordMax | other -> False) "last generation";
+  _ = AC.call me last (EP.Close oneWordMax);
   refused = AC.call me last (EP.Open "/again" "rw");
   _ = check (case refused of Ok (EP.Refused why) -> True | other -> False) "exhausted generations";
   _ = kill last;
@@ -75,3 +75,6 @@ main =
   _ = check (case after of Ok (Err why) -> why == "no such handle" | other -> False) "closed read";
   _ = kill owner;
   "leaseslots: HOLDS".
+# 2^62 - 1, the largest one-word Int: the value of the `intMax` builtin
+# fprisc v1.0 removed (Int is exact and has no maximum).
+oneWordMax = 4611686018427387903.

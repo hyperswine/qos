@@ -97,7 +97,7 @@ main =
   _ = check "typed job routes completion" (listingDone.listed and listingDone.files == ["/home/a"] and not (ED.pendingKind ES.ListDocuments listingDone.pending));
   me = myself 0;
   _ = check "stale and expired transitions rejected" (rejected (ED.controlled (AC.nowMs Unit + 1000) me 0 ES.CancelPrompt 1 typed2) and rejected (ED.controlled (AC.nowMs Unit - 1) me 1 ES.CancelPrompt 1 typed2));
-  _ = check "exhausted revision rejected" (rejected (ED.controlled (AC.nowMs Unit + 1000) me (intMax Unit) ES.CancelPrompt (intMax Unit) typed2));
+  _ = check "exhausted revision rejected" (rejected (ED.controlled (AC.nowMs Unit + 1000) me oneWordMax ES.CancelPrompt oneWordMax typed2));
   child = Sys.spawnApp (unprivileged me);
   _ = check "application cannot control Editor" (get "child" (receiveFromRes me child));
   ns = spawn Endpoint.namespace;
@@ -147,3 +147,6 @@ main =
   _ = check "partial registration withdrawn, other owner preserved" (strIndexOf (EC.schemaUrl 83) paths >= 0 and strIndexOf "{EC.url 83}\n" paths < 0);
   _ = kill ns;
   "editorstate: HOLDS".
+# 2^62 - 1, the largest one-word Int: the value of the `intMax` builtin
+# fprisc v1.0 removed (Int is exact and has no maximum).
+oneWordMax = 4611686018427387903.
