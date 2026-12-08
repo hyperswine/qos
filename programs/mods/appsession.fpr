@@ -69,7 +69,7 @@ issue me ctx cmds = case cmds of
       issue me ctx rest.
 finish me ctx = case CP.current me ctx.policies of
     Err why -> _ = kill ctx.worker; Err "worker forced stop; {why}"
-  | Ok snapshot -> finishWithin (CP.workerStopMs (CP.recovery (CP.policy snapshot))) (intMax Unit) me ctx.
+  | Ok snapshot -> finishWithin (CP.workerStopMs (CP.recovery (CP.policy snapshot))) stopForever me ctx.
 finishWithin stopMs until me ctx =
   deadline = case AC.deadlineAfter stopMs of Ok d -> if d < until then d else until | Err why -> AC.nowMs Unit;
   result = case TC.callUntil deadline me ctx.worker AW.Stop of
@@ -150,3 +150,6 @@ runStep me updateFn viewFn state =
           _ = AC.reply ret (AW.Frame nextCtx.session nextCtx.revision tree vals status);
           (True, (nextCtx, fresh))
         else _ = AC.reply ret (AW.Refused "stale session or sequence"); (True, state).
+# An unbounded stop wait: 2^62 - 1 ms, the value of the `intMax` builtin
+# fprisc v1.0 removed.
+stopForever = 4611686018427387903.

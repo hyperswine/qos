@@ -131,4 +131,7 @@ abortStartup state why =
 retain previous why = if previous == "" or previous == why then why else "{previous}; {why}".
 
 # Failed cleanup counts saturate; changing a cap never clears this history.
-bump n = if n == intMax Unit then n else n + 1.
+bump n = if n == oneWordMax then n else n + 1.
+# 2^62 - 1, the largest one-word Int: the value of the `intMax` builtin
+# fprisc v1.0 removed (Int is exact and has no maximum).
+oneWordMax = 4611686018427387903.

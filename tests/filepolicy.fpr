@@ -48,7 +48,7 @@ main =
   _ = check "wire ceiling" (rejected (FP.validate (FP.Policy 2 1025 200 50)));
   _ = check "margin relation" (rejected (FP.validate (FP.Policy 2 32 200 200)));
   _ = check "zero cap" (rejected (FP.validate (FP.Policy 0 32 200 50)));
-  _ = check "revision overflow" (rejected (FP.apply (intMax Unit) 0 (FP.Update (intMax Unit) FP.defaults)));
+  _ = check "revision overflow" (rejected (FP.apply oneWordMax 0 (FP.Update oneWordMax FP.defaults)));
   me = myself 0;
   ns = spawn Endpoint.namespace;
   st = spawn store;
@@ -126,3 +126,6 @@ main =
   _ = get "close policy" (EP.close me ep);
   _ = kill mgr; _ = kill owner; _ = kill st; _ = kill ns;
   "filepolicy: HOLDS".
+# 2^62 - 1, the largest one-word Int: the value of the `intMax` builtin
+# fprisc v1.0 removed (Int is exact and has no maximum).
+oneWordMax = 4611686018427387903.

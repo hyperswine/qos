@@ -95,7 +95,7 @@ main =
   (commanded, _) = TM.submit "echo" {short | running = False, queue = Nil, stages = Nil};
   _ = check "new history cap" (commanded.hist == ["echo"]);
   _ = check "stale and expired preference revisions" (failed (ED.configurePreferences (AC.nowMs Unit + 1000) me (P.encode 1 P.defaults) clean) and failed (TM.configurePreferences (AC.nowMs Unit - 1) me (T.encode 0 T.defaults) terminal));
-  _ = check "revision exhaustion" (failed (TM.configurePreferences (AC.nowMs Unit + 1000) me (T.encode (intMax Unit) T.defaults) {terminal | preferenceRevision = intMax Unit}));
+  _ = check "revision exhaustion" (failed (TM.configurePreferences (AC.nowMs Unit + 1000) me (T.encode oneWordMax T.defaults) {terminal | preferenceRevision = oneWordMax}));
   ns = spawn Endpoint.namespace;
   editor = spawn ED.run;
   term = spawn TM.run;
@@ -145,3 +145,6 @@ main =
   _ = check "partial registration cleanup" (strIndexOf (PC.schemaUrl reserved) names >= 0 and strIndexOf "{reserved}\n" names < 0);
   _ = kill ns;
   "preferences: HOLDS".
+# 2^62 - 1, the largest one-word Int: the value of the `intMax` builtin
+# fprisc v1.0 removed (Int is exact and has no maximum).
+oneWordMax = 4611686018427387903.

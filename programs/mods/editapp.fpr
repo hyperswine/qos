@@ -912,7 +912,7 @@ transition State.CancelPrompt m = (cancelPrompt m, Nil).
 controlled until client expected action revision m =
   if Sys.pidOf client != 0 then Err "Editor control is system-only"
   else if expected != revision then Err "stale Editor revision; current revision={revision}"
-  else if revision == intMax Unit then Err "Editor revision exhausted"
+  else if revision == revisionMax then Err "Editor revision exhausted"
   else if AC.nowMs Unit >= until then Err "Editor command expired"
   else Ok (transition action m).
 controlStep me ctx model adapter = if adapter == 0 then
@@ -1024,3 +1024,6 @@ recoveryRecord m = case m.baseline of
   | Nil -> sessionRecord m.
 # reached only for a clean buffer or one with no original: dirty means new work
 sessionRecord m = "qed3\n{strlen m.path} {(if dirty m then "1" else "0")}\n{m.path}{(if dirty m then E.toText m.buf else "")}".
+# The last editor revision: 2^62 - 1, the value of the `intMax` builtin
+# fprisc v1.0 removed (Int is exact; this keeps revisions one word).
+revisionMax = 4611686018427387903.

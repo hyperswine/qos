@@ -18,12 +18,12 @@ pathCeiling = Wire.maxKeyBytes.
 validate p = case p of Policy live path budget margin ->
   if live < 1 then Err (Invalid "maxLiveFiles must be positive")
   else if path < 1 or path > pathCeiling then Err (Invalid "maxPathBytes must be 1..{pathCeiling} (storage wire ceiling)")
-  else if budget < 1 or budget > intMax Unit / 1000 then Err (Invalid "reclaimMs cannot be represented in microseconds")
+  else if budget < 1 or budget > oneWordMax / 1000 then Err (Invalid "reclaimMs cannot be represented in microseconds")
   else if margin < 1 or margin >= budget then Err (Invalid "retireMarginMs must be positive and less than reclaimMs")
   else Ok p.
 apply revision live (Update expected p) =
   if expected != revision then Err (Stale revision)
-  else if revision == intMax Unit then Err RevisionExhausted
+  else if revision == oneWordMax then Err RevisionExhausted
   else case validate p of
     Err why -> Err why
   | Ok valid -> if maxLive valid < live then Err (InUse live) else Ok valid.
@@ -58,3 +58,6 @@ parseFields (Ok r) (Ok l) (Ok p) (Ok b) (Err why) = Err why.
 parseFields (Ok r) (Ok l) (Ok p) (Ok b) (Ok m) = case validate (Policy l p b m) of
     Err why -> Err why
   | Ok policy -> Ok (Update r policy).
+# 2^62 - 1, the largest one-word Int: the value of the `intMax` builtin
+# fprisc v1.0 removed (Int is exact and has no maximum).
+oneWordMax = 4611686018427387903.

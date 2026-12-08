@@ -77,7 +77,10 @@ answer (Ok (Ok text)) = Ok (EP.IStr text).
 check until client expected current =
   if Sys.pidOf client != 0 then Err "preferences are system-only"
   else if expected != current then Err "stale preference revision; current revision={current}"
-  else if current == intMax Unit then Err "preference revision exhausted"
+  else if current == oneWordMax then Err "preference revision exhausted"
   else if AC.nowMs Unit >= until then Err "preference update expired" else Ok Unit.
 
 owned borrowed = value = keep borrowed; _ = drop borrowed; value.
+# 2^62 - 1, the largest one-word Int: the value of the `intMax` builtin
+# fprisc v1.0 removed (Int is exact and has no maximum).
+oneWordMax = 4611686018427387903.

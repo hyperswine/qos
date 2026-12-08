@@ -12,7 +12,7 @@ digits s i n =
           if curI >= len then (False, st) else
             c = charAt s curI - 48;
             if c < 0 or c > 9 then (False, (curI, Err "expected unsigned decimal integer"))
-            else if curN > (intMax Unit - c) / 10 then (False, (curI, Err "integer overflow"))
+            else if curN > (numberMax - c) / 10 then (False, (curI, Err "integer overflow"))
             else (True, (curI + 1, Ok (curN * 10 + c))));
   res.
 field : String -> String -> Result Int String .
@@ -54,3 +54,6 @@ fields keys words = case keys of
     | word :: restWords -> (case field key word of
         Err why -> Err why
       | Ok value -> (case fields restKeys restWords of Err why -> Err why | Ok rest -> Ok (value :: rest)))).
+# The largest accepted number: 2^62 - 1, the value of the `intMax` builtin
+# fprisc v1.0 removed (Int is exact; the bound is this format's rule).
+numberMax = 4611686018427387903.
