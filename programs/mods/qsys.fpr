@@ -227,8 +227,11 @@ FileSt = Type (FileSt String (Result String String) Int (List (Int, Int, Int)) A
 fileActor st path me = fileActorOf 0 st path me.
 # a file actor its manager (filesMgr) spawned: it does not end on its own
 # when its last handle goes (see fileRetire), the manager retires it
-fileActorOf mgr st path me =
-  _ = Sys.loop (FileSt path (Err "file body not loaded") 1 Nil AC.tidySmall) (fileStep mgr st me);
+fileActorOf mgr st path me = fileServe mgr st path me (Err "file body not loaded") 1 Nil.
+# the same from a given body, next handle and leases (tests start a loaded file)
+fileServe : Int -> Int -> String -> Int -> Result String String -> Int -> List (Int, Int, Int) -> Unit .
+fileServe mgr st path me body next hs =
+  _ = Sys.loop (FileSt path body next hs AC.tidySmall) (fileStep mgr st me);
   Unit.
 fileStep : Int -> Int -> Int -> FileSt -> (Bool, FileSt) .
 fileStep mgr st me fs =

@@ -448,8 +448,9 @@ console env m sid s cmd =
   sPut m2 { s2 | con = takeN (("> " + cmd) :: out :: s2.con) 12 }.
 run env m s ws = case ws of
     w :: r -> runW env m s w r
-  | Nil -> (m, "help: get tax|lowat|revenue|price SKU|stock SKU; set tax N|lowat N|price SKU N; add SKU PRICE STOCK NAME; retire SKU; staff NAME PIN; rebuild").
-runW env m s w r | strEq w "help" = run env m s Nil.
+  | Nil -> (m, consoleHelp).
+consoleHelp = "help: get tax|lowat|revenue|price SKU|stock SKU; set tax N|lowat N|price SKU N; add SKU PRICE STOCK NAME; retire SKU; staff NAME PIN; rebuild".
+runW env m s w r | strEq w "help" = (m, consoleHelp).
 runW env m s w r | strEq w "get" = (m, getV m r).
 runW env m s w r | strEq w "set" = setV m s r.
 runW env m s w r | strEq w "add" = addCmd m r.

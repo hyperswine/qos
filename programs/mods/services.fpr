@@ -28,6 +28,8 @@ boot =
   {ns = ns, mt = clk, lifecycle = lifecycle}.
 ready hub = if Lifecycle.files hub.lifecycle == 0 then Unit else Sys.ready Unit.
 stop me hub = Lifecycle.stop me hub.lifecycle.
+# unsafe: the graphics service (mods/graphics) is still an unproved receive loop
+withGraphics : unsafe _ -> Int -> Int -> _ .
 withGraphics hub w h =
   me = myself 0;
   # The GL context belongs to its creating OS thread, across mailbox waits.

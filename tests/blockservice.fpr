@@ -21,7 +21,7 @@ client svc self = _ = B.call self svc (B.Write 3 "stalls"); Unit.
 rawWriter boss self = _ = send boss (blkWrite (device "blk") 3 "stalls"); Unit.
 awaitBusy : (n : Int | measure n) -> Bool .
 awaitBusy n = if n <= 0 then False else if blkTestBusy Unit == 1 then True else _ = Sys.sleepUs 100; awaitBusy (n - 1).
-main : unsafe String .
+main : String .
 main =
   me = myself 0;
   svc = Native.serve me (device "blk");
