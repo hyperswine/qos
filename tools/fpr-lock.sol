@@ -5,13 +5,16 @@
 #   sol tools/fpr-lock.sol check   fail if fpr.lock differs from the tree, or a
 #                                  pin names no committed version (CI runs this)
 B = use "sol/lib/build".
-header = "# fpr.lock -- do not edit by hand. Produced by `sol tools/fpr-lock.sol write`\n# (and checked in CI). Every `use \"spec#hash\"` pin in this tree, resolved\n# to its committed version (.fpr/versions.db) and content blob (.fpr/store).\n# spec  version  hash  pinned-by\n".
+header = "# fpr.lock -- do not edit by hand. Produced by `sol tools/fpr-lock.sol write`\n# (and checked in CI). Every `use \"spec#hash\"` pin in this tree, resolved\n# to its committed version (.fpr/versions.db) and content blob (.fpr/store).\n# A hash is b3: and 32 hex digits (BLAKE3).\n# spec  version  hash  pinned-by\n".
 sources : String -> List String .
 sources root = List.filter (fn f -> not (Str.startsWith ".fpr/" f) and not (Str.startsWith "docs/" f)) (Str.lines (B.query ["git","-C",root,"ls-files","*.fpr"])).
+# a module hash is b3: and 32 hex digits (BLAKE3, fpr 1.0); a 16-digit pre-1.0
+# pin is listed so that check fails on it (fpr repin re-pins a tree)
+pinned hash = Str.len hash == 35 and Str.startsWith "b3:" hash.
 # the (spec, hash) a line pins, if any
 pinOf line = if not (Str.contains "use \"" line) then [] else (case Str.split 34 line of
     _ :: target :: _ -> (case Str.split 35 target of
-        [spec, hash] -> if Str.len hash == 16 then [(spec, hash)] else []
+        [spec, hash] -> if pinned hash or Str.len hash == 16 then [(spec, hash)] else []
       | _ -> [])
   | _ -> []).
 pinsIn root f = List.map (fn p -> (spec, hash) = p; (spec, hash, f)) (List.concat (List.map pinOf (Str.lines (readPath "{root}/{f}")))).
@@ -21,8 +24,8 @@ versionOf rows hash = case List.filter (fn r -> case Str.words r of [_, _, h] ->
   | [] -> "?".
 # a blob in .fpr/store with no versions.db row (written by `fpr pin --deps`)
 # resolves but has no version: "-"; a pin with neither is "?" and fails check
-versionIn root rows hash = case versionOf rows hash of
-    "?" -> if (case Try.exists "{root}/.fpr/store/{hash}.fpr" of Ok True -> True | _ -> False) then "-" else "?"
+versionIn root rows hash = if not (pinned hash) then "?" else case versionOf rows hash of
+    "?" -> if (case Try.exists "{root}/.fpr/store/b3-{Str.slice hash 3 35}.fpr" of Ok True -> True | _ -> False) then "-" else "?"
   | v -> v.
 render root rows pin = (spec, hash, f) = pin; "{spec} {versionIn root rows hash} {hash} {f}".
 lockText : String -> String .
@@ -36,9 +39,9 @@ run argv =
   root = B.query ["pwd","-P"];
   text = lockText root;
   bad = unknown text;
-  _ = List.map (fn l -> print "pin not in .fpr/store: {l}") bad;
+  _ = List.map (fn l -> print "pin not in .fpr/store (or a pre-1.0 16-digit pin: fpr repin): {l}") bad;
   case argv of
-    ["write"] -> _ = writePath "{root}/fpr.lock" text; print "fpr.lock: {List.len (Str.lines text) - 4} pins"
+    ["write"] -> _ = writePath "{root}/fpr.lock" text; print "fpr.lock: {List.len (Str.lines text) - 5} pins"
   | ["check"] -> if bad != [] then Script.exit 1
       else if readPath "{root}/fpr.lock" == text then print "fpr.lock: up to date"
       else _ = print "fpr.lock is stale: run sol tools/fpr-lock.sol write"; Script.exit 1
