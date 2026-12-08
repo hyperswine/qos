@@ -17,7 +17,7 @@ S = use "std/string".
 
 # ---- shared helpers -----------------------------------------------------------------
 
-require = R.check.
+ensure = R.check.
 allChars pred s i = S.dropLeft i s |> S.allChars pred.
 
 # elfqar's byte primitives over String, with the host's digest, zero fill and
@@ -116,23 +116,23 @@ read raw want =
 
 checks man want =
   R.firstErr [
-    require (text man "id" |> O.map validId |> O.withDefault False) "invalid archive manifest ID",
-    require (plainField man "name") "invalid archive name",
-    require (plainField man "version") "invalid archive version",
-    require (textIs man "abi" want.abi) "incompatible ABI; rebuild for {want.abi}",
+    ensure (text man "id" |> O.map validId |> O.withDefault False) "invalid archive manifest ID",
+    ensure (plainField man "name") "invalid archive name",
+    ensure (plainField man "version") "invalid archive version",
+    ensure (textIs man "abi" want.abi) "incompatible ABI; rebuild for {want.abi}",
     if want.desktop
-      then require (textIs man "loadMode" "plugin" and textIs man "entry" "fpr_modtab") "Main desktop apps must be plugins with entry=fpr_modtab"
-      else require (textIs man "loadMode" "process") "Main entry must be a process archive",
+      then ensure (textIs man "loadMode" "plugin" and textIs man "entry" "fpr_modtab") "Main desktop apps must be plugins with entry=fpr_modtab"
+      else ensure (textIs man "loadMode" "process") "Main entry must be a process archive",
     contract man "architecture" want.architecture want.bundled,
     contract man "desktopSession" want.session want.bundled,
     contract man "desktopApi" want.api want.bundled,
-    require (noPermissions man) "desktop SDK does not support archive permission declarations"].
+    ensure (noPermissions man) "desktop SDK does not support archive permission declarations"].
 
 # Legacy onboard plugins come from the pinned profile with verified hashes;
 # external archives carry the whole desktop contract.
 contract man field expected bundled =
   missing = O.isNone (J.field field man);
-  require ((bundled and field != "architecture" and missing) or textIs man field expected)
+  ensure ((bundled and field != "architecture" and missing) or textIs man field expected)
           "incompatible/missing {field}; rebuild with this installed SDK".
 
 noPermissions man = case J.field "permissions" man of
@@ -175,10 +175,10 @@ imageChecks parts f want =
   imp = part parts "IMPORT";
   spans = num f "base" == 0 and 0 <= num f "entry" and num f "entry" < num f "execsz" and num f "execsz" <= strlen image
     and strlen image == num f "imagesz" and num f "imagesz" <= num f "memsz" and 0 <= num f "rwoff" and num f "rwoff" <= num f "memsz";
-  require spans "inconsistent LOAD image spans"
-  |> R.andThen (fn u -> require (H.sha256 image == hashOf f "sha") "IMAGE sha256 mismatch")
-  |> R.andThen (fn u -> require (H.sha256 (strcat rel imp) == hashOf f "relsha") "RELOC/IMPORT sha256 mismatch")
-  |> R.andThen (fn u -> require (strlen rel - (strlen rel / 4) * 4 == 0) "invalid RELOC byte length")
+  ensure spans "inconsistent LOAD image spans"
+  |> R.andThen (fn u -> ensure (H.sha256 image == hashOf f "sha") "IMAGE sha256 mismatch")
+  |> R.andThen (fn u -> ensure (H.sha256 (strcat rel imp) == hashOf f "relsha") "RELOC/IMPORT sha256 mismatch")
+  |> R.andThen (fn u -> ensure (strlen rel - (strlen rel / 4) * 4 == 0) "invalid RELOC byte length")
   |> R.andThen (fn u ->
       offsets = relocOffsets rel 0 (strlen rel) Nil;
       # x86 instruction immediates may start at any byte in executable code.
@@ -262,11 +262,11 @@ moduleString image at =
 checkEntry image entry executable relocs imports =
   words image entry 3 |> R.andThen (fn ws -> case ws of
       magic :: schema :: rootAt :: Nil ->
-        require (magic == 1179669069 and (schema == 1 or schema == 2)) "unsupported module table schema"
-        |> R.andThen (fn u -> require (L.member (entry + 16) relocs) "unrelocated module root")
+        ensure (magic == 1179669069 and (schema == 1 or schema == 2)) "unsupported module table schema"
+        |> R.andThen (fn u -> ensure (L.member (entry + 16) relocs) "unrelocated module root")
         |> R.andThen (fn u -> moduleString image rootAt)
         |> R.andThen (fn root ->
-            require (root != "") "missing root module identity"
+            ensure (root != "") "missing root module identity"
             |> R.andThen (fn u -> moduleRows image entry schema relocs imports)
             |> R.andThen (fn at -> rowsGo image at (strlen image - at) root executable relocs 0))
     | _ -> Err "unsupported module table schema").
@@ -275,18 +275,18 @@ moduleRows _ entry 1 _ _ = Ok (entry + 24).
 moduleRows image entry _ relocs imports =
   words image (entry + 24) 2 |> R.andThen (fn header -> case header of
       layout :: prefix :: Nil ->
-        require (not (L.any (fn at -> at == entry or at == entry + 8 or at == entry + 32) relocs)
+        ensure (not (L.any (fn at -> at == entry or at == entry + 8 or at == entry + 32) relocs)
           and not (importTouches imports entry (entry + 40))) "fixup changes module header"
-        |> R.andThen (fn u -> require (prefix == 8 or prefix == 16) "invalid managed prefix")
+        |> R.andThen (fn u -> ensure (prefix == 8 or prefix == 16) "invalid managed prefix")
         |> R.andThen (fn u ->
             if not (L.member (entry + 24) relocs) then
-              require (layout == 0) "unrelocated module layout" |> R.map (fn v -> entry + 40)
+              ensure (layout == 0) "unrelocated module layout" |> R.map (fn v -> entry + 40)
             else words image layout 1 |> R.andThen (fn sizes -> case sizes of
                 count :: Nil ->
-                  require (count <= (strlen image - layout - 8) / 24) "module layout outside IMAGE"
+                  ensure (count <= (strlen image - layout - 8) / 24) "module layout outside IMAGE"
                   |> R.andThen (fn v ->
                       end = layout + 8 + count * 24;
-                      require (not (L.any (fn at -> layout <= at and at < end) relocs) and not (importTouches imports layout end))
+                      ensure (not (L.any (fn at -> layout <= at and at < end) relocs) and not (importTouches imports layout end))
                         "fixup changes module layout")
                   |> R.map (fn v -> entry + 40)
               | _ -> Err "invalid module layout"))
@@ -298,10 +298,10 @@ rowsGo : String -> Int -> (rem : Int | measure rem) -> String -> Int -> List Int
 rowsGo image at rem root executable relocs found =
   if rem <= 0 then Err "module table pointer outside IMAGE"
   else words image at 1 |> R.andThen (fn ws -> case ws of
-      0 :: Nil -> require (found == 1) "desktop archive needs exactly one root appMain export"
+      0 :: Nil -> ensure (found == 1) "desktop archive needs exactly one root appMain export"
     | _ -> words image at 4 |> R.andThen (fn row -> case row of
         scope :: name :: pap :: iface :: Nil ->
-          require (L.all (fn i -> L.member (at + i * 8) relocs) [0, 1, 2, 3]) "unrelocated module table row"
+          ensure (L.all (fn i -> L.member (at + i * 8) relocs) [0, 1, 2, 3]) "unrelocated module table row"
           |> R.andThen (fn u ->
               case (moduleString image scope, moduleString image name, moduleString image iface) of
                   (Ok rowScope, Ok rowName, Ok _) ->
@@ -310,7 +310,7 @@ rowsGo image at rem root executable relocs found =
                           if not (header == 9001 and code < executable and arity > 0 and nargs == 0 and L.member (pap + 8) relocs)
                             then Err "invalid module function closure"
                           else if rowScope == root and rowName == "appMain" then
-                            require (arity == 1) "appMain must take one actor argument"
+                            ensure (arity == 1) "appMain must take one actor argument"
                             |> R.andThen (fn v -> rowsGo image (at + 32) (rem - 32) root executable relocs (found + 1))
                           else rowsGo image (at + 32) (rem - 32) root executable relocs found
                       | _ -> Err "invalid module function closure")
