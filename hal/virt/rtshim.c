@@ -26,7 +26,7 @@ size_t strlen(const char *s) {
   __attribute__((weak)) V fpr_fn__x24arc_x2eI32##name(V a) { return fpr_g_I32_x2e##name##_call1(a); }
 #define RAW2(name, sym) extern V fpr_g_I32_x2e##sym##_call2(V, V); \
   __attribute__((weak)) V fpr_fn__x24arc_x2eI32##name(V a, V b) { return fpr_g_I32_x2e##sym##_call2(a, b); }
-RAW1(trunc)
+RAW1(truncN)
 RAW1(not)
 RAW2(and, and)
 RAW2(or, or)
