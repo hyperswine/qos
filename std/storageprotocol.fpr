@@ -4,8 +4,8 @@
 # it any more. Replies carry Result String StorageError: a server keeps its
 # own diagnostics as text and types them once, in `reply`, as they leave;
 # clients (`call`, `callUntil`, std/storageclient) never parse error text.
-Wire = use "std/storage#043f94631130f5d4".
-AC = use "std/actor#2de24bf2bdd5cb87".
+Wire = use "std/storage#38c7a237149165a8".
+AC = use "std/actor#ce4f4990d28daef0".
 StorageOp = Type (ReadLatest String | Append String String | Replay String | Delete String | Stats String | Compact | Quiesce | AppendBulk String | Verify | Replace String String | Generation String | Snapshot String | ReplaceAt String Int String).
 TargetKind = Type (FilesOwner | Qlog | FilesAdapter).
 ErrorKind = Type (MissingRecord | DiskAbsent | KeyLimit | PayloadLimit | BadDuration | Deadline | DeadActor | MailboxFull | Offline | InvalidWire | Unsupported | Other | GenerationConflict | GenerationExhausted | DataPartitionFull).

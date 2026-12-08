@@ -1,8 +1,8 @@
 # Seeded by (retired) tools/qlog-memory-check.py. Use the real stable Files owner,
 # including its pinned Qlog interpreter, on a separate disk.
 unsafe program.
-FS = use "../std/fs#5ddd863eaeac1369".
-B = use "../std/blockio#14550f768ad4bdba".
+FS = use "../std/fs#a77a39c3b5075082".
+B = use "../std/blockio#8ac0e1fcb7b2466e".
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
 must r = case r of Ok v -> v | Err why -> error "qlogmemory: {why}".
 check yes why = if yes then Unit else error "qlogmemory: {why}".

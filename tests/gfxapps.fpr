@@ -5,11 +5,11 @@
 #: expect gfxapps: HOLDS
 unsafe program.
 Services = use "../programs/mods/services".
-EP = use "../programs/mods/ep#f60b705f3264304d".
+EP = use "../programs/mods/ep#20b696e3cf855b69".
 DG = use "../programs/dungeon".
 MV = use "std/mvu".
-AC = use "std/actor#2de24bf2bdd5cb87".
-FS = use "std/fs#5ddd863eaeac1369".
+AC = use "std/actor#ce4f4990d28daef0".
+FS = use "std/fs#a77a39c3b5075082".
 
 Note = Type (Ready String Int | Viewed String | Ended String | Pressed String Int).
 and2 a b = case a of True -> b | False -> False.

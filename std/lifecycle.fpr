@@ -4,10 +4,10 @@
 # follows draining and, when Files exists, its final requested flush. Native
 # explicitly reports unsupported durability; an absent disk is drained only.
 
-AC = use "std/actor#2de24bf2bdd5cb87".
-Net = use "std/net#c7a3c211f2f3ef3d".
-FS = use "std/fs#5ddd863eaeac1369".
-IO = use "std/blockio#14550f768ad4bdba".
+AC = use "std/actor#ce4f4990d28daef0".
+Net = use "std/net#a3d71901620931e9".
+FS = use "std/fs#a77a39c3b5075082".
+IO = use "std/blockio#8ac0e1fcb7b2466e".
 
 Context = Type (Context Int Int Int Int).
 Request = Type (Stop).

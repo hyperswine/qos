@@ -2,10 +2,10 @@
 # boundary, so app-session bootstrap needs no additional fields or version.
 RP = use "runpolicy".
 FA = use "fileaccesspolicy".
-AC = use "std/actor#2de24bf2bdd5cb87".
-EP = use "ep#f60b705f3264304d".
+AC = use "std/actor#ce4f4990d28daef0".
+EP = use "ep#20b696e3cf855b69".
 ED = use "epclient".
-Endpoint = use "leaseslots#7277df3d4ce1b103".
+Endpoint = use "leaseslots#f74a1d5e678c8b3a".
 Request = Type (GetRun Int | PutRun Int Int Int RP.RunPolicy | GetAccess Int | PutAccess Int Int Int FA.FileAccessPolicy).
 controlMs = 250.
 start me ns =

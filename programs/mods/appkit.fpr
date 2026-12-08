@@ -42,8 +42,8 @@ Ak = Type (LogAdd sev line | LogSnap sev).
 # (me, id, q) out, (id, r) back.  Ok r, or Err when the request was
 # refused or the service ended before answering; never an unrelated
 # message read as the reply.
-AC = use "std/actor#2de24bf2bdd5cb87".
-EP = use "ep#f60b705f3264304d".
+AC = use "std/actor#ce4f4990d28daef0".
+EP = use "ep#20b696e3cf855b69".
 Core = use "coreutil".
 call : Int -> Int -> q -> Result r String .
 call me a q = AC.call me a q.

@@ -1,5 +1,5 @@
 # A one-hart disk wait must let another actor send before it completes.
-A = use "std/actor#2de24bf2bdd5cb87".
+A = use "std/actor#ce4f4990d28daef0".
 ticker : Int -> Int -> Unit .
 ticker parent self = _ = A.sendSure self parent 77; Unit.
 main : Unit .
