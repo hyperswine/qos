@@ -9,7 +9,7 @@ H = use "host".
 T = use "std/toml".
 J = use "std/json".
 L = use "std/list".
-M = use "std/map".
+M = use "std/sortedmap".
 O = use "std/option".
 R = use "std/result".
 Ord = use "std/order".
@@ -62,7 +62,7 @@ sections raw =
     rows = substr raw 0 cut |> S.split "\n" |> L.drop 1;
     sectionGo rows payload 0 (M.empty S.compare).
 
-sectionGo : (rows : List String | measure rows) -> String -> Int -> M.Map String String -> Result (M.Map String String) String .
+sectionGo : (rows : List String | measure rows) -> String -> Int -> M.SortedMap String String -> Result (M.SortedMap String String) String .
 sectionGo rows payload cursor m = case rows of
     Nil ->
       if cursor != strlen payload then Err "archive has unclaimed trailing bytes"
@@ -146,7 +146,7 @@ noPermissions man = case J.field "permissions" man of
   | O.Some _ -> False.
 
 loadFields text = loadGo (S.lines text) (M.empty S.compare).
-loadGo : (rows : List String | measure rows) -> M.Map String J.Value -> Result (M.Map String J.Value) String .
+loadGo : (rows : List String | measure rows) -> M.SortedMap String J.Value -> Result (M.SortedMap String J.Value) String .
 loadGo rows m = case rows of
     Nil ->
       if L.all (fn k -> M.member k m) ["base", "entry", "execsz", "rwoff", "imagesz", "memsz", "sha", "relsha"]
@@ -168,7 +168,7 @@ hex64 v = strlen v == 64 and allChars (fn c -> S.isDigit c or (c >= 97 and c <= 
 num f k = case M.get k f of O.Some (J.Integer n) -> n | _ -> 0 - 1.
 hashOf f k = case M.get k f of O.Some (J.Text t) -> t | _ -> "".
 
-imageChecks : M.Map String String -> M.Map String J.Value -> { abi : String, architecture : String, session : String, api : String, desktop : Bool, bundled : Bool } -> Result Unit String .
+imageChecks : M.SortedMap String String -> M.SortedMap String J.Value -> { abi : String, architecture : String, session : String, api : String, desktop : Bool, bundled : Bool } -> Result Unit String .
 imageChecks parts f want =
   image = part parts "IMAGE";
   rel = part parts "RELOC";
