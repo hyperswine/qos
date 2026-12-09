@@ -1,6 +1,6 @@
 # A persistent graphics owner must reclaim render/poll temporaries while
 # keeping its session state and a backend closure with heap-owned captures.
-unsafe program.
+unsafe extbase.
 GX = use "../programs/mods/graphics".
 MV = use "std/mvu".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".

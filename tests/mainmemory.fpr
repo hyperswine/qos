@@ -1,6 +1,6 @@
 # Opt-in Main soak entry: F12 samples allocator reservations and ARC roots.
 # The normal Main profile keeps its usual update callback and key behavior.
-unsafe program.
+unsafe extbase.
 Shell = use "../external/qos-guishell/src/guishell".
 MV = use "std/mvu".
 probe me env (MV.EKey 88) model =

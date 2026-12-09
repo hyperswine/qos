@@ -41,6 +41,7 @@
 # Permission gate: the namespace checks a process's grants at open
 # (EP.grant, registered by the launcher); the shell's own actors are pid 0.
 # ============================================================================
+profile extbase.
 
 FS = use "std/fs".
 Storage = use "std/storageclient".

@@ -1,5 +1,7 @@
 # Explicit development bridge: daemon source watch -> durable QOS publication
 # -> owned MVU event port. Register NAME=FILE with (retired) qos.py run --watch-module.
+profile extbase.
+
 CP = use "std/compile".
 P = use "std/qpublication".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".

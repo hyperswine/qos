@@ -2,6 +2,6 @@
 #: host gl
 # unsafe program: the shell and the frozen store modules it pins (std/fs,
 # std/storage) carry markers this compiler's safety check refuses in a safe root.
-unsafe program.
+unsafe extbase.
 Shell = use "../external/qos-guishell/src/guishell".
 main = Shell.main.

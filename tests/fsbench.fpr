@@ -4,7 +4,7 @@
 # Then two replays of the n-record key. The answers are checked, so a reused
 # endpoint or a cached entry that answered for the wrong key fails here.
 #: expect fsbench: HOLDS
-unsafe program.
+unsafe extbase.
 Services = use "../programs/mods/services".
 EP = use "../programs/mods/ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
 FS = use "../std/fs".

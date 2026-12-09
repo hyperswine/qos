@@ -1,6 +1,8 @@
 # The Portable system composition root. Device handles stay here; apps
 # attach to Graphics.qa and access Files.qa through their namespace.
 # Clock capability remains the legacy MVU mtime handle for now.
+profile extbase.
+
 Endpoint = use "epservice#b3:2cf0113f2d9dbfe09f6d3d2f5fa07499".
 EP = use "ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
 EC = use "epclient#b3:46fc628cd3970ebbd31625e3794265c2".

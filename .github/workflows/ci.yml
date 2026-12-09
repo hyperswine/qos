@@ -91,14 +91,16 @@ jobs:
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
           for mod in gamerun qsys; do
-            printf 'unsafe program.\nM = use "mods/%s".\nmain = Unit.\n' "$mod" > "$tmp/$mod.fpr"
+            printf 'unsafe extbase.\nM = use "mods/%s".\nmain = Unit.\n' "$mod" > "$tmp/$mod.fpr"
             check_file "$tmp/$mod.fpr"
           done
           # guishell lives in external/qos-guishell since b7a9bc3. Check it
           # as an unsafe program, like gamerun/qsys: type-checking the
           # module file itself fails the pin's safety lint (readUrl, and
-          # pinned store modules it pulls in).
-          printf 'unsafe program.\nM = use "external/qos-guishell/src/guishell".\nmain = Unit.\n' > "$tmp/guishell.fpr"
+          # pinned store modules it pulls in). The wrappers are extbase:
+          # all three reach std/mvu or std/game, and a program with no
+          # profile line is base (fprisc's std layer gate).
+          printf 'unsafe extbase.\nM = use "external/qos-guishell/src/guishell".\nmain = Unit.\n' > "$tmp/guishell.fpr"
           check_file "$tmp/guishell.fpr"
       - name: Release modules commit cleanly against pinned compiler
         run: |

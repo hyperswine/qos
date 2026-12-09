@@ -2,7 +2,7 @@
 #   fpr sol tools/native-game.sol native/tests/storage.fpr --out /tmp/storage-check
 #   FPR_GAME_DATA=$(mktemp -d) /tmp/storage-check
 # prints the lines in storage.expected, then "storagecheck over".
-unsafe program.
+unsafe extbase.
 
 Game = use "std/game".
 Run = use "mods/gamerun".

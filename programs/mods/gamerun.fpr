@@ -38,6 +38,8 @@
 # Keys reach update as the game's own messages: a press is Game.Key code (from
 # MV's EKey), a release Game.KeyUp code (from EKeyUp), and a wheel movement
 # Game.Scroll.  An autorepeat is neither and never reaches the game.
+profile extbase.
+
 AC = use "std/actor".
 G = use "std/game".
 GC = use "gameclock".
