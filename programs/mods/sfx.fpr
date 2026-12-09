@@ -14,9 +14,7 @@
 # struck, shots and ambushes), the clock (your turn, the enemy's, turn
 # over), and the frame (the game opening, ending, closing).
 
-unsafe module.
-
-play tones = tones |> List.fold (fn t n -> n + (if sndPlay t < 0 then 0 else 1)) 0.
+play tones =tones |> List.fold (fn t n -> n + (if sndPlay t < 0 then 0 else 1)) 0.
 playAll riffs = riffs |> List.fold (fn r n -> n + play r) 0.
 # the same, every frequency scaled by a few percent from a seed (the
 # clock): four rifle cracks in a row are four cracks, not one four times

@@ -102,6 +102,14 @@ jobs:
           # profile line is base (fprisc's std layer gate).
           printf 'unsafe extbase.\nM = use "external/qos-guishell/src/guishell".\nmain = Unit.\n' > "$tmp/guishell.fpr"
           check_file "$tmp/guishell.fpr"
+          # A safe std/game app (no unsafe line, as Terra II is) reaches the
+          # runner and the cues, so they must pass the safety check from a
+          # safe root, which the unsafe wrappers above never ask of them.
+          # sfx is not checked as a root: its `kill` cue shadows the prelude's.
+          check_file programs/mods/gamerun.fpr
+          check_file programs/mods/gameclock.fpr
+          printf 'profile extbase.\nSfx = use "mods/sfx".\nmain = print "{Sfx.play Sfx.hit}".\n' > "$tmp/sfx.fpr"
+          check_file "$tmp/sfx.fpr"
       - name: Release modules commit cleanly against pinned compiler
         run: |
           # Every release.toml module must `fpr commit` without a refusal

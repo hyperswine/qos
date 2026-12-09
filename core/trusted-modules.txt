@@ -31,6 +31,12 @@
 ../std/storage.fpr
 # Reviewed Files endpoint lease owner and deadline-aware callback loop.
 ../programs/mods/epservice.fpr
+# The Portable composition root. Its one unsafe function, withGraphics, says
+# so in its signature (the graphics service is an unproved receive loop);
+# with FPR_SAFETY_NO_TRUST=1 the module checks clean as a root. Trusted so a
+# safe std/game app (mods/gamerun's caller) is not tainted by the platform's
+# service loop, as std/mvu's loops do not taint an MVU app.
+../programs/mods/services.fpr
 # Pinned std/actor store blob (ce4f4990, past fprisc D11) (not the same path as approvedLibraries'
 # std/actor.fpr).
 ../.fpr/store/ce4f4990d28daef0.fpr

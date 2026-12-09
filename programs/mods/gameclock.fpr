@@ -9,6 +9,7 @@ silent name variation = 0.
 clock ps = case ps of
     Nil -> 0
   | p :: more -> agree p more.
+agree : Int -> (ps : List Int | measure ps) -> Int .
 agree p ps = case ps of
     Nil -> p
   | q :: more -> (if q == p then agree p more else error "gamerun: a model's tick subscriptions must share one period").

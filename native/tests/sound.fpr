@@ -3,7 +3,7 @@
 #   FPR_SND_DUMP=/tmp/sound.wav /tmp/sound-check
 # plays mods/sfx's `open` riff, then `victory`, and quits; the WAV dump is
 # what was mixed (hal/unix/snd_raw.h).
-unsafe program.
+unsafe extbase.
 
 Game = use "std/game".
 Run = use "mods/gamerun".
