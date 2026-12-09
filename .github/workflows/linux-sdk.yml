@@ -1,4 +1,4 @@
-name: Linux SDK 0.6.5
+name: Linux SDK 0.7.0
 on:
   workflow_dispatch:
     inputs:
@@ -7,10 +7,10 @@ on:
         options: [arm64, x86_64]
         required: true
   push:
-    branches: [release/linux-arm64-0.6.5, verify/linux-arm64-0.6.5, release/linux-x86_64-0.6.5, verify/linux-x86_64-0.6.5]
+    branches: [release/linux-arm64-0.7.0, verify/linux-arm64-0.7.0, release/linux-x86_64-0.7.0, verify/linux-x86_64-0.7.0]
 env:
   PLATFORM: ${{ (contains(github.ref_name, 'linux-x86_64') || inputs.architecture == 'x86_64') && 'linux-x86_64' || 'linux-arm64' }}
-  COMPILER_SHA: ${{ (contains(github.ref_name, 'linux-x86_64') || inputs.architecture == 'x86_64') && '53e063d148bd011873e23f97a5e9578cb79126c62f7b8ca7e6cfbf397d660000' || '7ff181d8284c4fb8993ad374c2fe22f53643b7226f604f65358ff4660d7dacc6' }}
+  COMPILER_SHA: ${{ (contains(github.ref_name, 'linux-x86_64') || inputs.architecture == 'x86_64') && '4e19880dcd20a8b08795391308e06eb5bf19b1f8942e3f2b13a6e829eab73f8e' || 'bb20222e40784e863f828d7f5f4251b34d5c96385a684c9bbf9a5449ea003e2c' }}
   MANAGER_SHA: ${{ (contains(github.ref_name, 'linux-x86_64') || inputs.architecture == 'x86_64') && '3d2b6930607d36bf2106edecf9eedec9de42494f5b61b0011af101bb96a747ca' || '9020bc46a1371bbb049a58ff25d22358a60dc6f1b66221cd6d5641772474a66d' }}
 permissions:
   contents: read
@@ -29,13 +29,13 @@ jobs:
           path: packaging-tools
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.PLATFORM == 'linux-x86_64' && '2b55bb5d680e2e8f1af4559f931109dfb19e7dc3' || 'desktop-v0.6.5' }}
+          ref: desktop-v0.7.0
           submodules: true
           path: qos
       - uses: actions/checkout@v4
         with:
           repository: hyperswine/fprisc
-          ref: 57ac732a3500196fb9beb698aa95ca35f9e28e38
+          ref: 1c94daef32e107f6e63e5c7f949287f77f135e7e
           path: fprisc
       - name: Build both hosts, Main, and the SDK command
         shell: bash
@@ -46,28 +46,30 @@ jobs:
           for tree in "$PWD" "$FPRISC_ROOT" "$PWD/external/qos-guishell"; do git config --global --add safe.directory "$tree"; done
           test "$(jq -r .revision fprisc.lock.json)" = "$(git -C "$FPRISC_ROOT" rev-parse HEAD)"
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -O https://github.com/hyperswine/fprisc/releases/download/v0.17.0/fprisc-0.17.0-$PLATFORM.tar.gz
-          echo "$COMPILER_SHA  fprisc-0.17.0-$PLATFORM.tar.gz" | sha256sum -c -
-          tar xzf fprisc-0.17.0-$PLATFORM.tar.gz
-          compiler="$PWD/fprisc-0.17.0-$PLATFORM/libexec/fprisc"
+          curl -fsSL --retry 3 -O https://github.com/hyperswine/fprisc/releases/download/v0.19.0/fprisc-0.19.0-$PLATFORM.tar.gz
+          echo "$COMPILER_SHA  fprisc-0.19.0-$PLATFORM.tar.gz" | sha256sum -c -
+          tar xzf fprisc-0.19.0-$PLATFORM.tar.gz
+          compiler="$PWD/fprisc-0.19.0-$PLATFORM/libexec/fprisc"
           cp "$compiler/fpr" "$FPRISC_ROOT/fpr"
           ln -s "$FPRISC_ROOT/fpr" "$RUNNER_TEMP/sol"
           export SOL="$RUNNER_TEMP/sol"
           cd "$FPR_HOME"
+          # the packaging tools import elfqar (fpr-pkg.lock); .fpr/deps is ignored
+          "$FPRISC_ROOT/fpr" pkg install
           "$SOL" tools/build-host.sol plain
           "$SOL" tools/build-host.sol gl
           mkdir -p "$RUNNER_TEMP/profile"
           "$SOL" tools/build-checkout-app.sol app external/qos-guishell/src/main.fpr "$RUNNER_TEMP/profile/main.qa" "$RUNNER_TEMP/main-build" ""
           "$SOL" tools/stage-portable-sdk.sol --fprisc "$FPRISC_ROOT" --output "$RUNNER_TEMP/stage" --profile "$RUNNER_TEMP/profile"
-          "$SOL" "$GITHUB_WORKSPACE/packaging-tools/tools/package-portable-sdk.sol" --sdk "$RUNNER_TEMP/stage" --compiler-licenses "$compiler/licenses" --version 0.6.5 --output "$GITHUB_WORKSPACE/assets"
+          "$SOL" "$GITHUB_WORKSPACE/packaging-tools/tools/package-portable-sdk.sol" --sdk "$RUNNER_TEMP/stage" --compiler-licenses "$compiler/licenses" --version 0.7.0 --output "$GITHUB_WORKSPACE/assets"
       - name: Test the packaged SDK
         shell: bash
         run: |
           set -eu
           cd assets
           sha256sum -c SHA256SUMS-$PLATFORM
-          tar xzf qos-portable-0.6.5-$PLATFORM.tar.gz -C "$RUNNER_TEMP"
-          sdk="$RUNNER_TEMP/qos-portable-0.6.5-$PLATFORM"
+          tar xzf qos-portable-0.7.0-$PLATFORM.tar.gz -C "$RUNNER_TEMP"
+          sdk="$RUNNER_TEMP/qos-portable-0.7.0-$PLATFORM"
           cd "$RUNNER_TEMP"
           "$sdk/bin/qos" --version
           "$sdk/bin/qos" new check-sdk
@@ -92,7 +94,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS-$PLATFORM
-          gh release upload desktop-v0.6.5 --repo "$GITHUB_REPOSITORY" qos-portable-0.6.5-$PLATFORM.tar.gz release-$PLATFORM.json SHA256SUMS-$PLATFORM
+          gh release upload desktop-v0.7.0 --repo "$GITHUB_REPOSITORY" qos-portable-0.7.0-$PLATFORM.tar.gz release-$PLATFORM.json SHA256SUMS-$PLATFORM
   fresh-install:
     if: startsWith(github.ref_name, 'verify/')
     runs-on: ${{ (contains(github.ref_name, 'linux-x86_64') || inputs.architecture == 'x86_64') && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
@@ -113,9 +115,9 @@ jobs:
           for name in qosmeta qos; do ln -s "$manager" "launchers/$name"; done
           export QOSMETA_HOME="$RUNNER_TEMP/empty-manager" PATH="$PWD/launchers:$PATH"
           qosmeta available
-          qosmeta install 0.6.5
+          qosmeta install 0.7.0
           qosmeta list
-          qos --version | grep 'QOS Portable 0.6.5'
+          qos --version | grep 'QOS Portable 0.7.0'
           qos new fresh-app
           qos build fresh-app
           qos disk create fresh.disk
