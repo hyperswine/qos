@@ -102,7 +102,7 @@ appFile key = S.startsWith "/apps/" key and S.endsWith ".qa" key and strlen key 
 
 catalogue ids = ids |> L.map (fn i -> strcat i "\n") |> S.concat.
 
-Meta = Shape { head : Int, w : Int, c : Int, dataEnd : Int, swap : Int, merkle : Int, generation : Int, stage : Int }.
+Meta = Record { head : Int, w : Int, c : Int, dataEnd : Int, swap : Int, merkle : Int, generation : Int, stage : Int }.
 
 openProfile : Int -> J.Value -> Result (Meta, M.SortedMap String (Int, Int), List String) String .
 openProfile fd meta =

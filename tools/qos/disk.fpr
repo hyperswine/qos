@@ -28,7 +28,7 @@ pad bytes n = strcat bytes (H.zeros (n - strlen bytes)).
 roundUp n = ((n + page - 1) / page) * page.
 
 # meta: { head, w, c, dataEnd, swap, merkle, generation, stage }
-Meta = Shape { head : Int, w : Int, c : Int, dataEnd : Int, swap : Int, merkle : Int, generation : Int, stage : Int }.
+Meta = Record { head : Int, w : Int, c : Int, dataEnd : Int, swap : Int, merkle : Int, generation : Int, stage : Int }.
 
 sealPage : Meta -> String .
 sealPage m =

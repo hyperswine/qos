@@ -1,6 +1,6 @@
 unsafe program.
-P = Shape {x:F64,y:F64}.
-R = Shape {p:P,n:Int}.
+P = Record {x:F64,y:F64}.
+R = Record {p:P,n:Int}.
 build x = Vector.Lin.push x (Vector.Lin.new Unit).
 receiveRows : unsafe Int -> Vector 1 R.
 receiveRows me = receive me.

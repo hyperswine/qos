@@ -1,6 +1,6 @@
 unsafe program.
 A = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-Pair = Shape {x : Int, y : Int}.
+Pair = Record {x : Int, y : Int}.
 add acc p = acc + p.x + p.y.
 worker boss self =
   (before, _) = Sys.memStats 0;
