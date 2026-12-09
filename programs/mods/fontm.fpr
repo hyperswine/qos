@@ -106,5 +106,6 @@ adv c = 580.
 
 # width of a string in milli-em
 width s = wGo s 0 (strlen s) 0.
-wGo s i n acc | i >= n = acc.
-wGo s i n acc = wGo s (i + 1) n (acc + adv (charAt s i)).
+wGo : _ -> Int -> (rem : Int | measure rem) -> Int -> Int .
+wGo s i rem acc | rem <= 0 = acc.
+wGo s i rem acc = wGo s (i + 1) (rem - 1) (acc + adv (charAt s i)).
