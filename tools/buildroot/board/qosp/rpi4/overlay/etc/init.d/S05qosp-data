@@ -10,7 +10,9 @@
 # /data, copies /var/lib/qosp to /data/qosp and bind-mounts it back, so the
 # state path stays a real directory. /etc/fstab mounts both on every later
 # boot, and this script then does nothing. Each step checks what is already
-# done, so a power cut part-way through is finished on the next boot.
+# done, so a power cut part-way through is finished on the next boot. Before
+# that first reboot it zeroes the start of partition 3, so a reused card gets
+# a new filesystem rather than the old one left behind its image.
 #
 # Runs before S98fprd and S99qosp. Not yet tested on a fresh card: see
 # tools/buildroot/README.md ("The data partition").
@@ -28,17 +30,25 @@ has_ext() { [ "$(dd if="$1" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | t
 [ -b "$DISK" ] || { say "no $DISK; nothing to do"; exit 0; }
 
 if [ ! -b "$PART" ]; then
+	p2=/sys/block/mmcblk0/mmcblk0p2
+	[ -r "$p2/start" ] || { say "no partition 2; leaving the card alone"; exit 1; }
+	end=$(( $(cat $p2/start) + $(cat $p2/size) ))
+	start=$(( (end + 2047) / 2048 * 2048 ))
 	if fdisk -l "$DISK" | grep -q "^$PART "; then
 		say "partition 3 is in the table but not yet seen by the kernel; rebooting"
 	else
-		p2=/sys/block/mmcblk0/mmcblk0p2
-		[ -r "$p2/start" ] || { say "no partition 2; leaving the card alone"; exit 1; }
-		end=$(( $(cat $p2/start) + $(cat $p2/size) ))
-		start=$(( (end + 2047) / 2048 * 2048 ))
 		say "adding partition 3 from sector $start to the end of the card"
 		printf 'n\np\n3\n%s\n\nw\n' "$start" | fdisk "$DISK" >> "$LOG" 2>&1
 		fdisk -l "$DISK" | grep -q "^$PART " || { say "fdisk did not add partition 3"; exit 1; }
 	fi
+	# A reused card can still hold an old filesystem where partition 3 now
+	# starts (flashing writes only the image's 545 MiB), and the next boot
+	# would mount it instead of making a new one. Zero the partition's first
+	# MiB, which holds any ext superblock. Nothing has used partition 3 yet
+	# in either branch: mke2fs runs only once the kernel sees it.
+	say "zeroing the first MiB of partition 3"
+	dd if=/dev/zero of="$DISK" bs=512 seek="$start" count=2048 conv=notrunc >> "$LOG" 2>&1 ||
+		{ say "could not zero the start of partition 3"; exit 1; }
 	sync
 	reboot
 	exit 0

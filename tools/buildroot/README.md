@@ -250,7 +250,9 @@ the card to `/data` on the first boot, before `S98fprd` and `S99qosp`:
 
 1. If there is no partition 3, it adds one from the first 1 MiB boundary after
    root to the end of the card (BusyBox `fdisk`) and reboots once: the kernel
-   cannot reread the table of the disk it booted from.
+   cannot reread the table of the disk it booted from. Before that reboot it
+   zeroes the first MiB of partition 3, so a reused card does not bring back
+   an old `/data` left beyond the image's 545 MiB.
 2. Next boot: it makes an ext4 filesystem labelled `data` on `mmcblk0p3`
    (`mke2fs` from `BR2_PACKAGE_E2FSPROGS`; BusyBox's makes only ext2) and
    mounts `/data`.
