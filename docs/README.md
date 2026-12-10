@@ -259,3 +259,7 @@ Pages that were added without an index entry (indexed 6 December 2026):
 ## 7 December
 
 - [Style and safety audit](2026-12-07-STYLE-AUDIT.md): catalogue of pre-v1 style, safety and staleness findings in this tree; no code was changed.
+
+## 10 December
+
+- [The native runner reconciled with Terra II's copy](2026-12-10-NATIVE-RUNNER-RECONCILED.md): Terra II's safety edits to `native/mods/gamerun`, `sfx` and `gamehost` merged into QOS (QOS kept for coreutil, scene2d, fontm and the host C); the runner names `mods/gameclock` through `FPR_PATH`, so `sync-native` works again.

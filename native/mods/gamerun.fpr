@@ -32,11 +32,12 @@
 #
 # config.sound has the QOS type (cue -> variation -> Int); `tone` below is
 # what a cue is made of here.
-
-unsafe extbase.
+profile extbase.
 
 G = use "std/game".
-GC = use "../../programs/mods/gameclock".
+# the pure parts both runners share; found on FPR_PATH (programs/ here,
+# native/ in a project that vendors this runner)
+GC = use "mods/gameclock".
 H = use "../gamehost".
 Program = use "std/program".
 
@@ -57,6 +58,7 @@ run config app =
   _ = print "{config.name} over";
   0.
 
+loadMeshes : (ms : List (String, String) | measure ms) -> Unit .
 loadMeshes ms = case ms of
     Nil -> Unit
   | (name, text) :: more -> _ = H.mesh name text; loadMeshes more.
@@ -76,8 +78,11 @@ frame config app dir w =
     (not w5.over, w5).
 
 # every waiting input, oldest first (at most n a frame)
+inputs : _ -> _ -> String -> _ -> (n : Int | measure n) -> _ .
 inputs config app dir w n =
-  if n <= 0 or w.over then w else
+  if n <= 0 then w
+  else if w.over then w
+  else
     kind = H.poll Unit;
     if kind == 0 then w
     else inputs config app dir (taken config app dir w (inputOf kind (H.evA Unit) (H.evB Unit))) (n - 1).
@@ -97,6 +102,8 @@ taken config app dir w t = case t of
 # the one tick period of a model's subscriptions, 0 for none
 clock ps = GC.clock ps.
 
+# at most n periods; past that the clock skips ahead to now
+ticks : _ -> _ -> String -> _ -> Int -> (n : Int | measure n) -> _ .
 ticks config app dir w now n =
   period = clock (G.periods (G.subscriptions app w.game));
   if w.over or period <= 0 then { w | last = now }
@@ -120,26 +127,36 @@ draw config app w = case G.view app w.game of G.Layers world overlay ->
     _ = print "[{config.name}] snapshot {w.snap} -> /tmp/{config.name}-{w.snap}.ppm rc={rc}";
     { w | shot = w.snap }.
 
-perform config app dir es w = case es of
-    Nil -> w
-  | G.ELog s :: more -> _ = print s; perform config app dir more w
-  | G.ESound n v :: more -> _ = config.sound n v; perform config app dir more w
-  | G.EMusic n v :: more -> _ = H.music n v; perform config app dir more w
-  | G.ECapture :: more -> perform config app dir more { w | snap = w.snap + 1 }
-  | G.EQuit :: more -> { w | over = True }
-  | G.ETask task toMsg :: more ->
-      res = (if config.storage then stored dir task else Err G.noStorage);
-      (case G.apply app (toMsg res) w.game of (m2, es2) ->
-        w2 = perform config app dir es2 { w | game = m2 };
-        if w2.over then w2 else perform config app dir more w2)
-  | G.ELatest key rev job onResult :: more ->
-      perform config app dir more { w | jobs = G.submitJob key rev job onResult w.jobs }
-  | G.ECancel key :: more ->
-      perform config app dir more { w | jobs = G.cancelJob key w.jobs }.
+# perform a transition's effects in order, as one loop over the effects still
+# to do (programs/mods/gamerun.fpr does the same). A storage task is answered
+# at once and its effects go in front of the rest, so the order is the same as
+# performing them first; a quit drops whatever was left.
+perform config app dir es0 w0 =
+  (_, wf) = Sys.loop (es0, w0) (fn st ->
+    (es, w) = st;
+    case es of
+      Nil -> (False, (Nil, w))
+    | G.ELog s :: more -> _ = print s; (True, (more, w))
+    | G.ESound n v :: more -> _ = config.sound n v; (True, (more, w))
+    | G.EMusic n v :: more -> _ = H.music n v; (True, (more, w))
+    | G.ECapture :: more -> (True, (more, { w | snap = w.snap + 1 }))
+    | G.EQuit :: more -> (False, (Nil, { w | over = True }))
+    | G.ETask task toMsg :: more ->
+        res = (if config.storage then stored dir task else Err G.noStorage);
+        (case G.apply app (toMsg res) w.game of (m2, es2) ->
+          (True, (appendEffects es2 more, { w | game = m2 })))
+    | G.ELatest key rev job onResult :: more ->
+        (True, (more, { w | jobs = G.submitJob key rev job onResult w.jobs }))
+    | G.ECancel key :: more ->
+        (True, (more, { w | jobs = G.cancelJob key w.jobs })));
+  wf.
+appendEffects : (xs : List a | measure xs) -> List a -> List a .
+appendEffects xs ys = case xs of Nil -> ys | x :: r -> x :: appendEffects r ys.
 
 # a name is a path under the data directory; its directories are made on append
 stored dir (G.Replay name) = H.replay "{dir}/{name}".
 stored dir (G.ReadLatest name) = H.latest "{dir}/{name}".
 stored dir (G.Append name text) = _ = H.mkdirs (parentOf "{dir}/{name}"); H.append "{dir}/{name}" text.
 parentOf path = cut path (strlen path - 1).
+cut : String -> (i : Int | measure i) -> String .
 cut path i = if i <= 0 then "." else if charAt path i == 47 then substr path 0 i else cut path (i - 1).

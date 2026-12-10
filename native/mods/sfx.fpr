@@ -19,8 +19,6 @@
 # struck, shots and ambushes), the clock (your turn, the enemy's, turn
 # over), and the frame (the game opening, ending, closing).
 
-unsafe module.
-
 H = use "../gamehost".
 sndPlay (w, f0, f1, ms, vol, delay) = H.tone w f0 f1 ms vol delay.
 
