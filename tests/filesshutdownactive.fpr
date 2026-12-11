@@ -12,7 +12,7 @@ active : unsafe Int -> Int -> Int -> Bool .
 active n me block = case B.call me block B.Status of
     Ok (B.State 0 count True) -> True
   | other -> if n <= 0 then False else _ = Sys.sleepUs 100; active (n - 1) me block.
-main : unsafe String .
+main : String .
 main =
   me = myself 0;
   hart = if Sys.harts Unit > 1 then 1 else 0;

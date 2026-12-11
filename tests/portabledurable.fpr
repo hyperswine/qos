@@ -73,7 +73,7 @@ oversizedKey =
   k11 = strcat k10 k10;
   k12 = strcat k11 k11;
   strcat k12 k12.
-worker : unsafe Int -> Int -> Unit .
+worker : Int -> Int -> Unit .
 worker boss self =
   block = B.serve self (device "blk");
   src = QL.routed block;

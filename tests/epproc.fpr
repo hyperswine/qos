@@ -45,11 +45,11 @@ clockOk v = case v of
     IInt t -> (case t > 0 of True -> "ok" | False -> "zero")
   | o -> "wrong shape".
 
-kv : unsafe Int -> Int -> String -> String .
+kv : Int -> Int -> String -> String .
 kv me ns id = case EC.open me ns "/services/storage/kv/{id}" "rw" of
     Err e -> e
   | Ok ep -> kv2 me ep.
-kv2 : unsafe Int -> EC.Endpoint -> String .
+kv2 : Int -> EC.Endpoint -> String .
 kv2 me ep =
   (w, written) = EC.write me ep (IStr "hello");
   (r, kept) = EC.read me written 0;

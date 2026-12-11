@@ -1,10 +1,10 @@
 unsafe program.
 FS = use "std/fs".
 QL = use "programs/mods/qlog".
-spectreRun : unsafe String -> Int .
-spectreJob : unsafe Int -> Int -> Int .
-spectreTicks : unsafe Int -> Int .
-spectrePrompt : unsafe Unit -> String .
+spectreRun : String -> Int .
+spectreJob : Int -> Int -> Int .
+spectreTicks : Int -> Int .
+spectrePrompt : Unit -> String .
 space : unsafe String -> Int -> Int .
 space line i = if i >= strlen line then i else if charAt line i == 32 then i else space line (i + 1).
 # `soak N`: N numbered lines carrying 03, 7E and 7D (the bytes qlink escapes),

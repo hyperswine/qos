@@ -1,5 +1,4 @@
 # Real placement gate: corrupted archives never reserve an image block.
-unsafe program.
 FS = use "../std/fs".
 QAR = use "../programs/mods/qar".
 QI = use "../programs/mods/qaimg".
@@ -19,7 +18,7 @@ prepare qa =
   import = must "import" (QAR.optionalExtent qa "IMPORT");
   (i,n) = image; (r,rn) = reloc; (b,bn) = import;
   (i :: n :: r :: rn :: b :: bn :: Nil, QI.nativeNums m load, QI.sha m, QI.relsha m).
-checkBad : unsafe Int -> Int -> String -> String -> Bool.
+checkBad : Int -> Int -> String -> String -> Bool.
 checkBad me fs id reason =
   qa = must "archive" (FS.readLatest me fs "apps/{id}.qa");
   (exts,nums,sha,relsha) = prepare qa;

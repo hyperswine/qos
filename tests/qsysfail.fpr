@@ -73,13 +73,13 @@ expect what got want = case QS.strEq got want of
   | False -> _ = print "qsysfail: {what}: got [{got}] wanted [{want}]"; False.
 
 # a file actor over a fake store, claimed in a fresh namespace
-fileAt : unsafe Int -> Int -> Int -> String -> Unit .
+fileAt : Int -> Int -> Int -> String -> Unit .
 fileAt me ns st path =
   f = AC.spawnWith (AC.Dynamic 64) (QS.fileActor st path);
   case EP.register me ns path f of
     Ok n -> Unit
   | Err e -> error "qsysfail: claim {path}: {e}".
-fileAtR : unsafe Int -> Int -> Int -> String -> Int .
+fileAtR : Int -> Int -> Int -> String -> Int .
 fileAtR me ns st path =
   f = AC.spawnWith (AC.Dynamic 64) (QS.fileActor st path);
   case EP.register me ns path f of
@@ -87,7 +87,7 @@ fileAtR me ns st path =
   | Err e -> error "qsysfail: claim {path}: {e}".
 # the production path: one file manager over the store, the path claimed
 # to it, so a retired file actor is respawned on the next open
-mgrAt : unsafe Int -> Int -> Int -> String -> Unit .
+mgrAt : Int -> Int -> Int -> String -> Unit .
 mgrAt me ns st path =
   mgr = spawn (QS.filesMgr st ns [path]);
   case EP.register me ns path mgr of
@@ -123,7 +123,7 @@ seqAll me ns paths = case paths of
   | p :: rest -> (case EP.open me ns p "read" of
       Err why -> False
     | Ok ep -> _ = EP.close me ep; seqAll me ns rest).
-mkPaths : unsafe String -> Int -> List String .
+mkPaths : String -> Int -> List String .
 mkPaths pre n = mpGo pre 1 n.
 mpGo : unsafe String -> Int -> Int -> List String .
 mpGo pre i n = if i > n then Nil else "{pre}{i}" :: mpGo pre (i + 1) n.
@@ -145,14 +145,14 @@ spawnCyclers : unsafe Int -> String -> Int -> Int -> Int -> Unit .
 spawnCyclers ns path k n boss = if k <= 0 then Unit else
   _ = spawn (cycler ns path n boss); spawnCyclers ns path (k - 1) n boss.
 # a namespace with one manager over /tmp and the given files
-mgrNs : unsafe Int -> Int -> List String -> (Int, Int) .
+mgrNs : Int -> Int -> List String -> (Int, Int) .
 mgrNs me st known =
   ns = AC.spawnWith (AC.Dynamic 64) EP.namespace;
   mgr = spawn (QS.filesMgr st ns known);
   _ = (case EP.register me ns "/tmp" mgr of Ok n -> Unit | Err e -> error "qsysfail: claim /tmp: {e}");
   _ = QS.filesRegister me ns mgr known;
   (ns, mgr).
-liveOwner : unsafe Int -> Int -> String -> Int .
+liveOwner : Int -> Int -> String -> Int .
 liveOwner me ns path = case EP.open me ns path "read" of
     Err why -> 0
   | Ok ep -> (o, h) = ep; _ = EP.close me ep; o.

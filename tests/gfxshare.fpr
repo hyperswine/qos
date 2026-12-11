@@ -55,13 +55,13 @@ appSubs n = STick 1 :: Nil.
 appView tag n = (tag, (Nil, 0), 0).
 and2 a b = case a of True -> b | False -> False.
 
-runApp : unsafe Int -> String -> Int -> Int -> Int -> Int -> Unit .
+runApp : Int -> String -> Int -> Int -> Int -> Int -> Unit .
 runApp ns tag scene life tester me =
   go = receive me;                 # the launcher's word, after it recorded this program's grants
   case GX.attach me ns tag of
     Err e -> send tester (9, "attach {tag}: {e}") >> Unit
   | Ok ep -> runApp2 ns tag scene life tester me ep.
-runApp2 : unsafe Int -> String -> Int -> Int -> Int -> Int -> EC.Endpoint -> Unit .
+runApp2 : Int -> String -> Int -> Int -> Int -> Int -> EC.Endpoint -> Unit .
 runApp2 ns tag scene life tester me ep =
   (gfx, session) = EC.owner ep;
   clint = device "clint";
@@ -104,7 +104,7 @@ focus me ns tag = case EP.writeOnce me ns "/services/graphics/focus" (IStr tag) 
   | Err e -> _ = print "gfxshare: focus {tag}: {e}"; False.
 
 # a program under its own pid, granted the display before it is told to go
-launch : unsafe Int -> Int -> String -> Int -> Int -> Int .
+launch : Int -> Int -> String -> Int -> Int -> Int .
 launch me ns tag scene life =
   a = Sys.spawnApp (runApp ns tag scene life me);
   _ = EP.grant me ns (Sys.pidOf a) (("/services/graphics", "rw") :: Nil);

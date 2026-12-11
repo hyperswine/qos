@@ -46,5 +46,5 @@ observe parsed =
     ("samples",J.JNum (List.len samples)),("rss_kib",J.JArr (List.map (fn x -> J.JNum x) samples)),("steady_growth_kib",J.JNum (high - low)),
     ("scope",J.JStr "same ready process, successful memory samples; no workload assertions")]) + "\n");
   print "soak: pid {pid} held for {seconds} s, {List.len samples} samples, steady RSS {low}..{high} KiB".
-main : unsafe Unit -> Unit .
+main : Unit -> Unit .
 >! observe (R.need (CLI.parse options (args Unit))).

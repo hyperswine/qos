@@ -26,7 +26,7 @@ append me fs n =
   _ = Sys.sleepUs 50000;
   append me fs (n + 1).
 
-main : unsafe Unit .
+main : Unit .
 main =
   me = myself 0;
   ctx = case Lifecycle.start me of Ok value -> value | Err why -> error why;

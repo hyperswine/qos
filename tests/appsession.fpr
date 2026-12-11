@@ -21,7 +21,7 @@ typeKeys Nil m = m.
 typeKeys (k :: rest) m = (next, cmds) = ED.update (AW.Key k) m; typeKeys rest next.
 ticks 0 m = (m, Nil).
 ticks n m = (next, cmds) = ED.update AW.Tick m; if n == 1 then (next, cmds) else ticks (n - 1) next.
-appMain : unsafe Int -> Unit .
+appMain : Int -> Unit .
 appMain me = C.run me.
 silent me = _ = receive me; _ = Sys.sleepUs 3000000; Unit.
 # a hosted program's stand-in: whatever the Editor tells its process actor goes back to the test

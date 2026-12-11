@@ -17,7 +17,6 @@
 #   (retired) ./qos.py run tests/epecho.fpr
 #: expect epecho: HOLDS
 
-unsafe program.
 
 Endpoint = use "../programs/mods/epservice#b3:2cf0113f2d9dbfe09f6d3d2f5fa07499".
 EP = use "../programs/mods/ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
@@ -102,12 +101,12 @@ expect what got want = case EP.strEq got want of
   | False -> _ = print "epecho: {what}: got [{got}] wanted [{want}]"; False.
 
 # a reader that opens, reads (held), and reports what it got
-reader : unsafe Int -> Int -> Int -> Unit .
+reader : Int -> Int -> Int -> Unit .
 reader ns back me =
   case EC.open me ns "/services/echo" "read" of
     Err e -> send back (0, "open: {e}") >> Unit
   | Ok ep -> readerGo ns back me ep.
-readerGo : unsafe Int -> Int -> Int -> EC.Endpoint -> Unit .
+readerGo : Int -> Int -> Int -> EC.Endpoint -> Unit .
 readerGo ns back me ep =
   EC.Endpoint owner h = ep;
   _ = send back (h, "opened");
@@ -117,7 +116,7 @@ readerGo ns back me ep =
   Unit.
 
 # a child under its own pid: may it open the url?
-child : unsafe Int -> String -> Int -> Int -> Int .
+child : Int -> String -> Int -> Int -> Int .
 child ns url back me =
   r = EC.open me ns url "read";
   got = case r of Ok ep -> EC.close me ep >> "opened" | Err e -> e;

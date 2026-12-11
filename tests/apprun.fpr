@@ -3,7 +3,6 @@
 # init and of the first Resize are both issued, and the frame's status text is
 # what view answers. A probe app asks for the clock on its first Resize; its
 # view reports whether that answer arrived.
-unsafe program.
 AS = use "../programs/mods/appsession".
 AW = use "../programs/mods/appwire".
 S2 = use "../programs/mods/scene2d".
@@ -15,9 +14,9 @@ probeUpdate (AW.Resize w h) m = (m, AW.Fetch 9 AW.Clock :: Nil).
 probeUpdate (AW.Arrived 9 result) m = ({m | got = True}, Nil).
 probeUpdate other m = (m, Nil).
 probeView vp m = (S2.Lbl Nil "probe", Nil, if m.got then "resize command arrived" else "waiting").
-probe : unsafe Int -> Unit .
+probe : Int -> Unit .
 probe me = AS.run me probeInit probeUpdate probeView.
-appMain : unsafe Int -> Unit .
+appMain : Int -> Unit .
 appMain me = probe me.
 main =
   me = myself 0;
