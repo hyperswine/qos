@@ -1,6 +1,5 @@
 N = use "../std/net#b3:08db63ae1defd22363f22903eaa13e45".
 # Exercise the unchanged native net API with four simultaneous binary peers.
-unsafe program.
 loop : unsafe Int -> String -> String -> String -> String -> Int -> String .
 loop left a b c d attempts =
   if left == 0 then "nettransport: four binary peers HOLDS" else

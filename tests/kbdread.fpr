@@ -6,7 +6,6 @@
 #   (printf 'wxyz'; sleep 3; printf 'ab'; sleep 2) | (cd qos && ./qosp --yes ../app.qa)
 # Expected: kbdread: seq=wxyz00 first=97 second=98 poll=0 HOLDS
 
-unsafe program.
 
 EP = use "../programs/mods/ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
 EC = use "../programs/mods/epclient#b3:46fc628cd3970ebbd31625e3794265c2".

@@ -10,7 +10,6 @@ AW = use "appwire".
 AJ = use "appjobs".
 L = use "shelllayout".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-TC = use "timedcall".
 Inbox = Type (Message (Int, Int) AW.Request | JobResult Int (Result AW.Snapshot String) | Idle | Gone).
 start me = case bootstrap (AC.nowMs Unit + CP.bootstrapReceiveMs) me of
     Err why -> Err why
@@ -72,7 +71,7 @@ finish me ctx = case CP.current me ctx.policies of
   | Ok snapshot -> finishWithin (CP.workerStopMs (CP.recovery (CP.policy snapshot))) stopForever me ctx.
 finishWithin stopMs until me ctx =
   deadline = case AC.deadlineAfter stopMs of Ok d -> if d < until then d else until | Err why -> AC.nowMs Unit;
-  result = case TC.callUntil deadline me ctx.worker AW.Stop of
+  result = case AC.callUntil deadline me ctx.worker AW.Stop of
       Err why -> Err "worker forced stop: {why}"
     | Ok (AW.Stopped result) -> result
     | Ok other -> Err "invalid worker stop acknowledgement";

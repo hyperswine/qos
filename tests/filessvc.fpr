@@ -1,7 +1,7 @@
 # Two application pids share one Files.qa. Only their record prefixes
 # are granted; no application opens the disk or owns a QLog actor.
 #: expect filessvc: HOLDS
-unsafe extbase.
+profile extbase.
 Services = use "../programs/mods/services".
 EP = use "../programs/mods/ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
 EC = use "../programs/mods/epclient#b3:46fc628cd3970ebbd31625e3794265c2".

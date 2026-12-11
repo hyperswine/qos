@@ -1,6 +1,5 @@
 #: expect HOLDS
 # Successful I/O must not allocate an immortal worker/relay identity per page.
-unsafe program.
 B = use "../std/blockio#b3:50d46ec99d603aec6d8bcc5e68d80758".
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
 check yes why = if yes then Unit else error "blockmemory: {why}".

@@ -809,7 +809,7 @@ clockStr caps =
   ss = s - mm * 60;
   strcat (strcat (pad2 mm) ":") (pad2 ss).
 pad2 : Int -> String .
-pad2 n = if n < 10 then strcat "0" (showInt n) else showInt n.
+pad2 n = Core.pad2 n.
 
 # ============================================================================
 # TUIAppLauncher  -- the main app System.qa starts. A paginated grid of app
