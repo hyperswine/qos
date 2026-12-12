@@ -1,9 +1,7 @@
-/* OS sleep/wake mechanism for the freestanding app's scheduler.
- * The app chooses runnable actors and timer deadlines in its own runtime.
- * The atomic latch and waiter bit share a modification order. The mutex
- * serializes condition-variable registration with signals and timer updates.
- * A 20 ms fallback matches the Unix runtime: a missed external wake source
- * costs bounded latency, not a permanently stranded worker. */
+/* Intent: OS sleep/wake doorbells for freestanding QOS Portable app harts.
+ * Each hart has a mutex, condvar, atomic latch/waiter state, and monotonic
+ * deadline with a 20 ms fallback cap so a missed external wake costs bounded
+ * latency rather than stranding a worker. Public surface in park.h. */
 
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE 1
@@ -27,38 +25,11 @@ typedef struct {
 } park_t;
 
 static park_t parks[QOSP_MAXHARTS];
-
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 
-static void require(int result) { if (result) abort(); }
-
-static uint64_t now_ticks(void) {
-  struct timespec ts;
-  require(clock_gettime(CLOCK_MONOTONIC, &ts));
-  return (uint64_t)ts.tv_sec * 10000000 + (uint64_t)ts.tv_nsec / 100;
-}
-
-static void init(void) {
-  pthread_condattr_t attr;
-  require(pthread_condattr_init(&attr));
-
-  #ifndef __APPLE__
-    require(pthread_condattr_setclock(&attr, CLOCK_MONOTONIC));
-  #endif
-
-  for (unsigned i = 0; i < QOSP_MAXHARTS; i++) {
-    require(pthread_mutex_init(&parks[i].mutex, NULL));
-    require(pthread_cond_init(&parks[i].changed, &attr));
-  }
-
-  require(pthread_condattr_destroy(&attr));
-}
-
-static park_t *get(uint64_t hart) {
-  if (hart >= QOSP_MAXHARTS) abort();
-  require(pthread_once(&once, init));
-  return &parks[hart];
-}
+static void require(int result);
+static uint64_t now_ticks(void);
+static park_t *get(uint64_t hart);
 
 void qosp_hart_wait(uint64_t hart) {
   park_t *p = get(hart);
@@ -130,4 +101,36 @@ void qosp_hart_timer_arm(uint64_t hart, uint64_t ticks) {
   p->deadline = ticks > UINT64_MAX - now ? UINT64_MAX : now + ticks;
   require(pthread_cond_signal(&p->changed));
   require(pthread_mutex_unlock(&p->mutex));
+}
+
+/* ---- Helpers ---- */
+
+static void require(int result) { if (result) abort(); }
+
+static uint64_t now_ticks(void) {
+  struct timespec ts;
+  require(clock_gettime(CLOCK_MONOTONIC, &ts));
+  return (uint64_t)ts.tv_sec * 10000000 + (uint64_t)ts.tv_nsec / 100;
+}
+
+static void init(void) {
+  pthread_condattr_t attr;
+  require(pthread_condattr_init(&attr));
+
+  #ifndef __APPLE__
+    require(pthread_condattr_setclock(&attr, CLOCK_MONOTONIC));
+  #endif
+
+  for (unsigned i = 0; i < QOSP_MAXHARTS; i++) {
+    require(pthread_mutex_init(&parks[i].mutex, NULL));
+    require(pthread_cond_init(&parks[i].changed, &attr));
+  }
+
+  require(pthread_condattr_destroy(&attr));
+}
+
+static park_t *get(uint64_t hart) {
+  if (hart >= QOSP_MAXHARTS) abort();
+  require(pthread_once(&once, init));
+  return &parks[hart];
 }

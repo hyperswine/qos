@@ -1,42 +1,11 @@
-# ============================================================================
-# pos1.fpr -- POS v1 (docs/2026-09-07-POS1-DESIGN.md): a point of sale for one small
-# shop in FP-RISC on QOS Portable, served by FPRLive.  Registers are
-# websocket sessions over ONE model actor; the disk holds ONE append-only
-# log, and that log is the shop.
-#
-# THE ONE RULE.  Every change to the shop is a LINE, and one function --
-# `apply` -- is the only thing that reads a line into the model.  A live
-# handler validates (guards that refuse and say why), then `commit`s the
-# line: apply it and queue it for the disk.  Boot is the same `apply`
-# folded over the log.  So the state a register shows is, by construction,
-# what a restart would rebuild -- there is no second interpretation of a
-# sale anywhere.  Stock, revenue and the "void" mark on a receipt are
-# caches of that fold; `rebuild` folds the disk again and compares.
-#
-#   product <sku> <price> <stock> <name...>       (a new product; cents)
-#   retire <sku> <cashier> <at>
-#   staff <name> <pin>
-#   tax <basis points>   lowat <n>   price <sku> <cents> <cashier> <at>
-#   restock <sku> <delta> <cashier> <at>
-#   sale <n> <cashier> <at> <pay> <tendered> <total> <tax> <sku>=<qty>=<price>...
-#   void <n> <cashier> <at>
-#
-# A checkout is ONE line, so it is atomic on the disk (QLOG's commit flag
-# rolls a torn page back at the next open): the receipt, the stock change
-# and the revenue all come from that line or none of them do.  A void or
-# a restock is a NEW line that names what it corrects; a committed sale
-# is never rewritten.
-#
-#   (retired) ./qos.py run programs/pos1.fpr            open http://127.0.0.1:8123/
-#   login ana / 1234 (or ben / 2222)
-#
-# (retired) qos/tests-host/pos1-check.py drives it as websocket registers, the
-# well-behaved and the adversarial (the last-unit race, a void twice, a
-# crash across a checkout, a thousand receipts, delta-not-reshape edits).
-# ============================================================================
+# Intent: Point-of-sale v1 app on QOS Portable served by FPRLive (multi-register
+# websocket sessions over one MVU model actor and one append-only QLOG stream).
+# Every state change is a log line interpreted solely by `apply` (live via `commit`
+# and on boot via `FS.replay` + `apply`); stock, revenue, and void flags are caches
+# verified by `rebuild`. Log grammar: product, retire, staff, tax, lowat, price,
+# restock, sale, void. See docs/2026-09-07-POS1-DESIGN.md.
 #: disk-mb 64
 profile extbase.
-
 
 MV = use "std/mvu".
 FS = use "std/fs#b3:003341b238aa26c8ac496e32371dc6ec".
@@ -59,22 +28,547 @@ strEq = G.strEq.
 
 logUrl = "pos/log".
 
-# ---- the model --------------------------------------------------------------------
-# products carry their stock (the cache of the fold); sessions are the
-# registers: cart, toast and console output live per session
+# ---- Model & seed ----------------------------------------------------------
+# Products carry their stock (the cache of the fold); sessions are the
+# registers: cart, toast and console output live per session.
 
 initModel = { cat = Nil, tax = 0, lowAt = 3, sales = Nil, nsale = 0, revenue = 0, staff = Nil,
               sess = Nil, pend = Nil, events = 0, theme = 1, fsOn = 0, booted = 0 }.
 noSess = { sid = 0, cashier = "", cart = Nil, toast = "", role = "", con = Nil }.
 mkProduct sku price stock name = { sku = sku, name = name, price = price, stock = stock, retired = 0 }.
 
-# the seed: a shop that has never been opened gets this, on the disk
+# Seed for a shop that has never been opened.
 seed =
   "product FW 500 12 flat white" :: "product LB 400 12 long black" :: "product CT 900 12 cheese toastie" ::
   "product BR 600 12 brownie" :: "product CC 700 12 carrot cake" :: "product SW 300 12 sparkling water" ::
   "staff ana 1234" :: "staff ben 2222" :: "tax 1000" :: "lowat 3" :: Nil.
 
-# ---- little prelude -----------------------------------------------------------------
+# ---- Entry & MVU -----------------------------------------------------------
+
+main =
+  me = myself 0;
+  hub = Services.boot;
+  fs = FS.connect me hub.ns;
+  FL.serve { env = (me, fs), css = cssAll } (App init update view subs).
+
+init env =
+  (me, fs) = env;
+  boot { initModel | booted = timeNow 0 } me fs.
+
+update env ev m =
+  (m2, cs) = step env ev m;
+  (flush env m2, cs).
+
+subs m = Nil.
+
+view sid m =
+  s = sGet m.sess sid;
+  root = if m.theme == 1 then "col gap-4 p-4 page" else "col gap-4 p-4 page day";
+  if strEq s.cashier ""
+    then El "div" [Cls root, G.Local "name" "", G.Local "pin" ""] [loginView s]
+    else El "div" [Cls root, G.Local "tab" "1", G.Local "open" "0", G.Local "tender" "", G.Local "delta" "10", G.Local "rsku" "", G.Local "cmd" ""]
+               (nav m s :: toasts s :: body m s).
+
+# The stylesheet is a function of the tree -- and the page is served
+# from the signed-out view, so the rules the register needs would never
+# be emitted.  The sheet is therefore built over a SAMPLE tree that
+# shows everything: a signed-in session with a cart, receipts with a
+# void, the console -- every class the app can ever use appears once.
+cssAll t = G.cssFor (El "div" Nil (t :: view 1 sampleModel :: Nil)).
+sampleModel =
+  m0 = seed |> List.fold (fn l mm -> apply mm l) initModel;
+  m1 = apply (apply m0 "sale 1 ana 0 0 0 1650 150 FW=3=500") "sale 2 ben 0 1 550 550 50 LB=1=400";
+  m2 = apply m1 "void 1 ana 0";
+  sPut m2 { noSess | sid = 1, cashier = "ana", cart = ("FW", 2) :: ("BR", 1) :: Nil, toast = "sample", role = "ok", con = "> help" :: Nil }.
+
+# ---- Event dispatch --------------------------------------------------------
+
+step env ev m = case ev of
+    EMsg sid msg arg -> pMsg env sid msg arg m
+  | EGone sid -> (forget m sid, Nil)
+  | e -> (m, Nil).
+
+pMsg env sid msg arg m | strEq msg "login" = (login m sid arg, Nil).
+pMsg env sid msg arg m | strEq msg "logout" = (forget m sid, Nil).
+pMsg env sid msg arg m | strEq msg "quit" = (m, MQuit :: Nil).
+pMsg env sid msg arg m = withUser env sid msg arg m (sGet m.sess sid).
+
+login m sid arg =
+  (name, pin) = splitBar arg;
+  if wordy name and wordy pin and pinOk m.staff name pin
+    then sPut m { noSess | sid = sid, cashier = name }
+    else refuse m sid "unknown cashier or PIN".
+
+withUser env sid msg arg m s | strEq s.cashier "" = (refuse m sid "sign in first", Nil).
+withUser env sid msg arg m s | strEq msg "add" = (addLine m sid s arg 1, Nil).
+withUser env sid msg arg m s | strEq msg "qty" = (setQty m sid s (splitBar arg), Nil).
+# the cart's own buttons: one more, one fewer (so their markup never
+# carries the quantity, and a quantity edit is a delta, not a reshape)
+withUser env sid msg arg m s | strEq msg "inc" = (addLine m sid s arg 1, Nil).
+withUser env sid msg arg m s | strEq msg "dec" = (setQty m sid s (arg, "{imax 0 (qtyOf s.cart arg - 1)}"), Nil).
+withUser env sid msg arg m s | strEq msg "cash" = (checkout m sid s 0 (cents arg), Nil).
+withUser env sid msg arg m s | strEq msg "card" = (checkout m sid s 1 0, Nil).
+withUser env sid msg arg m s | strEq msg "void" = (voidSale m sid s (num arg), Nil).
+withUser env sid msg arg m s | strEq msg "restock" = (restock m sid s (splitBar arg), Nil).
+withUser env sid msg arg m s | strEq msg "admin" = (console env m sid s arg, Nil).
+withUser env sid msg arg m s | strEq msg "rebuild" = (console env m sid s "rebuild", Nil).
+withUser env sid msg arg m s | strEq msg "dismiss" = (toast m sid "" "", Nil).
+withUser env sid msg arg m s | strEq msg "theme" = ({ m | theme = 1 - m.theme }, Nil).
+withUser env sid msg arg m s = (refuse m sid "no such action: {msg}", Nil).
+
+# ---- Log interpreter & disk ------------------------------------------------
+# The whole meaning of the log, live and at boot alike.
+
+apply m line =
+  case words line of
+    Nil -> m
+  | w :: r -> applyW m w r.
+applyW m w r | strEq w "product" = (case r of
+    sku :: price :: stock :: nameWs -> addP m sku (num price) (num stock) (unwords nameWs)
+  | x -> m).
+applyW m w r | strEq w "retire" = (case r of
+    sku :: x -> { m | cat = mapP m.cat sku (fn p -> { p | retired = 1 }) }
+  | x -> m).
+applyW m w r | strEq w "staff" = (case r of
+    name :: pin :: x -> { m | staff = (name, pin) :: dropStaff m.staff name }
+  | x -> m).
+applyW m w r | strEq w "tax" = (case r of n :: x -> { m | tax = num n } | x -> m).
+applyW m w r | strEq w "lowat" = (case r of n :: x -> { m | lowAt = num n } | x -> m).
+applyW m w r | strEq w "price" = (case r of
+    sku :: c :: x -> { m | cat = mapP m.cat sku (fn p -> { p | price = num c }) }
+  | x -> m).
+applyW m w r | strEq w "restock" = (case r of
+    sku :: d :: x -> addStock m sku (num d)
+  | x -> m).
+applyW m w r | strEq w "sale" = applySale m r.
+applyW m w r | strEq w "void" = (case r of
+    n :: who :: at :: x -> applyVoid m (num n) who (num at)
+  | x -> m).
+applyW m w r = m.
+
+# A validated change: applied now, queued for the disk.
+commit m line = apply { m | pend = line :: m.pend, events = m.events + 1 } line.
+
+boot m me 0 =
+  _ = print "[pos1] no disk: the shop lives in memory for this run";
+  seed |> List.fold (fn l mm -> apply mm l) m.
+boot m me fs =
+  r = FS.replay me fs logUrl;
+  m2 = replayed m r;
+  _ = drop r;
+  m3 = if pCount m2.cat == 0
+    then seed |> List.fold (fn l mm -> commit mm l) m2
+    else m2;
+  _ = print "[pos1] log: {m3.events} lines, {pCount m3.cat} products, {List.len m3.sales} sales, revenue {money m3.revenue}";
+  flush (me, fs) { m3 | fsOn = 1 }.
+replayed m (Ok s) = Core.lines s |> List.fold (fn l mm -> apply { mm | events = mm.events + 1 } l) m.
+replayed m (Err e) = m.
+
+flush env m = case m.pend of
+    Nil -> m
+  | ls ->
+    (me, fs) = env;
+    _ = writeAll me fs (rev ls Nil);
+    { m | pend = Nil }.
+writeAll : Int -> Int -> (ls : List String | measure ls) -> Int .
+writeAll me fs ls = if fs == 0 then 0 else case ls of
+    Nil -> 0
+  | l :: r -> h = FS.append me fs logUrl (l + "\n"); _ = drop h; writeAll me fs r.
+
+# The log wins: fold the disk again and compare every product's stock.
+rebuild env m =
+  (me, fs) = env;
+  rebuildWith me fs m.
+rebuildWith me 0 m = (m, "no disk: nothing to rebuild from").
+rebuildWith me fs m =
+  r = FS.replay me fs logUrl;
+  m2 = replayed initModel r;
+  _ = drop r;
+  diffs = m.cat |> List.fold (fn p acc -> acc + bi (stockOf m2.cat p.sku != p.stock)) 0;
+  if diffs == 0
+    then (m, "stock matches the log ({List.len m2.sales} sales folded)")
+    else ({ m | cat = m2.cat, revenue = m2.revenue, sales = m2.sales }, "rebuilt from the log: {diffs} products corrected").
+
+addP m sku price stock name | hasP m.cat sku = m.
+addP m sku price stock name = { m | cat = m.cat + (mkProduct sku price stock name :: Nil) }.
+addStock m sku d = { m | cat = setStock m.cat sku d }.
+dropStaff : (xs : List (String, String) | measure xs) -> String -> List (String, String) .
+dropStaff xs name = case xs of Nil -> Nil | (nm, pn) :: r -> if strEq nm name then dropStaff r name else (nm, pn) :: dropStaff r name.
+
+# sale <n> <cashier> <at> <pay> <tendered> <total> <tax> <items...>
+applySale m r = case r of
+    n :: who :: at :: pay :: tend :: total :: tax :: items ->
+      ls = items |> List.map (fn it -> lineOf m it);
+      s = { n = num n, cashier = who, at = num at, pay = num pay, tendered = num tend, total = num total,
+            tax = num tax, lines = ls, voided = 0, voidBy = "", voidAt = 0 };
+      { m | sales = s :: m.sales, nsale = imax m.nsale (num n), revenue = m.revenue + num total,
+            cat = ls |> List.fold (fn l c -> takeLine c l) m.cat }
+  | x -> m.
+takeLine cat (sku, q, pr, nm) = setStock cat sku (0 - q).
+giveLine cat (sku, q, pr, nm) = setStock cat sku q.
+lineOf m it = case splitEq it of
+    sku :: q :: pr :: x -> (sku, num q, num pr, nameOf m.cat sku)
+  | x -> ("?", 0, 0, "?").
+
+applyVoid m n who at =
+  s = findSale m.sales n;
+  if s.n == n and s.voided == 0
+    then
+    { m | sales = m.sales |> List.map (fn x -> markVoid x n who at),
+          revenue = m.revenue - s.total,
+          cat = s.lines |> List.fold (fn l c -> giveLine c l) m.cat }
+    else m.
+markVoid x n who at | x.n == n = { x | voided = 1, voidBy = who, voidAt = at }.
+markVoid x n who at = x.
+noSale = { n = 0, cashier = "", at = 0, pay = 0, tendered = 0, total = 0, tax = 0, lines = Nil, voided = 0, voidBy = "", voidAt = 0 }.
+findSale : (xs : List _ | measure xs) -> Int -> _ .
+findSale xs n = case xs of Nil -> noSale | s :: r -> if s.n == n then s else findSale r n.
+
+# ---- Cart ------------------------------------------------------------------
+
+addLine m sid s sku d =
+  p = findP m.cat sku;
+  have = qtyOf s.cart sku;
+  if strlen p.sku == 0 or p.retired == 1
+    then refuse m sid "no such product"
+    else (if have == 0 and List.len s.cart >= 40
+      then refuse m sid "the cart is full (40 lines)"
+      else (if have + d > p.stock
+        then refuse m sid (if p.stock == 0 then "{p.name}: sold out" else "{p.name}: only {p.stock} left")
+        else say (withCart m sid (putQty s.cart sku (have + d))) sid "")).
+
+# An absolute quantity, clamped to [0, stock] -- and it says so.
+setQty m sid s (sku, ns) =
+  p = findP m.cat sku;
+  n = num ns;
+  if strlen p.sku == 0
+    then refuse m sid "no such product"
+    else
+    c = imin n (imin 999 p.stock);
+    m2 = withCart m sid (putQty s.cart sku c);
+    if c < n
+      then refuse m2 sid "{p.name}: only {p.stock} left, set to {c}"
+      else say m2 sid "".
+
+subtotal m cart = cart |> List.fold (fn l acc -> acc + lineTotal m l) 0.
+lineTotal m (k, q) = q * priceOf m.cat k.
+taxOn m sub = (sub * m.tax + 5000) / 10000.
+totalOf m cart = sub = subtotal m cart; sub + taxOn m sub.
+
+qtyOf : (xs : List (String, Int) | measure xs) -> String -> Int .
+qtyOf xs sku = case xs of Nil -> 0 | (k, q) :: r -> if strEq k sku then q else qtyOf r sku.
+putQty cart sku 0 = dropLine cart sku.
+putQty cart sku n | qtyOf cart sku == 0 = cart + ((sku, n) :: Nil).
+putQty cart sku n = cart |> List.map (fn l -> setLine l sku n).
+dropLine : (xs : List (String, Int) | measure xs) -> String -> List (String, Int) .
+dropLine xs sku = case xs of Nil -> Nil | (k, q) :: r -> if strEq k sku then dropLine r sku else (k, q) :: dropLine r sku.
+setLine (k, q) sku n | strEq k sku = (k, n).
+setLine l sku n = l.
+
+# ---- Checkout, void & restock ----------------------------------------------
+
+checkout m sid s pay tendered | List.len s.cart == 0 = refuse m sid "the cart is empty".
+checkout m sid s pay tendered =
+  short = covered m s.cart;
+  sub = subtotal m s.cart;
+  tax = taxOn m sub;
+  total = sub + tax;
+  if strlen short > 0
+    then refuse m sid short
+    else (if pay == 0 and tendered < total
+      then refuse m sid "cash short by {money (total - tendered)}"
+      else sell m sid s pay tendered total tax).
+
+sell m sid s pay tendered total tax =
+  n = m.nsale + 1;
+  at = timeNow 0;
+  first = case m.sales of Nil -> True | x :: r -> dayOf x.at != dayOf at;
+  items = s.cart |> List.map (fn l -> itemWord m l);
+  line = "sale {n} {s.cashier} {at} {pay} {case pay == 0 of True -> tendered | False -> total} {total} {tax} " + unwords items;
+  m2 = withCart (commit m line) sid Nil;
+  change = if pay == 0 then "   change {money (tendered - total)}" else "";
+  toast m2 sid (if first then "celebrate" else "ok")
+        (if first then "first sale of the day: receipt #{n} for {money total}{change}" else "receipt #{n} for {money total}{change}").
+
+covered : _ -> (xs : List (String, Int) | measure xs) -> String .
+covered m xs = case xs of Nil -> "" | (k, q) :: r -> if q > stockOf m.cat k then "{nameOf m.cat k}: only {stockOf m.cat k} left" else covered m r.
+itemWord m (k, q) = "{k}={q}={priceOf m.cat k}".
+
+voidSale m sid s n =
+  x = findSale m.sales n;
+  if x.n == n
+    then (if x.voided == 1
+      then refuse m sid "receipt #{n} is already void"
+      else say (commit m "void {n} {s.cashier} {timeNow 0}") sid "receipt #{n} void: stock returned")
+    else refuse m sid "no receipt #{n}".
+
+restock m sid s (sku, ds) =
+  p = findP m.cat sku;
+  d = num ds;
+  if strlen p.sku == 0
+    then refuse m sid "no such product"
+    else (if d < 1 or d > 999
+      then refuse m sid "restock by 1 to 999"
+      else (if p.stock + d > 9999
+        then refuse m sid "{p.name}: the shelf holds 9999"
+        else say (commit m "restock {sku} {d} {s.cashier} {timeNow 0}") sid "{p.name}: +{d}, now {p.stock + d}")).
+
+# ---- Admin console ---------------------------------------------------------
+
+console env m sid s cmd =
+  (m2, out) = run env m s (words cmd);
+  s2 = sGet m2.sess sid;
+  sPut m2 { s2 | con = takeN (("> " + cmd) :: out :: s2.con) 12 }.
+run env m s ws = case ws of
+    w :: r -> runW env m s w r
+  | Nil -> (m, consoleHelp).
+consoleHelp = "help: get tax|lowat|revenue|price SKU|stock SKU; set tax N|lowat N|price SKU N; add SKU PRICE STOCK NAME; retire SKU; staff NAME PIN; rebuild".
+runW env m s w r | strEq w "help" = (m, consoleHelp).
+runW env m s w r | strEq w "get" = (m, getV m r).
+runW env m s w r | strEq w "set" = setV m s r.
+runW env m s w r | strEq w "add" = addCmd m r.
+runW env m s w r | strEq w "retire" = retireCmd m s r.
+runW env m s w r | strEq w "staff" = staffCmd m r.
+runW env m s w r | strEq w "rebuild" = rebuild env m.
+runW env m s w r = (m, "unknown: {w} (try help)").
+
+addCmd m (sku :: price :: stock :: nameWs) | wordy sku and not (hasP m.cat sku) and List.len nameWs > 0 =
+  (commit m "product {sku} {num price} {num stock} {unwords nameWs}", "added {sku}").
+addCmd m (sku :: price :: stock :: nameWs) = (m, "add: a new letters-and-digits SKU, a price in cents, a stock, a name").
+addCmd m r = (m, "add SKU PRICE STOCK NAME...").
+retireCmd m s (sku :: x) | hasP m.cat sku = (commit m "retire {sku} {s.cashier} {timeNow 0}", "retired {sku}").
+retireCmd m s (sku :: x) = (m, "no such SKU").
+retireCmd m s r = (m, "retire SKU").
+staffCmd m (name :: pin :: x) | wordy name and wordy pin = (commit m "staff {name} {pin}", "staff {name} set").
+staffCmd m (name :: pin :: x) = (m, "staff NAME PIN: letters and digits").
+staffCmd m r = (m, "staff NAME PIN").
+getV m (k :: x) | strEq k "tax" = "tax {m.tax} basis points ({m.tax / 100}.{pad2 (m.tax % 100)}%)".
+getV m (k :: x) | strEq k "lowat" = "lowat {m.lowAt}".
+getV m (k :: x) | strEq k "revenue" = "revenue {money m.revenue} over {List.len m.sales} sales".
+getV m (k :: sku :: x) | strEq k "price" = "price {sku} {money (priceOf m.cat sku)}".
+getV m (k :: sku :: x) | strEq k "stock" = "stock {sku} {stockOf m.cat sku}".
+getV m r = "get tax|lowat|revenue|price SKU|stock SKU".
+setV m s (k :: n :: x) | strEq k "tax" = (commit m "tax {num n}", "tax {num n}").
+setV m s (k :: n :: x) | strEq k "lowat" = (commit m "lowat {num n}", "lowat {num n}").
+setV m s (k :: sku :: c :: x) | strEq k "price" and hasP m.cat sku = (commit m "price {sku} {num c} {s.cashier} {timeNow 0}", "price {sku} {money (num c)}").
+setV m s (k :: sku :: c :: x) | strEq k "price" = (m, "no such SKU").
+setV m s r = (m, "set tax N|lowat N|price SKU CENTS").
+
+# ---- View sections ---------------------------------------------------------
+
+loginView s =
+  El "div" [Cls "col gap-3 p-6 panel round mx-auto mt-4 w-full", Att "style" "max-width:420px"]
+    [ El "div" [Cls "text-xs upper dim"] [Txt "point of sale"]
+    , El "div" [Cls "text-2xl bold"] [Txt "Sign in"]
+    , Inp [Cls "field w-full", G.Input "name", Att "placeholder" "cashier", Att "maxlength" "16"]
+    , Inp [Cls "field w-full", G.Input "pin", G.OnEnter "login" "name,pin", Att "placeholder" "PIN", Att "type" "password", Att "maxlength" "16"]
+    , El "button" [Cls "btn round px-3 py-2 glow", G.OnClick "login" "name,pin"] [Txt "open register"]
+    , El "div" [Cls "warm text-sm"] [Dyn s.toast] ].
+
+nav m s =
+  El "div" [Cls "row between center gap-2 wrap"]
+    [ El "div" [Cls "row gap-2 center"]
+        [ El "div" [Cls "bold"] [Txt "POS"], El "div" [Cls "dim text-xs"] [Txt "v1"]
+        , tab "1" "Register", tab "2" "Receipts", tab "3" "Inventory", tab "4" "Admin" ]
+    , El "div" [Cls "row gap-2 center dim text-sm"]
+        [ El "span" [Cls (if m.fsOn == 1 then "badge ok" else "badge warn")] [Txt (if m.fsOn == 1 then "disk" else "no disk")]
+        , El "span" [Att "id" "lv-link", Cls "badge"] [Txt "live"]
+        , Txt "cashier ", El "b" [Cls "ink"] [Dyn s.cashier]
+        , El "button" [Cls "btn pill px-3 py-2", G.OnSend "theme" ""] [Txt (if m.theme == 1 then "day" else "night")]
+        , El "button" [Cls "btn pill px-3 py-2", G.OnClick "logout" ""] [Txt "sign out"] ] ].
+tab n label = El "button" [Cls "btn pill px-3 py-2", G.OnSet "tab" n, Att "data-on" "tab:{n}"] [Txt label].
+
+# Four toast slots, one role each; only the live one has text (a role
+# change is then a delta, not a reshape); an empty toast is not shown.
+toasts s =
+  El "div" [Cls "row gap-2"]
+    [ El "div" [Cls "toast ok"] [Dyn (roleText s "ok")]
+    , El "div" [Cls "toast celebrate"] [Dyn (roleText s "celebrate")]
+    , El "div" [Cls "toast warn"] [Dyn (roleText s "warn")]
+    , El "div" [Cls "toast bad"] [Dyn (roleText s "bad")] ].
+roleText s role | strEq s.role role = s.toast.
+roleText s role = "".
+
+body m s =
+  El "div" [G.ShowIf "tab:1"] [register m s] ::
+  El "div" [G.ShowIf "tab:2"] [receipts m] ::
+  El "div" [G.ShowIf "tab:3"] [inventory m] ::
+  El "div" [G.ShowIf "tab:4"] [admin m s] :: Nil.
+
+# Register tab
+
+register m s =
+  El "div" [Cls "row gap-4"]
+    [ El "div" [Cls "row wrap gap-2 grow"] (live m.cat |> List.map (fn p -> productCard m p))
+    , cartPanel m s ].
+productCard m p =
+  El "div" [Cls "col gap-2 card round p-3", Att "style" "width:180px"]
+    [ El "div" [Cls "bold"] [Txt p.name]
+    , El "div" [Cls "row between center"]
+        [ El "div" [Cls "tabular"] [Txt "$", Dyn (money p.price)]
+        , stockBadge m p ]
+    , El "button" [Cls "btn pill px-3 py-2", G.OnSend "add" p.sku] [Txt "add"] ].
+# the badge takes a role: sold out is danger, at or under the threshold warning
+stockBadge m p =
+  El "span" [Cls "badge", Att "data-role" "stock"] [Dyn (stockText m p)].
+stockText m p | p.stock == 0 = "sold out".
+stockText m p | p.stock <= m.lowAt = "low: {p.stock}".
+stockText m p = "{p.stock} in stock".
+
+cartPanel m s =
+  sub = subtotal m s.cart;
+  tx = taxOn m sub;
+  El "div" [Cls "col gap-2 panel round p-4 w-cart"]
+    [ El "div" [Cls "text-xs upper dim"] [Txt "cart"]
+    , El "div" [Cls "col gap-1 scroll"] (cartLines m s.cart)
+    , El "div" [Cls "rule"] []
+    , totalRow "subtotal" (money sub)
+    , totalRow "tax {m.tax / 100}.{pad2 (m.tax % 100)}%" (money tx)
+    , El "div" [Cls "row between center"]
+        [ El "div" [Cls "text-xs upper dim"] [Txt "total"]
+        , El "div" [Cls "text-2xl bold tabular"] [Txt "$", Dyn (money (sub + tx))] ]
+    , El "div" [Cls "row gap-2 center"]
+        [ Inp [Cls "field grow", G.Input "tender", G.OnEnter "cash" "tender", Att "placeholder" "cash tendered"]
+        , El "button" [Cls "btn round px-3 py-2 glow", G.OnClick "cash" "tender"] [Txt "cash"]
+        , El "button" [Cls "btn round px-3 py-2", G.OnSend "card" ""] [Txt "card"] ] ].
+totalRow label v =
+  El "div" [Cls "row between center dim text-sm"] [ Txt label, El "div" [Cls "tabular"] [Txt "$", Dyn v] ].
+cartLines m Nil = El "div" [Cls "dim text-sm"] [Txt "nothing yet"] :: Nil.
+cartLines m cart = cart |> List.map (fn l -> cartLine m l).
+cartLine m (sku, q) =
+  p = findP m.cat sku;
+  El "div" [Cls "row between center gap-2 tr"]
+    [ El "div" [Cls "grow"] [Txt p.name]
+    , El "button" [Cls "btn pill px-3 py-2", G.OnSend "dec" sku] [Txt "-"]
+    , El "div" [Cls "tabular w-40 right"] [Dyn "{q}"]
+    , El "button" [Cls "btn pill px-3 py-2", G.OnSend "inc" sku] [Txt "+"]
+    , El "div" [Cls "tabular w-24 right"] [Txt "$", Dyn (money (q * p.price))]
+    , El "button" [Cls "btn pill px-3 py-2", G.OnSend "qty" "{sku}|0"] [Txt "x"] ].
+
+# Receipts tab
+
+receipts m =
+  El "div" [Cls "col gap-3"]
+    [ El "div" [Cls "row gap-4 center"]
+        [ El "div" [Cls "col"] [ El "div" [Cls "text-xs upper dim"] [Txt "receipts"], El "div" [Cls "text-2xl bold tabular"] [Dyn "{List.len m.sales}"] ]
+        , El "div" [Cls "col"] [ El "div" [Cls "text-xs upper dim"] [Txt "revenue"], El "div" [Cls "text-2xl bold tabular"] [Txt "$", Dyn (money m.revenue)] ]
+        , El "div" [Cls "dim text-sm"] [Txt "newest 50 shown"] ]
+    , El "div" [Cls "col"] (takeN m.sales 50 |> List.map (fn x -> receiptRow x)) ].
+receiptRow x =
+  El "div" [Cls "col tr"]
+    [ El "div" [Cls "row gap-3 center"]
+        [ El "div" [Cls "bold tabular w-24"] [Txt "#{x.n}"]
+        , El "div" [Cls "dim text-sm w-24"] [Txt x.cashier]
+        , El "div" [Cls "grow text-sm"] [Txt (summary x.lines)]
+        , El "div" [Cls "tabular w-24 right"] [Txt "$", Txt (money x.total)]
+        , El "div" [Cls "dim text-xs"] [Txt (fmtTime x.at)]
+        , El "span" [Cls "badge"] [Txt (if x.pay == 0 then "cash" else "card")]
+        , El "span" [Cls (if x.voided == 1 then "badge bad" else "badge ok")] [Txt (if x.voided == 1 then "void" else "paid")]
+        , El "button" [Cls "btn pill px-3 py-2", G.OnSet "open" "{x.n}", Att "data-on" "open:{x.n}"] [Txt "lines"]
+        , voidButton x ]
+    , El "div" [G.ShowIf "open:{x.n}", Cls "col text-sm dim p-2"] (x.lines |> List.map (fn l -> lineRow l) |> withVoid x) ].
+voidButton x | x.voided == 1 = El "div" [Cls "dim text-xs"] [Txt "by {x.voidBy}"].
+voidButton x = El "button" [Cls "btn pill px-3 py-2", G.OnSend "void" "{x.n}"] [Txt "void"].
+lineRow (sku, q, pr, nm) = El "div" [Cls "row between"] [ Txt "{q} x {nm}", El "div" [Cls "tabular"] [Txt (money (q * pr))] ].
+withVoid x rows | x.voided == 1 = rows + (El "div" [Cls "warm"] [Txt "void by {x.voidBy} at {fmtTime x.voidAt}"] :: Nil).
+withVoid x rows = rows + (El "div" [Cls "row between"] [ Txt "tax", El "div" [Cls "tabular"] [Txt (money x.tax)] ] :: Nil).
+summary ls = Core.joinWith ", " (ls |> List.map (fn l -> lineWord l)).
+lineWord (sku, q, pr, nm) = "{q}x {nm}".
+
+# Inventory tab
+
+inventory m =
+  El "div" [Cls "col gap-3"]
+    [ El "div" [Cls "row gap-2 center"]
+        [ El "div" [Cls "text-xs upper dim"] [Txt "restock by"]
+        , Inp [Cls "field w-24", G.Input "delta", Att "placeholder" "10"] ]
+    , El "div" [Cls "col"] (live m.cat |> List.map (fn p -> invRow m p)) ].
+invRow m p =
+  El "div" [Cls "row gap-3 center tr"]
+    [ El "div" [Cls "grow"] [Txt p.name]
+    , El "div" [Cls "dim text-xs mono w-24"] [Txt p.sku]
+    , El "div" [Cls "tabular w-24 right"] [Txt "$", Dyn (money p.price)]
+    , El "div" [Cls "tabular w-24 right"] [Dyn "{p.stock}"]
+    , stockBadge m p
+    , El "button" [Cls "btn pill px-3 py-2", G.OnBoth "restock" "rsku,delta" "rsku" p.sku] [Txt "restock"] ].
+
+# Admin tab
+
+admin m s =
+  El "div" [Cls "col gap-3"]
+    [ El "div" [Cls "row gap-2 wrap"]
+        [ watch "tax" "{m.tax / 100}.{pad2 (m.tax % 100)}%", watch "low at" "{m.lowAt}", watch "products" "{pCount m.cat}"
+        , watch "sales" "{List.len m.sales}", watch "revenue" (money m.revenue), watch "log lines" "{m.events}"
+        , watch "since" (fmtTime m.booted) ]
+    , El "div" [Cls "row gap-2 center"]
+        [ Inp [Cls "field grow mono", G.Input "cmd", G.OnEnter "admin" "cmd", Att "placeholder" "get tax | set price FW 550 | add SKU 450 10 name | rebuild | help"]
+        , El "button" [Cls "btn round px-3 py-2", G.OnClick "admin" "cmd"] [Txt "run"]
+        , El "button" [Cls "btn round px-3 py-2", G.OnSend "rebuild" ""] [Txt "rebuild stock"] ]
+    , El "div" [Cls "mono text-sm pre card round p-3"] [Dyn (Core.joinWith "\n" (rev s.con Nil))] ].
+watch label v =
+  El "div" [Cls "col card round p-2", Att "style" "min-width:120px"]
+    [ El "div" [Cls "text-xs upper dim"] [Txt label], El "div" [Cls "tabular bold"] [Dyn v] ].
+
+# ---- Helpers ----
+
+# Sessions
+
+sGet : (xs : List _ | measure xs) -> Int -> _ .
+sGet xs sid = case xs of Nil -> { noSess | sid = sid } | s :: r -> if s.sid == sid then s else sGet r sid.
+sPut m s = { m | sess = s :: sDel m.sess s.sid }.
+sDel : (xs : List {sid : Int | r} | measure xs) -> Int -> List {sid : Int | r} .
+sDel xs sid = case xs of Nil -> Nil | s :: r -> if s.sid == sid then sDel r sid else s :: sDel r sid.
+forget m sid = { m | sess = sDel m.sess sid }.
+toast m sid role text =
+  s = sGet m.sess sid;
+  sPut m { s | toast = text, role = role }.
+say m sid text = toast m sid "ok" text.
+refuse m sid text = toast m sid "warn" text.
+withCart m sid cart =
+  s = sGet m.sess sid;
+  sPut m { s | cart = cart }.
+pinOk : (xs : List (String, String) | measure xs) -> String -> String -> Bool .
+pinOk xs name pin = case xs of Nil -> False | (nm, pn) :: r -> if strEq nm name then strEq pn pin else pinOk r name pin.
+
+# Products
+
+findP : (xs : List {sku : String, name : String, price : Int, stock : Int, retired : Int} | measure xs) -> String -> {sku : String, name : String, price : Int, stock : Int, retired : Int} .
+findP xs sku = case xs of Nil -> mkProduct "" 0 0 "" | p :: r -> if strEq p.sku sku then p else findP r sku.
+hasP cat sku =
+  p = findP cat sku;
+  strlen p.sku > 0.
+priceOf cat sku = p = findP cat sku; p.price.
+stockOf cat sku = p = findP cat sku; p.stock.
+nameOf cat sku = p = findP cat sku; p.name.
+mapP : (xs : List {sku : String | r} | measure xs) -> String -> ({sku : String | r} -> {sku : String | r}) -> List {sku : String | r} .
+mapP xs sku f = case xs of Nil -> Nil | p :: r -> if strEq p.sku sku then f p :: r else p :: mapP r sku f.
+setStock cat sku d = mapP cat sku (fn p -> { p | stock = p.stock + d }).
+live : (xs : List {retired : Int | r} | measure xs) -> List {retired : Int | r} .
+live xs = case xs of Nil -> Nil | p :: r -> if p.retired == 1 then live r else p :: live r.
+pCount cat = List.len (live cat).
+
+# Time (epoch seconds -> "YYYY-MM-DD HH:MM" UTC; civil-from-days)
+
+fmtTime 0 = "--".
+fmtTime t =
+  days = t / 86400;
+  secs = t % 86400;
+  (y, mo, d) = civil days;
+  "{y}-{pad2 mo}-{pad2 d} {pad2 (secs / 3600)}:{pad2 (secs % 3600 / 60)}".
+civil z0 =
+  z = z0 + 719468;
+  era = z / 146097;
+  doe = z - era * 146097;
+  yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  mp = (5 * doy + 2) / 153;
+  d = doy - (153 * mp + 2) / 5 + 1;
+  mo = if mp < 10 then mp + 3 else mp - 9;
+  y = yoe + era * 400 + bi (mo <= 2);
+  (y, mo, d).
+dayOf t = t / 86400.
+
+# Prelude
 
 rev l acc = l |> List.fold (fn x xs -> x :: xs) acc.
 num s = Core.parseDigits s.
@@ -140,527 +634,3 @@ cFrac s i0 n mul0 acc0 =
 isDig c = c >= 48 and c <= 57.
 bi True = 1.
 bi False = 0.
-
-# ---- time ---------------------------------------------------------------------------
-# epoch seconds -> "YYYY-MM-DD HH:MM" (UTC; civil-from-days)
-
-fmtTime 0 = "--".
-fmtTime t =
-  days = t / 86400;
-  secs = t % 86400;
-  (y, mo, d) = civil days;
-  "{y}-{pad2 mo}-{pad2 d} {pad2 (secs / 3600)}:{pad2 (secs % 3600 / 60)}".
-civil z0 =
-  z = z0 + 719468;
-  era = z / 146097;
-  doe = z - era * 146097;
-  yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-  doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-  mp = (5 * doy + 2) / 153;
-  d = doy - (153 * mp + 2) / 5 + 1;
-  mo = if mp < 10 then mp + 3 else mp - 9;
-  y = yoe + era * 400 + bi (mo <= 2);
-  (y, mo, d).
-dayOf t = t / 86400.
-
-# ---- products -------------------------------------------------------------------------
-
-findP : (xs : List {sku : String, name : String, price : Int, stock : Int, retired : Int} | measure xs) -> String -> {sku : String, name : String, price : Int, stock : Int, retired : Int} .
-findP xs sku = case xs of Nil -> mkProduct "" 0 0 "" | p :: r -> if strEq p.sku sku then p else findP r sku.
-hasP cat sku =
-  p = findP cat sku;
-  strlen p.sku > 0.
-priceOf cat sku = p = findP cat sku; p.price.
-stockOf cat sku = p = findP cat sku; p.stock.
-nameOf cat sku = p = findP cat sku; p.name.
-# the product sku changed by f
-mapP : (xs : List {sku : String | r} | measure xs) -> String -> ({sku : String | r} -> {sku : String | r}) -> List {sku : String | r} .
-mapP xs sku f = case xs of Nil -> Nil | p :: r -> if strEq p.sku sku then f p :: r else p :: mapP r sku f.
-setStock cat sku d = mapP cat sku (fn p -> { p | stock = p.stock + d }).
-live : (xs : List {retired : Int | r} | measure xs) -> List {retired : Int | r} .
-live xs = case xs of Nil -> Nil | p :: r -> if p.retired == 1 then live r else p :: live r.
-pCount cat = List.len (live cat).
-
-# ---- the interpreter: one line into the model --------------------------------------
-# the whole meaning of the log, live and at boot alike
-
-apply m line =
-  case words line of
-    Nil -> m
-  | w :: r -> applyW m w r.
-applyW m w r | strEq w "product" = (case r of
-    sku :: price :: stock :: nameWs -> addP m sku (num price) (num stock) (unwords nameWs)
-  | x -> m).
-applyW m w r | strEq w "retire" = (case r of
-    sku :: x -> { m | cat = mapP m.cat sku (fn p -> { p | retired = 1 }) }
-  | x -> m).
-applyW m w r | strEq w "staff" = (case r of
-    name :: pin :: x -> { m | staff = (name, pin) :: dropStaff m.staff name }
-  | x -> m).
-applyW m w r | strEq w "tax" = (case r of n :: x -> { m | tax = num n } | x -> m).
-applyW m w r | strEq w "lowat" = (case r of n :: x -> { m | lowAt = num n } | x -> m).
-applyW m w r | strEq w "price" = (case r of
-    sku :: c :: x -> { m | cat = mapP m.cat sku (fn p -> { p | price = num c }) }
-  | x -> m).
-applyW m w r | strEq w "restock" = (case r of
-    sku :: d :: x -> addStock m sku (num d)
-  | x -> m).
-applyW m w r | strEq w "sale" = applySale m r.
-applyW m w r | strEq w "void" = (case r of
-    n :: who :: at :: x -> applyVoid m (num n) who (num at)
-  | x -> m).
-applyW m w r = m.
-
-addP m sku price stock name | hasP m.cat sku = m.
-addP m sku price stock name = { m | cat = m.cat + (mkProduct sku price stock name :: Nil) }.
-addStock m sku d = { m | cat = setStock m.cat sku d }.
-dropStaff : (xs : List (String, String) | measure xs) -> String -> List (String, String) .
-dropStaff xs name = case xs of Nil -> Nil | (nm, pn) :: r -> if strEq nm name then dropStaff r name else (nm, pn) :: dropStaff r name.
-
-# sale <n> <cashier> <at> <pay> <tendered> <total> <tax> <items...>
-applySale m r = case r of
-    n :: who :: at :: pay :: tend :: total :: tax :: items ->
-      ls = items |> List.map (fn it -> lineOf m it);
-      s = { n = num n, cashier = who, at = num at, pay = num pay, tendered = num tend, total = num total,
-            tax = num tax, lines = ls, voided = 0, voidBy = "", voidAt = 0 };
-      { m | sales = s :: m.sales, nsale = imax m.nsale (num n), revenue = m.revenue + num total,
-            cat = ls |> List.fold (fn l c -> takeLine c l) m.cat }
-  | x -> m.
-takeLine cat (sku, q, pr, nm) = setStock cat sku (0 - q).
-giveLine cat (sku, q, pr, nm) = setStock cat sku q.
-lineOf m it = case splitEq it of
-    sku :: q :: pr :: x -> (sku, num q, num pr, nameOf m.cat sku)
-  | x -> ("?", 0, 0, "?").
-
-applyVoid m n who at =
-  s = findSale m.sales n;
-  if s.n == n and s.voided == 0
-    then
-    { m | sales = m.sales |> List.map (fn x -> markVoid x n who at),
-          revenue = m.revenue - s.total,
-          cat = s.lines |> List.fold (fn l c -> giveLine c l) m.cat }
-    else m.
-markVoid x n who at | x.n == n = { x | voided = 1, voidBy = who, voidAt = at }.
-markVoid x n who at = x.
-noSale = { n = 0, cashier = "", at = 0, pay = 0, tendered = 0, total = 0, tax = 0, lines = Nil, voided = 0, voidBy = "", voidAt = 0 }.
-findSale : (xs : List _ | measure xs) -> Int -> _ .
-findSale xs n = case xs of Nil -> noSale | s :: r -> if s.n == n then s else findSale r n.
-
-# a validated change: applied now, queued for the disk
-commit m line = apply { m | pend = line :: m.pend, events = m.events + 1 } line.
-
-# ---- the disk ----------------------------------------------------------------------------
-
-init env =
-  (me, fs) = env;
-  boot { initModel | booted = timeNow 0 } me fs.
-boot m me 0 =
-  _ = print "[pos1] no disk: the shop lives in memory for this run";
-  seed |> List.fold (fn l mm -> apply mm l) m.
-boot m me fs =
-  r = FS.replay me fs logUrl;
-  m2 = replayed m r;
-  _ = drop r;
-  m3 = if pCount m2.cat == 0
-    then seed |> List.fold (fn l mm -> commit mm l) m2
-    else m2;
-  _ = print "[pos1] log: {m3.events} lines, {pCount m3.cat} products, {List.len m3.sales} sales, revenue {money m3.revenue}";
-  flush (me, fs) { m3 | fsOn = 1 }.
-replayed m (Ok s) = Core.lines s |> List.fold (fn l mm -> apply { mm | events = mm.events + 1 } l) m.
-replayed m (Err e) = m.
-
-flush env m = case m.pend of
-    Nil -> m
-  | ls ->
-    (me, fs) = env;
-    _ = writeAll me fs (rev ls Nil);
-    { m | pend = Nil }.
-writeAll : Int -> Int -> (ls : List String | measure ls) -> Int .
-writeAll me fs ls = if fs == 0 then 0 else case ls of
-    Nil -> 0
-  | l :: r -> h = FS.append me fs logUrl (l + "\n"); _ = drop h; writeAll me fs r.
-
-# the log wins: fold the disk again and compare every product's stock
-rebuild env m =
-  (me, fs) = env;
-  rebuildWith me fs m.
-rebuildWith me 0 m = (m, "no disk: nothing to rebuild from").
-rebuildWith me fs m =
-  r = FS.replay me fs logUrl;
-  m2 = replayed initModel r;
-  _ = drop r;
-  diffs = m.cat |> List.fold (fn p acc -> acc + bi (stockOf m2.cat p.sku != p.stock)) 0;
-  if diffs == 0
-    then (m, "stock matches the log ({List.len m2.sales} sales folded)")
-    else ({ m | cat = m2.cat, revenue = m2.revenue, sales = m2.sales }, "rebuilt from the log: {diffs} products corrected").
-
-# ---- sessions ----------------------------------------------------------------------------
-
-sGet : (xs : List _ | measure xs) -> Int -> _ .
-sGet xs sid = case xs of Nil -> { noSess | sid = sid } | s :: r -> if s.sid == sid then s else sGet r sid.
-sPut m s = { m | sess = s :: sDel m.sess s.sid }.
-sDel : (xs : List {sid : Int | r} | measure xs) -> Int -> List {sid : Int | r} .
-sDel xs sid = case xs of Nil -> Nil | s :: r -> if s.sid == sid then sDel r sid else s :: sDel r sid.
-forget m sid = { m | sess = sDel m.sess sid }.
-# a toast: text with a role (ok, warn, bad, celebrate)
-toast m sid role text =
-  s = sGet m.sess sid;
-  sPut m { s | toast = text, role = role }.
-say m sid text = toast m sid "ok" text.
-refuse m sid text = toast m sid "warn" text.
-withCart m sid cart =
-  s = sGet m.sess sid;
-  sPut m { s | cart = cart }.
-
-# ---- update ------------------------------------------------------------------------------
-
-update env ev m =
-  (m2, cs) = step env ev m;
-  (flush env m2, cs).
-step env ev m = case ev of
-    EMsg sid msg arg -> pMsg env sid msg arg m
-  | EGone sid -> (forget m sid, Nil)
-  | e -> (m, Nil).
-
-pMsg env sid msg arg m | strEq msg "login" = (login m sid arg, Nil).
-pMsg env sid msg arg m | strEq msg "logout" = (forget m sid, Nil).
-pMsg env sid msg arg m | strEq msg "quit" = (m, MQuit :: Nil).
-pMsg env sid msg arg m = withUser env sid msg arg m (sGet m.sess sid).
-
-login m sid arg =
-  (name, pin) = splitBar arg;
-  if wordy name and wordy pin and pinOk m.staff name pin
-    then sPut m { noSess | sid = sid, cashier = name }
-    else refuse m sid "unknown cashier or PIN".
-pinOk : (xs : List (String, String) | measure xs) -> String -> String -> Bool .
-pinOk xs name pin = case xs of Nil -> False | (nm, pn) :: r -> if strEq nm name then strEq pn pin else pinOk r name pin.
-
-withUser env sid msg arg m s | strEq s.cashier "" = (refuse m sid "sign in first", Nil).
-withUser env sid msg arg m s | strEq msg "add" = (addLine m sid s arg 1, Nil).
-withUser env sid msg arg m s | strEq msg "qty" = (setQty m sid s (splitBar arg), Nil).
-# the cart's own buttons: one more, one fewer (so their markup never
-# carries the quantity, and a quantity edit is a delta, not a reshape)
-withUser env sid msg arg m s | strEq msg "inc" = (addLine m sid s arg 1, Nil).
-withUser env sid msg arg m s | strEq msg "dec" = (setQty m sid s (arg, "{imax 0 (qtyOf s.cart arg - 1)}"), Nil).
-withUser env sid msg arg m s | strEq msg "cash" = (checkout m sid s 0 (cents arg), Nil).
-withUser env sid msg arg m s | strEq msg "card" = (checkout m sid s 1 0, Nil).
-withUser env sid msg arg m s | strEq msg "void" = (voidSale m sid s (num arg), Nil).
-withUser env sid msg arg m s | strEq msg "restock" = (restock m sid s (splitBar arg), Nil).
-withUser env sid msg arg m s | strEq msg "admin" = (console env m sid s arg, Nil).
-withUser env sid msg arg m s | strEq msg "rebuild" = (console env m sid s "rebuild", Nil).
-withUser env sid msg arg m s | strEq msg "dismiss" = (toast m sid "" "", Nil).
-withUser env sid msg arg m s | strEq msg "theme" = ({ m | theme = 1 - m.theme }, Nil).
-withUser env sid msg arg m s = (refuse m sid "no such action: {msg}", Nil).
-
-# ---- the cart ------------------------------------------------------------------------------
-
-qtyOf : (xs : List (String, Int) | measure xs) -> String -> Int .
-qtyOf xs sku = case xs of Nil -> 0 | (k, q) :: r -> if strEq k sku then q else qtyOf r sku.
-putQty cart sku 0 = dropLine cart sku.
-putQty cart sku n | qtyOf cart sku == 0 = cart + ((sku, n) :: Nil).
-putQty cart sku n = cart |> List.map (fn l -> setLine l sku n).
-dropLine : (xs : List (String, Int) | measure xs) -> String -> List (String, Int) .
-dropLine xs sku = case xs of Nil -> Nil | (k, q) :: r -> if strEq k sku then dropLine r sku else (k, q) :: dropLine r sku.
-setLine (k, q) sku n | strEq k sku = (k, n).
-setLine l sku n = l.
-
-addLine m sid s sku d =
-  p = findP m.cat sku;
-  have = qtyOf s.cart sku;
-  if strlen p.sku == 0 or p.retired == 1
-    then refuse m sid "no such product"
-    else (if have == 0 and List.len s.cart >= 40
-      then refuse m sid "the cart is full (40 lines)"
-      else (if have + d > p.stock
-        then refuse m sid (if p.stock == 0 then "{p.name}: sold out" else "{p.name}: only {p.stock} left")
-        else say (withCart m sid (putQty s.cart sku (have + d))) sid "")).
-
-# an absolute quantity, clamped to [0, stock] -- and it says so
-setQty m sid s (sku, ns) =
-  p = findP m.cat sku;
-  n = num ns;
-  if strlen p.sku == 0
-    then refuse m sid "no such product"
-    else
-    c = imin n (imin 999 p.stock);
-    m2 = withCart m sid (putQty s.cart sku c);
-    if c < n
-      then refuse m2 sid "{p.name}: only {p.stock} left, set to {c}"
-      else say m2 sid "".
-
-subtotal m cart = cart |> List.fold (fn l acc -> acc + lineTotal m l) 0.
-lineTotal m (k, q) = q * priceOf m.cat k.
-taxOn m sub = (sub * m.tax + 5000) / 10000.
-totalOf m cart = sub = subtotal m cart; sub + taxOn m sub.
-
-# ---- checkout: one line ------------------------------------------------------------------------
-
-covered : _ -> (xs : List (String, Int) | measure xs) -> String .
-covered m xs = case xs of Nil -> "" | (k, q) :: r -> if q > stockOf m.cat k then "{nameOf m.cat k}: only {stockOf m.cat k} left" else covered m r.
-
-checkout m sid s pay tendered | List.len s.cart == 0 = refuse m sid "the cart is empty".
-checkout m sid s pay tendered =
-  short = covered m s.cart;
-  sub = subtotal m s.cart;
-  tax = taxOn m sub;
-  total = sub + tax;
-  if strlen short > 0
-    then refuse m sid short
-    else (if pay == 0 and tendered < total
-      then refuse m sid "cash short by {money (total - tendered)}"
-      else sell m sid s pay tendered total tax).
-sell m sid s pay tendered total tax =
-  n = m.nsale + 1;
-  at = timeNow 0;
-  first = case m.sales of Nil -> True | x :: r -> dayOf x.at != dayOf at;
-  items = s.cart |> List.map (fn l -> itemWord m l);
-  line = "sale {n} {s.cashier} {at} {pay} {case pay == 0 of True -> tendered | False -> total} {total} {tax} " + unwords items;
-  m2 = withCart (commit m line) sid Nil;
-  change = if pay == 0 then "   change {money (tendered - total)}" else "";
-  toast m2 sid (if first then "celebrate" else "ok")
-        (if first then "first sale of the day: receipt #{n} for {money total}{change}" else "receipt #{n} for {money total}{change}").
-
-itemWord m (k, q) = "{k}={q}={priceOf m.cat k}".
-
-voidSale m sid s n =
-  x = findSale m.sales n;
-  if x.n == n
-    then (if x.voided == 1
-      then refuse m sid "receipt #{n} is already void"
-      else say (commit m "void {n} {s.cashier} {timeNow 0}") sid "receipt #{n} void: stock returned")
-    else refuse m sid "no receipt #{n}".
-
-restock m sid s (sku, ds) =
-  p = findP m.cat sku;
-  d = num ds;
-  if strlen p.sku == 0
-    then refuse m sid "no such product"
-    else (if d < 1 or d > 999
-      then refuse m sid "restock by 1 to 999"
-      else (if p.stock + d > 9999
-        then refuse m sid "{p.name}: the shelf holds 9999"
-        else say (commit m "restock {sku} {d} {s.cashier} {timeNow 0}") sid "{p.name}: +{d}, now {p.stock + d}")).
-
-# ---- the admin console: the data model, live ---------------------------------------------------
-
-console env m sid s cmd =
-  (m2, out) = run env m s (words cmd);
-  s2 = sGet m2.sess sid;
-  sPut m2 { s2 | con = takeN (("> " + cmd) :: out :: s2.con) 12 }.
-run env m s ws = case ws of
-    w :: r -> runW env m s w r
-  | Nil -> (m, consoleHelp).
-consoleHelp = "help: get tax|lowat|revenue|price SKU|stock SKU; set tax N|lowat N|price SKU N; add SKU PRICE STOCK NAME; retire SKU; staff NAME PIN; rebuild".
-runW env m s w r | strEq w "help" = (m, consoleHelp).
-runW env m s w r | strEq w "get" = (m, getV m r).
-runW env m s w r | strEq w "set" = setV m s r.
-runW env m s w r | strEq w "add" = addCmd m r.
-runW env m s w r | strEq w "retire" = retireCmd m s r.
-runW env m s w r | strEq w "staff" = staffCmd m r.
-runW env m s w r | strEq w "rebuild" = rebuild env m.
-runW env m s w r = (m, "unknown: {w} (try help)").
-
-addCmd m (sku :: price :: stock :: nameWs) | wordy sku and not (hasP m.cat sku) and List.len nameWs > 0 =
-  (commit m "product {sku} {num price} {num stock} {unwords nameWs}", "added {sku}").
-addCmd m (sku :: price :: stock :: nameWs) = (m, "add: a new letters-and-digits SKU, a price in cents, a stock, a name").
-addCmd m r = (m, "add SKU PRICE STOCK NAME...").
-retireCmd m s (sku :: x) | hasP m.cat sku = (commit m "retire {sku} {s.cashier} {timeNow 0}", "retired {sku}").
-retireCmd m s (sku :: x) = (m, "no such SKU").
-retireCmd m s r = (m, "retire SKU").
-staffCmd m (name :: pin :: x) | wordy name and wordy pin = (commit m "staff {name} {pin}", "staff {name} set").
-staffCmd m (name :: pin :: x) = (m, "staff NAME PIN: letters and digits").
-staffCmd m r = (m, "staff NAME PIN").
-getV m (k :: x) | strEq k "tax" = "tax {m.tax} basis points ({m.tax / 100}.{pad2 (m.tax % 100)}%)".
-getV m (k :: x) | strEq k "lowat" = "lowat {m.lowAt}".
-getV m (k :: x) | strEq k "revenue" = "revenue {money m.revenue} over {List.len m.sales} sales".
-getV m (k :: sku :: x) | strEq k "price" = "price {sku} {money (priceOf m.cat sku)}".
-getV m (k :: sku :: x) | strEq k "stock" = "stock {sku} {stockOf m.cat sku}".
-getV m r = "get tax|lowat|revenue|price SKU|stock SKU".
-setV m s (k :: n :: x) | strEq k "tax" = (commit m "tax {num n}", "tax {num n}").
-setV m s (k :: n :: x) | strEq k "lowat" = (commit m "lowat {num n}", "lowat {num n}").
-setV m s (k :: sku :: c :: x) | strEq k "price" and hasP m.cat sku = (commit m "price {sku} {num c} {s.cashier} {timeNow 0}", "price {sku} {money (num c)}").
-setV m s (k :: sku :: c :: x) | strEq k "price" = (m, "no such SKU").
-setV m s r = (m, "set tax N|lowat N|price SKU CENTS").
-
-subs m = Nil.
-
-# ---- view: per session ------------------------------------------------------------------------
-
-view sid m =
-  s = sGet m.sess sid;
-  root = if m.theme == 1 then "col gap-4 p-4 page" else "col gap-4 p-4 page day";
-  if strEq s.cashier ""
-    then El "div" [Cls root, G.Local "name" "", G.Local "pin" ""] [loginView s]
-    else El "div" [Cls root, G.Local "tab" "1", G.Local "open" "0", G.Local "tender" "", G.Local "delta" "10", G.Local "rsku" "", G.Local "cmd" ""]
-               (nav m s :: toasts s :: body m s).
-
-# The stylesheet is a function of the tree -- and the page is served
-# from the signed-out view, so the rules the register needs would never
-# be emitted.  The sheet is therefore built over a SAMPLE tree that
-# shows everything: a signed-in session with a cart, receipts with a
-# void, the console -- every class the app can ever use appears once.
-cssAll t = G.cssFor (El "div" Nil (t :: view 1 sampleModel :: Nil)).
-sampleModel =
-  m0 = seed |> List.fold (fn l mm -> apply mm l) initModel;
-  m1 = apply (apply m0 "sale 1 ana 0 0 0 1650 150 FW=3=500") "sale 2 ben 0 1 550 550 50 LB=1=400";
-  m2 = apply m1 "void 1 ana 0";
-  sPut m2 { noSess | sid = 1, cashier = "ana", cart = ("FW", 2) :: ("BR", 1) :: Nil, toast = "sample", role = "ok", con = "> help" :: Nil }.
-
-loginView s =
-  El "div" [Cls "col gap-3 p-6 panel round mx-auto mt-4 w-full", Att "style" "max-width:420px"]
-    [ El "div" [Cls "text-xs upper dim"] [Txt "point of sale"]
-    , El "div" [Cls "text-2xl bold"] [Txt "Sign in"]
-    , Inp [Cls "field w-full", G.Input "name", Att "placeholder" "cashier", Att "maxlength" "16"]
-    , Inp [Cls "field w-full", G.Input "pin", G.OnEnter "login" "name,pin", Att "placeholder" "PIN", Att "type" "password", Att "maxlength" "16"]
-    , El "button" [Cls "btn round px-3 py-2 glow", G.OnClick "login" "name,pin"] [Txt "open register"]
-    , El "div" [Cls "warm text-sm"] [Dyn s.toast] ].
-
-nav m s =
-  El "div" [Cls "row between center gap-2 wrap"]
-    [ El "div" [Cls "row gap-2 center"]
-        [ El "div" [Cls "bold"] [Txt "POS"], El "div" [Cls "dim text-xs"] [Txt "v1"]
-        , tab "1" "Register", tab "2" "Receipts", tab "3" "Inventory", tab "4" "Admin" ]
-    , El "div" [Cls "row gap-2 center dim text-sm"]
-        [ El "span" [Cls (if m.fsOn == 1 then "badge ok" else "badge warn")] [Txt (if m.fsOn == 1 then "disk" else "no disk")]
-        , El "span" [Att "id" "lv-link", Cls "badge"] [Txt "live"]
-        , Txt "cashier ", El "b" [Cls "ink"] [Dyn s.cashier]
-        , El "button" [Cls "btn pill px-3 py-2", G.OnSend "theme" ""] [Txt (if m.theme == 1 then "day" else "night")]
-        , El "button" [Cls "btn pill px-3 py-2", G.OnClick "logout" ""] [Txt "sign out"] ] ].
-tab n label = El "button" [Cls "btn pill px-3 py-2", G.OnSet "tab" n, Att "data-on" "tab:{n}"] [Txt label].
-
-# four toast slots, one role each; only the live one has text (a role
-# change is then a delta, not a reshape); an empty toast is not shown
-toasts s =
-  El "div" [Cls "row gap-2"]
-    [ El "div" [Cls "toast ok"] [Dyn (roleText s "ok")]
-    , El "div" [Cls "toast celebrate"] [Dyn (roleText s "celebrate")]
-    , El "div" [Cls "toast warn"] [Dyn (roleText s "warn")]
-    , El "div" [Cls "toast bad"] [Dyn (roleText s "bad")] ].
-roleText s role | strEq s.role role = s.toast.
-roleText s role = "".
-
-body m s =
-  El "div" [G.ShowIf "tab:1"] [register m s] ::
-  El "div" [G.ShowIf "tab:2"] [receipts m] ::
-  El "div" [G.ShowIf "tab:3"] [inventory m] ::
-  El "div" [G.ShowIf "tab:4"] [admin m s] :: Nil.
-
-# ---- register ------------------------------------------------------------------------------------
-
-register m s =
-  El "div" [Cls "row gap-4"]
-    [ El "div" [Cls "row wrap gap-2 grow"] (live m.cat |> List.map (fn p -> productCard m p))
-    , cartPanel m s ].
-productCard m p =
-  El "div" [Cls "col gap-2 card round p-3", Att "style" "width:180px"]
-    [ El "div" [Cls "bold"] [Txt p.name]
-    , El "div" [Cls "row between center"]
-        [ El "div" [Cls "tabular"] [Txt "$", Dyn (money p.price)]
-        , stockBadge m p ]
-    , El "button" [Cls "btn pill px-3 py-2", G.OnSend "add" p.sku] [Txt "add"] ].
-# the badge takes a role: sold out is danger, at or under the threshold warning
-stockBadge m p =
-  El "span" [Cls "badge", Att "data-role" "stock"] [Dyn (stockText m p)].
-stockText m p | p.stock == 0 = "sold out".
-stockText m p | p.stock <= m.lowAt = "low: {p.stock}".
-stockText m p = "{p.stock} in stock".
-
-cartPanel m s =
-  sub = subtotal m s.cart;
-  tx = taxOn m sub;
-  El "div" [Cls "col gap-2 panel round p-4 w-cart"]
-    [ El "div" [Cls "text-xs upper dim"] [Txt "cart"]
-    , El "div" [Cls "col gap-1 scroll"] (cartLines m s.cart)
-    , El "div" [Cls "rule"] []
-    , totalRow "subtotal" (money sub)
-    , totalRow "tax {m.tax / 100}.{pad2 (m.tax % 100)}%" (money tx)
-    , El "div" [Cls "row between center"]
-        [ El "div" [Cls "text-xs upper dim"] [Txt "total"]
-        , El "div" [Cls "text-2xl bold tabular"] [Txt "$", Dyn (money (sub + tx))] ]
-    , El "div" [Cls "row gap-2 center"]
-        [ Inp [Cls "field grow", G.Input "tender", G.OnEnter "cash" "tender", Att "placeholder" "cash tendered"]
-        , El "button" [Cls "btn round px-3 py-2 glow", G.OnClick "cash" "tender"] [Txt "cash"]
-        , El "button" [Cls "btn round px-3 py-2", G.OnSend "card" ""] [Txt "card"] ] ].
-totalRow label v =
-  El "div" [Cls "row between center dim text-sm"] [ Txt label, El "div" [Cls "tabular"] [Txt "$", Dyn v] ].
-cartLines m Nil = El "div" [Cls "dim text-sm"] [Txt "nothing yet"] :: Nil.
-cartLines m cart = cart |> List.map (fn l -> cartLine m l).
-cartLine m (sku, q) =
-  p = findP m.cat sku;
-  El "div" [Cls "row between center gap-2 tr"]
-    [ El "div" [Cls "grow"] [Txt p.name]
-    , El "button" [Cls "btn pill px-3 py-2", G.OnSend "dec" sku] [Txt "-"]
-    , El "div" [Cls "tabular w-40 right"] [Dyn "{q}"]
-    , El "button" [Cls "btn pill px-3 py-2", G.OnSend "inc" sku] [Txt "+"]
-    , El "div" [Cls "tabular w-24 right"] [Txt "$", Dyn (money (q * p.price))]
-    , El "button" [Cls "btn pill px-3 py-2", G.OnSend "qty" "{sku}|0"] [Txt "x"] ].
-
-# ---- receipts ---------------------------------------------------------------------------------------
-
-receipts m =
-  El "div" [Cls "col gap-3"]
-    [ El "div" [Cls "row gap-4 center"]
-        [ El "div" [Cls "col"] [ El "div" [Cls "text-xs upper dim"] [Txt "receipts"], El "div" [Cls "text-2xl bold tabular"] [Dyn "{List.len m.sales}"] ]
-        , El "div" [Cls "col"] [ El "div" [Cls "text-xs upper dim"] [Txt "revenue"], El "div" [Cls "text-2xl bold tabular"] [Txt "$", Dyn (money m.revenue)] ]
-        , El "div" [Cls "dim text-sm"] [Txt "newest 50 shown"] ]
-    , El "div" [Cls "col"] (takeN m.sales 50 |> List.map (fn x -> receiptRow x)) ].
-receiptRow x =
-  El "div" [Cls "col tr"]
-    [ El "div" [Cls "row gap-3 center"]
-        [ El "div" [Cls "bold tabular w-24"] [Txt "#{x.n}"]
-        , El "div" [Cls "dim text-sm w-24"] [Txt x.cashier]
-        , El "div" [Cls "grow text-sm"] [Txt (summary x.lines)]
-        , El "div" [Cls "tabular w-24 right"] [Txt "$", Txt (money x.total)]
-        , El "div" [Cls "dim text-xs"] [Txt (fmtTime x.at)]
-        , El "span" [Cls "badge"] [Txt (if x.pay == 0 then "cash" else "card")]
-        , El "span" [Cls (if x.voided == 1 then "badge bad" else "badge ok")] [Txt (if x.voided == 1 then "void" else "paid")]
-        , El "button" [Cls "btn pill px-3 py-2", G.OnSet "open" "{x.n}", Att "data-on" "open:{x.n}"] [Txt "lines"]
-        , voidButton x ]
-    , El "div" [G.ShowIf "open:{x.n}", Cls "col text-sm dim p-2"] (x.lines |> List.map (fn l -> lineRow l) |> withVoid x) ].
-voidButton x | x.voided == 1 = El "div" [Cls "dim text-xs"] [Txt "by {x.voidBy}"].
-voidButton x = El "button" [Cls "btn pill px-3 py-2", G.OnSend "void" "{x.n}"] [Txt "void"].
-lineRow (sku, q, pr, nm) = El "div" [Cls "row between"] [ Txt "{q} x {nm}", El "div" [Cls "tabular"] [Txt (money (q * pr))] ].
-withVoid x rows | x.voided == 1 = rows + (El "div" [Cls "warm"] [Txt "void by {x.voidBy} at {fmtTime x.voidAt}"] :: Nil).
-withVoid x rows = rows + (El "div" [Cls "row between"] [ Txt "tax", El "div" [Cls "tabular"] [Txt (money x.tax)] ] :: Nil).
-summary ls = Core.joinWith ", " (ls |> List.map (fn l -> lineWord l)).
-lineWord (sku, q, pr, nm) = "{q}x {nm}".
-
-# ---- inventory --------------------------------------------------------------------------------------
-
-inventory m =
-  El "div" [Cls "col gap-3"]
-    [ El "div" [Cls "row gap-2 center"]
-        [ El "div" [Cls "text-xs upper dim"] [Txt "restock by"]
-        , Inp [Cls "field w-24", G.Input "delta", Att "placeholder" "10"] ]
-    , El "div" [Cls "col"] (live m.cat |> List.map (fn p -> invRow m p)) ].
-invRow m p =
-  El "div" [Cls "row gap-3 center tr"]
-    [ El "div" [Cls "grow"] [Txt p.name]
-    , El "div" [Cls "dim text-xs mono w-24"] [Txt p.sku]
-    , El "div" [Cls "tabular w-24 right"] [Txt "$", Dyn (money p.price)]
-    , El "div" [Cls "tabular w-24 right"] [Dyn "{p.stock}"]
-    , stockBadge m p
-    , El "button" [Cls "btn pill px-3 py-2", G.OnBoth "restock" "rsku,delta" "rsku" p.sku] [Txt "restock"] ].
-
-# ---- admin: the data console ---------------------------------------------------------------------------
-
-admin m s =
-  El "div" [Cls "col gap-3"]
-    [ El "div" [Cls "row gap-2 wrap"]
-        [ watch "tax" "{m.tax / 100}.{pad2 (m.tax % 100)}%", watch "low at" "{m.lowAt}", watch "products" "{pCount m.cat}"
-        , watch "sales" "{List.len m.sales}", watch "revenue" (money m.revenue), watch "log lines" "{m.events}"
-        , watch "since" (fmtTime m.booted) ]
-    , El "div" [Cls "row gap-2 center"]
-        [ Inp [Cls "field grow mono", G.Input "cmd", G.OnEnter "admin" "cmd", Att "placeholder" "get tax | set price FW 550 | add SKU 450 10 name | rebuild | help"]
-        , El "button" [Cls "btn round px-3 py-2", G.OnClick "admin" "cmd"] [Txt "run"]
-        , El "button" [Cls "btn round px-3 py-2", G.OnSend "rebuild" ""] [Txt "rebuild stock"] ]
-    , El "div" [Cls "mono text-sm pre card round p-3"] [Dyn (Core.joinWith "\n" (rev s.con Nil))] ].
-watch label v =
-  El "div" [Cls "col card round p-2", Att "style" "min-width:120px"]
-    [ El "div" [Cls "text-xs upper dim"] [Txt label], El "div" [Cls "tabular bold"] [Dyn v] ].
-
-main =
-  me = myself 0;
-  hub = Services.boot;
-  fs = FS.connect me hub.ns;
-  FL.serve { env = (me, fs), css = cssAll } (App init update view subs).

@@ -1,11 +1,6 @@
-/* support.c (qosapp) -- the freestanding floor under the app image.
- *
- * The image links -nostdlib, but gcc at -O2 freely emits calls to
- * memcpy/memset/memmove/memcmp for struct copies and open-coded loops
- * (bare-metal virt gets away without these only because riscv gcc's
- * -ffreestanding codegen happens not to emit them for this codebase;
- * x86-64 gcc does).  Byte loops, deliberately: correctness floor, and
- * the runtime's hot paths don't route through these anyway. */
+/* Intent: Freestanding C string/memory floor (`memcpy`, `memset`, `memmove`,
+ * `memcmp`, `strlen`) for `-nostdlib` QOS Portable app images where compiler
+ * codegen emits implicit calls to standard memory routines. */
 #include <stddef.h>
 
 void *memcpy(void *dst, const void *src, size_t n) {

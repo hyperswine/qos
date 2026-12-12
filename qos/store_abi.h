@@ -1,7 +1,7 @@
-/* store_abi.h -- the kv storage channel's size contract, shared by both
- * sides on both targets: the portable host (qos/portable/store.c), the
- * portable app side (qos/appside/entry.c), the native kernel trampoline
- * (loader/process.c) and the native process side (qos/native/proc_entry.c).
+/* Intent: Shared KV storage channel size/retry contract (`QOS_SYS_ENEED` = -6,
+ * 4 MiB payload max, 16 MiB reply max, `qos_store_call_grow`) used by both
+ * sides on both targets: `qos/portable/store.c`, `qos/appside/entry.c`,
+ * `loader/process.c`, and `qos/native/proc_entry.c`.
  *
  * Results of the storage channel (tags 2 append, 3 replay, 5 index):
  *   >= 0  bytes written to out

@@ -1,53 +1,23 @@
 {-# LANGUAGE ScopedTypeVariables #-}
--- qos-fprd: the QOS compiler daemon, native.
+-- Intent: Native QOS compiler daemon (`qos-fprd`), speaking the framed UNIX
+-- socket protocol of `qos/portable/compile.c`. Owns three CLI modes (`daemon`,
+-- `selftest`, `request`), dispatches whitelisted profiles (`qos-portable`,
+-- `bare-metal`, `check`, `plugin:<slot>:<id>`, `publication:<id>`,
+-- `watch:<id>:<hash>`) to time-bounded child builds, and writes no QOS storage
+-- (QOS keeps attachment and storage policy).
 --
--- It replaces tools/fprd.py and the Pi SDK's Python runner (both retired in
--- the Sol-only cutover). The protocol is the one qos/portable/compile.c
--- speaks, unchanged:
+-- Protocol (4-byte little-endian length + payload in both directions):
+--   socket   --socket PATH, else $FPRD_SOCK, else /tmp/fprd.sock (0600).
+--            Refuses to replace a non-socket or another user's socket.
+--   request  "<profile>\n<source bytes>"
+--   reply    "ok\n<bytes>" | "err\n<message>". Publications prefix the .qa with
+--            "name<TAB>version<TAB>root-hash<LF>"; unchanged watches answer
+--            "ok\nsame\n".
 --
---   socket   --socket PATH, else $FPRD_SOCK, else /tmp/fprd.sock; made 0600.
---            A path that is not a socket, or is another user's, is refused
---            rather than replaced (qosp checks the server's uid too).
---   frame    4-byte little-endian length + payload, both directions.
---   request  "<profile>\n<source bytes>"; the profile is a whitelisted token,
---            never passed through to a command line:
---              qos-portable | bare-metal    whole-program assembly
---              check                        the front end only (types, safety,
---                                           linearity, contracts), nothing linked
---              plugin:<slot>:<id>           a relocatable plugin .qa (the slot is
---                                           the old protocol's and is ignored)
---              publication:<id>             commit a checked version, then its
---                                           frozen .qa
---              watch:<id>:<hash or ->       a publication of a file registered
---                                           with --watch ID=FILE
---   reply    "ok\n<bytes>" | "err\n<message>". A publication's bytes are
---            "name<TAB>version<TAB>root-hash<LF>" then the .qa; an unchanged
---            watch answers "ok\nsame\n".
---
--- One connection at a time, requests served in order, each compile a child
--- process with its own deadline (the compiler and `make plugin-qa`), so a
--- compiler crash or runaway build never takes the daemon with it. The daemon
--- writes no QOS storage and attaches nothing: QOS keeps that policy.
---
--- Two layouts:
---   SDK      the executable is <root>/bin/qos-fprd beside <root>/sdk.json (the
---            Pi's compiler SDK). Compiler, sources, make, gcc and sol all come
---            from <root>; --work holds builds, caches and temporaries.
---   checkout FPRISC_ROOT names the fprisc checkout and FPR_HOME the qos one
---            (what tools/fprd.py required). SOL selects the Sol runner.
---
--- Commands:
---   qos-fprd daemon [--socket PATH] [--work DIR] [--watch ID=FILE]...
---   qos-fprd selftest
---   qos-fprd request [--socket PATH] PROFILE [FILE]
--- `request` sends one request (FILE's bytes, or none) to a running daemon and
--- writes the reply after its status line to stdout (exit 0 on "ok", 1 on
--- "err"): the probe an install uses against the installed service.
--- `daemon` writes its pid to $QOSP_READY_FILE once it is listening, exits 0
--- on SIGTERM or SIGINT (the supervisor's acknowledged stop) and nonzero on any
--- other ending. `selftest` starts a real daemon on a private socket and drives
--- check, plugin, publication (stable and updated) and a refused source
--- through the wire protocol; it does not load the plugin into qosp.
+-- Layouts:
+--   SDK      executable at <root>/bin/qos-fprd beside <root>/sdk.json; tools
+--            and sources come from <root>, builds/caches under --work.
+--   checkout FPRISC_ROOT names the fprisc checkout, FPR_HOME the qos checkout.
 module Main (main) where
 
 import Control.Concurrent (forkIO, myThreadId, newEmptyMVar, putMVar, takeMVar, threadDelay)
@@ -70,18 +40,67 @@ import System.Exit
 import System.FilePath
 import System.IO
 import System.IO.Error (isDoesNotExistError)
+import System.IO.Unsafe (unsafePerformIO)
 import qualified System.Info as Info
 import System.Posix.Files
-import System.Posix.IO (closeFd, defaultFileFlags, openFd, OpenMode (WriteOnly), creat, setLock, LockRequest (WriteLock))
+import System.Posix.IO (LockRequest (WriteLock), OpenMode (WriteOnly), closeFd, creat, defaultFileFlags, openFd, setLock)
 import System.Posix.Process (getProcessID)
 import System.Posix.Signals
 import System.Posix.Types (CPid)
 import System.Posix.User (getRealUserID)
 import System.Process
-import System.IO.Unsafe (unsafePerformIO)
 import System.Timeout (timeout)
 
--- ---- configuration -------------------------------------------------------
+-- ---- Entry point & CLI modes -----------------------------------------------
+
+data Opts = Opts {oSocket :: FilePath, oWork :: FilePath, oWatches :: [(String, FilePath)]}
+
+main :: IO ()
+main = do
+  hSetBuffering stderr LineBuffering
+  args <- getArgs
+  sock <- fromMaybe "/tmp/fprd.sock" <$> lookupEnv "FPRD_SOCK"
+  work <- fromMaybe "/run/fpr-sdk-work" <$> lookupEnv "FPRD_WORK"
+  case args of
+    "daemon" : rest -> case parseDaemon (Opts sock work []) rest of
+      Left e -> hPutStrLn stderr (e ++ "\n" ++ usage) >> exitWith (ExitFailure 2)
+      Right o -> daemon (oSocket o) (oWork o) (oWatches o)
+    ["selftest"] -> selftest
+    "request" : rest -> clientRequest sock rest
+    ["--version"] -> putStrLn "qos-fprd (native compiler daemon, protocol of qos/portable/compile.c)"
+    _ -> hPutStrLn stderr usage >> exitWith (ExitFailure 2)
+
+usage :: String
+usage = "usage: qos-fprd daemon [--socket PATH] [--work DIR] [--watch ID=FILE]... | qos-fprd selftest | qos-fprd request [--socket PATH] PROFILE [FILE]"
+
+parseDaemon :: Opts -> [String] -> Either String Opts
+parseDaemon o args = case args of
+  [] -> Right o {oWatches = reverse (oWatches o)}
+  "--socket" : p : rest -> parseDaemon o {oSocket = p} rest
+  "--work" : p : rest -> parseDaemon o {oWork = p} rest
+  "--watch" : w : rest -> case break (== '=') w of
+    (name, '=' : file)
+      | not (isId name) || null file -> Left "watch registration must be ID=FILE (id: lowercase, at most 16 characters)"
+      | name `elem` map fst (oWatches o) -> Left ("duplicate watched module " ++ name)
+      | otherwise -> parseDaemon o {oWatches = (name, file) : oWatches o} rest
+    _ -> Left "watch registration must be ID=FILE"
+  other : _ -> Left ("unexpected argument " ++ other)
+
+clientRequest :: FilePath -> [String] -> IO ()
+clientRequest sock args = case args of
+  "--socket" : p : rest -> clientRequest p rest
+  [profile] -> go profile B.empty
+  [profile, file] -> B.readFile file >>= go profile
+  _ -> hPutStrLn stderr usage >> exitWith (ExitFailure 2)
+  where
+    go profile source = do
+      reply <- request sock profile source
+      let (status, rest) = BC.break (== '\n') reply
+      B.hPut stdout (B.drop 1 rest)
+      hFlush stdout
+      if status == BC.pack "ok" then exitSuccess else exitWith (ExitFailure 1)
+
+-- ---- Daemon loop & request dispatch ----------------------------------------
 
 data Cfg = Cfg
   { cfRoot :: FilePath, -- the fprisc tree (FPRISC_ROOT)
@@ -93,6 +112,247 @@ data Cfg = Cfg
     cfWatches :: M.Map String FilePath,
     cfChild :: IORef (Maybe CPid) -- the running build, killed with the daemon
   }
+
+-- the last package built under each id, with what it was built from
+type Packages = IORef (M.Map String (B.ByteString, B.ByteString))
+
+-- a registered file, published when it changed since the caller's hash
+type WatchCache = IORef (M.Map String (B.ByteString, B.ByteString))
+
+data State = State Packages WatchCache
+
+data Request
+  = Profile String
+  | Check
+  | Plugin Int String
+  | Publication String
+  | Watch String String
+  | Unknown String
+
+daemon :: FilePath -> FilePath -> [(String, FilePath)] -> IO ()
+daemon path work watches = do
+  cfg <- configure work watches
+  st <- State <$> newIORef M.empty <*> newIORef M.empty
+  main' <- myThreadId
+  stopping <- newIORef False
+  let stop = Catch (writeIORef stopping True >> throwTo main' UserInterrupt)
+  _ <- installHandler sigTERM stop Nothing
+  _ <- installHandler sigINT stop Nothing
+  _ <- installHandler sigPIPE Ignore Nothing
+  s <- listenOn path
+  pid <- getProcessID
+  ready <- lookupEnv "QOSP_READY_FILE"
+  forM_ ready $ \f -> writeFile f (show pid ++ "\n")
+  hPutStrLn stderr ("qos-fprd: serving fpr on " ++ path ++ " pid=" ++ show pid) >> hFlush stderr
+  let loop = do
+        (c, _) <- accept s
+        serveOne cfg st c `catch` (\(e :: IOException) -> hPutStrLn stderr ("qos-fprd: connection dropped: " ++ show e))
+          `finally` close c
+        loop
+      finish = do
+        readIORef (cfChild cfg) >>= killGroup
+        close s `catch` \(_ :: IOException) -> pure ()
+        removeLink path `catch` \(_ :: IOException) -> pure ()
+  r <- try (loop `finally` finish)
+  case r of
+    Left UserInterrupt -> do
+      administrative <- readIORef stopping
+      if administrative then exitSuccess else exitWith (ExitFailure 130)
+    Left e -> throwIO e
+    Right () -> exitFailure
+
+serveOne :: Cfg -> State -> Socket -> IO ()
+serveOne cfg st c = do
+  got <- timeout (connectionTimeout * 1000000) $ do
+    n <- le32 <$> recvExact c 4
+    if n > maxRequest then pure (Left ()) else Right <$> recvExact c n
+  case got of
+    Nothing -> hPutStrLn stderr "qos-fprd: connection dropped: no complete request in time"
+    Just (Left ()) -> NB.sendAll c (frame (err "request too large"))
+    Just (Right req) -> do
+      let (p, rest) = BC.break (== '\n') req
+          (profile, source) = if B.null rest then ("", B.empty) else (BC.unpack p, B.drop 1 rest)
+      reply <-
+        answer cfg st profile source `catches`
+          [ Handler (\(e :: IOException) -> pure (err ("compiler service: " ++ show e))),
+            Handler
+              ( \(e :: SomeException) -> case fromException e of
+                  Just (ae :: AsyncException) -> throwIO ae
+                  Nothing -> do
+                    hPutStrLn stderr ("qos-fprd: request failed: " ++ show e)
+                    pure (err "compiler service: internal error")
+              )
+          ]
+      NB.sendAll c (frame reply)
+
+answer :: Cfg -> State -> String -> B.ByteString -> IO B.ByteString
+answer cfg (State packages watches) profile source = case parseRequest profile of
+  Profile p -> compileProfile cfg p source
+  Check -> checkSource cfg source
+  Plugin slot i -> packagePlugin cfg packages slot i source
+  Publication i -> packageVersion cfg i source
+  Watch i h -> watchVersion cfg watches i h
+  Unknown p ->
+    pure (err ("unknown profile " ++ show p ++ " (want: bare-metal | qos-portable | check | plugin:<slot>:<id> | publication:<id> | watch:<id>:<hash>)"))
+
+parseRequest :: String -> Request
+parseRequest p
+  | p `elem` ["qos-portable", "bare-metal"] = Profile p
+  | p == "check" = Check
+  | ["plugin", [s], i] <- splitOn ':' p, s >= '0', s <= '7', isId i = Plugin (fromEnum s - fromEnum '0') i
+  | ["publication", i] <- splitOn ':' p, isId i = Publication i
+  | ("watch" : i : hs@(_ : _)) <- splitOn ':' p, h <- intercalate ":" hs, isId i, h == "-" || isIdentity h = Watch i h
+  | otherwise = Unknown p
+
+-- ---- Request handlers ------------------------------------------------------
+
+-- check: the front end as a plugin build runs it, nothing generated or linked
+checkSource :: Cfg -> B.ByteString -> IO B.ByteString
+checkSource cfg source = withScratch cfg $ \td -> do
+  let src = td </> "qedcheck.fpr"
+  B.writeFile src source
+  r <- run cfg td 120 [cfCompiler cfg, "--target=" ++ cfTarget cfg, "--plugin", "--check-only", prelude cfg, src, td </> "out.s"]
+  pure $ case r of
+    Nothing -> err "compile timed out"
+    Just (Ran ExitSuccess _) -> BC.pack "ok\n"
+    Just (Ran _ out) -> errB (diagnostics out "check failed")
+
+-- whole-program assembly for the two named profiles
+compileProfile :: Cfg -> String -> B.ByteString -> IO B.ByteString
+compileProfile cfg profile source = withScratch cfg $ \td -> do
+  let src = td </> "in.fpr"
+      out = td </> "out.s"
+  B.writeFile src source
+  r <- run cfg td 120 [cfCompiler cfg, "--profile=" ++ profile, prelude cfg, src, out]
+  exists <- doesFileExist out
+  case r of
+    Nothing -> pure (err "compile timed out")
+    Just (Ran ExitSuccess _) | exists -> okB <$> B.readFile out
+    Just (Ran _ o) -> pure (errB (let s = BC.strip o in if B.null s then BC.pack "compile failed" else s))
+
+packagePlugin :: Cfg -> Packages -> Int -> String -> B.ByteString -> IO B.ByteString
+packagePlugin cfg packages slot plugid source = do
+  fingerprint <- reachable cfg
+  let key = B.concat [BC.pack (show slot ++ ":" ++ plugid ++ "\0"), source, BC.pack "\0", fingerprint]
+  cached <- M.lookup plugid <$> readIORef packages
+  case cached of
+    Just (k, reply) | k == key -> pure reply
+    _ -> do
+      reply <- buildPlugin cfg plugid source
+      modifyIORef' packages (if BC.pack "ok\n" `B.isPrefixOf` reply then M.insert plugid (key, reply) else M.delete plugid)
+      pure reply
+
+-- Publications serialize on a per-module writer lock, across daemon processes.
+packageVersion :: Cfg -> String -> B.ByteString -> IO B.ByteString
+packageVersion cfg plugid source = do
+  let work = cfBuild cfg </> "fprd-versions" </> plugid
+  createDirectoryIfMissing True work
+  bracket (openFd (work </> ".writer.lock") WriteOnly (defaultFileFlags {creat = Just 0o600})) closeFd $ \fd -> do
+    locked <- try (setLock fd (WriteLock, AbsoluteSeek, 0, 0))
+    case locked of
+      Left (_ :: IOException) -> pure (err "publication build busy")
+      Right () -> packageVersionLocked cfg plugid source work
+
+watchVersion :: Cfg -> WatchCache -> String -> String -> IO B.ByteString
+watchVersion cfg cache name known = case M.lookup name (cfWatches cfg) of
+  Nothing -> pure (err "module is not registered for watching")
+  Just path -> do
+    source <- withFile path ReadMode (\h -> B.hGet h (maxRequest + 1))
+    if B.length source > maxRequest
+      then pure (err "watched source too large")
+      else do
+        cached <- M.lookup name <$> readIORef cache
+        reply <- case cached of
+          Just (s, r) | s == source -> pure r
+          _ -> do
+            r <- packageVersion cfg name source
+            unless (r == err "publication build busy") (modifyIORef' cache (M.insert name (source, r)))
+            pure r
+        if BC.pack "ok\n" `B.isPrefixOf` reply
+          then
+            let header = BC.takeWhile (/= '\n') (B.drop 3 reply)
+                fields = BC.split '\t' header
+             in pure (if length fields > 2 && BC.unpack (fields !! 2) == known then BC.pack "ok\nsame\n" else reply)
+          else pure reply
+
+-- ---- Client & selftest -----------------------------------------------------
+
+request :: FilePath -> String -> B.ByteString -> IO B.ByteString
+request path profile source = do
+  s <- socket AF_UNIX Stream defaultProtocol
+  flip finally (close s) $ do
+    connect s (SockAddrUnix path)
+    NB.sendAll s (frame (B.concat [BC.pack profile, BC.pack "\n", source]))
+    r <- timeout (440 * 1000000) $ do
+      n <- le32 <$> recvExact s 4
+      when (n > 32 * 1024 * 1024) (throwIO (userError "compiler reply exceeds 32 MiB"))
+      recvExact s n
+    maybe (throwIO (userError "compiler reply timed out")) pure r
+
+selftest :: IO ()
+selftest = do
+  sdk <- sdkRoot
+  hash <- case sdk of
+    Nothing -> pure Nothing
+    Just root -> do
+      manifest <- readFile (root </> "sdk.json")
+      actual <- sha256File (root </> "fprisc/fpr")
+      when (jsonString "compiler_sha256" manifest /= Just actual) (die "qos-fprd selftest: packaged compiler digest does not match SDK manifest")
+      pure (Just actual)
+  tmp <- getTemporaryDirectory
+  pid <- getProcessID
+  let dir = tmp </> ("qos-fprd-selftest-" ++ show pid)
+  createDirectoryIfMissing True dir
+  exe <- getExecutablePath
+  let sock = dir </> "compiler.sock"
+  logH <- openFile (dir </> "daemon.log") ReadWriteMode
+  let cp = (proc exe ["daemon", "--socket", sock, "--work", dir]) {std_out = UseHandle logH, std_err = UseHandle logH, std_in = NoStream}
+  outcome <- try $ bracket (createProcess cp) (\(_, _, _, ph) -> stopChild ph) $ \(_, _, _, ph) -> do
+    awaitReady ph sock
+    let source = BC.pack "A = use \"std/actor#b3:61a319211efe56528a7f3b515267c5b5\".\nadd a b = a + b.\nmain = \"native Pi SDK\".\n"
+        expect what ok reply = unless ok (throwIO (userError (what ++ ": " ++ BC.unpack (B.take 8192 reply))))
+    checked <- request sock "check" source
+    expect "check failed" (checked == BC.pack "ok\n") checked
+    packaged <- request sock "plugin:0:sdkprobe" source
+    expect "plugin failed" (BC.pack "ok\nQAR2\n" `B.isPrefixOf` packaged) packaged
+    publication <- request sock "publication:sdkpub" source
+    expect "publication failed" (BC.pack "ok\n" `B.isPrefixOf` publication) publication
+    let (header, image) = BC.break (== '\n') (B.drop 3 publication)
+        fields = BC.split '\t' header
+    expect
+      "invalid frozen publication"
+      (length fields == 3 && head fields == BC.pack "sdkpub" && isIdentity (BC.unpack (fields !! 2)) && BC.pack "\nQAR2\n" `B.isPrefixOf` image)
+      publication
+    repeated <- request sock "publication:sdkpub" source
+    expect "unchanged publication was not stable" (repeated == publication) repeated
+    changed <- request sock "publication:sdkpub" (replaceOnce (BC.pack "a + b.") (BC.pack "a + b + 1.") source)
+    expect "publication update failed" (BC.pack "ok\n" `B.isPrefixOf` changed) changed
+    let (cheader, cimage) = BC.break (== '\n') (B.drop 3 changed)
+        cfields = BC.split '\t' cheader
+    expect
+      "publication update lost immutable version identity"
+      (take 2 cfields == [BC.pack "sdkpub", BC.pack "v1.1"] && length cfields == 3 && cfields !! 2 /= fields !! 2 && BC.pack "\nQAR2\n" `B.isPrefixOf` cimage)
+      changed
+    bad <- request sock "check" (BC.pack "main = syntax @@@.\n")
+    expect "invalid source was accepted" (BC.pack "err\n" `B.isPrefixOf` bad) bad
+    status <- stopChild ph
+    unless (status == ExitSuccess) (throwIO (userError ("daemon did not stop cleanly: " ++ show status)))
+    putStrLn $
+      "{\"check\": \"ok\", \"plugin\": \"QAR2\", \"plugin_bytes\": " ++ show (B.length packaged - 3)
+        ++ maybe "" (\h -> ", \"compiler_sha256\": \"" ++ h ++ "\"") hash
+        ++ ", \"publication\": \"committed-frozen-stable-updated\", \"publication_version\": \"" ++ BC.unpack (cfields !! 1)
+        ++ "\", \"invalid_source\": \"refused\", \"target\": \"" ++ pluginTarget ++ "\"}"
+  hClose logH
+  case outcome of
+    Right () -> removePathForcibly dir
+    Left (e :: SomeException) -> do
+      logText <- readOr (dir </> "daemon.log")
+      hPutStrLn stderr logText
+      die ("qos-fprd selftest: " ++ show e ++ " (work kept in " ++ dir ++ ")")
+  where
+    replaceOnce old new s = let (a, b) = B.breakSubstring old s in if B.null b then s else B.concat [a, new, B.drop (B.length old) b]
+
+-- ---- Helpers ---------------------------------------------------------------
 
 maxRequest :: Int
 maxRequest = 4 * 1024 * 1024 -- a 4 MiB source bound: an honest refusal, not an OOM
@@ -176,8 +436,6 @@ configure work watches = do
   unless ok (die ("qos-fprd: no compiler at " ++ compiler))
   pure (Cfg root home compiler buildAbs env pluginTarget watchMap child)
 
--- ---- child processes -----------------------------------------------------
-
 data Ran = Ran ExitCode B.ByteString -- the exit, then stderr followed by stdout
 
 -- Run a child in its own process group with a deadline. On expiry the whole
@@ -244,7 +502,8 @@ killGroup (Just pid) = signalProcessGroup sigKILL pid `catch` \(_ :: IOException
 -- what a failed build said, without the build's progress chatter
 noise :: [B.ByteString]
 noise =
-  map BC.pack
+  map
+    BC.pack
     [ "use: ", "unit ", "autodrop: ", "precond: ", "linear types: ", "wrote ",
       "module table: ", "assumed external", "mkimports: ", "make: ", "make[",
       "typed-ir-backend: ", "string pieces: ", "# ", "fpr build: "
@@ -278,34 +537,8 @@ withScratch cfg act = do
 scratchCounter :: IORef Int
 scratchCounter = unsafePerformIO (newIORef 0)
 
--- ---- operations ------------------------------------------------------------
-
 prelude :: Cfg -> String
 prelude cfg = "--prelude=" ++ (cfRoot cfg </> "core/prelude.fpr")
-
--- check: the front end as a plugin build runs it, nothing generated or linked
-checkSource :: Cfg -> B.ByteString -> IO B.ByteString
-checkSource cfg source = withScratch cfg $ \td -> do
-  let src = td </> "qedcheck.fpr"
-  B.writeFile src source
-  r <- run cfg td 120 [cfCompiler cfg, "--target=" ++ cfTarget cfg, "--plugin", "--check-only", prelude cfg, src, td </> "out.s"]
-  pure $ case r of
-    Nothing -> err "compile timed out"
-    Just (Ran ExitSuccess _) -> BC.pack "ok\n"
-    Just (Ran _ out) -> errB (diagnostics out "check failed")
-
--- whole-program assembly for the two named profiles
-compileProfile :: Cfg -> String -> B.ByteString -> IO B.ByteString
-compileProfile cfg profile source = withScratch cfg $ \td -> do
-  let src = td </> "in.fpr"
-      out = td </> "out.s"
-  B.writeFile src source
-  r <- run cfg td 120 [cfCompiler cfg, "--profile=" ++ profile, prelude cfg, src, out]
-  exists <- doesFileExist out
-  case r of
-    Nothing -> pure (err "compile timed out")
-    Just (Ran ExitSuccess _) | exists -> okB <$> B.readFile out
-    Just (Ran _ o) -> pure (errB (let s = BC.strip o in if B.null s then BC.pack "compile failed" else s))
 
 -- What a plugin can reach: the compiler, the ABI stamp, link scripts and
 -- packaging tools, the trust list and every module under the import roots,
@@ -316,7 +549,8 @@ reachable cfg = do
       root = cfRoot cfg
       fixed =
         [cfCompiler cfg]
-          ++ map (home </>)
+          ++ map
+            (home </>)
             [ "qos/appside/qos_abi.h", "qos-app.mk", "tools/app-manifest.sol", "tools/qa-pack.sol",
               "tools/mkimports.sol", "tools/sdk/sort.sol", "core/foreign.fpr", "core/trusted-modules.txt"
             ]
@@ -345,21 +579,6 @@ walk suffix d = do
     isLink <- pathIsSymbolicLink p `catch` \(_ :: IOException) -> pure False
     if isDir && not isLink then walk suffix p else pure [p | suffix `isSuffixOf` n]
 
--- the last package built under each id, with what it was built from
-type Packages = IORef (M.Map String (B.ByteString, B.ByteString))
-
-packagePlugin :: Cfg -> Packages -> Int -> String -> B.ByteString -> IO B.ByteString
-packagePlugin cfg packages slot plugid source = do
-  fingerprint <- reachable cfg
-  let key = B.concat [BC.pack (show slot ++ ":" ++ plugid ++ "\0"), source, BC.pack "\0", fingerprint]
-  cached <- M.lookup plugid <$> readIORef packages
-  case cached of
-    Just (k, reply) | k == key -> pure reply
-    _ -> do
-      reply <- buildPlugin cfg plugid source
-      modifyIORef' packages (if BC.pack "ok\n" `B.isPrefixOf` reply then M.insert plugid (key, reply) else M.delete plugid)
-      pure reply
-
 -- the package op, through qos-app.mk's plugin-qa target (one home for the unit
 -- objects, link script and manifest mechanics); a stale package is removed
 -- first, so a failed build never answers with an older .qa
@@ -381,17 +600,6 @@ buildPlugin cfg plugid source = do
 
 removeIfExists :: FilePath -> IO ()
 removeIfExists p = removeFile p `catch` \(e :: IOException) -> unless (isDoesNotExistError e) (throwIO e)
-
--- Publications serialize on a per-module writer lock, across daemon processes.
-packageVersion :: Cfg -> String -> B.ByteString -> IO B.ByteString
-packageVersion cfg plugid source = do
-  let work = cfBuild cfg </> "fprd-versions" </> plugid
-  createDirectoryIfMissing True work
-  bracket (openFd (work </> ".writer.lock") WriteOnly (defaultFileFlags {creat = Just 0o600})) closeFd $ \fd -> do
-    locked <- try (setLock fd (WriteLock, AbsoluteSeek, 0, 0))
-    case locked of
-      Left (_ :: IOException) -> pure (err "publication build busy")
-      Right () -> packageVersionLocked cfg plugid source work
 
 -- checked source version -> frozen blob -> complete .qa; no QOS writes
 packageVersionLocked :: Cfg -> String -> B.ByteString -> FilePath -> IO B.ByteString
@@ -424,7 +632,10 @@ packageVersionLocked cfg plugid source work = do
                   else
                     ( do
                         r <-
-                          run cfg (cfHome cfg) 300
+                          run
+                            cfg
+                            (cfHome cfg)
+                            300
                             ["make", "-s", "plugin-qa", "PROG=" ++ blob, "PLUGID=" ++ plugid, "PLUG_OUT=" ++ pending, "BUILD=" ++ (work </> "objects")]
                         made <- doesFileExist pending
                         case r of
@@ -496,72 +707,14 @@ preferShippedDependencies cfg work = do
           b <- B.readFile (parent </> ".fpr/store" </> name)
           when (a == b) (removeFile candidate)
 
--- a registered file, published when it changed since the caller's hash
-type WatchCache = IORef (M.Map String (B.ByteString, B.ByteString))
-
-watchVersion :: Cfg -> WatchCache -> String -> String -> IO B.ByteString
-watchVersion cfg cache name known = case M.lookup name (cfWatches cfg) of
-  Nothing -> pure (err "module is not registered for watching")
-  Just path -> do
-    source <- withFile path ReadMode (\h -> B.hGet h (maxRequest + 1))
-    if B.length source > maxRequest
-      then pure (err "watched source too large")
-      else do
-        cached <- M.lookup name <$> readIORef cache
-        reply <- case cached of
-          Just (s, r) | s == source -> pure r
-          _ -> do
-            r <- packageVersion cfg name source
-            unless (r == err "publication build busy") (modifyIORef' cache (M.insert name (source, r)))
-            pure r
-        if BC.pack "ok\n" `B.isPrefixOf` reply
-          then
-            let header = BC.takeWhile (/= '\n') (B.drop 3 reply)
-                fields = BC.split '\t' header
-             in pure (if length fields > 2 && BC.unpack (fields !! 2) == known then BC.pack "ok\nsame\n" else reply)
-          else pure reply
-
--- ---- request dispatch ------------------------------------------------------
-
-data Request
-  = Profile String
-  | Check
-  | Plugin Int String
-  | Publication String
-  | Watch String String
-  | Unknown String
-
 isId :: String -> Bool
 isId (c : cs) = isLower c && length cs <= 15 && all (\x -> isLower x || isDigit x || x == '_') cs
 isId [] = False
-
-parseRequest :: String -> Request
-parseRequest p
-  | p `elem` ["qos-portable", "bare-metal"] = Profile p
-  | p == "check" = Check
-  | ["plugin", [s], i] <- splitOn ':' p, s >= '0', s <= '7', isId i = Plugin (fromEnum s - fromEnum '0') i
-  | ["publication", i] <- splitOn ':' p, isId i = Publication i
-  | ("watch" : i : hs@(_ : _)) <- splitOn ':' p, h <- intercalate ":" hs, isId i, h == "-" || isIdentity h = Watch i h
-  | otherwise = Unknown p
 
 splitOn :: Char -> String -> [String]
 splitOn c s = case break (== c) s of
   (a, []) -> [a]
   (a, _ : rest) -> a : splitOn c rest
-
-data State = State Packages WatchCache
-
-answer :: Cfg -> State -> String -> B.ByteString -> IO B.ByteString
-answer cfg (State packages watches) profile source = case parseRequest profile of
-  Profile p -> compileProfile cfg p source
-  Check -> checkSource cfg source
-  Plugin slot i -> packagePlugin cfg packages slot i source
-  Publication i -> packageVersion cfg i source
-  Watch i h -> watchVersion cfg watches i h
-  Unknown p ->
-    pure (err ("unknown profile " ++ show p ++ " (want: bare-metal | qos-portable | check | plugin:<slot>:<id> | publication:<id> | watch:<id>:<hash>)"))
-
--- ---- the wire --------------------------------------------------------------
 
 recvExact :: Socket -> Int -> IO B.ByteString
 recvExact s n = go n []
@@ -580,28 +733,6 @@ frame payload =
   let n = fromIntegral (B.length payload) :: Word32
    in B.append (B.pack [fromIntegral ((n `shiftR` k) .&. 0xff) | k <- [0, 8, 16, 24]]) payload
 
-serveOne :: Cfg -> State -> Socket -> IO ()
-serveOne cfg st c = do
-  got <- timeout (connectionTimeout * 1000000) $ do
-    n <- le32 <$> recvExact c 4
-    if n > maxRequest then pure (Left ()) else Right <$> recvExact c n
-  case got of
-    Nothing -> hPutStrLn stderr "qos-fprd: connection dropped: no complete request in time"
-    Just (Left ()) -> NB.sendAll c (frame (err "request too large"))
-    Just (Right req) -> do
-      let (p, rest) = BC.break (== '\n') req
-          (profile, source) = if B.null rest then ("", B.empty) else (BC.unpack p, B.drop 1 rest)
-      reply <-
-        answer cfg st profile source `catches`
-          [ Handler (\(e :: IOException) -> pure (err ("compiler service: " ++ show e))),
-            Handler (\(e :: SomeException) -> case fromException e of
-                        Just (ae :: AsyncException) -> throwIO ae
-                        Nothing -> do
-                          hPutStrLn stderr ("qos-fprd: request failed: " ++ show e)
-                          pure (err "compiler service: internal error"))
-          ]
-      NB.sendAll c (frame reply)
-
 -- Bind, refusing to replace anything but this user's own stale socket.
 listenOn :: FilePath -> IO Socket
 listenOn path = do
@@ -619,52 +750,6 @@ listenOn path = do
   setFileMode path 0o600
   listen s 4
   pure s
-
-daemon :: FilePath -> FilePath -> [(String, FilePath)] -> IO ()
-daemon path work watches = do
-  cfg <- configure work watches
-  st <- State <$> newIORef M.empty <*> newIORef M.empty
-  main' <- myThreadId
-  stopping <- newIORef False
-  let stop = Catch (writeIORef stopping True >> throwTo main' UserInterrupt)
-  _ <- installHandler sigTERM stop Nothing
-  _ <- installHandler sigINT stop Nothing
-  _ <- installHandler sigPIPE Ignore Nothing
-  s <- listenOn path
-  pid <- getProcessID
-  ready <- lookupEnv "QOSP_READY_FILE"
-  forM_ ready $ \f -> writeFile f (show pid ++ "\n")
-  hPutStrLn stderr ("qos-fprd: serving fpr on " ++ path ++ " pid=" ++ show pid) >> hFlush stderr
-  let loop = do
-        (c, _) <- accept s
-        serveOne cfg st c `catch` (\(e :: IOException) -> hPutStrLn stderr ("qos-fprd: connection dropped: " ++ show e))
-          `finally` close c
-        loop
-      finish = do
-        readIORef (cfChild cfg) >>= killGroup
-        close s `catch` \(_ :: IOException) -> pure ()
-        removeLink path `catch` \(_ :: IOException) -> pure ()
-  r <- try (loop `finally` finish)
-  case r of
-    Left UserInterrupt -> do
-      administrative <- readIORef stopping
-      if administrative then exitSuccess else exitWith (ExitFailure 130)
-    Left e -> throwIO e
-    Right () -> exitFailure
-
--- ---- client and selftest ---------------------------------------------------
-
-request :: FilePath -> String -> B.ByteString -> IO B.ByteString
-request path profile source = do
-  s <- socket AF_UNIX Stream defaultProtocol
-  flip finally (close s) $ do
-    connect s (SockAddrUnix path)
-    NB.sendAll s (frame (B.concat [BC.pack profile, BC.pack "\n", source]))
-    r <- timeout (440 * 1000000) $ do
-      n <- le32 <$> recvExact s 4
-      when (n > 32 * 1024 * 1024) (throwIO (userError "compiler reply exceeds 32 MiB"))
-      recvExact s n
-    maybe (throwIO (userError "compiler reply timed out")) pure r
 
 -- sha256 of a file by the platform's tool (selftest only)
 sha256File :: FilePath -> IO String
@@ -685,65 +770,6 @@ jsonString key text = case breakOn ("\"" ++ key ++ "\"") text of
       | k `isPrefixOf` s = Just (drop (length k) s)
       | null s = Nothing
       | otherwise = breakOn k (tail s)
-
-selftest :: IO ()
-selftest = do
-  sdk <- sdkRoot
-  hash <- case sdk of
-    Nothing -> pure Nothing
-    Just root -> do
-      manifest <- readFile (root </> "sdk.json")
-      actual <- sha256File (root </> "fprisc/fpr")
-      when (jsonString "compiler_sha256" manifest /= Just actual) (die "qos-fprd selftest: packaged compiler digest does not match SDK manifest")
-      pure (Just actual)
-  tmp <- getTemporaryDirectory
-  pid <- getProcessID
-  let dir = tmp </> ("qos-fprd-selftest-" ++ show pid)
-  createDirectoryIfMissing True dir
-  exe <- getExecutablePath
-  let sock = dir </> "compiler.sock"
-  logH <- openFile (dir </> "daemon.log") ReadWriteMode
-  let cp = (proc exe ["daemon", "--socket", sock, "--work", dir]) {std_out = UseHandle logH, std_err = UseHandle logH, std_in = NoStream}
-  outcome <- try $ bracket (createProcess cp) (\(_, _, _, ph) -> stopChild ph) $ \(_, _, _, ph) -> do
-    awaitReady ph sock
-    let source = BC.pack "A = use \"std/actor#b3:61a319211efe56528a7f3b515267c5b5\".\nadd a b = a + b.\nmain = \"native Pi SDK\".\n"
-        expect what ok reply = unless ok (throwIO (userError (what ++ ": " ++ BC.unpack (B.take 8192 reply))))
-    checked <- request sock "check" source
-    expect "check failed" (checked == BC.pack "ok\n") checked
-    packaged <- request sock "plugin:0:sdkprobe" source
-    expect "plugin failed" (BC.pack "ok\nQAR2\n" `B.isPrefixOf` packaged) packaged
-    publication <- request sock "publication:sdkpub" source
-    expect "publication failed" (BC.pack "ok\n" `B.isPrefixOf` publication) publication
-    let (header, image) = BC.break (== '\n') (B.drop 3 publication)
-        fields = BC.split '\t' header
-    expect "invalid frozen publication"
-      (length fields == 3 && head fields == BC.pack "sdkpub" && isIdentity (BC.unpack (fields !! 2)) && BC.pack "\nQAR2\n" `B.isPrefixOf` image) publication
-    repeated <- request sock "publication:sdkpub" source
-    expect "unchanged publication was not stable" (repeated == publication) repeated
-    changed <- request sock "publication:sdkpub" (replaceOnce (BC.pack "a + b.") (BC.pack "a + b + 1.") source)
-    expect "publication update failed" (BC.pack "ok\n" `B.isPrefixOf` changed) changed
-    let (cheader, cimage) = BC.break (== '\n') (B.drop 3 changed)
-        cfields = BC.split '\t' cheader
-    expect "publication update lost immutable version identity"
-      (take 2 cfields == [BC.pack "sdkpub", BC.pack "v1.1"] && length cfields == 3 && cfields !! 2 /= fields !! 2 && BC.pack "\nQAR2\n" `B.isPrefixOf` cimage) changed
-    bad <- request sock "check" (BC.pack "main = syntax @@@.\n")
-    expect "invalid source was accepted" (BC.pack "err\n" `B.isPrefixOf` bad) bad
-    status <- stopChild ph
-    unless (status == ExitSuccess) (throwIO (userError ("daemon did not stop cleanly: " ++ show status)))
-    putStrLn $
-      "{\"check\": \"ok\", \"plugin\": \"QAR2\", \"plugin_bytes\": " ++ show (B.length packaged - 3)
-        ++ maybe "" (\h -> ", \"compiler_sha256\": \"" ++ h ++ "\"") hash
-        ++ ", \"publication\": \"committed-frozen-stable-updated\", \"publication_version\": \"" ++ BC.unpack (cfields !! 1)
-        ++ "\", \"invalid_source\": \"refused\", \"target\": \"" ++ pluginTarget ++ "\"}"
-  hClose logH
-  case outcome of
-    Right () -> removePathForcibly dir
-    Left (e :: SomeException) -> do
-      logText <- readOr (dir </> "daemon.log")
-      hPutStrLn stderr logText
-      die ("qos-fprd selftest: " ++ show e ++ " (work kept in " ++ dir ++ ")")
-  where
-    replaceOnce old new s = let (a, b) = B.breakSubstring old s in if B.null b then s else B.concat [a, new, B.drop (B.length old) b]
 
 -- probe with an unknown profile until the daemon answers it
 awaitReady :: ProcessHandle -> FilePath -> IO ()
@@ -772,52 +798,3 @@ stopChild ph = do
   where
     killGroupOne Nothing = pure ()
     killGroupOne (Just p) = signalProcess sigKILL p `catch` \(_ :: IOException) -> pure ()
-
--- ---- main ----------------------------------------------------------------
-
-data Opts = Opts {oSocket :: FilePath, oWork :: FilePath, oWatches :: [(String, FilePath)]}
-
-parseDaemon :: Opts -> [String] -> Either String Opts
-parseDaemon o args = case args of
-  [] -> Right o {oWatches = reverse (oWatches o)}
-  "--socket" : p : rest -> parseDaemon o {oSocket = p} rest
-  "--work" : p : rest -> parseDaemon o {oWork = p} rest
-  "--watch" : w : rest -> case break (== '=') w of
-    (name, '=' : file)
-      | not (isId name) || null file -> Left "watch registration must be ID=FILE (id: lowercase, at most 16 characters)"
-      | name `elem` map fst (oWatches o) -> Left ("duplicate watched module " ++ name)
-      | otherwise -> parseDaemon o {oWatches = (name, file) : oWatches o} rest
-    _ -> Left "watch registration must be ID=FILE"
-  other : _ -> Left ("unexpected argument " ++ other)
-
-usage :: String
-usage = "usage: qos-fprd daemon [--socket PATH] [--work DIR] [--watch ID=FILE]... | qos-fprd selftest | qos-fprd request [--socket PATH] PROFILE [FILE]"
-
-clientRequest :: FilePath -> [String] -> IO ()
-clientRequest sock args = case args of
-  "--socket" : p : rest -> clientRequest p rest
-  [profile] -> go profile B.empty
-  [profile, file] -> B.readFile file >>= go profile
-  _ -> hPutStrLn stderr usage >> exitWith (ExitFailure 2)
-  where
-    go profile source = do
-      reply <- request sock profile source
-      let (status, rest) = BC.break (== '\n') reply
-      B.hPut stdout (B.drop 1 rest)
-      hFlush stdout
-      if status == BC.pack "ok" then exitSuccess else exitWith (ExitFailure 1)
-
-main :: IO ()
-main = do
-  hSetBuffering stderr LineBuffering
-  args <- getArgs
-  sock <- fromMaybe "/tmp/fprd.sock" <$> lookupEnv "FPRD_SOCK"
-  work <- fromMaybe "/run/fpr-sdk-work" <$> lookupEnv "FPRD_WORK"
-  case args of
-    "daemon" : rest -> case parseDaemon (Opts sock work []) rest of
-      Left e -> hPutStrLn stderr (e ++ "\n" ++ usage) >> exitWith (ExitFailure 2)
-      Right o -> daemon (oSocket o) (oWork o) (oWatches o)
-    ["selftest"] -> selftest
-    "request" : rest -> clientRequest sock rest
-    ["--version"] -> putStrLn "qos-fprd (native compiler daemon, protocol of qos/portable/compile.c)"
-    _ -> hPutStrLn stderr usage >> exitWith (ExitFailure 2)

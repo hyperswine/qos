@@ -1,60 +1,46 @@
-/* store.c -- qosp's System.qa-analogue storage trampoline.
- *
- * Tag-compatible with the virt process model's channel (process.c /
- * proc_entry.c): tag 2 = kv append, tag 3 = kv replay, and capability
- * scoping is enforced HERE, structurally -- the app never names a
- * path; the host derives qos-store/<id>.kv from the id it bound at
- * launch, exactly the way System.qa rewrites the relative "kv" url to
- * apps/<id>/<id>.kv.  The append-only discipline maps onto O_APPEND:
- * records go on the end, replay returns the whole log, readers fold.
- *
- * A record is the payload's bytes, length-prefixed ("%lu\n" + bytes +
- * "\n") so binary payloads survive round trips; replay concatenates
- * the raw record payloads in append order, which is what the FPRISC
- * kv fold consumes. */
+/* Intent: QOS Portable storage and host-syscall trampoline (`qosp_store_bind`,
+ * `qosp_store_call`). Dispatches tags 2 (durable length-prefixed kv append),
+ * 3/5 (kv replay / index), 4/8 (plugin publish / unload via host.c), and 6
+ * (sleep_us). Enforces app-scoped `qos-store/<id>.kv` paths via qos/app_id.h
+ * and shares error/size limits with native via qos/store_abi.h. */
+
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <fcntl.h>
-#include <limits.h>
+#include <time.h>
 #include <unistd.h>
+
 #include "../app_id.h"
+#include "../store_abi.h" /* -6 / size limits, shared with native */
+#include "qos_abi.h"      /* tag 4 / tag 8 carry qos_plugin_t / qos_unload_t */
 
 static char g_path[192];
+static pthread_mutex_t store_mu = PTHREAD_MUTEX_INITIALIZER;
+
+int64_t qosp_load_plugin(const qos_plugin_t *pl, char *err, uint64_t errcap);
+int64_t qosp_unload_plugin(const qos_unload_t *u, char *err, uint64_t errcap);
+static int64_t store_call_locked(uint64_t tag, const char *pay,
+                                 uint64_t plen, char *out, uint64_t outcap);
 
 void qosp_store_bind(const char *app_id) {
   /* Directory creation belongs to the checked durable append, not bind.
-   * The id is a path component: an invalid one (qos/app_id.h: "..", "/",
-   * over 64 bytes...) binds no store at all rather than a path outside
-   * qos-store/ -- Host.run refuses it before this, by name. */
+   * The id is a path component: an invalid one (qos/app_id.h) binds no store
+   * at all rather than a path outside qos-store/. */
   g_path[0] = 0;
   if (!app_id || qos_app_id_invalid((const unsigned char *)app_id, strlen(app_id))) return;
   int n = snprintf(g_path, sizeof g_path, "qos-store/%s.kv", app_id);
   if (n < 0 || (size_t)n >= sizeof g_path) g_path[0] = 0;
 }
 
-#include <pthread.h>
-#include <errno.h>
-#include <time.h>
-#include "qos_abi.h" /* tag 4 carries a qos_plugin_t */
-#include "../store_abi.h" /* -6 / size limits, shared with native */
-static pthread_mutex_t store_mu = PTHREAD_MUTEX_INITIALIZER;
-static int64_t store_call_locked(uint64_t tag, const char *pay,
-                                 uint64_t plen, char *out, uint64_t outcap);
-int64_t qosp_load_plugin(const qos_plugin_t *pl, char *err,
-                               uint64_t errcap);
-
 int64_t qosp_store_call(uint64_t tag, const char *pay, uint64_t plen,
                         char *out, uint64_t outcap) {
-  if (tag == 4) { /* load-plugin (qos_abi.h QOS_SYS_LOADQA): the payload
-                   * IS the .qa container bytes -- the app read them
-                   * off qosp.disk (mods/qlog over the blk tier), so
-                   * name->bytes resolution stays FPRISC's and the
-                   * host filesystem never enters the load path.  The
-                   * shared address space makes this a pointer pass,
-                   * the same discipline gfx_render uses. */
+  if (tag == 4) { /* load-plugin (qos_abi.h QOS_SYS_LOADQA) */
     pthread_mutex_lock(&store_mu);
     if (plen != sizeof(qos_plugin_t)) { snprintf(out, outcap, "tag 4 takes a qos_plugin_t (abi v13)"); pthread_mutex_unlock(&store_mu); return -1; }
     int64_t r = qosp_load_plugin((const qos_plugin_t *)pay, out, outcap);
@@ -65,21 +51,15 @@ int64_t qosp_store_call(uint64_t tag, const char *pay, uint64_t plen,
     pthread_mutex_unlock(&store_mu);
     return r;
   }
-  if (tag == 8) { /* unload-plugin (QOS_SYS_UNLOADQA): its process ended;
-                   * the code pages go back to r-w before the app frees
-                   * the block */
-    int64_t qosp_unload_plugin(const qos_unload_t *, char *, uint64_t);
+  if (tag == 8) { /* unload-plugin (QOS_SYS_UNLOADQA) */
     if (plen != sizeof(qos_unload_t)) { snprintf(out, outcap, "tag 8 takes a qos_unload_t (abi v17)"); return -1; }
     pthread_mutex_lock(&store_mu);
     int64_t r = qosp_unload_plugin((const qos_unload_t *)pay, out, outcap);
     pthread_mutex_unlock(&store_mu);
     return r;
   }
-  /* tag 7 (compile) is retired: since v21 a compile is the HAL table's
-   * worker-backed compile_* entries (compile.c), which hold no hart */
-  if (tag == 6) { /* sleep_us: payload = decimal microseconds text.
-                   * No store lock: sleeping under it would starve
-                   * every other hart's kv traffic for the duration. */
+  /* tag 7 (compile) is retired: since v21 a compile uses compile_* HAL entries */
+  if (tag == 6) { /* sleep_us: decimal microseconds text; no store lock */
     char buf[24];
     uint64_t n = plen < sizeof buf - 1 ? plen : sizeof buf - 1;
     memcpy(buf, pay, n);
@@ -96,15 +76,20 @@ int64_t qosp_store_call(uint64_t tag, const char *pay, uint64_t plen,
   pthread_mutex_unlock(&store_mu);
   return r;
 }
+
+/* ---- Helpers ---- */
+
 /* The compatibility format has framing, not checksums. This detects malformed
  * headers/delimiters and EOF-truncated tails; it cannot detect arbitrary payload
  * bit rot. Only a trailing record interrupted at EOF may be removed. */
 #define STORE_OFF_MAX ((uint64_t)(sizeof(off_t) >= 8 ? INT64_MAX : INT32_MAX))
 typedef struct { uint64_t end, bytes, need; int torn; } store_scan;
+
 static int64_t store_error(char *out, uint64_t cap, int unknown, const char *why) {
   if (out && cap) snprintf(out, (size_t)cap, "storage%s: %s", unknown ? " outcome unknown" : "", why);
   return unknown ? -5 : -1;
 }
+
 static int read_at(int fd, char *dst, uint64_t n, uint64_t off) {
   while (n) {
     size_t take = n > (uint64_t)SSIZE_MAX ? (size_t)SSIZE_MAX : (size_t)n;
@@ -115,6 +100,7 @@ static int read_at(int fd, char *dst, uint64_t n, uint64_t off) {
   }
   return 0;
 }
+
 static int scan_store(int fd, uint64_t tag, char *out, uint64_t cap, store_scan *scan) {
   struct stat st;
   if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size < 0) return -1;
@@ -165,6 +151,7 @@ static int scan_store(int fd, uint64_t tag, char *out, uint64_t cap, store_scan 
   scan->bytes = n;
   return full ? -2 : 0;
 }
+
 static ssize_t store_write(int fd, const char *src, size_t n) {
 #ifdef QOS_STORE_TEST
   static uint64_t written;
@@ -181,6 +168,7 @@ static ssize_t store_write(int fd, const char *src, size_t n) {
   return write(fd, src, n);
 #endif
 }
+
 static int write_all(int fd, const char *src, uint64_t n) {
   while (n) {
     size_t take = n > (uint64_t)SSIZE_MAX ? (size_t)SSIZE_MAX : (size_t)n;
@@ -191,6 +179,7 @@ static int write_all(int fd, const char *src, uint64_t n) {
   }
   return 0;
 }
+
 static int store_sync(int fd) {
 #ifdef QOS_STORE_TEST
   static unsigned long ordinal;
@@ -208,6 +197,7 @@ static int store_sync(int fd) {
   do { rc = fsync(fd); } while (rc < 0 && errno == EINTR);
   return rc;
 }
+
 static int store_close(int fd) {
   int rc = close(fd); /* do not retry close(EINTR): the fd may be released */
 #ifdef QOS_STORE_TEST
@@ -217,6 +207,7 @@ static int store_close(int fd) {
 #endif
   return rc;
 }
+
 static int64_t append_store(const char *pay, uint64_t plen, char *out, uint64_t cap) {
   if ((plen && !pay) || plen > SIZE_MAX || plen > STORE_OFF_MAX) return store_error(out, cap, 0, "invalid payload length");
   if (plen > QOS_KV_PAYLOAD_MAX) return store_error(out, cap, 0, "payload too large"); /* the native limit too */
@@ -256,8 +247,9 @@ done:
   if (parent >= 0 && store_close(parent) < 0) { why = "parent close failed"; bad = 1; malformed = 0; }
   return bad ? store_error(out, cap, !malformed, why) : 0;
 }
+
 static int64_t store_call_locked(uint64_t tag, const char *pay, uint64_t plen, char *out,
-                                uint64_t outcap) {
+                                 uint64_t outcap) {
   if (!g_path[0]) return -2;
   if (outcap > SIZE_MAX || outcap > INT64_MAX || (outcap && !out)) return -1;
   if (tag == 2) return append_store(pay, plen, out, outcap);

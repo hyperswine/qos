@@ -1,4 +1,5 @@
-/* Portable app worker doorbells. Separate from the host runtime's workers. */
+/* Intent: Public doorbell and timer-parking interface for QOS Portable app
+ * worker harts (`qos/portable/park.c`), separate from the host runtime. */
 #ifndef QOSP_PARK_H
 #define QOSP_PARK_H
 #include <stdint.h>

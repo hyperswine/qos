@@ -1,8 +1,8 @@
-/* qos_abi.h -- the QOS Portable host <-> app ABI (the retired docs/QOS-PORTABLE.md, removed in 4707a87).
+/* Intent: Versioned C ABI contract (`QOS_ABI_VERSION`, `qos_hal_t`,
+ * `qos_boot_t`, `qos_plugin_t`, `qos_unload_t`, `qos_app_entry_t`) between the
+ * QOS Portable host (`qos/portable/`) and freestanding apps (`qos/appside/`).
+ * Only fixed-width C types cross the boundary; both sides build their own Vs.
  *
- * Shared by qos/portable (the qosp host, hosted C with libc) and
- * qos/appside (the app-side runtime, freestanding).  This is the
- * bootstrap design's HAL contract realized on a host OS: "the HAL is a
  * table delivered as a C pointer, called like regular C functions" --
  * the app image contains NO libc and NO syscalls; every effect it can
  * have on the world goes through this table, and the table's entries
