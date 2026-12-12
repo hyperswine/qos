@@ -160,17 +160,26 @@ jobs:
           repository: hyperswine/fprisc
           ref: ${{ steps.pin.outputs.revision }}
           path: fprisc
-      - name: Cache Cabal store and compiler build
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cabal/store
-            fprisc/dist-newstyle
-          key: portable-sdk-${{ runner.os }}-${{ steps.pin.outputs.revision }}
-          restore-keys: portable-sdk-${{ runner.os }}-
       - name: Install build dependencies
+        id: native
         run: |
           brew install pkgconf libgit2 libarchive lld ghc cabal-install
+          echo "versions=$(brew list --versions ghc libgit2 libarchive | tr ' \n' '--')" >> "$GITHUB_OUTPUT"
+      - name: Cache Cabal store
+        uses: actions/cache@v4
+        with:
+          path: ~/.cabal/store
+          key: portable-sdk-store-${{ runner.os }}-${{ steps.pin.outputs.revision }}
+          restore-keys: portable-sdk-store-${{ runner.os }}-
+      # dist-newstyle holds the libraries' versioned Homebrew paths, so a build
+      # configured against libgit2 1.9.7_2 cannot find git2.h once the runner
+      # has 1.9.7_3. Never restore it across those versions.
+      - name: Cache compiler build
+        uses: actions/cache@v4
+        with:
+          path: fprisc/dist-newstyle
+          key: portable-sdk-build-${{ runner.os }}-${{ steps.native.outputs.versions }}-${{ steps.pin.outputs.revision }}
+          restore-keys: portable-sdk-build-${{ runner.os }}-${{ steps.native.outputs.versions }}-
       - name: Build pinned compiler
         working-directory: fprisc
         env:
