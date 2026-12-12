@@ -263,3 +263,7 @@ Pages that were added without an index entry (indexed 6 December 2026):
 ## 10 December
 
 - [The native runner reconciled with Terra II's copy](2026-12-10-NATIVE-RUNNER-RECONCILED.md): Terra II's safety edits to `native/mods/gamerun`, `sfx` and `gamehost` merged into QOS (QOS kept for coreutil, scene2d, fontm and the host C); the runner names `mods/gameclock` through `FPR_PATH`, so `sync-native` works again.
+
+## 11 December
+
+- [QOS Files contract review](2026-12-11-FILES-CONTRACT-REVIEW.md): conditional saves, bounded reads and scoped listings, typed outcomes, and shared Editor/Shell acceptance tests.
