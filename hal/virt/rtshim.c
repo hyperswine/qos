@@ -1,5 +1,8 @@
-/* rtshim.c -- what a QOS Native image needs that fprisc's machine/virt lacks.
- * Everything here is weak: the same symbol in fprisc wins. */
+/* Intent: Weak runtime shims required by QOS Native images that fprisc's
+ * machine/virt runtime omits (freestanding strlen and RV64 raw-unit I32 ARC
+ * adapters).
+ * Invariant: every symbol here is weak so an identical definition in fprisc
+ * always wins at link time. */
 #include "fpr.h"
 #include <stddef.h>
 

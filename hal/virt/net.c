@@ -1,59 +1,19 @@
-/* net.c — the network HAL module: virtio-net + a PoC transport.
- *
- * Two layers, one honest boundary:
- *
- *  1. virtio-net MMIO driver (both legacy v1 and modern v2 register
- *     layouts): probes the virt machine's 8 virtio-mmio slots, brings up
- *     RX/TX split virtqueues in static memory, moves Ethernet frames.
- *     Polled, no interrupts; a transmit parks the sending actor until
- *     the device completes it (never the hart), with a deadline.
- *
- *  2. A minimal transport so FPRISC can speak to the host: ARP responder,
- *     IPv4 (no fragments), and a small-table (NETCONN) TCP with no retransmit,
- *     no congestion control, and fire-and-forget sends. This is a QEMU
- *     slirp demonstration: raw FP-RISC policy on RV64 (netpolicy.fpr),
- *     legacy C transport on RV32. RV64 exposes frame-only mechanisms to
- *     std/net, the protocol actor. The legacy native net API refuses bypasses.
- *
- * FPRISC surface (every unknown FPRISC name links against fpr_g_*):
- *   netPoll 0    -> Int     pump the NIC; the next connection id
- *                           (1..NETCONN) with buffered request bytes,
- *                           else 0 (fair rotation across peers)
- *   netRead c    -> String  drain up to 1 KiB of connection c
- *   netWrite c s -> Int     send s on connection c (segmented)
- *   netClose c   -> Int     FIN and release connection c's slot
- *
- * Static identity (slirp defaults, no DHCP — PoC simplification):
- *   guest 10.0.2.15, gateway 10.0.2.2, MAC from device config space.
- */
+/* Intent: Virtio-net MMIO driver (legacy v1 and modern v2) for QEMU virt,
+ * exposing frame-only FP-RISC primitives on RV64 (for std/net) and a minimal
+ * ARP/IPv4/TCP transport on RV32 (netPoll/netRead/netWrite/netClose).
+ * Invariant: one TX frame in flight; senders park on completion with a
+ * deadline, and a stalled or abandoned frame that expires takes the NIC
+ * terminally offline so DMA buffers are never reused while in flight. */
 #include "fpr.h"
 #if __riscv_xlen == 64
 #include "virtio.h"
 #endif
 
-/* ---- tiny freestanding helpers ---------------------------------------- */
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t u64;
 
-static void ncpy(u8 *d, const u8 *s, u32 n) { while (n--) *d++ = *s++; }
-static void nset(u8 *d, u8 v, u32 n) { while (n--) *d++ = v; }
-static int neq(const u8 *a, const u8 *b, u32 n) { while (n--) if (*a++ != *b++) return 0; return 1; }
-static u16 htons16(u16 v) { return (u16)((v << 8) | (v >> 8)); }
-static u32 htonl32(u32 v) {
-  return ((v & 0xff) << 24) | ((v & 0xff00) << 8) | ((v >> 8) & 0xff00) | (v >> 24);
-}
 #define FENCE() __asm__ volatile("fence rw, rw" ::: "memory")
 #define FENCE_IO() __asm__ volatile("fence io, io" ::: "memory")
 
-/* dbg console (bypasses FPRISC, boot-time only) */
-static void nputs(const char *s) { while (*s) hal_putc(*s++); }
-static void nputhex(u64 v, int digits) {
-  for (int i = digits - 1; i >= 0; i--) {
-    int d = (v >> (i * 4)) & 0xf;
-    hal_putc(d < 10 ? '0' + d : 'a' + d - 10);
-  }
-}
-
-/* ---- virtio-mmio ------------------------------------------------------- */
 #define VIRTIO_SLOT0   0x10001000UL
 #define VIRTIO_NSLOTS  8
 #define VIRTIO_STRIDE  0x1000UL
@@ -90,16 +50,6 @@ static void nputhex(u64 v, int digits) {
 
 #define F_NET_MAC     (1u << 5)
 
-static volatile u32 *nic;   /* MMIO base, NULL until probed */
-static int nic_version;     /* 1 legacy, 2 modern */
-static int vhdr_len;        /* 10 legacy (no MRG_RXBUF), 12 modern */
-static u8 our_mac[6];
-
-static u32 rr(u32 off) { FENCE_IO(); u32 v = nic[off / 4]; FENCE_IO(); return v; }
-static void wr(u32 off, u32 v) { FENCE_IO(); nic[off / 4] = v; FENCE_IO(); }
-
-/* split virtqueue, QSZ descriptors, legacy page layout (works for modern
- * too since modern takes explicit addresses): desc+avail | page | used */
 #define QSZ 8
 typedef struct { u64 addr; u32 len; u16 flags; u16 next; } __attribute__((packed)) vq_desc_t;
 typedef struct { u16 flags, idx, ring[QSZ], used_event; } __attribute__((packed)) vq_avail_t;
@@ -113,14 +63,242 @@ typedef struct {
   u16 last_used;
   u16 avail_shadow;
 } vq_t;
-static vq_t q_rx, q_tx;
+
 #define QDESC(q)  ((volatile vq_desc_t *)((q)->mem))
 #define QAVAIL(q) ((volatile vq_avail_t *)((q)->mem + QSZ * 16))
 #define QUSED(q)  ((volatile vq_used_t *)((q)->mem + 4096))
 
 #define FRAMESZ 1792
+
+#ifndef NET_DEADLINE_TICKS
+#define NET_DEADLINE_TICKS 50000000ULL /* 5 s at the virt CLINT's 10 MHz */
+#endif
+#define NET_DEADLINE_PARKS (NET_DEADLINE_TICKS / 2000ULL) /* when mtime reads 0 */
+
+static volatile u32 *nic;   /* MMIO base, NULL until probed */
+static int nic_version;     /* 1 legacy, 2 modern */
+static int vhdr_len;        /* 10 legacy (no MRG_RXBUF), 12 modern */
+static u8 our_mac[6];
+static vq_t q_rx, q_tx;
 static u8 rx_bufs[QSZ][FRAMESZ + 12] __attribute__((aligned(16)));
 static u8 tx_buf[FRAMESZ + 12] __attribute__((aligned(16)));
+static unsigned tx_busy, tx_orphan, net_offline;
+static u16 tx_before;       /* the used index before the owner's frame */
+
+#ifdef QOS_NET_TEST
+/* Test kernels only: withhold a real TX doorbell, then release the same
+ * descriptor to the device. Queue ownership/deadline code stays unchanged. */
+static unsigned net_test_stall, net_test_pending;
+#endif
+
+#if __riscv_xlen != 64
+#define ETH_ARP 0x0806
+#define ETH_IP4 0x0800
+#define TCP_FIN 0x01
+#define TCP_SYN 0x02
+#define TCP_RST 0x04
+#define TCP_PSH 0x08
+#define TCP_ACK 0x10
+
+#define RXRING  16384
+#define NETCONN 4
+typedef struct {
+  int est;                 /* 0 free, 1 established */
+  u8  pmac[6];
+  u8  pip[4];
+  u16 pport;
+  u32 rcv_nxt, snd_nxt;
+  int peer_fin;
+  u8  rx[RXRING];
+  u32 rxlen;
+} conn_t;
+static const u8 our_ip[4] = {10, 0, 2, 15};
+static u8 gw_mac[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff}; /* learned from ARP/traffic */
+static conn_t conns[NETCONN];    /* v6: a small table, not one slot */
+static u32 conn_rr;              /* fair-poll rotation cursor */
+
+static void net_pump(void);
+static conn_t *conn_of(V d);
+static void tcp_send(conn_t *cn, u8 flags, const u8 *payload, u32 plen);
+#else
+extern void qos_net_require_owner(void);
+#endif
+
+static void ncpy(u8 *d, const u8 *s, u32 n);
+static void nset(u8 *d, u8 v, u32 n);
+static void nputs(const char *s);
+static void wr(u32 off, u32 v);
+static int net_probe(void);
+static void rx_post(int i);
+static void tx_take(void);
+static void tx_release(void);
+static void nic_tx(u32 flen);
+
+/* ---- Public device setup and FP-RISC surface ---- */
+
+void net_setup(void) {
+  static int done;
+  if (done) return;
+  done = 1;
+  if (!net_probe()) nputs("[net] no virtio-net device found\n");
+}
+
+#if __riscv_xlen != 64
+static V h_netPoll(V d) {
+  (void)d;
+  net_pump();
+  for (u32 k = 0; k < NETCONN; k++) {
+    u32 i = (conn_rr + k) % NETCONN;
+    if (conns[i].est && conns[i].rxlen) {
+      conn_rr = i + 1;
+      return TAG((sw)i + 1);
+    }
+  }
+  return TAG(0);
+}
+
+static V h_netRead(V d) {
+  net_pump();
+  conn_t *cn = conn_of(d);
+  if (!cn) return (V)fpr_mkstr((const u8 *)"", 0);
+  u32 n = cn->rxlen > 1024 ? 1024 : cn->rxlen;
+  str_t *s = fpr_mkstr(cn->rx, n);
+  if (n) {
+    ncpy(cn->rx, cn->rx + n, cn->rxlen - n);
+    cn->rxlen -= n;
+  }
+  return (V)s;
+}
+
+static V h_netWrite(V d, V sv) {
+  if (ISINT(sv) || TID(sv) != T_STR) fpr_cpanic("netWrite: not a String");
+  conn_t *cn = conn_of(d);
+  if (!cn) return TAG(0);
+  str_t *s = (str_t *)sv;
+  u64 off = 0;
+  while (off < s->len) {
+    u32 seg = s->len - off > 1200 ? 1200 : (u32)(s->len - off);
+    tcp_send(cn, TCP_PSH, s->bytes + off, seg);
+    off += seg;
+  }
+  return TAG((sw)s->len);
+}
+
+static V h_netClose(V d) {
+  conn_t *cn = conn_of(d);
+  if (cn) {
+    tcp_send(cn, TCP_FIN, 0, 0);
+    cn->est = 0;
+    /* PoC: no TIME_WAIT; slot free immediately. */
+  }
+  return TAG(0);
+}
+#else
+static V need_actor(void) { fpr_actor_fail("net: use std/net network actor"); return TAG(0); }
+static V h_netPoll(V u) { (void)u; return need_actor(); }
+static V h_netRead(V u) { (void)u; return need_actor(); }
+static V h_netWrite(V a, V b) { (void)a; (void)b; return need_actor(); }
+static V h_netClose(V u) { (void)u; return need_actor(); }
+
+/* Frame-only HAL: copy RX before reposting; TX copies into reserved DMA. */
+static V h_netFrameMode(V u) {
+  (void)u; qos_net_require_owner(); net_setup();
+  if (!nic) fpr_actor_fail("net: NIC absent");
+  return TAG(1);
+}
+
+static V h_netMac(V u) { (void)u; qos_net_require_owner(); return (V)fpr_mkstr(our_mac, 6); }
+
+static V h_netRxFrame(V u) {
+  (void)u; qos_net_require_owner(); FENCE();
+  volatile vq_used_t *used = QUSED(&q_rx);
+  if (q_rx.last_used == used->idx) return (V)fpr_mkstr((const u8 *)"", 0);
+  vq_uelem_t e = used->ring[q_rx.last_used++ % QSZ];
+  V out = (V)fpr_mkstr((const u8 *)"", 0);
+  if (e.id < QSZ) {
+    if (e.len > (u32)vhdr_len && e.len <= sizeof(rx_bufs[0]))
+      out = (V)fpr_mkstr(rx_bufs[e.id] + vhdr_len, e.len - vhdr_len);
+    rx_post(e.id); FENCE();
+  }
+  return out;
+}
+
+static V h_netTxFrame(V bytes) {
+  qos_net_require_owner();
+  if (ISINT(bytes) || TID(bytes) != T_STR) fpr_actor_fail("net: frame requires bytes");
+  str_t *s = (str_t *)bytes;
+  if (s->len < 14 || s->len > FRAMESZ) fpr_actor_fail("net: frame length out of range");
+  tx_take(); ncpy(tx_buf + vhdr_len, s->bytes, s->len); nic_tx(s->len); tx_release();
+  return TAG(0);
+}
+
+static V h_netKick(V u) { (void)u; qos_net_require_owner(); wr(R_INTACK, 3); FENCE_IO(); return TAG(0); }
+
+FPR_FN(fpr_g_netFrameMode, h_netFrameMode, 1);
+FPR_FN(fpr_g_netMac, h_netMac, 1);
+FPR_FN(fpr_g_netRxFrame, h_netRxFrame, 1);
+FPR_FN(fpr_g_netTxFrame, h_netTxFrame, 1);
+FPR_FN(fpr_g_netKick, h_netKick, 1);
+#endif
+
+FPR_FN(fpr_g_netPoll, h_netPoll, 1);
+FPR_FN(fpr_g_netRead, h_netRead, 1);
+FPR_FN(fpr_g_netWrite, h_netWrite, 2);
+FPR_FN(fpr_g_netClose, h_netClose, 1);
+
+#ifdef QOS_NET_TEST
+static V h_netTestStall(V u) {
+  (void)u; __atomic_store_n(&net_test_stall, 1, __ATOMIC_RELEASE); return TAG(0);
+}
+static V h_netTestPending(V u) {
+  (void)u; return TAG(__atomic_load_n(&net_test_pending, __ATOMIC_ACQUIRE));
+}
+static V h_netTestRelease(V u) {
+  (void)u;
+  if (!__atomic_exchange_n(&net_test_pending, 0, __ATOMIC_ACQ_REL))
+    fpr_actor_fail("net test: no withheld descriptor");
+  wr(R_QNOTIFY, 1);
+  return TAG(0);
+}
+static V h_netTestNow(V u) { (void)u; return TAG((sw)hal_mtime()); }
+static V h_netTestSend(V u) {
+  (void)u;
+  net_setup();
+  if (!nic) fpr_actor_fail("net test: NIC absent");
+  tx_take();
+  nset(tx_buf + vhdr_len, 0, 60);
+  nset(tx_buf + vhdr_len, 0xff, 6);
+  ncpy(tx_buf + vhdr_len + 6, our_mac, 6);
+  tx_buf[vhdr_len + 12] = 0x88; tx_buf[vhdr_len + 13] = 0xb5;
+  nic_tx(60);
+  tx_release();
+  return TAG(1);
+}
+FPR_FN(fpr_g_netTestStall, h_netTestStall, 1);
+FPR_FN(fpr_g_netTestPending, h_netTestPending, 1);
+FPR_FN(fpr_g_netTestRelease, h_netTestRelease, 1);
+FPR_FN(fpr_g_netTestNow, h_netTestNow, 1);
+FPR_FN(fpr_g_netTestSend, h_netTestSend, 1);
+#endif
+
+/* ---- Helpers ---- */
+
+static void ncpy(u8 *d, const u8 *s, u32 n) { while (n--) *d++ = *s++; }
+static void nset(u8 *d, u8 v, u32 n) { while (n--) *d++ = v; }
+#if __riscv_xlen != 64
+static int neq(const u8 *a, const u8 *b, u32 n) { while (n--) if (*a++ != *b++) return 0; return 1; }
+#endif
+
+static void nputs(const char *s) { while (*s) hal_putc(*s++); }
+static void nputhex(u64 v, int digits) {
+  for (int i = digits - 1; i >= 0; i--) {
+    int d = (v >> (i * 4)) & 0xf;
+    hal_putc(d < 10 ? '0' + d : 'a' + d - 10);
+  }
+}
+
+static u32 rr(u32 off) { FENCE_IO(); u32 v = nic[off / 4]; FENCE_IO(); return v; }
+static void wr(u32 off, u32 v) { FENCE_IO(); nic[off / 4] = v; FENCE_IO(); }
 
 static void vq_setup(int qi, vq_t *q) {
   nset(q->mem, 0, sizeof(q->mem));
@@ -229,40 +407,16 @@ static int net_probe(void) {
 }
 #endif
 
-/* ---- the transmit buffer: one owner, a parked wait for completion -------
- * tx_buf holds one frame.  A sender takes it (tx_take), builds the frame,
- * notifies the device and PARKS (fpr_actor_sleep_us) between checks of the
- * used ring, so the hart serves other actors meanwhile; QEMU completes
- * within microseconds, so a short bounded spin catches most frames before
- * the first park.  Until 2026-10-02 this was a 4,000,000-iteration spin
- * holding the hart on every netWrite (docs/2026-10-02-QOS-AUDIT.md).
- *
- * Failure follows the disk's rule (docs/2026-10-01-DISK-HARDENING.md): a
- * frame the device does not complete within NET_DEADLINE takes the network
- * OFFLINE -- the buffer may still be read by DMA, so it is never reused --
- * and fail-stops the caller; every later send is refused the same way.  A
- * sender killed while it owns the buffer leaves it an ORPHAN: the next
- * sender reclaims it once the used ring shows that frame complete, or takes
- * the network offline when it is past the deadline. */
-#ifndef NET_DEADLINE_TICKS
-#define NET_DEADLINE_TICKS 50000000ULL /* 5 s at the virt CLINT's 10 MHz */
-#endif
-#define NET_DEADLINE_PARKS (NET_DEADLINE_TICKS / 2000ULL) /* when mtime reads 0 */
-static unsigned tx_busy, tx_orphan, net_offline;
-#ifdef QOS_NET_TEST
-/* Test kernels only: withhold a real TX doorbell, then release the same
- * descriptor to the device. Queue ownership/deadline code stays unchanged. */
-static unsigned net_test_stall, net_test_pending;
-#endif
-static u16 tx_before;      /* the used index before the owner's frame */
 static uint64_t net_elapsed(uint64_t since) {
   uint64_t now = hal_mtime();
   return (since && now) ? now - since : 0;
 }
+
 static void tx_abandon(void *unused) { /* a killed owner: its frame may be in flight */
   (void)unused;
   __atomic_store_n(&tx_orphan, 1, __ATOMIC_RELEASE);
 }
+
 static void tx_take(void) {
   uint64_t t0 = hal_mtime(), parks = 0;
   for (;;) {
@@ -290,6 +444,7 @@ static void tx_take(void) {
   }
   fpr_actor_cleanup_set(tx_abandon, &tx_busy);
 }
+
 static void tx_release(void) {
   fpr_actor_cleanup_clear(&tx_busy);
   __atomic_store_n(&tx_busy, 0, __ATOMIC_RELEASE);
@@ -339,43 +494,25 @@ done:
 }
 
 #if __riscv_xlen != 64
-/* ---- transport: ARP + IPv4 + one-connection TCP ------------------------ */
-static const u8 our_ip[4] = {10, 0, 2, 15};
-static u8 gw_mac[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff}; /* learned from ARP/traffic */
-
-#define ETH_ARP 0x0806
-#define ETH_IP4 0x0800
-#define TCP_FIN 0x01
-#define TCP_SYN 0x02
-#define TCP_RST 0x04
-#define TCP_PSH 0x08
-#define TCP_ACK 0x10
-
-#define RXRING 16384
-#define NETCONN 4
-typedef struct {
-  int est;                 /* 0 free, 1 established */
-  u8  pmac[6];
-  u8  pip[4];
-  u16 pport;
-  u32 rcv_nxt, snd_nxt;
-  int peer_fin;
-  u8  rx[RXRING];
-  u32 rxlen;
-} conn_t;
-static conn_t conns[NETCONN];    /* v6: a small table, not one slot */
-static u32 conn_rr;              /* fair-poll rotation cursor */
-
 static conn_t *conn_find(const u8 *pip, u16 sport) {
   for (int i = 0; i < NETCONN; i++)
     if (conns[i].est && conns[i].pport == sport && neq(conns[i].pip, pip, 4))
       return &conns[i];
   return 0;
 }
+
 static conn_t *conn_alloc(void) {
   for (int i = 0; i < NETCONN; i++)
     if (!conns[i].est) return &conns[i];
   return 0;                      /* table full: the SYN goes unanswered */
+}
+
+static conn_t *conn_of(V d) {
+  if (!ISINT(d)) return 0;
+  sw id = UNTAG(d);
+  if (id < 1 || id > NETCONN) return 0;
+  conn_t *cn = &conns[id - 1];
+  return cn->est ? cn : 0;
 }
 
 static u16 csum16(const u8 *p, u32 n, u32 seed) {
@@ -510,7 +647,6 @@ static void handle_tcp(const u8 *f, u32 len) {
   }
 }
 
-
 static void net_pump(void) {
   if (!nic) return;
   volatile vq_used_t *u = QUSED(&q_rx);
@@ -534,151 +670,4 @@ static void net_pump(void) {
   }
   wr(R_INTACK, 3);
 }
-
-/* v6: the arg is the CONNECTION ID.  netPoll 0 -> the next id with
- * buffered rx (fair rotation) or 0; read/write/close address the id. */
-static conn_t *conn_of(V d) {
-  if (!ISINT(d)) return 0;
-  sw id = UNTAG(d);
-  if (id < 1 || id > NETCONN) return 0;
-  conn_t *cn = &conns[id - 1];
-  return cn->est ? cn : 0;
-}
-
-static V h_netPoll(V d) {
-  (void)d;
-  net_pump();
-  for (u32 k = 0; k < NETCONN; k++) {
-    u32 i = (conn_rr + k) % NETCONN;
-    if (conns[i].est && conns[i].rxlen) {
-      conn_rr = i + 1;
-      return TAG((sw)i + 1);
-    }
-  }
-  return TAG(0);
-}
-
-static V h_netRead(V d) {
-  net_pump();
-  conn_t *cn = conn_of(d);
-  if (!cn) return (V)fpr_mkstr((const u8 *)"", 0);
-  u32 n = cn->rxlen > 1024 ? 1024 : cn->rxlen;
-  str_t *s = fpr_mkstr(cn->rx, n);
-  if (n) {
-    ncpy(cn->rx, cn->rx + n, cn->rxlen - n);
-    cn->rxlen -= n;
-  }
-  return (V)s;
-}
-
-static V h_netWrite(V d, V sv) {
-  if (ISINT(sv) || TID(sv) != T_STR) fpr_cpanic("netWrite: not a String");
-  conn_t *cn = conn_of(d);
-  if (!cn) return TAG(0);
-  str_t *s = (str_t *)sv;
-  u64 off = 0;
-  while (off < s->len) {
-    u32 seg = s->len - off > 1200 ? 1200 : (u32)(s->len - off);
-    tcp_send(cn, TCP_PSH, s->bytes + off, seg);
-    off += seg;
-  }
-  return TAG((sw)s->len);
-}
-
-static V h_netClose(V d) {
-  conn_t *cn = conn_of(d);
-  if (cn) {
-    tcp_send(cn, TCP_FIN, 0, 0);
-    cn->est = 0;
-    /* PoC: no TIME_WAIT; slot free immediately. */
-  }
-  return TAG(0);
-}
-
-#else
-static V need_actor(void) { fpr_actor_fail("net: use std/net network actor"); return TAG(0); }
-static V h_netPoll(V u) { (void)u; return need_actor(); }
-static V h_netRead(V u) { (void)u; return need_actor(); }
-static V h_netWrite(V a,V b) { (void)a;(void)b; return need_actor(); }
-static V h_netClose(V u) { (void)u; return need_actor(); }
-#endif
-/* ---- device table hook + FPRISC surface ----------------------------------- */
-void net_setup(void) {
-  static int done;
-  if (done) return;
-  done = 1;
-  if (!net_probe()) nputs("[net] no virtio-net device found\n");
-}
-
-FPR_FN(fpr_g_netPoll, h_netPoll, 1);
-FPR_FN(fpr_g_netRead, h_netRead, 1);
-FPR_FN(fpr_g_netWrite, h_netWrite, 2);
-FPR_FN(fpr_g_netClose, h_netClose, 1);
-
-#ifdef QOS_NET_TEST
-static V h_netTestStall(V u) {
-  (void)u; __atomic_store_n(&net_test_stall, 1, __ATOMIC_RELEASE); return TAG(0);
-}
-static V h_netTestPending(V u) {
-  (void)u; return TAG(__atomic_load_n(&net_test_pending, __ATOMIC_ACQUIRE));
-}
-static V h_netTestRelease(V u) {
-  (void)u;
-  if (!__atomic_exchange_n(&net_test_pending, 0, __ATOMIC_ACQ_REL))
-    fpr_actor_fail("net test: no withheld descriptor");
-  wr(R_QNOTIFY, 1);
-  return TAG(0);
-}
-static V h_netTestNow(V u) { (void)u; return TAG((sw)hal_mtime()); }
-static V h_netTestSend(V u) {
-  (void)u;
-  net_setup();
-  if (!nic) fpr_actor_fail("net test: NIC absent");
-  tx_take();
-  nset(tx_buf + vhdr_len, 0, 60);
-  nset(tx_buf + vhdr_len, 0xff, 6);
-  ncpy(tx_buf + vhdr_len + 6, our_mac, 6);
-  tx_buf[vhdr_len + 12] = 0x88; tx_buf[vhdr_len + 13] = 0xb5;
-  nic_tx(60);
-  tx_release();
-  return TAG(1);
-}
-FPR_FN(fpr_g_netTestStall, h_netTestStall, 1);
-FPR_FN(fpr_g_netTestPending, h_netTestPending, 1);
-FPR_FN(fpr_g_netTestRelease, h_netTestRelease, 1);
-FPR_FN(fpr_g_netTestNow, h_netTestNow, 1);
-FPR_FN(fpr_g_netTestSend, h_netTestSend, 1);
-#endif
-
-#if __riscv_xlen == 64
-/* Frame-only HAL: copy RX before reposting; TX copies into reserved DMA. */
-extern void qos_net_require_owner(void);
-static V h_netFrameMode(V u) { (void)u; qos_net_require_owner(); net_setup(); if (!nic) fpr_actor_fail("net: NIC absent"); return TAG(1); }
-static V h_netMac(V u) { (void)u; qos_net_require_owner(); return (V)fpr_mkstr(our_mac,6); }
-static V h_netRxFrame(V u) {
-  (void)u; qos_net_require_owner(); FENCE();
-  volatile vq_used_t *used=QUSED(&q_rx);
-  if (q_rx.last_used==used->idx) return (V)fpr_mkstr((const u8 *)"",0);
-  vq_uelem_t e=used->ring[q_rx.last_used++ % QSZ];
-  V out=(V)fpr_mkstr((const u8 *)"",0);
-  if (e.id<QSZ) {
-    if (e.len>(u32)vhdr_len && e.len<=sizeof(rx_bufs[0]))
-      out=(V)fpr_mkstr(rx_bufs[e.id]+vhdr_len,e.len-vhdr_len);
-    rx_post(e.id); FENCE();
-  }
-  return out;
-}
-static V h_netTxFrame(V bytes) {
-  qos_net_require_owner();
-  if (ISINT(bytes) || TID(bytes)!=T_STR) fpr_actor_fail("net: frame requires bytes");
-  str_t *s=(str_t *)bytes;
-  if (s->len<14 || s->len>FRAMESZ) fpr_actor_fail("net: frame length out of range");
-  tx_take(); ncpy(tx_buf+vhdr_len,s->bytes,s->len); nic_tx(s->len); tx_release(); return TAG(0);
-}
-static V h_netKick(V u) { (void)u; qos_net_require_owner(); wr(R_INTACK,3); FENCE_IO();return TAG(0); }
-FPR_FN(fpr_g_netFrameMode,h_netFrameMode,1);
-FPR_FN(fpr_g_netMac,h_netMac,1);
-FPR_FN(fpr_g_netRxFrame,h_netRxFrame,1);
-FPR_FN(fpr_g_netTxFrame,h_netTxFrame,1);
-FPR_FN(fpr_g_netKick,h_netKick,1);
 #endif

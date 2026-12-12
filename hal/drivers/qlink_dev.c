@@ -1,16 +1,16 @@
-/* qlink_dev.c -- console, input, clock, host files and audio over a qlink
- * port: each op is a call into hal/link/qlink_port.c on the instance's port. */
+/* Intent: Device-class vtable adapters (console, input, clock, hostfs, audio)
+ * riding on a shared qlink port (hal/drivers/qlink_dev.h,
+ * hal/link/qlink_port.c).
+ * Invariant: lazily initializes the port via d->init on first use; con_arm
+ * enables RX interrupts whenever either rx or tx progress is armed because
+ * transmit ACKs arrive on the RX side. */
 #include "qlink_dev.h"
 
-static qport_t *port(void *st) {
-  qlink_dev_t *d = st;
-  if (!d->port->ready && d->init) d->init();
-  return d->port;
-}
+static qport_t *port(void *st);
+
+/* ---- Device class ops tables ---- */
 
 static void con_open(void *st) { qport_poll(port(st)); }
-/* UART.qa hands over its whole queue (and has nothing left that a later
- * write would carry), so the tail after the last newline goes out now too */
 static uint32_t con_write(void *st, const uint8_t *p, uint32_t n) { return qport_con_write_all(port(st), p, n); }
 static uint32_t con_read(void *st, uint8_t *dst, uint32_t max) { return qport_con_read(port(st), dst, max); }
 static void con_arm(void *st, int rx, int tx) {
@@ -39,3 +39,11 @@ static int aud_tone(void *st, uint32_t freq, uint32_t ms) {
   return qport_send(port(st), QLINK_CH_AUDIO, m, sizeof m);
 }
 const qos_audio_ops qlink_audio_ops = {QOS_AUDIO_OPS_VERSION, aud_tone};
+
+/* ---- Helpers ---- */
+
+static qport_t *port(void *st) {
+  qlink_dev_t *d = st;
+  if (!d->port->ready && d->init) d->init();
+  return d->port;
+}

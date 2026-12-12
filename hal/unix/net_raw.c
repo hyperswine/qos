@@ -1,7 +1,8 @@
-/* net_raw.c -- the raw hosted device tier (see net_raw.h).  This is
- * net.c's I/O logic verbatim, minus every fpr.h type: the extraction
- * exists so qosp (runtime/portable) and posix.bin share ONE socket and
- * pseudo-bus implementation instead of drifting copies. */
+/* Intent: Hosted nonblocking TCP listener, 16550-compatible stdio UART/CLINT
+ * pseudo-bus, and device discovery table implementing hal/unix/net_raw.h.
+ * Invariant: connections are 1-indexed (1..QOS_NET_MAXCONN) with fair poll
+ * rotation; peer EOF is surfaced once as an empty read before freeing the
+ * slot; writes never block (tails queue up to QOS_NET_TXCAP). */
 #include "net_raw.h"
 #include "hostlog.h"
 
@@ -12,12 +13,29 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
-#define RXCAP 8192
+#define RXCAP   8192
 #define MAXCONN QOS_NET_MAXCONN
+
+#define CLINT_MTIME (QOS_CLINT_BASE + 49144) /* virt's mtime offset, honored */
+#define UART_THR (QOS_UART_BASE + 0)
+#define UART_RBR (QOS_UART_BASE + 0)
+#define UART_IER (QOS_UART_BASE + 1)
+#define UART_FCR (QOS_UART_BASE + 2)
+#define UART_LCR (QOS_UART_BASE + 3)
+#define UART_LSR (QOS_UART_BASE + 5)
+#define UART_SCR (QOS_UART_BASE + 7)
+
+typedef struct {
+  const char *name;
+  uint64_t base;
+  void (*setup)(void);
+} rawdev_t;
+
+void qos_blkraw_setup(void); /* blk_raw.h -- linked wherever this table is */
 
 static int lfd = -1;
 static struct nconn {
@@ -30,48 +48,29 @@ static struct nconn {
 } conns[MAXCONN];
 static int conns_init;
 static uint32_t poll_rr; /* fair-poll rotation cursor */
-
-static void conns_setup(void) {
-  if (conns_init) return;
-  conns_init = 1;
-  for (int i = 0; i < MAXCONN; i++) conns[i].fd = -1;
-}
-static struct nconn *conn_of(int64_t id) {
-  if (id < 1 || id > MAXCONN) return 0;
-  struct nconn *c = &conns[id - 1];
-  return c->fd >= 0 ? c : 0;
-}
 static int net_trace = -1; /* QOS_NET_TRACE=1: every accept, EOF, and drop on stderr */
-static void net_log(const char *what, struct nconn *c, int extra) {
-  if (net_trace < 0) net_trace = getenv("QOS_NET_TRACE") ? 1 : 0;
-  if (net_trace) fprintf(stderr, "net: %s slot %d fd %d rx %u eof %d tx %u x %d\n", what,
-                         (int)(c - conns) + 1, c->fd, c->rxlen, c->eof, c->txlen, extra);
-}
-static void conn_drop(struct nconn *c) {
-  net_log("drop", c, 0);
-  close(c->fd);
-  c->fd = -1;
-  c->rxlen = 0;
-  c->eof = 0;
-  free(c->tx);
-  c->tx = 0;
-  c->txlen = c->txcap = 0;
-}
-/* push the unsent tail; a write error means the peer is gone */
-static void tx_flush(struct nconn *c) {
-  while (c->txlen && !c->eof) {
-    ssize_t n = write(c->fd, c->tx, c->txlen);
-    if (n > 0) {
-      memmove(c->tx, c->tx + n, c->txlen - (uint32_t)n);
-      c->txlen -= (uint32_t)n;
-      continue;
-    }
-    if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
-    c->eof = 1;
-    c->rxlen = 0;
-    return;
-  }
-}
+
+static int stdin_pending = -1;
+static uint8_t uart_lcr, uart_scr;
+static uint8_t uart_ier, uart_dll, uart_dlm;
+
+static rawdev_t rawdevs[] = {
+    {"uart", QOS_UART_BASE, 0},
+    {"con0", QOS_UART_BASE, 0}, /* the console instance (hal/classes/console.h) */
+    {"clint", QOS_CLINT_BASE, 0},
+    {"net", 0, qos_netraw_setup},
+    {"blk", 0, qos_blkraw_setup},
+};
+#define NRAWDEVS (sizeof(rawdevs) / sizeof(rawdevs[0]))
+
+static struct nconn *conn_of(int64_t id);
+static void net_log(const char *what, struct nconn *c, int extra);
+static void conn_drop(struct nconn *c);
+static void tx_flush(struct nconn *c);
+static void net_pump(void);
+static void stdin_peek(void);
+
+/* ---- Public networking, pseudo-MMIO, and device lookup API ---- */
 
 void qos_netraw_setup(void) {
   if (lfd >= 0) return;
@@ -95,45 +94,6 @@ void qos_netraw_setup(void) {
   }
   if (listen(lfd, 128)) { qos_hostlog("net: listen"); exit(2); }
   fcntl(lfd, F_SETFL, O_NONBLOCK);
-}
-
-static void net_pump(void) {
-  if (lfd < 0) return;
-  conns_setup();
-  /* accept as many waiting peers as free slots allow; a full table
-   * leaves the rest in the listen backlog */
-  for (;;) {
-    int slot = -1;
-    for (int i = 0; i < MAXCONN; i++)
-      if (conns[i].fd < 0) { slot = i; break; }
-    if (slot < 0) break;
-    int fd = accept(lfd, 0, 0);
-    if (fd < 0) break; /* EAGAIN: nobody there */
-    fcntl(fd, F_SETFL, O_NONBLOCK);
-    int one = 1;
-    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-    conns[slot].fd = fd;
-    conns[slot].rxlen = 0;
-    conns[slot].eof = 0;
-    net_log("accept", &conns[slot], 0);
-  }
-  for (int i = 0; i < MAXCONN; i++) {
-    struct nconn *c = &conns[i];
-    if (c->fd < 0) continue;
-    tx_flush(c);
-    while (c->rxlen < RXCAP && !c->eof) {
-      ssize_t n = read(c->fd, c->rx + c->rxlen, RXCAP - c->rxlen);
-      if (n > 0) { c->rxlen += (uint32_t)n; continue; }
-      if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) {
-        c->eof = 1;
-        net_log("eof", c, n < 0 ? errno : 0);
-      } /* peer gone (FIN, or a reset): its bytes are served
-                     * first, then netPoll names it once more and netRead
-                     * answers with NOTHING -- the program's cue that the
-                     * connection id is over */
-      break; /* EAGAIN or EOF: serve what we have */
-    }
-  }
 }
 
 int64_t qos_netraw_poll(void) {
@@ -205,32 +165,6 @@ int64_t qos_netraw_close(int64_t id) {
   return 0;
 }
 
-/* ---- the register tier: a 16550-ish uart over stdio ----------------
- * (net.c's model, moved whole: LSR always reports THR empty; DR
- * follows a nonblocking stdin peek; mtime is 10MHz-ish ticks from
- * CLOCK_MONOTONIC at virt's offset.) */
-#define CLINT_MTIME (QOS_CLINT_BASE + 49144) /* virt's mtime offset, honored */
-#define UART_THR (QOS_UART_BASE + 0)
-#define UART_RBR (QOS_UART_BASE + 0)
-#define UART_IER (QOS_UART_BASE + 1)
-#define UART_FCR (QOS_UART_BASE + 2)
-#define UART_LCR (QOS_UART_BASE + 3)
-#define UART_LSR (QOS_UART_BASE + 5)
-#define UART_SCR (QOS_UART_BASE + 7)
-
-static int stdin_pending = -1;
-static uint8_t uart_lcr, uart_scr;
-static uint8_t uart_ier, uart_dll, uart_dlm;
-
-static void stdin_peek(void) {
-  if (stdin_pending >= 0) return;
-  int fl = fcntl(0, F_GETFL);
-  fcntl(0, F_SETFL, fl | O_NONBLOCK);
-  uint8_t b;
-  if (read(0, &b, 1) == 1) stdin_pending = b;
-  fcntl(0, F_SETFL, fl);
-}
-
 int qos_mmioraw_read(uint64_t addr, uint64_t *out) {
   switch (addr) {
     case UART_LCR:
@@ -295,24 +229,6 @@ int qos_mmioraw_write(uint64_t addr, uint64_t v) {
   }
 }
 
-/* ---- device discovery: the same table shape as virt hal.c ----------- */
-typedef struct {
-  const char *name;
-  uint64_t base;
-  void (*setup)(void);
-} rawdev_t;
-
-void qos_blkraw_setup(void); /* blk_raw.h -- linked wherever this table is */
-
-static rawdev_t rawdevs[] = {
-    {"uart", QOS_UART_BASE, 0},
-    {"con0", QOS_UART_BASE, 0}, /* the console instance (hal/classes/console.h) */
-    {"clint", QOS_CLINT_BASE, 0},
-    {"net", 0, qos_netraw_setup},
-    {"blk", 0, qos_blkraw_setup},
-};
-#define NRAWDEVS (sizeof(rawdevs) / sizeof(rawdevs[0]))
-
 int qos_devraw_lookup(const char *name, uint64_t len, uint64_t *base) {
   for (size_t i = 0; i < NRAWDEVS; i++) {
     const char *n = rawdevs[i].name;
@@ -325,4 +241,99 @@ int qos_devraw_lookup(const char *name, uint64_t len, uint64_t *base) {
     }
   }
   return 0;
+}
+
+/* ---- Helpers ---- */
+
+static void conns_setup(void) {
+  if (conns_init) return;
+  conns_init = 1;
+  for (int i = 0; i < MAXCONN; i++) conns[i].fd = -1;
+}
+
+static struct nconn *conn_of(int64_t id) {
+  if (id < 1 || id > MAXCONN) return 0;
+  struct nconn *c = &conns[id - 1];
+  return c->fd >= 0 ? c : 0;
+}
+
+static void net_log(const char *what, struct nconn *c, int extra) {
+  if (net_trace < 0) net_trace = getenv("QOS_NET_TRACE") ? 1 : 0;
+  if (net_trace) fprintf(stderr, "net: %s slot %d fd %d rx %u eof %d tx %u x %d\n", what,
+                         (int)(c - conns) + 1, c->fd, c->rxlen, c->eof, c->txlen, extra);
+}
+
+static void conn_drop(struct nconn *c) {
+  net_log("drop", c, 0);
+  close(c->fd);
+  c->fd = -1;
+  c->rxlen = 0;
+  c->eof = 0;
+  free(c->tx);
+  c->tx = 0;
+  c->txlen = c->txcap = 0;
+}
+
+/* push the unsent tail; a write error means the peer is gone */
+static void tx_flush(struct nconn *c) {
+  while (c->txlen && !c->eof) {
+    ssize_t n = write(c->fd, c->tx, c->txlen);
+    if (n > 0) {
+      memmove(c->tx, c->tx + n, c->txlen - (uint32_t)n);
+      c->txlen -= (uint32_t)n;
+      continue;
+    }
+    if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
+    c->eof = 1;
+    c->rxlen = 0;
+    return;
+  }
+}
+
+static void net_pump(void) {
+  if (lfd < 0) return;
+  conns_setup();
+  /* accept as many waiting peers as free slots allow; a full table
+   * leaves the rest in the listen backlog */
+  for (;;) {
+    int slot = -1;
+    for (int i = 0; i < MAXCONN; i++)
+      if (conns[i].fd < 0) { slot = i; break; }
+    if (slot < 0) break;
+    int fd = accept(lfd, 0, 0);
+    if (fd < 0) break; /* EAGAIN: nobody there */
+    fcntl(fd, F_SETFL, O_NONBLOCK);
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    conns[slot].fd = fd;
+    conns[slot].rxlen = 0;
+    conns[slot].eof = 0;
+    net_log("accept", &conns[slot], 0);
+  }
+  for (int i = 0; i < MAXCONN; i++) {
+    struct nconn *c = &conns[i];
+    if (c->fd < 0) continue;
+    tx_flush(c);
+    while (c->rxlen < RXCAP && !c->eof) {
+      ssize_t n = read(c->fd, c->rx + c->rxlen, RXCAP - c->rxlen);
+      if (n > 0) { c->rxlen += (uint32_t)n; continue; }
+      if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) {
+        c->eof = 1;
+        net_log("eof", c, n < 0 ? errno : 0);
+      } /* peer gone (FIN, or a reset): its bytes are served
+                     * first, then netPoll names it once more and netRead
+                     * answers with NOTHING -- the program's cue that the
+                     * connection id is over */
+      break; /* EAGAIN or EOF: serve what we have */
+    }
+  }
+}
+
+static void stdin_peek(void) {
+  if (stdin_pending >= 0) return;
+  int fl = fcntl(0, F_GETFL);
+  fcntl(0, F_SETFL, fl | O_NONBLOCK);
+  uint8_t b;
+  if (read(0, &b, 1) == 1) stdin_pending = b;
+  fcntl(0, F_SETFL, fl);
 }

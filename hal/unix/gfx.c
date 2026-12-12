@@ -1,42 +1,10 @@
-/* gfx.c (posix) — the GPU tier: a scene-driven render function.
- *
- * A C port of the gl_scene ES 3.1 renderer (es_renderer.hpp /
- * egl_headless.cpp — the Haskell-FFI original), re-seated as an FPRISC
- * HAL capability: instead of CScene structs crossing a Haskell FFI, the
- * render function WALKS AN FPRISC VALUE directly.  Same architecture as
- * the original: content-addressed mesh upload (each MeshId uploaded
- * once), the static/dynamic instance split (statics compiled to GPU
- * buffers once; dynamics re-uploaded per frame), one instanced draw per
- * (mesh, tier), offscreen FBO under surfaceless EGL, readback for
- * presentation.
- *
- * FPRISC surface (all linearized by ONE graphics service actor — the
- * GL context is thread-bound, so exactly one actor, pinned to its
- * spawn hart, may own these):
- *
- *   glInit w h        -> Int 1      create context + renderer (once)
- *   glRender scene    -> (draws, dynBytes)   walk + draw one frame
- *   glSavePpm path    -> Int 0/1    read back the FBO, write a PPM
- *   inputPoll u       -> (kind, a, b)   kind 0 = none (uniform shape)
- *
- * The Scene VALUE, in FPRISC terms (all numbers Int MILLI-units —
- * FPRISC has no floats; the walker divides by 1000):
- *
- *   scene  = (statics, dynamics, lights, camera)     4-tuple
- *   entity = (mesh, pos, yawMilli, scale, color)     5-tuple
- *   pos/scale/color = (x, y, z)                      triple
- *   light  = (pos, color)                            pair
- *   camera = (eye, target, fovMilli) triple, OR an Int = the
- *            2D case: eye distance in milli on +Z, origin target
- *   statics/dynamics/lights = lists of the above
- *
- * Input: keyboard is nonblocking stdin bytes; mouse is /dev/input/mice
- * (the kernel's 3-byte PS/2-style aggregate — works on a Linux console
- * with no window system at all; absent in containers/ssh, in which case
- * inputPoll simply never reports mouse events).  Events:
- *   (1, byte, 0) key   (2, dx, dy) relative move   (3, buttons, 0)
- *   (7, x, y) desktop pointer in framebuffer coordinates, top-left origin
- */
+/* Intent: Scene-driven OpenGL/GLES 3.1 renderer and input poller implementing
+ * hal/unix/gfx_raw.h (with mesh/GL/scene submodules in gfx_mesh.inc,
+ * gfx_gl.inc, gfx_scene.inc) over GLFW desktop GL or surfaceless EGL + DRM
+ * scanout (hal/unix/drm_scanout.h).
+ * Invariant: walks FP-RISC scene values read-only and allocation-free; one
+ * graphics actor serializes all GL calls and rebinds the context if migrated
+ * across hart threads; explicit FPR_EVDEV replay disables live GLFW input. */
 #include "fpr.h"
 #include "hostlog.h"
 #include "evdev_raw.h"
@@ -48,7 +16,6 @@
 #define GLFW_INCLUDE_GLCOREARB
 #include <GLFW/glfw3.h>
 #else
-#include "evdev_raw.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl31.h>
@@ -58,12 +25,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <pthread.h>
 #include <time.h>
+#include <unistd.h>
 #ifndef FPR_DESKTOP_GL
 #include "drm_scanout.h"
 #endif
@@ -94,16 +61,12 @@ static void gfx_profile_frame(int64_t start, int64_t drawn, int retained) {
 typedef struct { float model[16]; float color[4]; float clip[4]; } inst_t; /* rgb + alpha; clip x0 y0 x1 y1 (world) */
 typedef struct titem titem_t;
 
-/* the mesh table grows (doubling from this): a program may carry any
- * number of meshes, bounded by memory alone */
 #define MESHES_FIRST 128
 #define MAX_TEXT 4096 /* glyphs per frame, all text entities together */
 #define TVF 13        /* floats per text vertex: pos3 uv2 rgba clip4 */
 #define CLIP_FAR 1.0e9f
-#define MAX_INST 16384 /* per mesh per tier: a 5x8 glyph is up to 40
-                            * cube instances, and a text-heavy screen
-                            * (the CLI, the browser listing) runs to
-                            * thousands -- 4096 was sized for 3x5 */
+#define MAX_INST 16384
+
 typedef struct {
   char name[32];
   GLuint vao, vbo, ebo;
@@ -154,6 +117,35 @@ static unsigned gfx_event_read, gfx_event_write;
 static double gfx_cursor_x, gfx_cursor_y;
 static int gfx_have_cursor;
 static int gfx_mouse_buttons;
+
+static void gfx_key_cb(GLFWwindow *window, int key, int scancode, int action, int mods);
+static void gfx_char_cb(GLFWwindow *window, unsigned int codepoint);
+static void gfx_cursor_cb(GLFWwindow *window, double x, double y);
+static void gfx_scroll_cb(GLFWwindow *window, double xoff, double yoff);
+static void gfx_mouse_cb(GLFWwindow *window, int button, int action, int mods);
+static void gfx_focus_cb(GLFWwindow *window, int focused);
+static void gfx_size_cb(GLFWwindow *window, int w, int h);
+#endif
+
+static int gfx_input_poll_raw(int64_t *kind_out, int64_t *a_out, int64_t *c_out);
+
+/* EGL contexts are thread-bound; every entry point rebinds if migrated. */
+#include "gfx_gl.inc"
+#include "gfx_scene.inc"
+
+/* ---- Public input entry point ---- */
+
+int gfx_input_poll(int64_t *kind_out, int64_t *a_out, int64_t *c_out) {
+  int result = gfx_input_poll_raw(kind_out, a_out, c_out);
+  if (result && *kind_out && gfx_profile_enabled())
+    qos_hostlog("[gfx-profile] input us=%lld kind=%lld a=%lld b=%lld",
+      (long long)gfx_profile_us(), (long long)*kind_out, (long long)*a_out, (long long)*c_out);
+  return result;
+}
+
+/* ---- Helpers ---- */
+
+#ifdef FPR_DESKTOP_GL
 static int gfx_live_input(void) {
   const char *source = getenv("FPR_EVDEV");
   return !source || !*source || !strcmp(source, "auto");
@@ -169,10 +161,7 @@ static void gfx_event_push(int64_t kind, int64_t a, int64_t c) {
 /* GLFW keys become SYNTHETIC EVDEV -- translated to evdev
  * codes and injected into evdev_raw's decoder, so the modifier state
  * machine, the appkit keymap, and FPR_EVDEV replay determinism are
- * all untouched (under FPR_EVDEV the injection is dropped and the
- * explicit source wins).  Modifier keys are injected AS KEYS -- the
- * one machine tracks them; GLFW's `mods` bitmask is deliberately
- * ignored so there is exactly one source of shift truth. */
+ * all untouched. */
 static unsigned short gfx_glfw_to_evdev(int key) {
   switch (key) {
     case GLFW_KEY_A: return 30;  case GLFW_KEY_B: return 48;
@@ -275,6 +264,7 @@ static void gfx_mouse_cb(GLFWwindow *window, int button, int action, int mods) {
     gfx_event_push(3, gfx_mouse_buttons, 0);
   }
 }
+
 /* Report native facts only. Focus/navigation/click policy belongs to FP-RISC. */
 static void gfx_focus_cb(GLFWwindow *window, int focused) {
   (void)window;
@@ -295,24 +285,13 @@ static void gfx_focus_cb(GLFWwindow *window, int focused) {
   }
   gfx_event_push(8, focused != 0, 0);
 }
+
 static void gfx_size_cb(GLFWwindow *window, int w, int h) {
   (void)window;
   if (w > 0 && h > 0 && w <= 8192 && h <= 8192 && (w != G.w || h != G.h))
     gfx_event_push(5, w, h);
 }
 
-#endif
-
-/* EGL contexts are thread-bound.  The graphics service actor's mailbox
- * is the intended serialization, but the multi-hart scheduler may
- * migrate an unpinned actor between hart threads -- so every entry
- * point rebinds if it finds itself on a new thread.  Callers are still
- * serialized (one graphics actor); this only moves the binding. */
-#include "gfx_gl.inc"
-#include "gfx_scene.inc"
-
-/* ==== input ========================================================== */
-#ifdef FPR_DESKTOP_GL
 static void gfx_resize_target(int w, int h) {
   if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return;
   glBindTexture(GL_TEXTURE_2D, G.fboColor);
@@ -324,6 +303,7 @@ static void gfx_resize_target(int w, int h) {
     fpr_cpanic("gfx: resized framebuffer incomplete");
   G.w = w; G.h = h; retained_ui_valid = 0;
 }
+
 static int gfx_input_poll_raw(int64_t *kind_out, int64_t *a_out, int64_t *c_out) {
   gfx_bind_thread();
   glfwPollEvents(); /* fires the callbacks: keys inject into evdev_raw */
@@ -350,20 +330,15 @@ static int gfx_input_poll_raw(int64_t *kind_out, int64_t *a_out, int64_t *c_out)
 #include <termios.h>
 static struct termios gfx_tty_orig;
 static int gfx_tty_restore_armed;
+
 static void gfx_tty_restore(void) {
   if (gfx_tty_restore_armed) tcsetattr(0, TCSANOW, &gfx_tty_orig);
 }
+
 static int gfx_input_poll_raw(int64_t *kind_out, int64_t *a_out, int64_t *c_out) {
   /* evdev keyboard first (FPR_EVDEV -- a real event node, a simulated
-   * device FIFO, or a pre-baked event file; evdev_raw.h): press AND
-   * release arrive as distinct (4, keycode, value) events, which is
-   * what a control-input consumer actually wants and stdin can't say */
+   * device FIFO, or a pre-baked event file; evdev_raw.h) */
   if (qos_evdev_poll(kind_out, a_out, c_out)) return 1;
-  /* keyboard: one nonblocking stdin byte.  If stdin is a TERMINAL,
-   * flip it raw once (no canonical buffering, no echo) so keys arrive
-   * as they are pressed -- typing straight into the qosp/posix.bin
-   * terminal then drives the shell live, no FIFO needed.  Restored at
-   * exit. */
   static int raw_done = 0;
   if (!raw_done) {
     raw_done = 1;
@@ -397,11 +372,3 @@ static int gfx_input_poll_raw(int64_t *kind_out, int64_t *a_out, int64_t *c_out)
   return kind != 0;
 }
 #endif
-
-int gfx_input_poll(int64_t *kind_out, int64_t *a_out, int64_t *c_out) {
-  int result = gfx_input_poll_raw(kind_out, a_out, c_out);
-  if (result && *kind_out && gfx_profile_enabled())
-    qos_hostlog("[gfx-profile] input us=%lld kind=%lld a=%lld b=%lld",
-      (long long)gfx_profile_us(), (long long)*kind_out, (long long)*a_out, (long long)*c_out);
-  return result;
-}

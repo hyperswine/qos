@@ -1,7 +1,13 @@
-/* qlink_dev.h -- device class instances carried by a qlink port
- * (hal/link/qlink_port.h): one state type, five ops tables. A board names
- * them in its manifest with the port they ride on:
- *   {"name": "clk0", "driver": "qlink_clock", "params": {"port": "&qlink_board_port"}}
+/* qlink_dev.h -- device class instances carried over a qlink port.
+ *
+ * Intent:
+ *   Bind one shared state type (`qlink_dev_t`) to five device-class ops
+ *   tables (console, input, clock, hostfs, audio) riding on a `qport_t`
+ *   (hal/link/qlink_port.h). Board manifests reference `&qlink_board_port`
+ *   (defined by the board's serial backend, e.g. hal/link/qlink_sruart.c or
+ *   hal/link/qlink_uart16550.c) and optionally a lazy `init` callback when
+ *   the board HAL does not start the port at boot.
+ *   Implementation lives in hal/drivers/qlink_dev.c.
  */
 #ifndef QOS_DRIVER_QLINK_DEV_H
 #define QOS_DRIVER_QLINK_DEV_H

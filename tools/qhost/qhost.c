@@ -1,47 +1,17 @@
-/* qhost: the host side of a QOS Native board's qlink (hal/ql/qlink.h).
- *
- *   qhost attach PORT [--mhz N] [--settle S]
- *       An interactive console: keys go to the board in console frames,
- *       its console frames come back to this terminal (Ctrl-] quits).
- *   qhost script PORT [--mhz N] [--settle S] [--root DIR] [--wait S] OP...
- *       send-line TEXT          a line to the board's console
- *       send TEXT               bytes to the console (\r \n \t \\ escapes)
- *       key CODE                a key press and release on the input channel
- *                               (an evdev key code)
- *       expect-tone SECONDS     wait for a tone on the audio channel
- *       expect TEXT SECONDS     wait until console output since the last
- *                               expect holds TEXT
- *       soak N SECONDS          send `soak N`, then check N numbered lines
- *                               (each carrying 03, 7E and 7D) arrive in order
- *       delay MS
- *
- * Opening sends a control HELLO (again every 0.3 s, for --wait seconds,
- * default 3); the board starts a new session and answers.
- * The host then serves the board's other channels (hal/link/qlink_port.h):
- * the clock (its epoch milliseconds after HELLO and every minute), host
- * files under --root DIR (no ".." and nothing outside DIR; without --root
- * every file request is refused), and audio (tones are reported on stderr
- * and played with afplay on macOS or aplay elsewhere when present). On exit
- * it sends BYE and waits for the line to go quiet before closing.
- * PORT is a serial device (baud = N MHz * 1e6 / 868, default 84) or
- * unix:/path (QEMU -serial unix:/path,server). Bytes the board sends outside
- * frames (ROM output, panics) are shown as they come.
- *
- * Pacing: one console frame in flight to the board (window 1, at most 14
- * payload bytes), written in pieces of at most 24 bytes 3 ms apart. The
- * Tang Nano's USB bridge drops board-to-host bytes when a single host write
- * is large (docs/2026-11-18-SPECTRE-84-SPIKES.md).
- * Exit: 0 pass, 1 failure, 2 usage, 3 timeout. */
+/* Intent: Host-side qlink client for QOS Native boards (hal/link/qlink.h,
+ * hal/link/qlink_port.h), providing interactive console attachment (`attach`)
+ * and scripted test automation (`script`) over a serial port or unix: socket.
+ * Invariant: maintains one reliable frame in flight (window 1, <=14 payload
+ * bytes) paced at <=24 wire bytes every 3 ms for Tang Nano USB-UART stability,
+ * serves clock/audio/sandboxed --root files after HELLO, and sends BYE and
+ * drains the line before exit. Exit codes: 0 pass, 1 fail, 2 usage, 3 timeout. */
 #define _DARWIN_C_SOURCE
 #define _GNU_SOURCE
 #include "qlink.h"
 #include <dirent.h>
 #include <errno.h>
-#include <limits.h>
-#include <sys/stat.h>
-#include <sys/time.h>
-#include <sys/wait.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <math.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -51,7 +21,10 @@
 #include <sys/ioctl.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -60,6 +33,141 @@
 #else
 #include <asm/termbits.h>
 #endif
+
+static int fd = -1;
+static int is_serial;
+static double last_write;
+static int echo_out = 1;
+static char *seen;           /* console output since the last expect */
+static size_t seen_n, seen_cap;
+static int hello_seen;
+static uint8_t nonce;        /* this session's HELLO nonce, never 0 */
+static uint8_t *req;
+static size_t req_n, req_cap;
+static int req_ready;
+static int tones_heard;
+static qlink_t ql;
+static int port_closed;
+static const char *root;     /* --root: the directory host files are served from */
+static char root_real[PATH_MAX];
+static double clock_sent;
+static struct termios saved_tty;
+
+static void die(int code, const char *fmt, ...);
+static double now_s(void);
+static uint32_t ms(void *ctx);
+static void sleep_ms(double v);
+static void open_port(const char *port, double mhz, double settle);
+static void wire(void *ctx, const uint8_t *b, size_t n);
+static int deliver(void *ctx, uint8_t ch, const uint8_t *p, size_t n);
+static void raw(void *ctx, uint8_t b);
+static void pump(double seconds);
+static void send_msg(uint8_t ch, const uint8_t *p, size_t n, double deadline);
+static void send_console(const uint8_t *p, size_t n, double deadline);
+static void send_clock(void);
+static void play_tone(unsigned freq, unsigned dur_ms);
+static void service(void);
+static int expect(const char *text, double seconds);
+static int soak(long count, double seconds);
+static void bye(void);
+static void on_signal(int sig);
+static void restore_tty(void);
+static int attach(void);
+
+int main(int argc, char **argv) {
+  if (argc < 3 || (strcmp(argv[1], "attach") && strcmp(argv[1], "script")))
+    die(2, "usage: qhost attach PORT [--mhz N] [--settle S] [--root DIR] | qhost script PORT [--mhz N] [--settle S] [--root DIR] OP...");
+  const char *mode = argv[1], *port = argv[2];
+  double mhz = 84, settle = 0, wait_hello = 3;
+  int i = 3;
+  for (; i + 1 < argc; i += 2) {
+    if (!strcmp(argv[i], "--mhz")) mhz = atof(argv[i + 1]);
+    else if (!strcmp(argv[i], "--settle")) settle = atof(argv[i + 1]);
+    else if (!strcmp(argv[i], "--wait")) wait_hello = atof(argv[i + 1]);
+    else if (!strcmp(argv[i], "--root")) {
+      root = argv[i + 1];
+      if (!realpath(root, root_real)) die(1, "--root %s: %s", root, strerror(errno));
+    } else break;
+  }
+  open_port(port, mhz, settle);
+  qlink_config_t cfg = {wire, ms, deliver, raw, 0, 1, 14, 300};
+  qlink_init(&ql, &cfg);
+  /* open a session: the board resets its sequence state and answers HELLO */
+  /* every retry repeats the same nonce, so the board resets once */
+  nonce = (uint8_t)(1 + (getpid() ^ (unsigned)(now_s() * 1000)) % 255);
+  uint8_t hello[6] = {'H', 'E', 'L', 'L', 'O', nonce};
+  double give_up = now_s() + wait_hello;
+  while (!hello_seen) {
+    if (now_s() > give_up) die(1, "no qlink HELLO from the board (is it running a qlink console?)");
+    qlink_send_unreliable(&ql, QLINK_CH_CONTROL, hello, sizeof hello);
+    double end = now_s() + 0.3;
+    while (!hello_seen && now_s() < end) pump(0.01);
+  }
+  qlink_reset(&ql);
+  /* end the session on every exit: a board left streaming into a closed
+   * port wedged the Tang Nano's USB bridge */
+  atexit(bye);
+  signal(SIGINT, on_signal);
+  signal(SIGTERM, on_signal);
+  signal(SIGHUP, on_signal);
+  signal(SIGPIPE, SIG_IGN); /* a guest that powered off closes the socket */
+  send_clock();
+  if (!strcmp(mode, "attach")) return attach();
+  echo_out = 1;
+  for (; i < argc;) {
+    const char *op = argv[i];
+    if (!strcmp(op, "send-line") && i + 1 < argc) {
+      char line[1100];
+      int n = snprintf(line, sizeof line, "%s\n", argv[i + 1]);
+      seen_n = 0;
+      if (seen) seen[0] = 0;
+      send_console((uint8_t *)line, (size_t)n, now_s() + 30);
+      i += 2;
+    } else if (!strcmp(op, "expect") && i + 2 < argc) {
+      if (!expect(argv[i + 1], atof(argv[i + 2]))) return 3;
+      i += 3;
+    } else if (!strcmp(op, "soak") && i + 2 < argc) {
+      echo_out = 0;
+      if (!soak(atol(argv[i + 1]), atof(argv[i + 2]))) return 1;
+      echo_out = 1;
+      i += 3;
+    } else if (!strcmp(op, "send") && i + 1 < argc) { /* bytes as given, with \r \n \t \\ escapes */
+      const char *t = argv[i + 1];
+      char buf[1100];
+      size_t n = 0;
+      for (; *t && n < sizeof buf; t++) {
+        if (*t == '\\' && t[1]) {
+          t++;
+          buf[n++] = *t == 'r' ? '\r' : *t == 'n' ? '\n' : *t == 't' ? '\t' : *t;
+        } else buf[n++] = *t;
+      }
+      seen_n = 0;
+      if (seen) seen[0] = 0;
+      send_console((uint8_t *)buf, n, now_s() + 30);
+      i += 2;
+    } else if (!strcmp(op, "key") && i + 1 < argc) {
+      unsigned code = (unsigned)atoi(argv[i + 1]);
+      uint8_t ev[8] = {1, (uint8_t)code, (uint8_t)(code >> 8), 1, 1, (uint8_t)code, (uint8_t)(code >> 8), 0};
+      send_msg(QLINK_CH_INPUT, ev, sizeof ev, now_s() + 10);
+      i += 2;
+    } else if (!strcmp(op, "expect-tone") && i + 1 < argc) {
+      double end = now_s() + atof(argv[i + 1]);
+      int before = tones_heard;
+      while (tones_heard == before) {
+        if (now_s() > end) { fprintf(stderr, "qhost: no tone arrived\n"); return 3; }
+        pump(0.02);
+      }
+      i += 2;
+    } else if (!strcmp(op, "delay") && i + 1 < argc) {
+      double end = now_s() + atof(argv[i + 1]) / 1000;
+      while (now_s() < end) pump(0.01);
+      i += 2;
+    } else die(2, "unknown or incomplete op: %s", op);
+  }
+  return 0;
+}
+
+/* ---- Helpers ---- */
 
 static void die(int code, const char *fmt, ...) {
   va_list ap;
@@ -76,17 +184,14 @@ static double now_s(void) {
   clock_gettime(CLOCK_MONOTONIC, &t);
   return t.tv_sec + t.tv_nsec / 1e9;
 }
+
 static uint32_t ms(void *ctx) { (void)ctx; return (uint32_t)(now_s() * 1000); }
+
 static void sleep_ms(double v) {
   struct timespec t = {(time_t)(v / 1000), (long)(fmod(v, 1000.0) * 1e6)};
   nanosleep(&t, 0);
 }
 
-static int fd = -1;
-static int is_serial;
-static double last_write;
-
-/* ---- the port -------------------------------------------------------------- */
 static void open_port(const char *port, double mhz, double settle) {
   if (!strncmp(port, "unix:", 5)) {
     struct sockaddr_un a = {.sun_family = AF_UNIX};
@@ -151,10 +256,6 @@ static void wire(void *ctx, const uint8_t *b, size_t n) {
   }
 }
 
-/* ---- what the board sends ---------------------------------------------------- */
-static int echo_out = 1;
-static char *seen;           /* console output since the last expect */
-static size_t seen_n, seen_cap;
 static void seen_add(const uint8_t *p, size_t n) {
   if (seen_n + n + 1 > seen_cap) {
     seen_cap = (seen_n + n + 1) * 2;
@@ -165,20 +266,16 @@ static void seen_add(const uint8_t *p, size_t n) {
   seen_n += n;
   seen[seen_n] = 0;
 }
-static int hello_seen;
-static uint8_t nonce; /* this session's HELLO nonce, never 0 */
 
 /* a file request being reassembled from the files channel:
  * [id][op][plen lo,hi][path][dlen lo,hi][data] */
-static uint8_t *req;
-static size_t req_n, req_cap;
-static int req_ready;
 static size_t req_need(void) {
   if (req_n < 4) return 4;
   size_t plen = req[2] | (size_t)req[3] << 8;
   if (req_n < 6 + plen) return 6 + plen;
   return 6 + plen + (req[4 + plen] | (size_t)req[5 + plen] << 8);
 }
+
 static void req_bytes(const uint8_t *p, size_t n) {
   for (size_t i = 0; i < n; i++) {
     if (req_ready) { fprintf(stderr, "qhost: a second file request arrived before the first was answered\n"); return; }
@@ -192,8 +289,6 @@ static void req_bytes(const uint8_t *p, size_t n) {
   }
 }
 
-static int tones_heard;
-static void play_tone(unsigned freq, unsigned dur_ms);
 static int deliver(void *ctx, uint8_t ch, const uint8_t *p, size_t n) {
   (void)ctx;
   if (ch == QLINK_CH_CONTROL && n == 6 && !memcmp(p, "HELLO", 5)) { if (p[5] == nonce) hello_seen = 1; return 0; }
@@ -213,15 +308,12 @@ static int deliver(void *ctx, uint8_t ch, const uint8_t *p, size_t n) {
   seen_add(p, n);
   return 0;
 }
+
 static void raw(void *ctx, uint8_t b) {
   (void)ctx;
   if (echo_out) { fputc(b, stdout); fflush(stdout); }
   seen_add(&b, 1);
 }
-
-static qlink_t ql;
-static int port_closed;
-static void service(void);
 
 static void pump(double seconds) {
   fd_set r;
@@ -252,12 +344,8 @@ static void send_msg(uint8_t ch, const uint8_t *p, size_t n, double deadline) {
   }
   while (!qlink_idle(&ql)) { if (now_s() > deadline) die(3, "timeout: the board did not acknowledge"); pump(0.005); }
 }
-static void send_console(const uint8_t *p, size_t n, double deadline) { send_msg(QLINK_CH_CONSOLE, p, n, deadline); }
 
-/* ---- the board's other channels ---------------------------------------------- */
-static const char *root; /* --root: the directory host files are served from */
-static char root_real[PATH_MAX];
-static double clock_sent;
+static void send_console(const uint8_t *p, size_t n, double deadline) { send_msg(QLINK_CH_CONSOLE, p, n, deadline); }
 
 static void send_clock(void) {
   struct timeval tv;
@@ -303,6 +391,7 @@ static void file_reply(uint8_t id, int ok, const uint8_t *data, size_t n) {
   send_msg(QLINK_CH_FILES, m, 4 + n, now_s() + 60);
   free(m);
 }
+
 static void file_error(uint8_t id, const char *why) { file_reply(id, 0, (const uint8_t *)why, strlen(why)); }
 
 static void serve_file(void) {
@@ -465,9 +554,8 @@ static void bye(void) {
     }
   }
 }
-static void on_signal(int sig) { (void)sig; exit(130); }
 
-static struct termios saved_tty;
+static void on_signal(int sig) { (void)sig; exit(130); }
 static void restore_tty(void) { tcsetattr(0, TCSANOW, &saved_tty); }
 
 static int attach(void) {
@@ -491,9 +579,9 @@ static int attach(void) {
         uint8_t buf[4096];
         ssize_t k = read(fd, buf, sizeof buf);
         if (k > 0) qlink_input(&ql, buf, (size_t)k);
-    /* Before the board answers HELLO its frames belong to an old session:
-     * acknowledging them only adds bytes to its receive FIFO. */
-    if (!hello_seen) ql.ack_owed = 0;
+        /* Before the board answers HELLO its frames belong to an old session:
+         * acknowledging them only adds bytes to its receive FIFO. */
+        if (!hello_seen) ql.ack_owed = 0;
         else if (k == 0) return 1;
       }
       if (FD_ISSET(0, &r)) {
@@ -507,97 +595,4 @@ static int attach(void) {
     qlink_poll(&ql);
     service();
   }
-}
-
-int main(int argc, char **argv) {
-  if (argc < 3 || (strcmp(argv[1], "attach") && strcmp(argv[1], "script")))
-    die(2, "usage: qhost attach PORT [--mhz N] [--settle S] [--root DIR] | qhost script PORT [--mhz N] [--settle S] [--root DIR] OP...");
-  const char *mode = argv[1], *port = argv[2];
-  double mhz = 84, settle = 0, wait_hello = 3;
-  int i = 3;
-  for (; i + 1 < argc; i += 2) {
-    if (!strcmp(argv[i], "--mhz")) mhz = atof(argv[i + 1]);
-    else if (!strcmp(argv[i], "--settle")) settle = atof(argv[i + 1]);
-    else if (!strcmp(argv[i], "--wait")) wait_hello = atof(argv[i + 1]);
-    else if (!strcmp(argv[i], "--root")) {
-      root = argv[i + 1];
-      if (!realpath(root, root_real)) die(1, "--root %s: %s", root, strerror(errno));
-    } else break;
-  }
-  open_port(port, mhz, settle);
-  qlink_config_t cfg = {wire, ms, deliver, raw, 0, 1, 14, 300};
-  qlink_init(&ql, &cfg);
-  /* open a session: the board resets its sequence state and answers HELLO */
-  /* every retry repeats the same nonce, so the board resets once */
-  nonce = (uint8_t)(1 + (getpid() ^ (unsigned)(now_s() * 1000)) % 255);
-  uint8_t hello[6] = {'H', 'E', 'L', 'L', 'O', nonce};
-  double give_up = now_s() + wait_hello;
-  while (!hello_seen) {
-    if (now_s() > give_up) die(1, "no qlink HELLO from the board (is it running a qlink console?)");
-    qlink_send_unreliable(&ql, QLINK_CH_CONTROL, hello, sizeof hello);
-    double end = now_s() + 0.3;
-    while (!hello_seen && now_s() < end) pump(0.01);
-  }
-  qlink_reset(&ql);
-  /* end the session on every exit: a board left streaming into a closed
-   * port wedged the Tang Nano's USB bridge */
-  atexit(bye);
-  signal(SIGINT, on_signal);
-  signal(SIGTERM, on_signal);
-  signal(SIGHUP, on_signal);
-  signal(SIGPIPE, SIG_IGN); /* a guest that powered off closes the socket */
-  send_clock();
-  if (!strcmp(mode, "attach")) return attach();
-  echo_out = 1;
-  for (; i < argc;) {
-    const char *op = argv[i];
-    if (!strcmp(op, "send-line") && i + 1 < argc) {
-      char line[1100];
-      int n = snprintf(line, sizeof line, "%s\n", argv[i + 1]);
-      seen_n = 0;
-      if (seen) seen[0] = 0;
-      send_console((uint8_t *)line, (size_t)n, now_s() + 30);
-      i += 2;
-    } else if (!strcmp(op, "expect") && i + 2 < argc) {
-      if (!expect(argv[i + 1], atof(argv[i + 2]))) return 3;
-      i += 3;
-    } else if (!strcmp(op, "soak") && i + 2 < argc) {
-      echo_out = 0;
-      if (!soak(atol(argv[i + 1]), atof(argv[i + 2]))) return 1;
-      echo_out = 1;
-      i += 3;
-    } else if (!strcmp(op, "send") && i + 1 < argc) { /* bytes as given, with \r \n \t \\ escapes */
-      const char *t = argv[i + 1];
-      char buf[1100];
-      size_t n = 0;
-      for (; *t && n < sizeof buf; t++) {
-        if (*t == '\\' && t[1]) {
-          t++;
-          buf[n++] = *t == 'r' ? '\r' : *t == 'n' ? '\n' : *t == 't' ? '\t' : *t;
-        } else buf[n++] = *t;
-      }
-      seen_n = 0;
-      if (seen) seen[0] = 0;
-      send_console((uint8_t *)buf, n, now_s() + 30);
-      i += 2;
-    } else if (!strcmp(op, "key") && i + 1 < argc) {
-      unsigned code = (unsigned)atoi(argv[i + 1]);
-      uint8_t ev[8] = {1, (uint8_t)code, (uint8_t)(code >> 8), 1, 1, (uint8_t)code, (uint8_t)(code >> 8), 0};
-      send_msg(QLINK_CH_INPUT, ev, sizeof ev, now_s() + 10);
-      i += 2;
-    } else if (!strcmp(op, "expect-tone") && i + 1 < argc) {
-      double end = now_s() + atof(argv[i + 1]);
-      int before = tones_heard;
-      while (tones_heard == before) {
-        if (now_s() > end) { fprintf(stderr, "qhost: no tone arrived\n"); return 3; }
-        pump(0.02);
-      }
-      i += 2;
-    } else if (!strcmp(op, "delay") && i + 1 < argc) {
-      double end = now_s() + atof(argv[i + 1]) / 1000;
-      while (now_s() < end) pump(0.01);
-      i += 2;
-    } else die(2, "unknown or incomplete op: %s", op);
-  }
-  return 0;
 }

@@ -1,26 +1,25 @@
-/* qlink.h -- one framed, checked byte stream carrying several channels over a
- * UART (QOS docs/2026-11-18-DEVICE-CLASSES.md; limits measured in
- * docs/2026-11-18-SPECTRE-84-SPIKES.md). The same code runs on the board and
- * on the host (tools/qhost): no allocation, no OS calls.
+/* qlink.h -- framed, CRC-checked multiplexed byte stream over a UART.
  *
- * Frame on the wire:  7E | ch | seq | ack | len | payload[len] | crc16 hi lo | 7E
- *   - 7E, 7D and 03 inside a frame are sent as 7D, b ^ 20 (a raw 03 resets
- *     Simple-Risc cores, so it never appears inside a frame).
- *   - crc16 is CRC-16/CCITT-FALSE over ch..payload.
- *   - ch bits 0-5: the channel; bit 6: an ack-only frame (no payload, no
- *     sequence number of its own); bit 7: unreliable (sequenced for order,
- *     never retransmitted: display tiles, log lines).
- *   - seq numbers this side's reliable frames (mod 256); ack is the last
- *     reliable frame received in order from the peer.
- * Sessions: the host opens with an unreliable control frame "HELLO"; the
- * board resets its sequence state (qlink_reset) and answers "HELLO".
- * Reliable frames are go-back-N with a window: unacked frames are resent
- * after rto_ms. Bytes outside frames are handed to `raw` (ROM output, panics).
+ * Intent:
+ *   Provide a zero-allocation, OS-independent framing and go-back-N session
+ *   layer shared identically by boards (hal/link/qlink_port.c) and the host
+ *   tool (tools/qhost/qhost.c). See docs/2026-11-18-DEVICE-CLASSES.md and
+ *   docs/2026-11-18-SPECTRE-84-SPIKES.md.
  *
- * Pacing: a side with tx_chunk > 0 writes a frame in pieces of at most
- * tx_chunk bytes; the host uses that with window 1 and small frames, because
- * the Tang Nano's USB bridge drops board-to-host bytes when one host write
- * is large (24-byte writes are safe). */
+ * Wire invariants:
+ *   - Frame: `7E | ch | seq | ack | len | payload[len] | crc16 hi lo | 7E`.
+ *   - `7E`, `7D`, and `03` inside a frame are escaped as `7D, b ^ 20` (raw
+ *     `03` resets Simple-Risc cores, so it must never appear in-frame).
+ *   - `crc16` is CRC-16/CCITT-FALSE over `ch..payload`.
+ *   - `ch` bits 0-5 = channel; bit 6 = ack-only (no payload/seq); bit 7 =
+ *     unreliable (ordered delivery, never retransmitted: display tiles, logs).
+ *   - `seq` numbers reliable frames mod 256; `ack` is the last reliable
+ *     frame received in order from the peer. Unacked frames resend after
+ *     `rto_ms`; bytes outside frames go to `raw` (ROM output, panics).
+ *   - Sessions open with unreliable control `"HELLO"` -> `qlink_reset` +
+ *     `"HELLO"` reply. Host uses small frames/window 1 with chunked writes
+ *     to avoid Tang Nano's USB bridge dropping board-to-host bytes.
+ */
 #ifndef QOS_QLINK_H
 #define QOS_QLINK_H
 #include <stddef.h>

@@ -1,23 +1,17 @@
-/* console.c -- the CONSOLE class's FP-RISC primitives, once for every driver.
- *
- * Each finds the instance behind its Device (devtable_entry_of), checks the
- * arguments against console.h and calls the instance's ops. A wrong argument
- * TYPE is a programming error (fpr_cpanic). */
+/* Intent: Generic CONSOLE device-class FP-RISC primitives (conOpen, conWrite,
+ * conRead, conArm, conSize) dispatching to any driver implementing
+ * qos_console_ops (hal/classes/console.h).
+ * Invariant: validates Device class and contract version before dispatch;
+ * wrong argument types panic via fpr_cpanic; conRead caps reads at 512 bytes. */
 #include "fpr.h"
 #include "devtable.h"
 #include "console.h"
 
 #define CON_READ_MAX 512u /* bytes one conRead hands over */
 
-static const qos_console_ops *instance(V d, void **st) {
-  if (ISINT(d) || !d || TID(d) != T_DEVICE) fpr_cpanic("con: not a Device");
-  const devtable_entry_t *e = devtable_entry_of(d);
-  if (e->cls != FPR_DEV_CONSOLE || !e->ops) fpr_cpanic("con: not a console device");
-  const qos_console_ops *ops = (const qos_console_ops *)e->ops;
-  if (ops->version != QOS_CONSOLE_OPS_VERSION) fpr_cpanic("con: driver built for another console contract");
-  *st = e->state;
-  return ops;
-}
+static const qos_console_ops *instance(V d, void **st);
+
+/* ---- FP-RISC CONSOLE class surface ---- */
 
 static V h_conOpen(V d) {
   void *st;
@@ -63,3 +57,15 @@ FPR_FN(fpr_g_conWrite, h_conWrite, 2);
 FPR_FN(fpr_g_conRead, h_conRead, 1);
 FPR_FN(fpr_g_conArm, h_conArm, 3);
 FPR_FN(fpr_g_conSize, h_conSize, 1);
+
+/* ---- Helpers ---- */
+
+static const qos_console_ops *instance(V d, void **st) {
+  if (ISINT(d) || !d || TID(d) != T_DEVICE) fpr_cpanic("con: not a Device");
+  const devtable_entry_t *e = devtable_entry_of(d);
+  if (e->cls != FPR_DEV_CONSOLE || !e->ops) fpr_cpanic("con: not a console device");
+  const qos_console_ops *ops = (const qos_console_ops *)e->ops;
+  if (ops->version != QOS_CONSOLE_OPS_VERSION) fpr_cpanic("con: driver built for another console contract");
+  *st = e->state;
+  return ops;
+}

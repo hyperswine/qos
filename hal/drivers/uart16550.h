@@ -1,5 +1,11 @@
-/* uart16550.h -- a 16550-compatible UART as a CONSOLE instance (console.h).
- * QEMU virt's UART0, and QOS Portable's emulated one through its MMIO table. */
+/* uart16550.h -- 16550-compatible UART as a CONSOLE class instance.
+ *
+ * Intent:
+ *   Define the `uart16550_t` state and `uart16550_ops` table for both QEMU
+ *   virt's MMIO UART0 (`rd`/`wr` NULL for direct MMIO at `base`) and QOS
+ *   Portable's emulated UART (custom `rd`/`wr` callbacks routed through its
+ *   HAL table). Implementation lives in hal/drivers/uart16550.c.
+ */
 #ifndef QOS_DRIVER_UART16550_H
 #define QOS_DRIVER_UART16550_H
 #include <stdint.h>

@@ -1,5 +1,168 @@
-/* qlink_port.c -- see qlink_port.h. */
+/* qlink_port.c -- board-side multi-channel qlink port implementation.
+ *
+ * Intent:
+ *   Implement the polled qlink port declared in hal/link/qlink_port.h:
+ *   session lifecycle (HELLO/BYE/peer-lost timeout), offline console backlog
+ *   capture and replay, Nagle-coalesced console I/O, input event ring,
+ *   epoch clock tracking, and synchronous host-file RPCs.
+ *   Consumed by hal/drivers/qlink_dev.c and the serial backends in
+ *   hal/link/qlink_sruart.c and hal/link/qlink_uart16550.c.
+ */
 #include "qlink_port.h"
+
+static uint32_t now(const qport_t *p);
+static void rx_pull(qport_t *p);
+static void wire(void *ctx, const uint8_t *b, size_t n);
+static uint32_t link_now(void *ctx);
+static void backlog_put(qport_t *p, const uint8_t *b, uint32_t n);
+static void replay_some(qport_t *p);
+static void session_end(qport_t *p);
+static void file_bytes(qport_t *p, const uint8_t *b, uint32_t n);
+static void clock_frame(qport_t *p, const uint8_t *b, size_t n);
+static int deliver(void *ctx, uint8_t ch, const uint8_t *b, size_t n);
+static void qport_poll_rx(qport_t *p);
+static void con_kick(qport_t *p);
+
+void qport_init(qport_t *p, const qport_serial *io) {
+  uint8_t *z = (uint8_t *)p;
+  for (uint32_t i = 0; i < sizeof *p; i++) z[i] = 0;
+  p->io = *io;
+  qlink_config_t cfg = {wire, link_now, deliver, 0, p, 4, 255, 300};
+  qlink_init(&p->link, &cfg);
+  p->ready = 1;
+}
+
+int qport_session(const qport_t *p) { return p->ready && p->session; }
+
+void qport_poll(qport_t *p) {
+  qport_poll_rx(p);
+  /* console bytes waiting in the line buffer go out as soon as the window
+   * allows: an interrupt-driven writer (UART.qa) may have nothing more to
+   * write, so no later write would carry them. The backlog goes first. */
+  con_kick(p);
+}
+
+int qport_send(qport_t *p, uint8_t ch, const uint8_t *msg, uint32_t n) {
+  uint8_t s = p->session;
+  while (n) {
+    while (p->session == s && s && !qlink_can_send(&p->link)) qport_poll(p);
+    if (!s || p->session != s) return -1;
+    uint32_t k = n > QLINK_PAYLOAD_MAX ? QLINK_PAYLOAD_MAX : n;
+    qlink_send(&p->link, ch, msg, k);
+    msg += k;
+    n -= k;
+  }
+  return 0;
+}
+
+uint32_t qport_con_write(qport_t *p, const uint8_t *b, uint32_t n) {
+  qport_poll_rx(p);
+  if (!p->session) { backlog_put(p, b, n); return n; } /* nobody is listening: kept for the next host */
+  uint32_t took = 0;
+  int has_nl = 0;
+  while (took < n) {
+    if (p->con_out_n == QPORT_CON_OUT) {
+      if (p->replay || !qlink_can_send(&p->link)) break; /* the window is full: the caller retries */
+      qport_con_flush(p);
+    }
+    uint8_t c = b[took++];
+    p->con_out[p->con_out_n++] = c;
+    if (c == '\n') has_nl = 1;
+  }
+  /* Coalesce small writes into p->con_out; flush immediately on newline (or
+   * full buffer above). Bytes after the last '\n' wait for the next newline,
+   * qport_con_write_all, qport_poll / qport_con_read or qport_drain. */
+  if (has_nl && p->con_out_n && !p->replay && qlink_can_send(&p->link)) qport_con_flush(p);
+  return took;
+}
+
+uint32_t qport_con_write_all(qport_t *p, const uint8_t *b, uint32_t n) {
+  uint32_t took = qport_con_write(p, b, n);
+  /* Nagle-style: with nothing in flight the tail goes out now; while frames
+   * are unacknowledged it keeps coalescing, and the ack (a received byte,
+   * so a receive interrupt and a qport_poll) sends it */
+  if (qlink_idle(&p->link)) con_kick(p);
+  return took;
+}
+
+void qport_con_flush(qport_t *p) {
+  if (!p->con_out_n) return;
+  if (!p->session) { backlog_put(p, p->con_out, p->con_out_n); p->con_out_n = 0; return; }
+  uint8_t s = p->session;
+  while (p->session == s && (p->replay || !qlink_can_send(&p->link))) qport_poll_rx(p);
+  if (p->session != s || !p->con_out_n) { p->con_out_n = 0; return; }
+  qlink_send(&p->link, QLINK_CH_CONSOLE, p->con_out, p->con_out_n);
+  p->con_out_n = 0;
+}
+
+uint32_t qport_con_read(qport_t *p, uint8_t *dst, uint32_t max) {
+  qport_poll(p);
+  uint32_t i = 0;
+  while (i < max && p->con_in_tail != p->con_in_head) dst[i++] = p->con_in[p->con_in_tail++ % QPORT_CON_IN];
+  return i;
+}
+
+int qport_drain(qport_t *p, uint32_t ms) {
+  qport_con_flush(p);
+  uint32_t t0 = now(p);
+  while (p->session && !qlink_idle(&p->link) && now(p) - t0 < ms) qport_poll(p);
+  return qlink_idle(&p->link);
+}
+
+uint32_t qport_in_read(qport_t *p, uint8_t *dst, uint32_t max) {
+  qport_poll(p);
+  uint32_t i = 0;
+  while (i + 4 <= max && p->in_head - p->in_tail >= 4)
+    for (int k = 0; k < 4; k++) dst[i++] = p->in[p->in_tail++ % QPORT_IN_RING];
+  return i;
+}
+
+uint32_t qport_clock(qport_t *p, char *dst, uint32_t max) {
+  qport_poll(p);
+  if (!p->clock_known || max < 21) return 0;
+  uint64_t v = p->clock_epoch + (uint64_t)(now(p) - p->clock_at);
+  char tmp[21];
+  uint32_t n = 0;
+  do { tmp[n++] = (char)('0' + v % 10); v /= 10; } while (v);
+  for (uint32_t i = 0; i < n; i++) dst[i] = tmp[n - 1 - i];
+  return n;
+}
+
+int qport_file(qport_t *p, uint8_t op, const uint8_t *path, uint32_t plen, const uint8_t *data,
+               uint32_t dlen, uint8_t *reply, uint32_t max, uint32_t *len) {
+  *len = 0;
+  qport_poll(p);
+  if (!p->session) return -1;
+  if (plen > 0xffff || dlen > 0xffff) return 1;
+  uint8_t s = p->session;
+  p->file_id++;
+  p->file_buf = reply;
+  p->file_max = max;
+  p->file_state = 1;
+  uint8_t head[4] = {p->file_id, op, (uint8_t)plen, (uint8_t)(plen >> 8)};
+  uint8_t dl[2] = {(uint8_t)dlen, (uint8_t)(dlen >> 8)};
+  /* one message, split into frames: header, path, data length, data */
+  uint8_t frame[QLINK_PAYLOAD_MAX];
+  uint32_t fill = 0, total = 4 + plen + 2 + dlen;
+  for (uint32_t i = 0; i < total; i++) {
+    uint8_t b = i < 4 ? head[i] : i < 4 + plen ? path[i - 4] : i < 6 + plen ? dl[i - 4 - plen] : data[i - 6 - plen];
+    frame[fill++] = b;
+    if (fill == QLINK_PAYLOAD_MAX || i + 1 == total) {
+      if (qport_send(p, QLINK_CH_FILES, frame, fill)) { p->file_state = 0; return -1; }
+      fill = 0;
+    }
+  }
+  uint32_t t0 = now(p);
+  while (p->file_state == 1 && p->session == s && now(p) - t0 < QPORT_REPLY_MS) qport_poll(p);
+  if (p->session != s) { p->file_state = 0; return -1; }
+  if (p->file_state != 2) { p->file_state = 0; return -2; }
+  p->file_state = 0;
+  if (p->file_got > max) { *len = max; return -3; }
+  *len = p->file_got;
+  return p->file_status ? 1 : 0;
+}
+
+/* ---- Helpers ---- */
 
 static uint32_t now(const qport_t *p) { return p->io.now_ms(p->io.ctx); }
 
@@ -21,6 +184,7 @@ static void wire(void *ctx, const uint8_t *b, size_t n) {
     rx_pull(p);
   }
 }
+
 static uint32_t link_now(void *ctx) { return now(ctx); }
 
 static void backlog_put(qport_t *p, const uint8_t *b, uint32_t n) {
@@ -30,6 +194,7 @@ static void backlog_put(qport_t *p, const uint8_t *b, uint32_t n) {
     else p->backlog_dropped++;
   }
 }
+
 /* send the backlog as the window allows: a dropped-bytes note first */
 static void replay_some(qport_t *p) {
   while (p->replay && qlink_can_send(&p->link)) {
@@ -132,17 +297,6 @@ static int deliver(void *ctx, uint8_t ch, const uint8_t *b, size_t n) {
   return 0;
 }
 
-void qport_init(qport_t *p, const qport_serial *io) {
-  uint8_t *z = (uint8_t *)p;
-  for (uint32_t i = 0; i < sizeof *p; i++) z[i] = 0;
-  p->io = *io;
-  qlink_config_t cfg = {wire, link_now, deliver, 0, p, 4, 255, 300};
-  qlink_init(&p->link, &cfg);
-  p->ready = 1;
-}
-
-int qport_session(const qport_t *p) { return p->ready && p->session; }
-
 static void qport_poll_rx(qport_t *p) {
   if (!p->ready) return;
   rx_pull(p);
@@ -167,132 +321,4 @@ static void con_kick(qport_t *p) {
     qlink_send(&p->link, QLINK_CH_CONSOLE, p->con_out, p->con_out_n);
     p->con_out_n = 0;
   }
-}
-
-void qport_poll(qport_t *p) {
-  qport_poll_rx(p);
-  /* console bytes waiting in the line buffer go out as soon as the window
-   * allows: an interrupt-driven writer (UART.qa) may have nothing more to
-   * write, so no later write would carry them. The backlog goes first. */
-  con_kick(p);
-}
-
-int qport_send(qport_t *p, uint8_t ch, const uint8_t *msg, uint32_t n) {
-  uint8_t s = p->session;
-  while (n) {
-    while (p->session == s && s && !qlink_can_send(&p->link)) qport_poll(p);
-    if (!s || p->session != s) return -1;
-    uint32_t k = n > QLINK_PAYLOAD_MAX ? QLINK_PAYLOAD_MAX : n;
-    qlink_send(&p->link, ch, msg, k);
-    msg += k;
-    n -= k;
-  }
-  return 0;
-}
-
-void qport_con_flush(qport_t *p) {
-  if (!p->con_out_n) return;
-  if (!p->session) { backlog_put(p, p->con_out, p->con_out_n); p->con_out_n = 0; return; }
-  uint8_t s = p->session;
-  while (p->session == s && (p->replay || !qlink_can_send(&p->link))) qport_poll_rx(p);
-  if (p->session != s || !p->con_out_n) { p->con_out_n = 0; return; }
-  qlink_send(&p->link, QLINK_CH_CONSOLE, p->con_out, p->con_out_n);
-  p->con_out_n = 0;
-}
-
-uint32_t qport_con_write(qport_t *p, const uint8_t *b, uint32_t n) {
-  qport_poll_rx(p);
-  if (!p->session) { backlog_put(p, b, n); return n; } /* nobody is listening: kept for the next host */
-  uint32_t took = 0;
-  int has_nl = 0;
-  while (took < n) {
-    if (p->con_out_n == QPORT_CON_OUT) {
-      if (p->replay || !qlink_can_send(&p->link)) break; /* the window is full: the caller retries */
-      qport_con_flush(p);
-    }
-    uint8_t c = b[took++];
-    p->con_out[p->con_out_n++] = c;
-    if (c == '\n') has_nl = 1;
-  }
-  /* Coalesce small writes into p->con_out; flush immediately on newline (or
-   * full buffer above). Bytes after the last '\n' wait for the next newline,
-   * qport_con_write_all, qport_poll / qport_con_read or qport_drain. */
-  if (has_nl && p->con_out_n && !p->replay && qlink_can_send(&p->link)) qport_con_flush(p);
-  return took;
-}
-
-uint32_t qport_con_write_all(qport_t *p, const uint8_t *b, uint32_t n) {
-  uint32_t took = qport_con_write(p, b, n);
-  /* Nagle-style: with nothing in flight the tail goes out now; while frames
-   * are unacknowledged it keeps coalescing, and the ack (a received byte,
-   * so a receive interrupt and a qport_poll) sends it */
-  if (qlink_idle(&p->link)) con_kick(p);
-  return took;
-}
-
-uint32_t qport_con_read(qport_t *p, uint8_t *dst, uint32_t max) {
-  qport_poll(p);
-  uint32_t i = 0;
-  while (i < max && p->con_in_tail != p->con_in_head) dst[i++] = p->con_in[p->con_in_tail++ % QPORT_CON_IN];
-  return i;
-}
-
-int qport_drain(qport_t *p, uint32_t ms) {
-  qport_con_flush(p);
-  uint32_t t0 = now(p);
-  while (p->session && !qlink_idle(&p->link) && now(p) - t0 < ms) qport_poll(p);
-  return qlink_idle(&p->link);
-}
-
-uint32_t qport_in_read(qport_t *p, uint8_t *dst, uint32_t max) {
-  qport_poll(p);
-  uint32_t i = 0;
-  while (i + 4 <= max && p->in_head - p->in_tail >= 4)
-    for (int k = 0; k < 4; k++) dst[i++] = p->in[p->in_tail++ % QPORT_IN_RING];
-  return i;
-}
-
-uint32_t qport_clock(qport_t *p, char *dst, uint32_t max) {
-  qport_poll(p);
-  if (!p->clock_known || max < 21) return 0;
-  uint64_t v = p->clock_epoch + (uint64_t)(now(p) - p->clock_at);
-  char tmp[21];
-  uint32_t n = 0;
-  do { tmp[n++] = (char)('0' + v % 10); v /= 10; } while (v);
-  for (uint32_t i = 0; i < n; i++) dst[i] = tmp[n - 1 - i];
-  return n;
-}
-
-int qport_file(qport_t *p, uint8_t op, const uint8_t *path, uint32_t plen, const uint8_t *data,
-               uint32_t dlen, uint8_t *reply, uint32_t max, uint32_t *len) {
-  *len = 0;
-  qport_poll(p);
-  if (!p->session) return -1;
-  if (plen > 0xffff || dlen > 0xffff) return 1;
-  uint8_t s = p->session;
-  p->file_id++;
-  p->file_buf = reply;
-  p->file_max = max;
-  p->file_state = 1;
-  uint8_t head[4] = {p->file_id, op, (uint8_t)plen, (uint8_t)(plen >> 8)};
-  uint8_t dl[2] = {(uint8_t)dlen, (uint8_t)(dlen >> 8)};
-  /* one message, split into frames: header, path, data length, data */
-  uint8_t frame[QLINK_PAYLOAD_MAX];
-  uint32_t fill = 0, total = 4 + plen + 2 + dlen;
-  for (uint32_t i = 0; i < total; i++) {
-    uint8_t b = i < 4 ? head[i] : i < 4 + plen ? path[i - 4] : i < 6 + plen ? dl[i - 4 - plen] : data[i - 6 - plen];
-    frame[fill++] = b;
-    if (fill == QLINK_PAYLOAD_MAX || i + 1 == total) {
-      if (qport_send(p, QLINK_CH_FILES, frame, fill)) { p->file_state = 0; return -1; }
-      fill = 0;
-    }
-  }
-  uint32_t t0 = now(p);
-  while (p->file_state == 1 && p->session == s && now(p) - t0 < QPORT_REPLY_MS) qport_poll(p);
-  if (p->session != s) { p->file_state = 0; return -1; }
-  if (p->file_state != 2) { p->file_state = 0; return -2; }
-  p->file_state = 0;
-  if (p->file_got > max) { *len = max; return -3; }
-  *len = p->file_got;
-  return p->file_status ? 1 : 0;
 }

@@ -1,9 +1,8 @@
-/* plic.c -- the rv32 PLIC driver.
- *
- * On rv64 the driver is plic.fpr: FP-RISC over typed layouts, a raw library
- * unit whose exports are hal_irq_open / hal_irq_claim / hal_irq_ack (virt.mk,
- * fprisc docs/2026-09-19-LAYOUTS.md) -- the design essay lives there now.  The raw ABI has no
- * rv32 lowering, so an rv32 image keeps this C; on rv64 this file is empty. */
+/* Intent: RV32 PLIC interrupt-controller driver exporting hal_irq_open,
+ * hal_irq_claim, and hal_irq_ack for QEMU virt.
+ * Invariant: on RV64 this translation unit compiles empty because plic.fpr
+ * provides the same symbols via raw FP-RISC layouts; claim masks and completes
+ * the source until the servicing actor re-arms it via hal_irq_ack. */
 #include "fpr.h"
 #if __riscv_xlen == 32
 
@@ -17,12 +16,7 @@
 
 #define IRQ_CTX (2 * fpr_irq_hart) /* the irq hart's M-mode context */
 
-static void plic_set_enable(uw src, int on) {
-  volatile uint32_t *e = PLIC_ENABLE(IRQ_CTX, src);
-  uint32_t bit = 1u << (src % 32);
-  if (on) *e |= bit;
-  else *e &= ~bit;
-}
+static void plic_set_enable(uw src, int on);
 
 void hal_irq_open(uw src) {
   *PLIC_PRIO(src) = 1;
@@ -30,7 +24,7 @@ void hal_irq_open(uw src) {
   plic_set_enable(src, 1);
 }
 
-/* claim AND mask (see the essay); 0 = nothing pending */
+/* claim AND mask; 0 = nothing pending */
 sw hal_irq_claim(void) {
   uint32_t src = *PLIC_CLAIM(IRQ_CTX);
   if (!src) return 0;
@@ -41,4 +35,13 @@ sw hal_irq_claim(void) {
 
 /* the actor serviced the device: re-arm the source */
 void hal_irq_ack(uw src) { plic_set_enable(src, 1); }
+
+/* ---- Helpers ---- */
+
+static void plic_set_enable(uw src, int on) {
+  volatile uint32_t *e = PLIC_ENABLE(IRQ_CTX, src);
+  uint32_t bit = 1u << (src % 32);
+  if (on) *e |= bit;
+  else *e &= ~bit;
+}
 #endif

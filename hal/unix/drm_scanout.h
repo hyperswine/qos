@@ -1,30 +1,16 @@
-/* drm_scanout.h -- the monitor link: a KMS dumb-buffer present for the
- * gfx tier, raw DRM uapi ioctls only (kernel headers, no libdrm).
- *
- * The gfx tier renders into an offscreen FBO (surfaceless EGL); this
- * header adds the last hop the fpr-linux-shell's C shim proved out:
- * pick the first /dev/dri/card* with a connected connector, take its
- * preferred mode, create one dumb XRGB framebuffer, SetCrtc once, and
- * per frame glReadPixels the FBO and blit it centered (vertically
- * flipped -- GL rows run bottom-up) into the mapping. gfx.c can instead
- * import its exported dma-buf and perform that transfer on the GPU.
- *
- * Wholly optional and self-disabling: no /dev/dri, no connected
- * display, no DRM master (a compositor holds it), or FPR_DRM=0 all
- * mean "render offscreen exactly as before", one stderr line says
- * which.  A dumb buffer + SetCrtc is deliberately the simplest
- * possible scanout: no GBM, no EGL surfaces, no page flipping --
- * tearing is possible and stated.  vc4 on a Pi 4 exposes the KMS
- * node as card0 or card1 depending on boot config; the v3d render
- * node has no connectors and is skipped by the probe. */
+/* Intent: Header-only Linux KMS/DRM dumb-buffer scanout presenter included by
+ * hal/unix/gfx.c using raw kernel DRM uapi ioctls (no libdrm).
+ * Invariant: self-disabling when FPR_DRM=0, no connected display, or DRM
+ * master is held elsewhere (falls back to offscreen rendering); acquires
+ * KD_GRAPHICS on $FPR_DRM_TTY while active and restores it on normal exit. */
 #ifndef DRM_SCANOUT_H
 #define DRM_SCANOUT_H
 
 #include <drm/drm.h>
-#include "hostlog.h"
 #include <drm/drm_mode.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/kd.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,26 +18,105 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
-#include <linux/kd.h>
 #include "boot_logo.h"
+#include "hostlog.h"
 
 typedef struct {
   int fd;
-  uint32_t *map;      /* the dumb buffer, XRGB8888, pitch/4 px per row */
-  uint32_t pitch;     /* bytes per row */
-  uint32_t mw, mh;    /* mode size */
-  unsigned char *rd;  /* RGBA readback scratch, gw*gh*4 */
-  int gw, gh;         /* the GL FBO size */
-  uint32_t fb_id;     /* the framebuffer, for DIRTYFB */
+  uint32_t *map;       /* the dumb buffer, XRGB8888, pitch/4 px per row */
+  uint32_t pitch;      /* bytes per row */
+  uint32_t mw, mh;     /* mode size */
+  unsigned char *rd;   /* RGBA readback scratch, gw*gh*4 */
+  int gw, gh;          /* the GL FBO size */
+  uint32_t fb_id;      /* the framebuffer, for DIRTYFB */
   uint32_t gem_handle; /* exportable backing storage for optional GPU blits */
-  int dirty;          /* this driver wants to be told what changed */
+  int dirty;           /* this driver wants to be told what changed */
   int on;
-  int scale; /* 0 native pixels, 1 aspect fit, 2 fill the monitor */
+  int scale;           /* 0 native pixels, 1 aspect fit, 2 fill the monitor */
 } drm_out_t;
+
+static int drm_console_fd = -1, drm_console_mode;
+
+static void drm_console_acquire(void);
+static int drm_try_card(drm_out_t *o, const char *path, int gw, int gh);
+
+/* ---- Scanout entry points (called by hal/unix/gfx.c) ---- */
+
+static void drm_scanout_init(drm_out_t *o, int gw, int gh) {
+  memset(o, 0, sizeof *o);
+  const char *e = getenv("FPR_DRM");
+  if (e && e[0] == '0') return; /* explicitly off */
+  const char *cards[] = {"/dev/dri/card0", "/dev/dri/card1", "/dev/dri/card2"};
+  for (int i = 0; i < 3; i++)
+    if (drm_try_card(o, cards[i], gw, gh)) { drm_console_acquire(); return; }
+}
+
+static int drm_scanout_export_fd(const drm_out_t *o) {
+  struct drm_prime_handle prime;
+  memset(&prime, 0, sizeof prime);
+  prime.handle = o->gem_handle;
+  prime.flags = DRM_CLOEXEC | DRM_RDWR;
+  if (ioctl(o->fd, DRM_IOCTL_PRIME_HANDLE_TO_FD, &prime) < 0) return -1;
+  return prime.fd;
+}
+
+/* Shared placement policy for CPU copies and GPU framebuffer blits. */
+static void drm_scanout_rect(const drm_out_t *o, int *x, int *y, int *outw, int *outh) {
+  int w = ((uint32_t)o->gw < o->mw) ? o->gw : (int)o->mw;
+  int h = ((uint32_t)o->gh < o->mh) ? o->gh : (int)o->mh;
+  if (o->scale) {
+    w = (int)o->mw; h = (int)o->mh;
+    if (o->scale == 1) {
+      if ((uint64_t)w * o->gh > (uint64_t)h * o->gw) w = (int)((uint64_t)h * o->gw / o->gh);
+      else h = (int)((uint64_t)w * o->gh / o->gw);
+    }
+  }
+  uint32_t x0 = (o->mw - (uint32_t)w) / 2;
+  uint32_t y0 = (o->mh - (uint32_t)h) / 2;
+  *x = (int)x0; *y = (int)y0; *outw = w; *outh = h;
+}
+
+static void drm_scanout_damage(drm_out_t *o, int x0, int y0, int w, int h) {
+  /* Paravirtual displays copy only the region they are told changed.
+   * Physical scanout hardware usually does not implement this ioctl. */
+  if (o->dirty) {
+    struct drm_clip_rect clip;
+    clip.x1 = (unsigned short)x0;
+    clip.y1 = (unsigned short)y0;
+    clip.x2 = (unsigned short)(x0 + w);
+    clip.y2 = (unsigned short)(y0 + h);
+    struct drm_mode_fb_dirty_cmd d;
+    memset(&d, 0, sizeof d);
+    d.fb_id = o->fb_id;
+    d.num_clips = 1;
+    d.clips_ptr = (uintptr_t)&clip;
+    if (ioctl(o->fd, DRM_IOCTL_MODE_DIRTYFB, &d) < 0) o->dirty = 0;
+  }
+}
+
+/* readback + centered, v-flipped RGBA -> XRGB blit.  rd was filled by
+ * glReadPixels(0,0,gw,gh) -- row 0 is the BOTTOM of the image. */
+static void drm_scanout_present(drm_out_t *o) {
+  if (!o->on) return;
+  int x0, y0, w, h;
+  drm_scanout_rect(o, &x0, &y0, &w, &h);
+  for (int y = 0; y < h; y++) {
+    int sy = o->scale ? (int)((uint64_t)y * o->gh / h) : y;
+    const unsigned char *src = o->rd + (size_t)(o->gh - 1 - sy) * o->gw * 4;
+    uint32_t *dst = o->map + (size_t)(y0 + y) * (o->pitch / 4) + x0;
+    for (int x = 0; x < w; x++) {
+      int sx = o->scale ? (int)((uint64_t)x * o->gw / w) : x;
+      dst[x] = ((uint32_t)src[sx * 4 + 0] << 16) |
+               ((uint32_t)src[sx * 4 + 1] << 8) | src[sx * 4 + 2];
+    }
+  }
+  drm_scanout_damage(o, x0, y0, w, h);
+}
+
+/* ---- Helpers ---- */
 
 /* A fbcon VT left in KD_TEXT can restore its own CRTC on keyboard activity.
  * Hold this appliance's VT in graphics mode while KMS owns the picture. */
-static int drm_console_fd = -1, drm_console_mode;
 static void drm_console_restore(void) {
   if (drm_console_fd >= 0) {
     ioctl(drm_console_fd, KDSETMODE, drm_console_mode);
@@ -59,6 +124,7 @@ static void drm_console_restore(void) {
     drm_console_fd = -1;
   }
 }
+
 static void drm_console_acquire(void) {
   const char *tty = getenv("FPR_DRM_TTY");
   if (!tty || !*tty) tty = "/dev/tty1";
@@ -99,14 +165,7 @@ static int drm_try_card(drm_out_t *o, const char *path, int gw, int gh) {
 
   /* Only the DRM MASTER may modeset.  A process is master automatically
    * only when it is the first to open the primary node, which we are not:
-   * on a console image the kernel's fbdev emulation has already opened it
-   * (that is what puts a text console on the screen).  Without this the
-   * probe gets all the way to SetCrtc and fails there with EACCES, which
-   * reads as a permissions problem and is not one.
-   *
-   * It legitimately fails when something else IS master -- a compositor,
-   * or another qosp -- and then this card is simply not ours: say so and
-   * let the caller try the next one, or render offscreen. */
+   * on a console image the kernel's fbdev emulation has already opened it. */
   if (ioctl(fd, DRM_IOCTL_SET_MASTER, 0) < 0) {
     qos_hostlog("[gfx] %s: not DRM master (%s) -- another process holds the "
                 "display", path, strerror(errno));
@@ -232,78 +291,6 @@ static int drm_try_card(drm_out_t *o, const char *path, int gw, int gh) {
   qos_hostlog("[gfx] scanout: %s %ux%u (frame %s)", path, o->mw, o->mh,
               o->scale == 2 ? "fill" : o->scale == 1 ? "fit" : gw ? "centered" : "fullscreen");
   return o->on;
-}
-
-static void drm_scanout_init(drm_out_t *o, int gw, int gh) {
-  memset(o, 0, sizeof *o);
-  const char *e = getenv("FPR_DRM");
-  if (e && e[0] == '0') return; /* explicitly off */
-  const char *cards[] = {"/dev/dri/card0", "/dev/dri/card1", "/dev/dri/card2"};
-  for (int i = 0; i < 3; i++)
-    if (drm_try_card(o, cards[i], gw, gh)) { drm_console_acquire(); return; }
-}
-
-static int drm_scanout_export_fd(const drm_out_t *o) {
-  struct drm_prime_handle prime;
-  memset(&prime, 0, sizeof prime);
-  prime.handle = o->gem_handle;
-  prime.flags = DRM_CLOEXEC | DRM_RDWR;
-  if (ioctl(o->fd, DRM_IOCTL_PRIME_HANDLE_TO_FD, &prime) < 0) return -1;
-  return prime.fd;
-}
-
-/* Shared placement policy for CPU copies and GPU framebuffer blits. */
-static void drm_scanout_rect(const drm_out_t *o, int *x, int *y, int *outw, int *outh) {
-  int w = ((uint32_t)o->gw < o->mw) ? o->gw : (int)o->mw;
-  int h = ((uint32_t)o->gh < o->mh) ? o->gh : (int)o->mh;
-  if (o->scale) {
-    w = (int)o->mw; h = (int)o->mh;
-    if (o->scale == 1) {
-      if ((uint64_t)w * o->gh > (uint64_t)h * o->gw) w = (int)((uint64_t)h * o->gw / o->gh);
-      else h = (int)((uint64_t)w * o->gh / o->gw);
-    }
-  }
-  uint32_t x0 = (o->mw - (uint32_t)w) / 2;
-  uint32_t y0 = (o->mh - (uint32_t)h) / 2;
-  *x = (int)x0; *y = (int)y0; *outw = w; *outh = h;
-}
-
-static void drm_scanout_damage(drm_out_t *o, int x0, int y0, int w, int h) {
-  /* Paravirtual displays copy only the region they are told changed.
-   * Physical scanout hardware usually does not implement this ioctl. */
-  if (o->dirty) {
-    struct drm_clip_rect clip;
-    clip.x1 = (unsigned short)x0;
-    clip.y1 = (unsigned short)y0;
-    clip.x2 = (unsigned short)(x0 + w);
-    clip.y2 = (unsigned short)(y0 + h);
-    struct drm_mode_fb_dirty_cmd d;
-    memset(&d, 0, sizeof d);
-    d.fb_id = o->fb_id;
-    d.num_clips = 1;
-    d.clips_ptr = (uintptr_t)&clip;
-    if (ioctl(o->fd, DRM_IOCTL_MODE_DIRTYFB, &d) < 0) o->dirty = 0;
-  }
-}
-
-/* readback + centered, v-flipped RGBA -> XRGB blit.  rd was filled by
- * glReadPixels(0,0,gw,gh) -- row 0 is the BOTTOM of the image. */
-static void drm_scanout_present(drm_out_t *o) {
-  if (!o->on) return;
-  int x0, y0, w, h;
-  drm_scanout_rect(o, &x0, &y0, &w, &h);
-  for (int y = 0; y < h; y++) {
-    int sy = o->scale ? (int)((uint64_t)y * o->gh / h) : y;
-    const unsigned char *src = o->rd + (size_t)(o->gh - 1 - sy) * o->gw * 4;
-    uint32_t *dst = o->map + (size_t)(y0 + y) * (o->pitch / 4) + x0;
-    for (int x = 0; x < w; x++) {
-      int sx = o->scale ? (int)((uint64_t)x * o->gw / w) : x;
-      dst[x] = ((uint32_t)src[sx * 4 + 0] << 16) |
-               ((uint32_t)src[sx * 4 + 1] << 8) | src[sx * 4 + 2];
-    }
-  }
-
-  drm_scanout_damage(o, x0, y0, w, h);
 }
 
 #endif /* DRM_SCANOUT_H */

@@ -1,23 +1,15 @@
-/* uart16550.c -- a 16550-compatible UART as a CONSOLE instance.
- *
- * Registers (byte offsets): 0 RBR/THR, 1 IER, 3 LCR, 5 LSR (bit 0 data ready,
- * bit 5 transmit holding register empty). This is the register code that
- * lived in programs/mods/uart.fpr; UART.qa now asks the console class. */
+/* Intent: 16550-compatible UART driver implementing qos_console_ops
+ * (hal/drivers/uart16550.h) over direct MMIO or Portable HAL register hooks.
+ * Invariant: open configures 8N1 with interrupts disabled and intentionally
+ * avoids writing FCR so already-buffered early boot keystrokes are preserved;
+ * read/write never block. */
 #include "uart16550.h"
 
-static uint8_t rd(const uart16550_t *u, unsigned off) {
-  if (u->rd) return u->rd(u->base + off);
-  return *(volatile uint8_t *)(u->base + off);
-}
-static void wr(const uart16550_t *u, unsigned off, uint8_t v) {
-  if (u->wr) { u->wr(u->base + off, v); return; }
-  *(volatile uint8_t *)(u->base + off) = v;
-}
+static uint8_t rd(const uart16550_t *u, unsigned off);
+static void wr(const uart16550_t *u, unsigned off, uint8_t v);
 
-/* 8N1, interrupts off. No FCR write: enabling the FIFO resets the receive
- * FIFO, and System.qa opens the console at boot while the user's first keys
- * may already be buffered (the lost-keystroke bug). QEMU's FIFO is on
- * regardless; a real 16550 bring-up would enable it from reset. */
+/* ---- CONSOLE class ops ---- */
+
 static void u_open(void *st) {
   uart16550_t *u = st;
   wr(u, 3, 3);
@@ -51,3 +43,15 @@ const qos_console_ops uart16550_ops = {
     .arm = u_arm,
     .size = 0,
 };
+
+/* ---- Helpers ---- */
+
+static uint8_t rd(const uart16550_t *u, unsigned off) {
+  if (u->rd) return u->rd(u->base + off);
+  return *(volatile uint8_t *)(u->base + off);
+}
+
+static void wr(const uart16550_t *u, unsigned off, uint8_t v) {
+  if (u->wr) { u->wr(u->base + off, v); return; }
+  *(volatile uint8_t *)(u->base + off) = v;
+}

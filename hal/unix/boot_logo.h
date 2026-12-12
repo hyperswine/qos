@@ -1,7 +1,8 @@
-/* QOS boot wordmark: SVG strokes rasterized at the display's resolution.
- * Shared by the early fbdev splash and KMS's initial framebuffer so the
- * logo survives the display handoff until the application draws a frame.
- */
+/* Intent: Resolution-independent software rasterizer for the QOS boot wordmark
+ * (strokes in hal/unix/boot_logo_data.h), shared by the early fbdev splash and
+ * KMS initial framebuffer in hal/unix/drm_scanout.h.
+ * Invariant: header-only inline helpers; renders XRGB8888 over QOS_BOOT_BACKGROUND
+ * without heap allocation. */
 #ifndef QOS_BOOT_LOGO_H
 #define QOS_BOOT_LOGO_H
 #include <math.h>
@@ -11,6 +12,26 @@
 
 #define QOS_BOOT_BACKGROUND 0x070b12u
 typedef struct { float scale, left, top; } qos_logo_layout;
+
+static inline qos_logo_layout qos_boot_logo_layout(int w, int h);
+static inline float qos_logo_segment(float x, float y, qos_logo_point a, qos_logo_point b);
+static inline uint32_t qos_boot_logo_rgb(qos_logo_layout layout, int px, int py);
+
+static inline void qos_boot_logo_xrgb(uint32_t *pixels, unsigned pitch, int w, int h) {
+  qos_logo_layout layout = qos_boot_logo_layout(w, h);
+  for (int y = 0; y < h; y++) {
+    uint32_t *row = pixels + (size_t)y * (pitch / 4);
+    for (int x = 0; x < w; x++) row[x] = QOS_BOOT_BACKGROUND;
+  }
+  int x0 = (int)layout.left, y0 = (int)layout.top;
+  int x1 = (int)(layout.left + 256 * layout.scale + 1);
+  int y1 = (int)(layout.top + 96 * layout.scale + 1);
+  for (int y = y0; y < y1 && y < h; y++)
+    for (int x = x0; x < x1 && x < w; x++)
+      pixels[(size_t)y * (pitch / 4) + x] = qos_boot_logo_rgb(layout, x, y);
+}
+
+/* ---- Helpers ---- */
 
 static inline qos_logo_layout qos_boot_logo_layout(int w, int h) {
   float scale = fminf(fminf(w * 0.35f / 256.0f, h * 0.35f / 96.0f), 1.75f);
@@ -48,19 +69,5 @@ static inline uint32_t qos_boot_logo_rgb(qos_logo_layout layout, int px, int py)
     rgb = result;
   }
   return rgb;
-}
-
-static inline void qos_boot_logo_xrgb(uint32_t *pixels, unsigned pitch, int w, int h) {
-  qos_logo_layout layout = qos_boot_logo_layout(w, h);
-  for (int y = 0; y < h; y++) {
-    uint32_t *row = pixels + (size_t)y * (pitch / 4);
-    for (int x = 0; x < w; x++) row[x] = QOS_BOOT_BACKGROUND;
-  }
-  int x0 = (int)layout.left, y0 = (int)layout.top;
-  int x1 = (int)(layout.left + 256 * layout.scale + 1);
-  int y1 = (int)(layout.top + 96 * layout.scale + 1);
-  for (int y = y0; y < y1 && y < h; y++)
-    for (int x = x0; x < x1 && x < w; x++)
-      pixels[(size_t)y * (pitch / 4) + x] = qos_boot_logo_rgb(layout, x, y);
 }
 #endif

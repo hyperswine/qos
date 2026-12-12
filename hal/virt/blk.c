@@ -1,41 +1,10 @@
-/* blk.c — virtio-blk page transfers and DMA ownership mechanism.
- *
- * The contract is deliberately dumb: the disk is an array of 4 KiB PAGES
- * (8 virtio sectors each), read and written whole. No log, no records, no
- * index, no files — every one of those is POLICY and lives in FPRISC
- * (the log is programs/mods/qlog.fpr). The HAL will happily read or overwrite any
- * page directly; that the filesystem above chooses to only ever APPEND
- * is the filesystem's discipline, not the driver's.
- *
- * It is a BLOCK class driver (hal/classes/block.h): virtio_blk_ops below,
- * named in bsp/virt/board.json (tools/board.sol); the FP-RISC primitives (blkPages, blkRead,
- * blkWrite, ...) are the class's, in hal/classes/block.c.
- *
- * A page read materializes as a 4096-byte String on the FPRISC heap:
- * "streaming" is the FPRISC pattern of read page -> inspect -> drop,
- * page by page, which is why runtime.c's free-list classes now reach
- * 8 KiB (a page String + headers must be reclaimable on drop).
- *
- * Driver notes:
- *   - same virtio-mmio probe as net.c (legacy v1 + modern v2), but
- *     DeviceID 2; the two probes scan the same 8 slots and claim
- *     different devices, so net + blk coexist.
- *   - one virtqueue, one outstanding request, actor-parked timed poll for
- *     completion — the UART discipline again. A request is the standard
- *     3-descriptor chain: 16-byte header, 4 KiB data, 1 status byte.
- *   - negotiates FLUSH when offered, plus VERSION_1 on modern devices.
- *
- * Failure (2026-10-01, docs/2026-10-01-DISK-HARDENING.md): nothing here
- * halts the machine and nothing waits without a deadline.  A request the
- * device does not complete within BLK_DEADLINE, an I/O error, a missing
- * disk or an out-of-range page FAIL-STOPS the calling actor
- * (fpr_actor_fail: its RPC callers hear "dead actor").  The DMA buffers of
- * a request the device may still be working on stay reserved until the
- * used ring shows it complete or a reset is confirmed; a stalled orphan is
- * reset by the next caller once it is older than the deadline, and a
- * device that does not come back from reset takes the disk OFFLINE --
- * every later request is refused at once.
- */
+/* Intent: Virtio-blk MMIO block driver (legacy v1 and modern v2) for QEMU virt,
+ * implementing the qos_block_ops vtable (hal/classes/block.h) and native budget
+ * controls (blkBudgetGet/blkBudgetSet) over 4 KiB pages.
+ * Invariant: one request in flight; DMA buffers stay reserved across caller
+ * death or timeout (orphan/reclaim/confirmed-reset state machine via
+ * blockpolicy.h) and move terminally to OFFLINE if reset fails. Nothing halts
+ * the machine; errors fail-stop only the calling actor. */
 #include "fpr.h"
 #include "../blk_pack.h"
 #include "../classes/block.h"
@@ -49,14 +18,6 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 #define FENCE() __asm__ volatile("fence rw, rw" ::: "memory")
 #define FENCE_IO() __asm__ volatile("fence io, io" ::: "memory")
 
-static void bputs(const char *s) { while (*s) hal_putc(*s++); }
-static void bputdec(u64 v) {
-  char b[24]; int n = 0;
-  do { b[n++] = '0' + (v % 10); v /= 10; } while (v);
-  while (n) hal_putc(b[--n]);
-}
-
-/* ---- virtio-mmio (register map identical to net.c) -------------------- */
 #define VIRTIO_SLOT0   0x10001000UL
 #define VIRTIO_NSLOTS  8
 #define VIRTIO_STRIDE  0x1000UL
@@ -91,15 +52,6 @@ static void bputdec(u64 v) {
 #define ST_DRIVER_OK  4
 #define ST_FEAT_OK    8
 
-static volatile u32 *blk;   /* MMIO base, NULL until probed */
-static int blk_can_flush;
-static int blk_version;     /* 1 legacy, 2 modern */
-static u64 blk_pages;       /* complete pages advertised by the device */
-
-static u32 rr(u32 off) { FENCE_IO(); u32 v = blk[off / 4]; FENCE_IO(); return v; }
-static void wr(u32 off, u32 v) { FENCE_IO(); blk[off / 4] = v; FENCE_IO(); }
-
-/* split virtqueue, same static layout trick as net.c */
 #define QSZ 8
 typedef struct { u64 addr; u32 len; u16 flags; u16 next; } __attribute__((packed)) vq_desc_t;
 typedef struct { u16 flags, idx, ring[QSZ], used_event; } __attribute__((packed)) vq_avail_t;
@@ -107,6 +59,27 @@ typedef struct { u32 id, len; } __attribute__((packed)) vq_uelem_t;
 typedef struct { u16 flags, idx; vq_uelem_t ring[QSZ]; u16 avail_event; } __attribute__((packed)) vq_used_t;
 #define D_NEXT  1
 #define D_WRITE 2
+
+#define PAGE_SZ      4096
+#define SEC_SZ       512
+#define SEC_PER_PAGE (PAGE_SZ / SEC_SZ)
+
+#define BLK_F_FLUSH (1u << 9)
+#define BLK_T_FLUSH 4
+#define BLK_T_IN    0   /* device -> memory (read)  */
+#define BLK_T_OUT   1   /* memory -> device (write) */
+
+#ifndef BLK_DEADLINE_TICKS
+#define BLK_DEADLINE_TICKS 50000000ULL
+#endif
+
+enum { BLK_RANGE_MAX = 8 };
+typedef struct { unsigned version, us, probes, factor; } blk_budget;
+
+static volatile u32 *blk;   /* MMIO base, NULL until probed */
+static int blk_can_flush;
+static int blk_version;     /* 1 legacy, 2 modern */
+static u64 blk_pages;       /* complete pages advertised by the device */
 
 static struct {
   u8 mem[8192] __attribute__((aligned(4096)));
@@ -116,41 +89,231 @@ static struct {
 #define QAVAIL ((volatile vq_avail_t *)(q.mem + QSZ * 16))
 #define QUSED  ((volatile vq_used_t *)(q.mem + 4096))
 
-/* ---- the page geometry: THE contract ---------------------------------- */
-#define PAGE_SZ   4096
-#define SEC_SZ    512
-#define SEC_PER_PAGE (PAGE_SZ / SEC_SZ)
-
-/* one outstanding request: header + data + status, physically static */
-#define BLK_F_FLUSH (1u << 9)
-#define BLK_T_FLUSH 4
-#define BLK_T_IN  0   /* device -> memory (read)  */
-#define BLK_T_OUT 1   /* memory -> device (write) */
 static struct { u32 type, reserved; u64 sector; } __attribute__((packed, aligned(16))) breq;
-enum { BLK_RANGE_MAX = 8 };
 static u8 bdata[BLK_RANGE_MAX * PAGE_SZ] __attribute__((aligned(PAGE_SZ)));
 /* Under blk_lock, bytes from this offset to the first page end are zero.
  * bdata starts in BSS. A read invalidates the bound before handing it to DMA. */
 static uw first_page_dirty;
 /* Known-zero interval relative to the start of the record payload. */
 static uw payload_zero_start, payload_zero_end = (BLK_RANGE_MAX - 1) * PAGE_SZ;
-
 static u8 bstatus __attribute__((aligned(16)));
 
-/* The deadline: how long a request may take before the device counts as
- * stalled, in 10 MHz CLINT ticks (5 s); a test build shortens it.  Without
- * a usable clock (early boot) the same wait is counted in 200 us parks. */
-#ifndef BLK_DEADLINE_TICKS
-#define BLK_DEADLINE_TICKS 50000000ULL
-#endif
 /* Configuration publication is separate from DMA ownership. Only an idle
  * queue accepts replacement; no configuration operation parks or allocates
  * while holding its reservation. Readers use atomic 32-bit sequence snapshots
  * (also available on RV32). An orphan retains its submission's budget. */
 static unsigned cfg_seq, cfg_deadline_us = BLK_DEADLINE_TICKS / 10,
                 cfg_reset_probes = 1000, cfg_wait_factor = 3;
-typedef struct { unsigned version, us, probes, factor; } blk_budget;
 static unsigned active_deadline_us, active_reset_probes;
+/* One atomic ownership word. Every non-idle state reserves the DMA backing;
+ * offline is terminal. Only a successful policy transition grants effects. */
+static unsigned blk_owner;
+static u16 blk_before;
+static uint64_t blk_since; /* mtime the request in flight was submitted */
+
+#ifdef QOS_BLK_TEST
+static unsigned blk_test_claim, blk_test_resets;
+static unsigned blk_test_stall, blk_test_reset_fails, blk_test_hold_reset,
+                blk_test_reset_pending, blk_test_reset_delay;
+#endif
+
+#ifdef QOS_REPLAY_BLK_PROFILE
+void qos_replay_device_stamps(uw page, uint64_t submitted, uint64_t observed);
+void qos_replay_blk_cost(uw page, uint64_t lock, uint64_t transfer, uint64_t copy);
+#endif
+#ifdef QOS_POLL_TRIAL
+extern unsigned qos_trial_poll_us;
+void qos_trial_polls(uw page, uw count, uint64_t parked);
+#endif
+
+static void bputs(const char *s);
+static u32 rr(u32 off);
+static void wr(u32 off, u32 v);
+static blk_budget blk_budget_get(void);
+static unsigned blk_state_get(void);
+static int blk_change(unsigned expected, unsigned event);
+static int blk_probe(void);
+static int blk_init(void);
+static void blk_lock(void);
+static void blk_unlock(void);
+static void blk_rw(u64 page, u32 bytes, u32 type);
+static void stage_first_page(const u8 *src, uw len);
+static void stage_payload(const u8 *src, uw len, uw capacity);
+
+/* ---- Public device setup, BLOCK class ops, and FP-RISC surface ---- */
+
+void blk_setup(void) {
+  static int done;
+  if (done) return;
+  done = 1;
+  if (!blk_probe()) bputs("[blk] no virtio-blk device found\n");
+}
+
+static uint64_t vb_pages(void *st) {
+  (void)st;
+  return blk ? blk_pages : 0;
+}
+
+static void vb_read(void *st, uint64_t page, uint32_t count, uint8_t *dst) {
+  (void)st;
+#ifdef QOS_REPLAY_BLK_PROFILE
+  uint64_t start = hal_mtime();
+#endif
+  /* DMA always targets driver storage. On timeout or caller death the
+   * existing orphan/reset protocol retains this entire range buffer. */
+  blk_lock();
+#ifdef QOS_REPLAY_BLK_PROFILE
+  uint64_t acquired = hal_mtime();
+#endif
+  blk_rw(page, count * PAGE_SZ, 0);
+#ifdef QOS_REPLAY_BLK_PROFILE
+  uint64_t transferred = hal_mtime();
+#endif
+  __builtin_memcpy(dst, bdata, (uw)count * PAGE_SZ);
+#ifdef QOS_REPLAY_BLK_PROFILE
+  uint64_t copied = hal_mtime();
+#endif
+  blk_unlock();
+#ifdef QOS_REPLAY_BLK_PROFILE
+  if (count == 1) qos_replay_blk_cost((uw)page, acquired - start, transferred - acquired, copied - transferred);
+#endif
+}
+
+static void vb_write_record(void *st, uint64_t page, const uint8_t *hdr, uint32_t hlen,
+                            const uint8_t *payload, uint32_t plen) {
+  (void)st;
+  uw pages = 1 + (plen + PAGE_SZ - 1) / PAGE_SZ;
+  blk_lock();
+  stage_first_page(hdr, hlen);
+  stage_payload(payload, plen, (pages - 1) * PAGE_SZ);
+  blk_rw(page, (u32)(pages * PAGE_SZ), 1);
+  blk_unlock();
+}
+
+static int vb_flush(void *st) {
+  (void)st;
+  blk_lock();
+  if (!blk_can_flush) { blk_unlock(); return 1; }
+  blk_rw(0, 0, BLK_T_FLUSH);
+  blk_unlock();
+  return 0;
+}
+
+const qos_block_ops virtio_blk_ops = {
+  .version = QOS_BLOCK_OPS_VERSION, .range_max = BLK_RANGE_MAX,
+  .pages = vb_pages, .read = vb_read, .write_record = vb_write_record, .flush = vb_flush,
+};
+
+/* Native-only policy mechanism. (version, deadline microseconds, reset probes,
+ * waiter factor). Negative configure codes: invalid -1, busy -2, stale -3,
+ * offline -4. Admission/authority and their messages live in std/block.fpr. */
+static V h_blkBudgetGet(V u) {
+  (void)u;
+  blk_budget b = blk_budget_get();
+  hdr_t *t = (hdr_t *)fpr_alloc(8 + 4 * sizeof(V));
+  t->tid = T_TUP4; t->var = 0;
+  V *fields = (V *)((char *)t + 8);
+  fields[0] = TAG(b.version); fields[1] = TAG(b.us);
+  fields[2] = TAG(b.probes); fields[3] = TAG(b.factor);
+  return (V)t;
+}
+
+static V h_blkBudgetSet(V request) {
+  if (ISINT(request) || TID(request) != T_TUP4) return TAG(-1);
+  V *fields = (V *)((char *)request + 8);
+  for (int i = 0; i < 4; i++) if (!ISINT(fields[i])) return TAG(-1);
+  sw version = UNTAG(fields[0]), us = UNTAG(fields[1]), probes = UNTAG(fields[2]), factor = UNTAG(fields[3]);
+#if __riscv_xlen == 64
+  if (!qos_blk_budget_valid(us, probes, factor)) return TAG(-1);
+#else
+  if (us < 1 || us > 60000000 || probes < 1 || probes > 100000 || factor < 1 || factor > 64) return TAG(-1);
+#endif
+  if (blk_state_get() == BLK_OFFLINE) return TAG(-4);
+  if (!blk_change(BLK_IDLE, BLK_ACQUIRE)) return TAG(blk_state_get() == BLK_OFFLINE ? -4 : -2);
+  int code = 0;
+  unsigned seq = __atomic_load_n(&cfg_seq, __ATOMIC_SEQ_CST);
+  if (version < 0 || (uw)version != seq / 2 || seq >= 0x7ffffffcU) code = -3;
+  else {
+    __atomic_store_n(&cfg_seq, seq + 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&cfg_deadline_us, (unsigned)us, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&cfg_reset_probes, (unsigned)probes, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&cfg_wait_factor, (unsigned)factor, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&cfg_seq, seq + 2, __ATOMIC_SEQ_CST);
+    code = (seq + 2) / 2;
+  }
+  (void)blk_change(BLK_HELD, BLK_RELEASE);
+  return TAG(code);
+}
+
+FPR_FN(fpr_g_blkBudgetGet, h_blkBudgetGet, 1);
+FPR_FN(fpr_g_blkBudgetSet, h_blkBudgetSet, 1);
+
+#ifdef QOS_BLK_TEST
+static V h_blkTestClaim(V command) {
+  unsigned value = (unsigned)UNTAG(command);
+  if (value == 1 || value == 3)
+    __atomic_store_n(&blk_test_claim, value, __ATOMIC_RELEASE);
+  return TAG(__atomic_load_n(&blk_test_claim, __ATOMIC_ACQUIRE));
+}
+static V h_blkTestResetCount(V u) {
+  (void)u; return TAG(__atomic_load_n(&blk_test_resets, __ATOMIC_ACQUIRE));
+}
+static V h_blkTestStall(V u) { (void)u; blk_test_stall = 1; return TAG(0); }
+static V h_blkTestStallNth(V n) { blk_test_stall = (unsigned)UNTAG(n); return TAG(0); }
+static V h_blkTestResetFails(V u) { (void)u; blk_test_reset_fails = 1; return TAG(0); }
+static V h_blkTestResetDelay(V n) { blk_test_reset_delay = (unsigned)UNTAG(n); return TAG(0); }
+static V h_blkTestHoldReset(V phase) { blk_test_hold_reset = (unsigned)UNTAG(phase); return TAG(0); }
+static V h_blkTestResetPending(V u) {
+  (void)u; return TAG(__atomic_load_n(&blk_test_reset_pending, __ATOMIC_ACQUIRE));
+}
+static V h_blkTestBusy(V u) { (void)u; return TAG(blk_state_get() != BLK_IDLE); }
+static V h_blkTestReserved(V u) {
+  (void)u;
+  return TAG(blk_state_get() == BLK_OFFLINE);
+}
+/* Deliver a previously suppressed notify only after its owner is gone.
+ * Wait for actual device completion, leaving the orphan claim to the driver. */
+static V h_blkTestCompleteOrphan(V u) {
+  (void)u;
+  if (blk_state_get() != BLK_ORPHAN) return TAG(0);
+  wr(R_QNOTIFY, 0);
+  for (unsigned i = 0; i < 5000; i++) {
+    FENCE();
+    if (QUSED->idx != blk_before) return TAG(1);
+    fpr_actor_sleep_us(100);
+  }
+  return TAG(0);
+}
+/* the machine clock, in microseconds (10 MHz CLINT) */
+static V h_blkTestNow(V u) { (void)u; return TAG((sw)(hal_mtime() / 10)); }
+
+FPR_FN(fpr_g_blkTestClaim, h_blkTestClaim, 1);
+FPR_FN(fpr_g_blkTestResetCount, h_blkTestResetCount, 1);
+FPR_FN(fpr_g_blkTestStall, h_blkTestStall, 1);
+FPR_FN(fpr_g_blkTestStallNth, h_blkTestStallNth, 1);
+FPR_FN(fpr_g_blkTestResetFails, h_blkTestResetFails, 1);
+FPR_FN(fpr_g_blkTestResetDelay, h_blkTestResetDelay, 1);
+FPR_FN(fpr_g_blkTestBusy, h_blkTestBusy, 1);
+FPR_FN(fpr_g_blkTestHoldReset, h_blkTestHoldReset, 1);
+FPR_FN(fpr_g_blkTestResetPending, h_blkTestResetPending, 1);
+FPR_FN(fpr_g_blkTestReserved, h_blkTestReserved, 1);
+FPR_FN(fpr_g_blkTestCompleteOrphan, h_blkTestCompleteOrphan, 1);
+FPR_FN(fpr_g_blkTestNow, h_blkTestNow, 1);
+#endif
+
+/* ---- Helpers ---- */
+
+static void bputs(const char *s) { while (*s) hal_putc(*s++); }
+
+static void bputdec(u64 v) {
+  char b[24]; int n = 0;
+  do { b[n++] = '0' + (v % 10); v /= 10; } while (v);
+  while (n) hal_putc(b[--n]);
+}
+
+static u32 rr(u32 off) { FENCE_IO(); u32 v = blk[off / 4]; FENCE_IO(); return v; }
+static void wr(u32 off, u32 v) { FENCE_IO(); blk[off / 4] = v; FENCE_IO(); }
+
 static blk_budget blk_budget_get(void) {
   blk_budget b;
   unsigned end;
@@ -164,14 +327,14 @@ static blk_budget blk_budget_get(void) {
     if (end == b.version) { b.version /= 2; return b; }
   } while (1);
 }
+
 static uint64_t blk_budget_ticks(blk_budget b) { return (uint64_t)b.us * 10; }
 static uint64_t blk_budget_parks(blk_budget b) { return ((uint64_t)b.us + 199) / 200; }
-/* One atomic ownership word. Every non-idle state reserves the DMA backing;
- * offline is terminal. Only a successful policy transition grants effects. */
-static unsigned blk_owner;
+
 static unsigned blk_state_get(void) {
   return __atomic_load_n(&blk_owner, __ATOMIC_ACQUIRE);
 }
+
 static unsigned blk_next(unsigned state, unsigned event) {
 #if __riscv_xlen == 64
   return (unsigned)qos_blk_ownership(state, event);
@@ -188,28 +351,15 @@ static unsigned blk_next(unsigned state, unsigned event) {
   return state <= BLK_OFFLINE ? state : BLK_OFFLINE;
 #endif
 }
+
 static int blk_change(unsigned expected, unsigned event) {
   unsigned next = blk_next(expected, event);
   if (next == expected) return 0;
   return __atomic_compare_exchange_n(&blk_owner, &expected, next, 0,
                                      __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
-static u16 blk_before;
-static uint64_t blk_since; /* mtime the request in flight was submitted */
 
 #ifdef QOS_BLK_TEST
-static unsigned blk_test_claim, blk_test_resets;
-static V h_blkTestClaim(V command) {
-  unsigned value = (unsigned)UNTAG(command);
-  if (value == 1 || value == 3)
-    __atomic_store_n(&blk_test_claim, value, __ATOMIC_RELEASE);
-  return TAG(__atomic_load_n(&blk_test_claim, __ATOMIC_ACQUIRE));
-}
-FPR_FN(fpr_g_blkTestClaim, h_blkTestClaim, 1);
-static V h_blkTestResetCount(V u) {
-  (void)u; return TAG(__atomic_load_n(&blk_test_resets, __ATOMIC_ACQUIRE));
-}
-FPR_FN(fpr_g_blkTestResetCount, h_blkTestResetCount, 1);
 static void blk_test_pause_claim(void) {
   unsigned armed = 1;
   if (!__atomic_compare_exchange_n(&blk_test_claim, &armed, 2, 0,
@@ -218,54 +368,13 @@ static void blk_test_pause_claim(void) {
     fpr_actor_sleep_us(100);
   __atomic_store_n(&blk_test_claim, 0, __ATOMIC_RELEASE);
 }
-/* test-only (never in an ordinary build): withhold the doorbell of the
- * next request (a device that never completes it), and make the next
- * reset fail to come back */
-static unsigned blk_test_stall, blk_test_reset_fails, blk_test_hold_reset, blk_test_reset_pending, blk_test_reset_delay;
-static V h_blkTestStall(V u) { (void)u; blk_test_stall = 1; return TAG(0); }
-static V h_blkTestResetFails(V u) { (void)u; blk_test_reset_fails = 1; return TAG(0); }
-FPR_FN(fpr_g_blkTestStall, h_blkTestStall, 1);
-static V h_blkTestStallNth(V n) { blk_test_stall = (unsigned)UNTAG(n); return TAG(0); }
-FPR_FN(fpr_g_blkTestStallNth, h_blkTestStallNth, 1);
-FPR_FN(fpr_g_blkTestResetFails, h_blkTestResetFails, 1);
-static V h_blkTestResetDelay(V n) { blk_test_reset_delay = (unsigned)UNTAG(n); return TAG(0); }
-FPR_FN(fpr_g_blkTestResetDelay, h_blkTestResetDelay, 1);
-static V h_blkTestHoldReset(V phase) { blk_test_hold_reset = (unsigned)UNTAG(phase); return TAG(0); }
-static V h_blkTestResetPending(V u) {
-  (void)u; return TAG(__atomic_load_n(&blk_test_reset_pending, __ATOMIC_ACQUIRE));
-}
-static V h_blkTestBusy(V u) { (void)u; return TAG(blk_state_get() != BLK_IDLE); }
-FPR_FN(fpr_g_blkTestBusy, h_blkTestBusy, 1);
-static V h_blkTestReserved(V u) {
-  (void)u;
-  return TAG(blk_state_get() == BLK_OFFLINE);
-}
-FPR_FN(fpr_g_blkTestHoldReset, h_blkTestHoldReset, 1);
-FPR_FN(fpr_g_blkTestResetPending, h_blkTestResetPending, 1);
-FPR_FN(fpr_g_blkTestReserved, h_blkTestReserved, 1);
+
 static void blk_test_pause_reset(unsigned phase) {
   if (blk_test_hold_reset != phase) return;
   blk_test_hold_reset = 0;
   __atomic_store_n(&blk_test_reset_pending, phase, __ATOMIC_RELEASE);
   for (;;) fpr_actor_sleep_us(100);
 }
-/* Deliver a previously suppressed notify only after its owner is gone.
- * Wait for actual device completion, leaving the orphan claim to the driver. */
-static V h_blkTestCompleteOrphan(V u) {
-  (void)u;
-  if (blk_state_get() != BLK_ORPHAN) return TAG(0);
-  wr(R_QNOTIFY, 0);
-  for (unsigned i = 0; i < 5000; i++) {
-    FENCE();
-    if (QUSED->idx != blk_before) return TAG(1);
-    fpr_actor_sleep_us(100);
-  }
-  return TAG(0);
-}
-FPR_FN(fpr_g_blkTestCompleteOrphan, h_blkTestCompleteOrphan, 1);
-/* the machine clock, in microseconds (10 MHz CLINT) */
-static V h_blkTestNow(V u) { (void)u; return TAG((sw)(hal_mtime() / 10)); }
-FPR_FN(fpr_g_blkTestNow, h_blkTestNow, 1);
 #endif
 
 static int blk_expired(uint64_t since, uint64_t parks, uint64_t ticks, uint64_t park_limit) {
@@ -283,8 +392,6 @@ static void blk_abandon(void *unused) {
   (void)unused;
   (void)blk_change(BLK_HELD, BLK_ABANDON);
 }
-
-static int blk_init(void);
 
 /* A recovery owner can park or be killed. Keep all DMA backing reserved by
  * atomically replacing RESETTING/RECLAIMING with OFFLINE; later callers never reuse
@@ -441,6 +548,7 @@ static void blk_lock(void) {
   __atomic_store_n(&active_reset_probes, acquired.probes, __ATOMIC_RELEASE);
   fpr_actor_cleanup_set(blk_abandon, &blk_owner);
 }
+
 static void blk_unlock(void) {
   fpr_actor_cleanup_clear(&blk_owner);
   (void)blk_change(BLK_HELD, BLK_RELEASE);
@@ -563,14 +671,7 @@ static int blk_probe(void) {
 
 /* One contiguous transfer through the 3-descriptor chain; the caller holds the
  * lock.  On return the transfer is complete and the status good; every
- * other outcome fail-stops the caller (see the header). */
-#ifdef QOS_REPLAY_BLK_PROFILE
-void qos_replay_device_stamps(uw page, uint64_t submitted, uint64_t observed);
-#endif
-#ifdef QOS_POLL_TRIAL
-extern unsigned qos_trial_poll_us;
-void qos_trial_polls(uw page, uw count, uint64_t parked);
-#endif
+ * other outcome fail-stops the caller. */
 static void blk_rw(u64 page, u32 bytes, u32 type) {
   int is_write = type != BLK_T_IN;
   breq.type = type;
@@ -675,53 +776,6 @@ completed_io:
   }
 }
 
-/* a request that cannot be made: refused, the caller fail-stops */
-
-/* ---- device table hook + FPRISC surface -------------------------------- */
-void blk_setup(void) {
-  static int done;
-  if (done) return;
-  done = 1;
-  if (!blk_probe()) bputs("[blk] no virtio-blk device found\n");
-}
-
-/* ---- the BLOCK class ops (hal/classes/block.h) --------------------------
- * hal/classes/block.c checks every argument and page range before calling
- * these; they move pages and keep the DMA and failure discipline above. */
-static uint64_t vb_pages(void *st) {
-  (void)st;
-  return blk ? blk_pages : 0;
-}
-
-#ifdef QOS_REPLAY_BLK_PROFILE
-void qos_replay_blk_cost(uw page, uint64_t lock, uint64_t transfer, uint64_t copy);
-#endif
-
-static void vb_read(void *st, uint64_t page, uint32_t count, uint8_t *dst) {
-  (void)st;
-#ifdef QOS_REPLAY_BLK_PROFILE
-  uint64_t start = hal_mtime();
-#endif
-  /* DMA always targets driver storage. On timeout or caller death the
-   * existing orphan/reset protocol retains this entire range buffer. */
-  blk_lock();
-#ifdef QOS_REPLAY_BLK_PROFILE
-  uint64_t acquired = hal_mtime();
-#endif
-  blk_rw(page, count * PAGE_SZ, 0);
-#ifdef QOS_REPLAY_BLK_PROFILE
-  uint64_t transferred = hal_mtime();
-#endif
-  __builtin_memcpy(dst, bdata, (uw)count * PAGE_SZ);
-#ifdef QOS_REPLAY_BLK_PROFILE
-  uint64_t copied = hal_mtime();
-#endif
-  blk_unlock();
-#ifdef QOS_REPLAY_BLK_PROFILE
-  if (count == 1) qos_replay_blk_cost((uw)page, acquired - start, transferred - acquired, copied - transferred);
-#endif
-}
-
 /* The transfer may cover a partial final page; pad only the unused suffix. */
 static void stage_first_page(const u8 *src, uw len) {
   __builtin_memcpy(bdata, src, len);
@@ -748,70 +802,3 @@ static void stage_payload(const u8 *src, uw len, uw capacity) {
     payload_zero_end = capacity;
   payload_zero_start = len;
 }
-
-static void vb_write_record(void *st, uint64_t page, const uint8_t *hdr, uint32_t hlen,
-                            const uint8_t *payload, uint32_t plen) {
-  (void)st;
-  uw pages = 1 + (plen + PAGE_SZ - 1) / PAGE_SZ;
-  blk_lock();
-  stage_first_page(hdr, hlen);
-  stage_payload(payload, plen, (pages - 1) * PAGE_SZ);
-  blk_rw(page, (u32)(pages * PAGE_SZ), 1);
-  blk_unlock();
-}
-
-static int vb_flush(void *st) {
-  (void)st;
-  blk_lock();
-  if (!blk_can_flush) { blk_unlock(); return 1; }
-  blk_rw(0, 0, BLK_T_FLUSH);
-  blk_unlock();
-  return 0;
-}
-
-const qos_block_ops virtio_blk_ops = {
-  .version = QOS_BLOCK_OPS_VERSION, .range_max = BLK_RANGE_MAX,
-  .pages = vb_pages, .read = vb_read, .write_record = vb_write_record, .flush = vb_flush,
-};
-
-/* Native-only policy mechanism. (version, deadline microseconds, reset probes,
- * waiter factor). Negative configure codes: invalid -1, busy -2, stale -3,
- * offline -4. Admission/authority and their messages live in std/block.fpr. */
-static V h_blkBudgetGet(V u) {
-  (void)u;
-  blk_budget b = blk_budget_get();
-  hdr_t *t = (hdr_t *)fpr_alloc(8 + 4 * sizeof(V));
-  t->tid = T_TUP4; t->var = 0;
-  V *fields = (V *)((char *)t + 8);
-  fields[0] = TAG(b.version); fields[1] = TAG(b.us);
-  fields[2] = TAG(b.probes); fields[3] = TAG(b.factor);
-  return (V)t;
-}
-static V h_blkBudgetSet(V request) {
-  if (ISINT(request) || TID(request) != T_TUP4) return TAG(-1);
-  V *fields = (V *)((char *)request + 8);
-  for (int i = 0; i < 4; i++) if (!ISINT(fields[i])) return TAG(-1);
-  sw version = UNTAG(fields[0]), us = UNTAG(fields[1]), probes = UNTAG(fields[2]), factor = UNTAG(fields[3]);
-#if __riscv_xlen == 64
-  if (!qos_blk_budget_valid(us, probes, factor)) return TAG(-1);
-#else
-  if (us < 1 || us > 60000000 || probes < 1 || probes > 100000 || factor < 1 || factor > 64) return TAG(-1);
-#endif
-  if (blk_state_get() == BLK_OFFLINE) return TAG(-4);
-  if (!blk_change(BLK_IDLE, BLK_ACQUIRE)) return TAG(blk_state_get() == BLK_OFFLINE ? -4 : -2);
-  int code = 0;
-  unsigned seq = __atomic_load_n(&cfg_seq, __ATOMIC_SEQ_CST);
-  if (version < 0 || (uw)version != seq / 2 || seq >= 0x7ffffffcU) code = -3;
-  else {
-    __atomic_store_n(&cfg_seq, seq + 1, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&cfg_deadline_us, (unsigned)us, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&cfg_reset_probes, (unsigned)probes, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&cfg_wait_factor, (unsigned)factor, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&cfg_seq, seq + 2, __ATOMIC_SEQ_CST);
-    code = (seq + 2) / 2;
-  }
-  (void)blk_change(BLK_HELD, BLK_RELEASE);
-  return TAG(code);
-}
-FPR_FN(fpr_g_blkBudgetGet, h_blkBudgetGet, 1);
-FPR_FN(fpr_g_blkBudgetSet, h_blkBudgetSet, 1);

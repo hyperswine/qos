@@ -1,32 +1,18 @@
-/* block.c -- the BLOCK class's FP-RISC primitives, once for every driver.
- *
- * Each primitive finds the instance behind its Device (devtable_entry_of),
- * checks the arguments against the contract in block.h, and calls the
- * instance's ops. Failure rules (the virtio driver's, which they replace):
- * a wrong argument TYPE is a programming error (fpr_cpanic); a missing disk,
- * a page out of range or an oversized request fail-stops the calling actor
- * (fpr_actor_fail), as the medium's own failures do inside the ops. */
+/* Intent: Generic BLOCK device-class FP-RISC primitives (blkPages, blkRead,
+ * blkReadRange, blkWrite, blkWriteRecord, blkFlush, blkWaitInbox) dispatching
+ * to any driver implementing qos_block_ops (hal/classes/block.h).
+ * Invariant: wrong argument types panic (fpr_cpanic); missing disks,
+ * out-of-range pages, or oversized requests fail-stop only the calling actor
+ * (fpr_actor_fail) before invoking driver ops. */
 #include "fpr.h"
 #include "devtable.h"
 #include "block.h"
 
-static const qos_block_ops *instance(V d, void **st) {
-  if (ISINT(d) || !d || TID(d) != T_DEVICE) fpr_cpanic("blk: not a Device");
-  const devtable_entry_t *e = devtable_entry_of(d);
-  if (e->cls != FPR_DEV_BLOCK || !e->ops) fpr_cpanic("blk: not a block device");
-  const qos_block_ops *ops = (const qos_block_ops *)e->ops;
-  if (ops->version != QOS_BLOCK_OPS_VERSION) fpr_cpanic("blk: driver built for another block contract");
-  *st = e->state;
-  return ops;
-}
+static const qos_block_ops *instance(V d, void **st);
+static int is_str(V v);
+static uint64_t capacity(const qos_block_ops *ops, void *st);
 
-static int is_str(V v) { return !ISINT(v) && v && TID(v) == T_STR; }
-
-static uint64_t capacity(const qos_block_ops *ops, void *st) {
-  uint64_t n = ops->pages(st);
-  if (!n) fpr_actor_fail("blk: no disk");
-  return n;
-}
+/* ---- FP-RISC BLOCK class surface ---- */
 
 static V h_blkPages(V d) {
   void *st;
@@ -110,3 +96,23 @@ FPR_FN(fpr_g_blkWrite, h_blkWrite, 3);
 FPR_FN(fpr_g_blkWriteRecord, h_blkWriteRecord, 4);
 FPR_FN(fpr_g_blkFlush, h_blkFlush, 1);
 FPR_FN(fpr_g_blkWaitInbox, h_blkWaitInbox, 2);
+
+/* ---- Helpers ---- */
+
+static const qos_block_ops *instance(V d, void **st) {
+  if (ISINT(d) || !d || TID(d) != T_DEVICE) fpr_cpanic("blk: not a Device");
+  const devtable_entry_t *e = devtable_entry_of(d);
+  if (e->cls != FPR_DEV_BLOCK || !e->ops) fpr_cpanic("blk: not a block device");
+  const qos_block_ops *ops = (const qos_block_ops *)e->ops;
+  if (ops->version != QOS_BLOCK_OPS_VERSION) fpr_cpanic("blk: driver built for another block contract");
+  *st = e->state;
+  return ops;
+}
+
+static int is_str(V v) { return !ISINT(v) && v && TID(v) == T_STR; }
+
+static uint64_t capacity(const qos_block_ops *ops, void *st) {
+  uint64_t n = ops->pages(st);
+  if (!n) fpr_actor_fail("blk: no disk");
+  return n;
+}

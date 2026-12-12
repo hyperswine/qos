@@ -1,6 +1,11 @@
-/* qlink_sruart.c -- qlink over Simple-Risc's UART: the serial backend, the
- * board's one port (qlink_board_port, which hal/drivers/qlink_dev.c's
- * instances name) and the qcon_* console the boot HAL prints through. */
+/* qlink_sruart.c -- Simple-Risc UART serial backend for qlink_board_port.
+ *
+ * Intent:
+ *   Bind `qlink_board_port` (referenced by hal/drivers/qlink_dev.c) and the
+ *   `qcon_*` boot console (hal/link/qlink_sruart.h) to Simple-Risc's MMIO
+ *   UART at `0x10000000` (PLIC source 10 on RX ready). Before `qcon_init`,
+ *   `qcon_putc` falls back to raw TX polling.
+ */
 #include "qlink_sruart.h"
 #include "qlink_port.h"
 
@@ -8,12 +13,11 @@
 qport_t qlink_board_port;
 static uint32_t (*clock_ms)(void);
 
-static int sr_rx(void *ctx) { (void)ctx; return (UART[1] & 2) ? (int)(UART[2] & 255) : -1; }
-static int sr_tx_ready(void *ctx) { (void)ctx; return (int)(UART[1] & 1); }
-static void sr_tx(void *ctx, uint8_t b) { (void)ctx; UART[0] = b; }
-/* CTRL (+0xc) bit 0: interrupt (PLIC source 10) while received bytes wait */
-static void sr_arm(void *ctx, int rx) { (void)ctx; UART[3] = rx ? 1u : 0u; }
-static uint32_t sr_now(void *ctx) { (void)ctx; return clock_ms(); }
+static int sr_rx(void *ctx);
+static int sr_tx_ready(void *ctx);
+static void sr_tx(void *ctx, uint8_t b);
+static void sr_arm(void *ctx, int rx);
+static uint32_t sr_now(void *ctx);
 
 void qcon_init(uint32_t (*now_ms)(void)) {
   clock_ms = now_ms;
@@ -38,3 +42,12 @@ int qcon_getc(void) {
 }
 
 int qcon_drain(uint32_t ms) { return qport_drain(&qlink_board_port, ms); }
+
+/* ---- Helpers ---- */
+
+static int sr_rx(void *ctx) { (void)ctx; return (UART[1] & 2) ? (int)(UART[2] & 255) : -1; }
+static int sr_tx_ready(void *ctx) { (void)ctx; return (int)(UART[1] & 1); }
+static void sr_tx(void *ctx, uint8_t b) { (void)ctx; UART[0] = b; }
+/* CTRL (+0xc) bit 0: interrupt (PLIC source 10) while received bytes wait */
+static void sr_arm(void *ctx, int rx) { (void)ctx; UART[3] = rx ? 1u : 0u; }
+static uint32_t sr_now(void *ctx) { (void)ctx; return clock_ms(); }

@@ -1,4 +1,10 @@
+/* Intent: Shared FP-RISC block-layer primitives (blkPackPair, blkHashSlice)
+ * and adaptive poll backoff (blk_next_sleep_us) included by native virtio-blk
+ * (hal/virt/blk.c) and portable app-side HAL (qos/appside/hal.c).
+ * Invariant: blkPackPair rejects batches exceeding 7 payload pages (8 pages
+ * total with the leading header page); blkHashSlice matches hal/blk_hash.h. */
 #include "blk_hash.h"
+
 /* Pack the part of a two-record write that follows its first header page. */
 static V h_blkPackPair(V first, V header, V second) {
   if (ISINT(first) || TID(first) != T_STR || ISINT(header) || TID(header) != T_STR ||

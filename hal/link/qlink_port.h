@@ -1,37 +1,31 @@
-/* qlink_port.h -- a board's end of qlink (qlink.h) over any byte-serial
- * device, carrying the channels the device classes ride on
- * (hal/drivers/qlink_dev.c): console, input, clock, host files, audio.
+/* qlink_port.h -- board-side multi-channel qlink port over any byte UART.
  *
- * A port is polled: every call pumps it (drains the serial receive side,
- * parses frames, resends, acks). Interrupts only wake whoever then calls it.
+ * Intent:
+ *   Multiplex console, input, clock, host files, and audio over a single
+ *   `qlink_t` session (hal/link/qlink.h) for the device-class drivers in
+ *   hal/drivers/qlink_dev.c. Every call polls the underlying `qport_serial`
+ *   hooks (interrupts only wake callers). Implementation lives in
+ *   hal/link/qlink_port.c.
  *
- * Sessions. A host opens one with an unreliable control "HELLO" + nonce; the
- * board answers "HELLO" + nonce, and repeats of the same nonce do not reset
- * twice. A session ends on the host's "BYE", or when the host stops
- * acknowledging for QPORT_PEER_LOST_MS while frames are in flight. Without a
- * session the port sends no reliable frames and keeps console output in a
- * bounded backlog, replayed when the next session opens: a
- * host that closes and reopens the Tang Nano's UART while the FPGA
- * transmits wedges its BL616 bridge (simple-risc boards/tangnano20k/README.md,
- * "Known issue"), so the board must be quiet whenever a host may reopen.
+ * Session & flow-control invariants:
+ *   - Host opens a session with unreliable control `"HELLO"` + nonce; the
+ *     board replies `"HELLO"` + nonce and deduplicates repeats of the same
+ *     nonce. Sessions end on `"BYE"` or after `QPORT_PEER_LOST_MS` without
+ *     acks while frames are in flight.
+ *   - Without a session, no reliable frames are transmitted (keeping the
+ *     Tang Nano BL616 USB bridge from wedging on host reopen); console bytes
+ *     accumulate in a bounded backlog replayed on the next session open.
+ *   - Reliable frames that do not fit in fixed receive rings are refused
+ *     (unacked) so the host retransmits them without dropping input.
  *
- * Flow control: a reliable frame the port has no room for is refused (not
- * acknowledged) and the host resends it, so the fixed rings below never drop
- * input. The receive byte ring can lose bytes only if the port is not polled
- * while a host floods it; a lost byte fails its frame's CRC and the frame is
- * resent.
- *
- * Channel messages (host-to-board frames carry at most 14 bytes, so every
- * multi-byte message is reassembled from the channel's ordered stream):
- *   console  bytes, both ways
- *   input    host -> board: events of 4 bytes [kind, code lo, code hi, value]
- *            (kind 1 = key; value 1 down, 0 up, 2 repeat; evdev key codes)
- *   clock    host -> board: one frame, the host's epoch milliseconds in ASCII
- *            decimal (sent after HELLO and every minute)
- *   files    board -> host: [id][op][plen lo,hi][path][dlen lo,hi][data]
- *            host -> board: [id][status][len lo,hi][data]  (status 0 ok,
- *            1 error: data is the message). Ops in QPORT_F_*.
- *   audio    board -> host: [kind][...]; kind 1 = tone [freq lo,hi][ms lo,hi]
+ * Channel framing (reassembled across <=14-byte host-to-board frames):
+ *   - console: raw byte stream both ways.
+ *   - input:   host -> board 4-byte events `[kind, code lo, code hi, value]`
+ *              (kind 1 = key; value 1 down / 0 up / 2 repeat; evdev codes).
+ *   - clock:   host -> board ASCII decimal epoch milliseconds.
+ *   - files:   board -> host `[id][op][plen lo,hi][path][dlen lo,hi][data]`,
+ *              host -> board `[id][status][len lo,hi][data]` (0 ok, 1 err).
+ *   - audio:   board -> host `[kind][...]` (kind 1 = tone `[freq lo,hi][ms lo,hi]`).
  */
 #ifndef QOS_QLINK_PORT_H
 #define QOS_QLINK_PORT_H
