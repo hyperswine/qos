@@ -3,6 +3,13 @@
  * deadline with a 20 ms fallback cap so a missed external wake costs bounded
  * latency rather than stranding a worker. Public surface in park.h. */
 
+/* OS sleep/wake mechanism for the freestanding app's scheduler.
+ * The app chooses runnable actors and timer deadlines in its own runtime.
+ * The atomic latch and waiter bit share a modification order. The mutex
+ * serializes condition-variable registration with signals and timer updates.
+ * A 20 ms fallback matches the Unix runtime: a missed external wake source
+ * costs bounded latency, not a permanently stranded worker. */
+
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE 1
 #endif

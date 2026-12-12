@@ -4,6 +4,22 @@
  * Invariant: pread/pwrite carry explicit offsets; unwritten extents zero-fill
  * on read; flush persists data/metadata (F_FULLFSYNC where available) and the
  * parent directory entry once per open; stalled workers refuse new jobs. */
+
+/* blk_raw.c -- the hosted disk tier (blk_raw.h): qosp.disk as pages.
+ *
+ * The whole file is mechanism; the numbers are the only decisions:
+ *   - pread/pwrite carry their own offsets, so concurrent READS from
+ *     any hart thread race against nothing.  Writes are serialized
+ *     above by the storage actor being ONE actor (the same single-
+ *     writer rule that keeps append-only sound on virt); one-time initialization
+ *     publishes the open disk to every caller.
+ *   - a short read past a fresh sparse file's materialized extent is
+ *     still zeros by contract, so reads zero-fill the tail rather
+ *     than failing: an unwritten page IS a zero page.
+ *
+ * Log lines go through qos_hostlog (the unified log plane): once the
+ * app registers its sink, the disk's open story is browsable at
+ * /logs/host like every other host-side boot fact. */
 #include "blk_raw.h"
 #include "../../qos/appside/qos_abi.h"
 #include "hostlog.h"
@@ -25,6 +41,20 @@
 
 enum { BLK_MAX_PENDING = 64 };
 
+/* One host worker serves the disk. No actor-stack or arena pointers cross
+ * this boundary. Two references: caller and queue/worker. Killing a waiting
+ * actor (or a caller giving up at its deadline) releases the caller
+ * reference; the worker finishes and frees its own -- the page buffer lives
+ * until the host call that may still write it has returned.
+ *
+ * The physical queue has a hard bound of 64 queued+running jobs, including
+ * jobs whose actors have abandoned them. Caller cancellation cannot release
+ * an admission slot until the worker finishes the host operation.
+ * When the worker is STALLED -- the job it is running, or the oldest one
+ * waiting, has been in the system longer than the deadline -- a new
+ * submission is REFUSED (NULL) instead of joining a queue that is not
+ * draining. $QOS_BLK_DEADLINE_MS sets the
+ * deadline (default 5000, the virt driver's). */
 typedef struct blk_job {
   struct blk_job *next;
   unsigned refs, admissions;

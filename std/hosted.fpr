@@ -4,6 +4,52 @@
 # `Reply`, `ToHost`, `ToProgram`), and the linear-timer-backed `host`/`hostWith`
 # event loop. Programs hold no file capabilities and delegate `/home` file
 # requests to the host over `ToHost.Ask`.
+#
+# std/hosted.fpr -- Hosted: an app its host runs (the Editor's Run), in the
+# shape of std/term's (docs/2026-10-17-PROGRAMS.md).  Not fprisc's
+# std/program, a process's arguments, environment and streams.
+#
+#   H = use "std/hosted".
+#   app = { init = ..., update = ..., view = ..., subs = ... }.
+#
+#     init    : model
+#     update  : H.Ev msg -> model -> (model, List (H.Cmd msg))
+#     view    : (Int, Int) -> model -> List String      a line each, for a
+#                                                       panel that size
+#     subs    : model -> List (H.Sub msg)
+#
+# `update` is a function of events; effects are DATA and their results come
+# back as messages, so nothing a program asks for can fail it -- a refusal is
+# an `Err` in its own message:
+#
+#   H.Key k              a key (H.Char "a", H.Enter, H.Up, (H.Ctrl "s"), ...)
+#   H.Resized cols rows  at the start, and when the panel changes
+#   H.Msg msg            what a command or a subscription produced
+#
+#   H.readFile path toMsg          toMsg : Result String String -> msg
+#   H.writeFile path text toMsg    toMsg : Result Unit String -> msg (replaces)
+#   H.appendFile path text toMsg   the same, adding to it
+#   H.removeFile path toMsg        the same, for a delete
+#   H.listFiles prefix toMsg       toMsg : Result (List String) String -> msg
+#   H.after ms msg                 msg once, ms milliseconds on
+#   H.quit                         the program ends
+#   H.every ms msg                 (a subscription) msg every ms milliseconds
+#   H.tryAfter / H.tryEvery        Result for user-entered durations
+#
+# Removed subscriptions are cancelled; the same (period, message) retains
+# one worker. Periods coalesce while an app is
+# busy. After/Every share defaults.maxTimers (32); hostWith accepts an explicit
+# configuration and returns Result after closing the linear timer pool.
+#
+# Files: a program may read and write under /home and nothing else.  It holds
+# no capability to do so: it ASKS its host (the Editor), which checks the
+# path, does the work and answers -- so there is nothing it could misuse, and
+# an answer is the only way a file reaches it.
+#
+# The program runs as a confined process of its own (programs/mods/runprog.fpr,
+# fprisc docs/2026-10-17-CONFINED-PROCESSES.md): a memory budget, no devices,
+# its actors ended with it.  This module is the loop inside it, between the
+# host's messages and the four functions.
 
 AK = use "../programs/mods/appkit".
 Timers = use "hostedtimers".

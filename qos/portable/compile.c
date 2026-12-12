@@ -5,6 +5,46 @@
  * (default `/tmp/fprd.sock`), frames requests/replies with 4-byte LE lengths,
  * and uses two-ref job lifetimes so cancelled callers never leak or race. */
 
+/* compile.c -- qosp's UNIX-DOMAIN-SOCKET bridge to the host-side fpr
+ * compiler server (qos-fprd, tools/fprd/QosFprd.hs).
+ *
+ * The app never sees a socket: it calls Sys.compile (std/compile.fpr),
+ * the app-side shim submits the request through the HAL table's
+ * compile_* entries (ABI v21), and THIS file does the host part --
+ * connect to the daemon, frame the request, read the reply.  The
+ * compiler stays a host process (GHC-built ./fprc behind the daemon);
+ * QOS keeps the policy: what to compile, when, and where the returned
+ * assembly or plugin is stored or attached.
+ *
+ *   socket   $FPRD_SOCK, else /tmp/fprd.sock; the server must run as
+ *            this user (checked by peer credentials): a socket another
+ *            user bound first is refused, never trusted with a compile
+ *   frame    4-byte LE length + payload, both directions
+ *   request  "<profile>\n<source>" (passed through verbatim; the
+ *            daemon whitelists the profile token)
+ *   reply    "ok\n<asm or .qa bytes>" | "err\n<message>" -- handed
+ *            to the app as it came, the app-side shim parses the
+ *            status line
+ *
+ * A request is WORKER-BACKED, like the disk's (hal/unix/blk_raw.c): the
+ * submit copies it and queues it for one host thread, which does the
+ * exchange; the app's calling actor parks between polls
+ * (appside/entry.c), so a compile that takes seconds holds no hart --
+ * the shell and the app it came from keep running (until v21 the
+ * exchange ran on the calling hart's thread and froze whatever shared
+ * that hart: the shell, on hart 0).  One worker, so requests reach the
+ * daemon in order, the way it serves them.
+ *
+ * Two references, the caller's and the worker's: a caller that is
+ * killed (its app closed mid-build) releases its own, and the worker
+ * frees the job once the exchange it may still be in has returned.
+ *
+ * The reply has no size of its own: it is read whole into the job, so a
+ * large plugin is never refused for its size (until v21 it had to fit
+ * the app's 256 KiB syscall buffer).  What bounds a request is the
+ * daemon's (4 MiB of source); what bounds the wait is QOSP_COMPILE_WAIT_S
+ * below, derived from the daemon's own deadlines. */
+
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE /* struct ucred (SO_PEERCRED) */
 #endif
@@ -18,8 +58,10 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-/* qos-fprd answers within its own deadlines: a publication is a commit (120 s)
- * then a plugin build (300 s), its longest; silence past this returns -3. */
+/* qos-fprd answers within its own deadlines: a publication is a commit
+ * (120 s) then a plugin build (300 s), its longest; a server that has
+ * said nothing for longer than that is not going to (-3).  (A test build
+ * shortens it: (retired) qos/tests-host/compile-check.sh.) */
 #ifndef QOSP_COMPILE_WAIT_S
 #define QOSP_COMPILE_WAIT_S 450
 #endif

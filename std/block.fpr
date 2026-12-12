@@ -2,7 +2,7 @@
 # Wraps `std/blockio` (`serveWith`, `serveWithOn`, `call`) with QEMU virt's
 # `blkBudgetGet`/`blkBudgetSet` HAL primitives for budget inspection and updates.
 
-IO = use "std/blockio#b3:d5f373b3cb904ce1d99db38cff80da08".
+IO = use "std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
 
 blkBudgetGet : Unit -> (Int, Int, Int, Int) .
 blkBudgetSet : (Int, Int, Int, Int) -> Int .

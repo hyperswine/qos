@@ -7,10 +7,14 @@
 # Invariants: Rejects EP.Timed (clients must use direct timed blockio);
 # enforces handle ownership and read/write open modes; reclaims actor heap
 # per message via AC.boundary.
+#
+# Namespace adapter over the system-owned block protocol, with no Device handle.
+# Explicit grants authorize raw pages; no application gets such a grant by default.
+# Lifecycle administration stays with the direct protocol's creator.
 
 EP = use "ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-B = use "std/blockio#b3:d5f373b3cb904ce1d99db38cff80da08".
+B = use "std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
 
 Handle = Type (Handle Int String Int String).
 

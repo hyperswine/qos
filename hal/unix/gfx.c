@@ -5,6 +5,45 @@
  * Invariant: walks FP-RISC scene values read-only and allocation-free; one
  * graphics actor serializes all GL calls and rebinds the context if migrated
  * across hart threads; explicit FPR_EVDEV replay disables live GLFW input. */
+
+/* gfx.c (posix) — the GPU tier: a scene-driven render function.
+ *
+ * A C port of the gl_scene ES 3.1 renderer (es_renderer.hpp /
+ * egl_headless.cpp — the Haskell-FFI original), re-seated as an FPRISC
+ * HAL capability: instead of CScene structs crossing a Haskell FFI, the
+ * render function WALKS AN FPRISC VALUE directly.  Same architecture as
+ * the original: content-addressed mesh upload (each MeshId uploaded
+ * once), the static/dynamic instance split (statics compiled to GPU
+ * buffers once; dynamics re-uploaded per frame), one instanced draw per
+ * (mesh, tier), offscreen FBO under surfaceless EGL, readback for
+ * presentation.
+ *
+ * FPRISC surface (all linearized by ONE graphics service actor — the
+ * GL context is thread-bound, so exactly one actor, pinned to its
+ * spawn hart, may own these):
+ *
+ *   glInit w h        -> Int 1      create context + renderer (once)
+ *   glRender scene    -> (draws, dynBytes)   walk + draw one frame
+ *   glSavePpm path    -> Int 0/1    read back the FBO, write a PPM
+ *   inputPoll u       -> (kind, a, b)   kind 0 = none (uniform shape)
+ *
+ * The Scene VALUE, in FPRISC terms (all numbers Int MILLI-units —
+ * FPRISC has no floats; the walker divides by 1000):
+ *
+ *   scene  = (statics, dynamics, lights, camera)     4-tuple
+ *   entity = (mesh, pos, yawMilli, scale, color)     5-tuple
+ *   pos/scale/color = (x, y, z)                      triple
+ *   light  = (pos, color)                            pair
+ *   camera = (eye, target, fovMilli) triple, OR an Int = the
+ *            2D case: eye distance in milli on +Z, origin target
+ *   statics/dynamics/lights = lists of the above
+ *
+ * Input: keyboard is nonblocking stdin bytes; mouse is /dev/input/mice
+ * (the kernel's 3-byte PS/2-style aggregate — works on a Linux console
+ * with no window system at all; absent in containers/ssh, in which case
+ * inputPoll simply never reports mouse events).  Events:
+ *   (1, byte, 0) key   (2, dx, dy) relative move   (3, buttons, 0)
+ *   (7, x, y) desktop pointer in framebuffer coordinates, top-left origin */
 #include "fpr.h"
 #include "hostlog.h"
 #include "evdev_raw.h"
@@ -61,10 +100,16 @@ static void gfx_profile_frame(int64_t start, int64_t drawn, int retained) {
 typedef struct { float model[16]; float color[4]; float clip[4]; } inst_t; /* rgb + alpha; clip x0 y0 x1 y1 (world) */
 typedef struct titem titem_t;
 
+/* the mesh table grows (doubling from this): a program may carry any
+ * number of meshes, bounded by memory alone */
 #define MESHES_FIRST 128
 #define MAX_TEXT 4096 /* glyphs per frame, all text entities together */
 #define TVF 13        /* floats per text vertex: pos3 uv2 rgba clip4 */
 #define CLIP_FAR 1.0e9f
+/* per mesh per tier: a 5x8 glyph is up to 40
+ * cube instances, and a text-heavy screen
+ * (the CLI, the browser listing) runs to
+ * thousands -- 4096 was sized for 3x5 */
 #define MAX_INST 16384
 
 typedef struct {
@@ -129,7 +174,11 @@ static void gfx_size_cb(GLFWwindow *window, int w, int h);
 
 static int gfx_input_poll_raw(int64_t *kind_out, int64_t *a_out, int64_t *c_out);
 
-/* EGL contexts are thread-bound; every entry point rebinds if migrated. */
+/* EGL contexts are thread-bound.  The graphics service actor's mailbox
+ * is the intended serialization, but the multi-hart scheduler may
+ * migrate an unpinned actor between hart threads -- so every entry
+ * point rebinds if it finds itself on a new thread.  Callers are still
+ * serialized (one graphics actor); this only moves the binding. */
 #include "gfx_gl.inc"
 #include "gfx_scene.inc"
 
@@ -161,7 +210,10 @@ static void gfx_event_push(int64_t kind, int64_t a, int64_t c) {
 /* GLFW keys become SYNTHETIC EVDEV -- translated to evdev
  * codes and injected into evdev_raw's decoder, so the modifier state
  * machine, the appkit keymap, and FPR_EVDEV replay determinism are
- * all untouched. */
+ * all untouched (under FPR_EVDEV the injection is dropped and the
+ * explicit source wins).  Modifier keys are injected AS KEYS -- the
+ * one machine tracks them; GLFW's `mods` bitmask is deliberately
+ * ignored so there is exactly one source of shift truth. */
 static unsigned short gfx_glfw_to_evdev(int key) {
   switch (key) {
     case GLFW_KEY_A: return 30;  case GLFW_KEY_B: return 48;
@@ -337,8 +389,15 @@ static void gfx_tty_restore(void) {
 
 static int gfx_input_poll_raw(int64_t *kind_out, int64_t *a_out, int64_t *c_out) {
   /* evdev keyboard first (FPR_EVDEV -- a real event node, a simulated
-   * device FIFO, or a pre-baked event file; evdev_raw.h) */
+   * device FIFO, or a pre-baked event file; evdev_raw.h): press AND
+   * release arrive as distinct (4, keycode, value) events, which is
+   * what a control-input consumer actually wants and stdin can't say */
   if (qos_evdev_poll(kind_out, a_out, c_out)) return 1;
+  /* keyboard: one nonblocking stdin byte.  If stdin is a TERMINAL,
+   * flip it raw once (no canonical buffering, no echo) so keys arrive
+   * as they are pressed -- typing straight into the qosp/posix.bin
+   * terminal then drives the shell live, no FIFO needed.  Restored at
+   * exit. */
   static int raw_done = 0;
   if (!raw_done) {
     raw_done = 1;

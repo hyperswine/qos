@@ -3,6 +3,9 @@
  * for QOS Native kernels, processes, and Spectre images.
  * Invariant: native targets have no host SIGTERM or readiness file, so
  * shutdownRequested always returns 0 and transitions are harmless no-ops. */
+
+/* Native has no host SIGTERM or readiness file. The FP-RISC lifecycle
+ * coordinator remains useful for ordinary startup-app completion. */
 #include "fpr.h"
 #include "../timed_receive.c" /* Sys.receiveUntil / receiveFromUntil / waitInbox */
 

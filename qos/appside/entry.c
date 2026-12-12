@@ -6,39 +6,96 @@
  * then runs actor 0 and renders its result into the host's output buffer.
  * Device/HAL dispatch lives in `qos/appside/hal.c`. */
 
+/* entry.c (qosapp) -- qos_app_entry: proc_entry.c's hosted sibling.
+ *
+ * Same job as fpr_process_entry on virt (the retired docs/PROCESS-LOADING.md, removed in 4707a87):
+ * turn a granted arena into a running single-hart FPRISC world and
+ * hand back the main actor's result.  The differences are exactly the
+ * platform's:
+ *
+ *   - the hart cell is a PLAIN GLOBAL (fpr_posix_hart, FPR_QOSAPP in
+ *     fpr.h), not the tp register -- so there is no save/restore dance
+ *     with the caller: the host's own hart state lives in the HOST
+ *     image's TLS, a different symbol in a different image.  The
+ *     whole tp essay in proc_entry.c dissolves.
+ *   - the HAL arrives as a table pointer in the boot record instead of
+ *     resolving at link time; qosapp/hal.c holds the dispatching
+ *     implementations of the hal_* obligations and the fpr_g_ shims.
+ *   - the result leaves as a rendered string, not a V (the host has no
+ *     runtime to read a V with). */
+
 #include "fpr.h"
 #include "qos_abi.h"
 #define QOS_STORE_ABI_RUNTIME
 #include "../store_abi.h"
 
+/* the TLS BORROW (ABI v2, qos_abi.h): the one plain global the
+ * deTlsQosApp* passes and fpr.h's FPR_QOSAPP accessors index the
+ * host's per-hart-thread borrow block through.  Written once below,
+ * before any generated code or hart loop runs. */
 #if defined(FPR_QOSAPP_SINGLE)
 fpr_hart_t *fpr_posix_hart;
 #elif !defined(__aarch64__)
-uw fpr_g_tlsoff; /* x64 only: %fs TLS borrow displacement (fpr.h) */
-#endif
+/* x64 only: the %fs borrow displacement (fpr.h) */
+uw fpr_g_tlsoff;
+#endif  /* aarch64 v3: the hart rides x28, no cell to declare (fpr.h) */
 
 const qos_hal_t *qos_hal; /* installed before anything can call out */
 
+/* ---- plugins: relocatable images completed by name ---------------------
+ * (docs/2026-10-01-IMPORT-TABLE.md)  A plugin is linked at 0.  The app
+ * places it in a block of its OWN heap, like any other memory, moves its
+ * address words by where the block is (RELOC), and completes its imports
+ * of the runtime BY NAME from this image's export table (IMPORT,
+ * qos_exports: tools/mkimports.sol and tools/mkexports.sol).  Then it asks
+ * the host to make the code executable (tag 4), registers the block as an
+ * image (its cells are statics: fpr_in_heap) and its module table (mod.c).
+ * No slot, no address chosen at build time, no tie to one shell build: a
+ * plugin loads into any app that exports what it needs, and says what is
+ * missing when one does not. */
 int fpr_mod_attach(const uw *tab);
 void fpr_mod_detach(const uw *tab);
+/* defined by tools/mkexports.sol's table, absent in the FIRST link (which
+ * ignores unresolved symbols: qos-app.mk).  Not weak: a weak extern is
+ * reached through the GOT, whose slot the image's relocation list cannot
+ * move (mkqa refuses R_AARCH64_*_GOT_* by name), and a relocatable image
+ * (2026-10-02) reaches every symbol by address. */
 extern const uw qos_exports[];
 void qosp_sha256_pair(const unsigned char *, uint64_t, const unsigned char *, uint64_t, unsigned char[32]);
 
+/* No shared reply buffer: one used to be a static 256 KiB buffer, written
+ * by the host after it released store_mu and read back by the caller, so
+ * two actors of one app on different harts could read each other's reply
+ * ((retired) tools/store-race-check.py reproduced it: mismatched replies under load).
+ * Each call now brings its own buffer (QOS_STORE_SCRATCH, from its own heap)
+ * and grows past it (qos/store_abi.h -6). */
 #define QOS_STORE_SCRATCH (64u * 1024)
 
+/* An attached image's record sits at the head of its buddy block, before
+ * the 64 KiB-aligned image.  Its pid is 0 until Sys.spawnApp adopts the
+ * image its root function lives in (runtime.c fpr_image_adopt); from then
+ * on it ends with that process: the reap hook below frees the block once no
+ * actor of the pid is left, the native loader's rule (loader/process.c
+ * image_quiet).  An image that is only ever used as a module, never
+ * launched, stays pid 0 and immortal. */
 typedef struct {
   fpr_image_t im;
-  uint64_t base, execsz; /* pages the host made r-x: restored to r-w before reuse */
+  /* the pages the host made r-x: made r-w again before reuse */
+  uint64_t base, execsz;
   int ending;
-  const uw *modtab;      /* module table in registry: detached before free */
+  /* its module table in the registry: detached before the image is freed */
+  const uw *modtab;
 } plug_image_t;
 
 static int g_shutdown_finished;
 static int g_shutdown_status;
 static const unsigned char *g_caps_bytes;
 static uw g_caps_len;
+/* the storage syscall (the host's System.qa-analogue): tag 2 = kv
+ * append, tag 3 = kv replay -- the FPRISC surface is Sys.storeReq,
+ * byte-compatible with the virt process model's channel */
 static int64_t (*g_syscall)(uint64_t, const char *, uint64_t, char *, uint64_t);
-static fpr_lock_t g_plug_lock;
+static fpr_lock_t g_plug_lock;  /* serializes teardown against reaps on other harts */
 
 static void qos_hart_thread(uint64_t i);
 static void qos_host_ring_sink(const char *line, uint64_t n);
@@ -55,25 +112,43 @@ static int digest_is(qos_span_t want, const unsigned char *a, uw an, const unsig
 int64_t qos_app_entry(const qos_boot_t *boot, char *result_out,
                       uw result_cap) {
   extern char _bss_start[], _bss_end[];
+  /* elfload.c zeroes memsz-filesz tails, which covers .bss when the
+   * linker merges it into the loaded PT_LOAD; clearing again here is
+   * cheap and makes this function correct on its own (same reasoning
+   * as proc_entry.c).  NOTE this runs before any global above is
+   * trusted -- it also zeroes them, which is their initial state. */
   for (char *p = _bss_start; p < _bss_end; p++) *p = 0;
 
   if (!boot || boot->abi_version != QOS_ABI_VERSION) return -1;
   qos_hal = boot->hal; /* first: panics from here on can reach putc */
   if (!qos_hal || qos_hal->version != QOS_ABI_VERSION) return -1;
+  /* the host's fault handler asks this which actor ran off its stack */
   qos_hal->set_stack_query((void *(*)(uint64_t *, uint64_t *))fpr_current_stack);
 #if !defined(FPR_QOSAPP_SINGLE) && !defined(__aarch64__)
-  fpr_g_tlsoff = boot->tls_off; /* before any tp read */
+  /* before ANY tp read: fpr_set_tp below
+   * already goes through the borrow.
+   * (aarch64 v3 needs nothing here: the
+   * hart rides x28 */
+  fpr_g_tlsoff = boot->tls_off;
 #endif
 
   fpr_hart_t *h = &fpr_harts[0];
   h->id = 0;
   /* Arena is ours (ABI v12): run buddy over [arena_base, arena_base + arena_size). */
+  /* ---- the arena is OURS (ABI v12) ---------------------------------
+   * The host mapped it and loaded us at its start; everything past the
+   * image is handed over raw, and this image's buddy runs over it --
+   * the same lower allocator a machine boot has, behind the same
+   * memory actor (fprisc docs/2026-08-25-MEMORY.md); plugins are placed in its blocks
+   * too.  Hart 0's first slab is an ordinary block, taken directly (no
+   * actor exists yet). */
   {
-    uw minb = 64u * 1024;
+    uw minb = 64u * 1024;  /* buddy's BUDDY_MIN_BLOCK: the seed alignment */
     uw lo = ((uw)boot->arena_base + (minb - 1)) & ~(minb - 1);
     uw hi = (uw)boot->arena_base + boot->arena_size;
     if (!boot->arena_size || hi <= lo + 4 * minb) return -1;
     buddy_init((void *)lo, hi - lo);
+    /* fpr_in_heap's span: run-time, from the boot record -- never linked in (v14) */
     fpr_heap_lo = (char *)boot->arena_base;
     fpr_heap_hi = (char *)hi;
     fpr_mem_own = 1;
@@ -98,27 +173,45 @@ int64_t qos_app_entry(const qos_boot_t *boot, char *result_out,
   __atomic_store_n(&h->idle, 0, __ATOMIC_RELAXED);
   h->fuel_preempts = 0;
   h->rpos = 0;
-  fpr_set_tp(h);
+  fpr_set_tp(h);  /* per-thread hart register or host-borrowed TLS slot */
 
-  /* Unified log plane (ABI v4): replay pending host boot lines into sev-3 ring. */
+  /* ---- the unified log plane (ABI v4) --------------------
+   * Hand the host our ring writer: every qos_hostlog line from here
+   * on -- and every pending boot line, replayed in order -- lands in
+   * the sev-3 (host) ring as well as stderr, so /logs/host shows the
+   * host's story from inside the app.  After fpr_set_tp: the echo
+   * path takes locks and putc, both live by now, and needs no pool. */
   if (qos_hal->set_log_sink) qos_hal->set_log_sink(qos_host_ring_sink);
 
   g_caps_bytes = boot->caps;
   g_caps_len = boot->caps_len;
   g_syscall = boot->syscall_fn;
+  /* #24: persist a panic's last words through the storage syscall as a
+   * "sys/panic\n<msg>" record -- the restart loop stops eating its own
+   * evidence (Disk.qa shows the record on the next boot). */
   fpr_panic_persist = qos_panic_persist;
-  fpr_grow_memory = 0; /* v12: no host grants */
-  fpr_is_process = 1;
+  /* v12: no host grants -- the arena is ours */
+  fpr_grow_memory = 0;
+  fpr_is_process = 1;  /* still a hosted process: the exit returns to the host */
   fpr_process_done = 0;
 
-  /* Multi-hart (ABI v2): clamp host's desired count to compile-time cap. */
+  /* ---- multi-hart (ABI v2): resolve, init, start ------------------
+   * The host resolved a desired count (hal->nharts); clamp to this
+   * image's compile-time cap.  Hart blocks 1..live-1 need only their
+   * id -- .bss zero is a correct empty pool/backlog, and each hart's
+   * first allocation pulls a grant exactly like hart 0's overflow
+   * path.  Threads come from the host (start_hart): the app is
+   * freestanding and cannot make them itself; each thread's borrow
+   * block already exists (host __thread), so fpr_hart_secondary's
+   * fpr_set_tp lands in the right slot from the first instruction. */
   uw live = qos_hal->nharts ? qos_hal->nharts : 1;
   if (live > FPR_NHARTS) live = FPR_NHARTS;
-  if (!qos_hal->start_hart) live = 1;
+  if (!qos_hal->start_hart) live = 1;  /* v1-shaped host: honest fallback */
   fpr_live_harts = live;
   for (uw i = 1; i < live; i++) {
     fpr_hart_t *hi = &fpr_harts[i];
     hi->id = i;
+    /* the x86-64 counter cell; on A64/RV the counter is a per-thread register the trampoline refills (not fpr_fuel_set: that writes the CALLING thread) */
     hi->fuel = 0;
   }
 
@@ -129,6 +222,10 @@ int64_t qos_app_entry(const qos_boot_t *boot, char *result_out,
   for (uw i = 1; i < live; i++)
     if (qos_hal->start_hart(i, qos_hart_thread))
       fpr_cpanic("boot: start_hart failed");
+  /* returns when actor 0 finishes (fpr_is_process
+   * routes the exit through fpr_process_done --
+   * which also ends every secondary hart loop, so
+   * the host's joins are prompt) */
   fpr_hart_main(0);
 
   if (__atomic_load_n(&g_shutdown_finished, __ATOMIC_ACQUIRE)) {
@@ -139,6 +236,9 @@ int64_t qos_app_entry(const qos_boot_t *boot, char *result_out,
     return 0;
   }
   V result = fpr_process_result_get();
+  /* render into the host's buffer: fpr_prim_fn_str allocates the
+   * string in OUR arena, which stays mapped until the host tears the
+   * arena down -- but copying out means the host never has to care */
   V s = fpr_prim_fn_str(result);
   str_t *st = (str_t *)s;
   uw n = st->len < result_cap - 1 ? st->len : result_cap - 1;
@@ -147,13 +247,16 @@ int64_t qos_app_entry(const qos_boot_t *boot, char *result_out,
   return 0;
 }
 
-/* Strong Sys.sleepUs backend: rides syscall channel tag 6. */
+/* the strong Sys.sleepUs backend for qosp apps: weak/strong linking
+ * cannot cross the image boundary (runtime.c's weak default is what
+ * the app links), so the sleep rides the syscall channel like every
+ * other host service.  Standalone runs (no channel) keep the spin. */
 int fpr_hal_sleep_us(uintptr_t us) {
   if (!g_syscall) return 0;
   char buf[24];
   int n = 0;
   if (us == 0) return 1;
-  {
+  {  /* minimal utoa: freestanding, no snprintf here */
     char tmp[24];
     int i = 0;
     uintptr_t v = us;
@@ -166,6 +269,9 @@ int fpr_hal_sleep_us(uintptr_t us) {
 
 /* ---- Sys.* FP-RISC primitives -------------------------------------------- */
 
+/* A lifecycle actor may complete while actor 0 is waiting on an application.
+ * The scheduler returns through the existing process-mode path; result
+ * rendering below must not read actor 0's still-unset result in this case. */
 static V h_shutdown_requested(V u) {
   fpr_confined_refuse("Sys.shutdownRequested (the system's lifecycle)");
   (void)u;
@@ -185,6 +291,8 @@ static V h_shutdown_complete(V status) {
   __atomic_store_n(&g_shutdown_finished, 1, __ATOMIC_RELEASE);
   if (qos_hal->shutdown_complete) qos_hal->shutdown_complete(code);
   __atomic_store_n(&fpr_process_done, 1, __ATOMIC_RELEASE);
+  /* A one-microsecond sleep can expire before it parks. Always hand back
+   * to the scheduler so acknowledged failure cannot resume into a panic. */
   fpr_fuel_exhausted(); /* fpr_process_done makes the scheduler return */
   return V_UNIT;
 }
@@ -207,10 +315,14 @@ static V h_sys_caps(V d) {
 }
 FPR_FN(fpr_g_Sys_x2ecaps, h_sys_caps, 1);
 
+/* Sys.images : Int -> Int -- attached images now (a launched one goes when
+ * its process has ended; the native loader's Sys.images is the same count) */
 static V h_sys_images(V d) { (void)d; return TAG((sw)fpr_image_count()); }
 FPR_FN(fpr_g_Sys_x2eimages, h_sys_images, 1);
 
-/* Sys.attachImage <id> <abi> <sha> <relsha> <nums> [IMAGE, RELOC, IMPORT] -> Ok "" | Err reason */
+/* Sys.attachImage <id> <abi> <sha> <relsha> <nums> [IMAGE, RELOC, IMPORT] -> Ok "" | Err
+ * reason: nums is mods/qaimg.fpr's [base, entry, execsz, rwoff, memsz] (base
+ * 0: relocatable); programs call Plug.attach with the .qa bytes. */
 static V h_sys_attach_image(V idv, V abiv, V shav, V relshav, V numsv, V secsv) {
   fpr_confined_refuse("Sys.attachImage (loading code)");
   if (!g_syscall) return fpr_mkresult(1, "no syscall channel (standalone run)");
@@ -226,14 +338,14 @@ static V h_sys_attach_image(V idv, V abiv, V shav, V relshav, V numsv, V secsv) 
   if (!digest_is(span_of(relshav, "Sys.attachImage: relsha must be a String"), rel.p, rel.n, imp.p, imp.n))
     return fpr_mkresult(1, "RELOC sha256 mismatch (corrupt archive)");
   uw memsz = n[4];
-  const uw align = 64u * 1024;
+  const uw align = 64u * 1024;  /* the link script's W^X page: 4 K and 16 K hosts alike */
   void *blk = buddy_alloc(sizeof(plug_image_t) + align + memsz);
   if (!blk) return fpr_mkresult(1, "no memory for the plugin");
   unsigned char *base = (unsigned char *)(((uw)blk + sizeof(plug_image_t) + align - 1) & ~(align - 1));
   fpr_qaimg_t q = {(uw)base, n[1], n[2], n[3], memsz};
   fpr_elf_load_t ld = fpr_qaimg_place(&q, img.p, img.n, base, memsz);
   const char *bad = ld.ok ? fpr_qaimg_relocate(base, img.n, rel.p, rel.n) : ld.err;
-  char why[512];
+  char why[512];  /* this call's own: no shared buffer (see QOS_STORE_SCRATCH) */
   why[0] = 0;
   if (!bad) bad = complete_imports(base, memsz, imp, why, sizeof why);
   if (bad) {
@@ -253,6 +365,8 @@ static V h_sys_attach_image(V idv, V abiv, V shav, V relshav, V numsv, V secsv) 
     buddy_free(blk); /* refused before any page changed protection */
     return fpr_mkresult(1, why[0] ? why : "plugin load failed");
   }
+  /* the block's cells are statics now, owned by no process until a launch
+   * adopts the image (pid 0) */
   plug_image_t *pi = (plug_image_t *)blk;
   pi->im.lo = (char *)blk - sizeof(uw);
   pi->im.hi = (char *)blk + buddy_block_usable_size(blk);
@@ -273,7 +387,17 @@ static V h_sys_attach_image(V idv, V abiv, V shav, V relshav, V numsv, V secsv) 
 }
 FPR_FN(fpr_g_Sys_x2eattachImage, h_sys_attach_image, 6);
 
-/* Sys.compile <profile> <source> -> Ok reply | Err reason (worker-backed, ABI v21) */
+/* Sys.compile <profile> <source> -> Ok reply | Err reason: the host-side
+ * fpr compiler server (qos-fprd, tools/fprd/QosFprd.hs), reached through the HAL table's
+ * worker-backed compile_* entries (ABI v21, portable/compile.c).  The
+ * calling actor PARKS while the host's worker does the exchange: a compile
+ * takes seconds and must hold no hart (whatever shares the hart -- the
+ * shell, on hart 0 -- would freeze for it), and a caller killed mid-compile
+ * hands its request back through the actor's cleanup hook.  The reply has
+ * no size limit here: it is copied from the host's job into this actor's
+ * heap.  The "ok\n"/"err\n" status line is parsed HERE so callers get one
+ * Result.  The profile is a token the daemon whitelists, never argv
+ * passthrough. */
 static V h_sys_compile(V profv, V srcv) {
   fpr_confined_refuse("Sys.compile (the host compiler)");
   if (ISINT(profv) || TID(profv) != T_STR)
@@ -318,6 +442,9 @@ static V h_sys_store_req(V tagv, V payv) {
     fpr_cpanic("Sys.storeReq: payload must be a String");
   if (!g_syscall) return fpr_mkresult(1, "no syscall channel (standalone run)");
   str_t *s = (str_t *)payv;
+  /* a reply larger than the scratch comes back as -6 + its size, and lands
+   * in a String that large (store_abi.h): a big replay is data, not an
+   * "output capacity exceeded" error */
   str_t *big;
   char *out = (char *)fpr_alloc_raw((V)QOS_STORE_SCRATCH); /* per-call buffer */
   sw r = qos_store_call_grow((sw (*)(uw, const char *, uw, char *, uw))g_syscall,
@@ -327,7 +454,7 @@ static V h_sys_store_req(V tagv, V payv) {
   V res = r >= 0 ? (big ? qos_store_ok_str(big) : fpr_mkresultn(0, out, (uw)r))
         : r == -2 ? fpr_mkresult(1, "no disk")
         : r == -5 ? fpr_mkresult(1, "storage outcome unknown")
-        : fpr_mkresult(1, why[0] ? why : "storage error");
+        : fpr_mkresult(1, why[0] ? why : "storage error");  /* the host's reason, as on native */
   if (big && r < 0) fpr_free((V)big);
   fpr_free_raw((V)out);
   return res;
@@ -336,12 +463,23 @@ FPR_FN(fpr_g_Sys_x2estoreReq, h_sys_store_req, 2);
 
 /* ---- Helpers ---- */
 
+/* the function start_hart runs on each new host thread: join the
+ * scheduler as hart i.  fpr_hart_secondary sets tp (through the
+ * borrow) and enters the hart loop; the loop returns when
+ * fpr_process_done ends the world, and the host joins the thread. */
 static void qos_hart_thread(uint64_t i) { fpr_hart_secondary((int)i); }
 
+/* #23: the app end of the unified log plane -- host lines land in the
+ * sev-3 ring (LOG_SEVS' fourth axis), same substrate as log/logWarn/
+ * logErr, so /logs/host is just one more path over Sys.logSnap 3. */
 static void qos_host_ring_sink(const char *line, uint64_t n) {
   fpr_logput(3, line, (uw)n);
 }
 
+/* #24: last words to disk.  Runs inside fpr_cpanic's re-entrancy
+ * guard; the syscall channel is the host's own code on this thread
+ * (fopen/fwrite), no actor machinery involved, so it is one of the
+ * few things a dying world can still safely do. */
 static void qos_panic_persist(const char *msg, uw n) {
   /* Fatal diagnostics must not hang forever in a host storage syscall. */
   if (qos_hal && qos_hal->shutdown_begin) qos_hal->shutdown_begin();
@@ -362,6 +500,7 @@ static qos_span_t span_of(V v, const char *who) {
   return (qos_span_t){s->bytes, s->len};
 }
 
+/* the export row named n[0..len), or 0 (rows sorted by name, bytewise) */
 static const qos_export_t *export_find(const unsigned char *n, uw len) {
   const qos_export_t *t = (const qos_export_t *)(qos_exports + 1);
   uw lo = 0, hi = qos_exports[0];
@@ -383,15 +522,18 @@ static uw dec(const unsigned char **p, const unsigned char *e) {
   return v;
 }
 
+/* the n-th element of a List String, as a span */
 static qos_span_t list_str(V l, uw n, const char *who) {
   for (;;) {
-    if (ISINT(l) || TID(l) != T_LIST || VAR(l) != 1) fpr_cpanic(who);
+    if (ISINT(l) || TID(l) != T_LIST || VAR(l) != 1) fpr_cpanic(who);  /* Nil is the V_NIL immediate */
     if (n == 0) return span_of(*(V *)((char *)l + 8), who);
     l = *(V *)((char *)l + 8 + sizeof(uw));
     n--;
   }
 }
 
+/* fill each import: a slot gets the exporter's address, a placeholder a
+ * copy of its object.  Returns 0, or the refusal (written into err). */
 static const char *complete_imports(unsigned char *base, uw memsz, qos_span_t imp,
                                     char *err, uw errcap) {
   const unsigned char *p = imp.p, *e = imp.p + imp.n;
@@ -411,7 +553,7 @@ static const char *complete_imports(unsigned char *base, uw memsz, qos_span_t im
     if ((kind != 'c' && kind != 'd') || !nlen || off + size > memsz || off + size < off)
       return "the IMPORT section is malformed";
     const qos_export_t *x = export_find(nm, nlen);
-    if (!x) {
+    if (!x) {  /* collect every missing name, then refuse once */
       const char *pre = missing ? ", " : "the plugin needs ";
       for (const char *c = pre; *c && nerr + 1 < errcap; c++) err[nerr++] = *c;
       for (uw i = 0; i < nlen && nerr + 1 < errcap; i++) err[nerr++] = (char)nm[i];
@@ -441,6 +583,8 @@ static void plug_image_quiet(uw pid) {
   pi->ending = 1;
   fpr_image_remove(&pi->im);
   fpr_unlock(&g_plug_lock);
+  /* the registry must not keep a table whose pages are about to go back
+   * to the host (fprisc runtime/mod.c, fpr_mod_detach) */
   fpr_mod_detach(pi->modtab);
   if (g_syscall) {
     char err[128];
@@ -452,8 +596,13 @@ static void plug_image_quiet(uw pid) {
   buddy_free(pi);
 }
 
+/* LOAD's claims, checked BEFORE anything is placed: `sha` over IMAGE and
+ * `relsha` over RELOC || IMPORT (qos/portable/sha256.c, linked into apps).  A
+ * tampered relocation list must not move a single word, so the host's own
+ * check after placement is too late to be the first one
+ * (docs/2026-10-03-PREEXISTING-FAILURES.md). */
 static int digest_is(qos_span_t want, const unsigned char *a, uw an, const unsigned char *b, uw bn) {
-  if (!want.n) return 1;
+  if (!want.n) return 1;  /* nothing claimed, nothing to refuse */
   if (want.n != 64) return 0;
   unsigned char d[32];
   qosp_sha256_pair(a, an, b, bn, d);

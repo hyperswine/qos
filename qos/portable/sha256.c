@@ -3,8 +3,13 @@
  * (hashes two disjoint spans without concatenation). Uses compiler builtins
  * instead of <string.h> so freestanding apps can link it directly. */
 
+/* sha256.c -- SHA-256, the host's one piece of arithmetic.  Whether a digest
+ * is ACCEPTABLE is decided by whoever asked: qosp.fpr for the app's image,
+ * host.c's plugin loader for a plugin's.  (Moved out of qa.c, the C archive
+ * parser, when that was deleted: ../fprisc/docs/2026-09-19-C-REDUCTION.md.) */
+
 #include <stdint.h>
-#include <stddef.h>
+#include <stddef.h>  /* freestanding: linked into apps too (appside/entry.c), so builtins, not <string.h> */
 
 typedef struct {
   uint32_t h[8];

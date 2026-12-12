@@ -4,6 +4,11 @@
 # (hash, name) FPRLive wire identity and System.qa resolves it on demand.
 # Contract: Exports showI (non-negative Int -> decimal String) and pad2 (zero-
 # padded 2-digit String for n >= 0).
+#
+# timefmt.fpr -- a formatting module resolved at RUNTIME by URL through
+# /services/modules.  An app holds only the (hash, name) pair -- the
+# FPRLive wire identity -- and System.qa resolves it; this module never
+# appears in the app's own code, only in the URL it asks for.
 
 showI : Int -> String .
 showI n =

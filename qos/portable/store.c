@@ -4,6 +4,21 @@
  * (sleep_us). Enforces app-scoped `qos-store/<id>.kv` paths via qos/app_id.h
  * and shares error/size limits with native via qos/store_abi.h. */
 
+/* store.c -- qosp's System.qa-analogue storage trampoline.
+ *
+ * Tag-compatible with the virt process model's channel (process.c /
+ * proc_entry.c): tag 2 = kv append, tag 3 = kv replay, and capability
+ * scoping is enforced HERE, structurally -- the app never names a
+ * path; the host derives qos-store/<id>.kv from the id it bound at
+ * launch, exactly the way System.qa rewrites the relative "kv" url to
+ * apps/<id>/<id>.kv.  The append-only discipline maps onto O_APPEND:
+ * records go on the end, replay returns the whole log, readers fold.
+ *
+ * A record is the payload's bytes, length-prefixed ("%lu\n" + bytes +
+ * "\n") so binary payloads survive round trips; replay concatenates
+ * the raw record payloads in append order, which is what the FPRISC
+ * kv fold consumes. */
+
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -40,7 +55,13 @@ void qosp_store_bind(const char *app_id) {
 
 int64_t qosp_store_call(uint64_t tag, const char *pay, uint64_t plen,
                         char *out, uint64_t outcap) {
-  if (tag == 4) { /* load-plugin (qos_abi.h QOS_SYS_LOADQA) */
+  if (tag == 4) { /* load-plugin (qos_abi.h QOS_SYS_LOADQA): the payload
+                   * IS the .qa container bytes -- the app read them
+                   * off qosp.disk (mods/qlog over the blk tier), so
+                   * name->bytes resolution stays FPRISC's and the
+                   * host filesystem never enters the load path.  The
+                   * shared address space makes this a pointer pass,
+                   * the same discipline gfx_render uses. */
     pthread_mutex_lock(&store_mu);
     if (plen != sizeof(qos_plugin_t)) { snprintf(out, outcap, "tag 4 takes a qos_plugin_t (abi v13)"); pthread_mutex_unlock(&store_mu); return -1; }
     int64_t r = qosp_load_plugin((const qos_plugin_t *)pay, out, outcap);
@@ -51,15 +72,20 @@ int64_t qosp_store_call(uint64_t tag, const char *pay, uint64_t plen,
     pthread_mutex_unlock(&store_mu);
     return r;
   }
-  if (tag == 8) { /* unload-plugin (QOS_SYS_UNLOADQA) */
+  if (tag == 8) { /* unload-plugin (QOS_SYS_UNLOADQA): its process ended;
+                   * the code pages go back to r-w before the app frees
+                   * the block */
     if (plen != sizeof(qos_unload_t)) { snprintf(out, outcap, "tag 8 takes a qos_unload_t (abi v17)"); return -1; }
     pthread_mutex_lock(&store_mu);
     int64_t r = qosp_unload_plugin((const qos_unload_t *)pay, out, outcap);
     pthread_mutex_unlock(&store_mu);
     return r;
   }
-  /* tag 7 (compile) is retired: since v21 a compile uses compile_* HAL entries */
-  if (tag == 6) { /* sleep_us: decimal microseconds text; no store lock */
+  /* tag 7 (compile) is retired: since v21 a compile is the HAL table's
+   * worker-backed compile_* entries (compile.c), which hold no hart */
+  if (tag == 6) { /* sleep_us: payload = decimal microseconds text.
+                   * No store lock: sleeping under it would starve
+                   * every other hart's kv traffic for the duration. */
     char buf[24];
     uint64_t n = plen < sizeof buf - 1 ? plen : sizeof buf - 1;
     memcpy(buf, pay, n);

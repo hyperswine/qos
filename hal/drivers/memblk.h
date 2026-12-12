@@ -5,6 +5,8 @@
  *   through `memblk_ops` as a `qos_block_ops` instance. Implementation lives
  *   in hal/drivers/memblk.c.
  */
+
+/* memblk.h -- the RAM BLOCK driver (memblk.c), the class's reference. */
 #ifndef QOS_MEMBLK_H
 #define QOS_MEMBLK_H
 #include "../classes/block.h"

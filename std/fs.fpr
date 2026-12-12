@@ -5,14 +5,36 @@
 # `serve`/`serveBlock`, namespace client `connect`, and key operations
 # (`readLatest`, `append`, `replay`, `del`, `stats`, `compact`, `snapshot`,
 # `replaceAt`).
+#
+# std/fs.fpr -- std.fs: the storage SERVICE, as a client.
+#
+# The disk is ONE append-only log and Files (mods/qlog's storage actor)
+# is its ONE writer and ONE interpreter: everything that exists --
+# module versions (apps/<id>.qa), system state (sys/*), user files,
+# kv event logs -- is a named record on it, and every consumer speaks
+# MESSAGES to the service instead of touching the device.  This module
+# is the client half: system composition passes its block owner to
+# `startBlock`; applications use `connect me namespace`. `serve device`
+# remains the standalone compatibility composition.
+#
+#   me = myself 0;
+#   fs = FS.connect me namespace;
+#   r  = FS.readLatest me fs "apps/edit1.qa";   # Ok bytes | Err e
+#   h  = FS.append me fs "sys/live" manifest;   # Ok head  | Err e
+#   t  = FS.replay me fs "notes/log";           # all live records, joined
+#
+# The wire is TimedRpc (one tag per op, std/storageprotocol); servers
+# reply Result String StorageError and this module's String API keeps the
+# diagnostic text (P.messageResult).  Binary payloads are first-class --
+# records are length-carried end to end.
 
-QL = use "../programs/mods/qlog#b3:038913bd8113dc7aa81a2b420059b3d5".
+QL = use "../programs/mods/qlog#b3:4ee83841fd690741764145b09d9ff88b".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-B = use "std/blockio#b3:d5f373b3cb904ce1d99db38cff80da08".
+B = use "std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
 EP = use "../programs/mods/ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
 Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
 P = use "std/storageprotocol#b3:32b56c0999c0a8d65ace5f8affade87e".
-ED = use "../programs/mods/epclient#b3:90453aaf58bb982fc27559daa5ce14f7".
+ED = use "../programs/mods/epclient#b3:bc019d85727dfe9f5487f31501dcd036".
 
 # ---- Service startup & shutdown ---------------------------------------------
 
@@ -64,6 +86,10 @@ shutdownUntil until me fs block = case rpcUntil until me fs 7 "" "" of
 
 # ---- Client operations ------------------------------------------------------
 
+# the send is checked, and a Files service that refused the request or has
+# ended is an Err like any other storage failure -- never a caller left
+# waiting (std/actor sendAwait: the storage actor sends its callers nothing
+# but replies, so the next message from it IS the answer)
 rpc : Int -> Int -> Int -> String -> String -> Result String String .
 rpc me fs tag url pay = P.messageResult (P.call Wire.defaultMs me fs Wire.TimedRpc tag url pay).
 

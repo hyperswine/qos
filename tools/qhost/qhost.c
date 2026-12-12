@@ -5,6 +5,41 @@
  * bytes) paced at <=24 wire bytes every 3 ms for Tang Nano USB-UART stability,
  * serves clock/audio/sandboxed --root files after HELLO, and sends BYE and
  * drains the line before exit. Exit codes: 0 pass, 1 fail, 2 usage, 3 timeout. */
+
+/* qhost: the host side of a QOS Native board's qlink (hal/ql/qlink.h).
+ *
+ *   qhost attach PORT [--mhz N] [--settle S]
+ *       An interactive console: keys go to the board in console frames,
+ *       its console frames come back to this terminal (Ctrl-] quits).
+ *   qhost script PORT [--mhz N] [--settle S] [--root DIR] [--wait S] OP...
+ *       send-line TEXT          a line to the board's console
+ *       send TEXT               bytes to the console (\r \n \t \\ escapes)
+ *       key CODE                a key press and release on the input channel
+ *                               (an evdev key code)
+ *       expect-tone SECONDS     wait for a tone on the audio channel
+ *       expect TEXT SECONDS     wait until console output since the last
+ *                               expect holds TEXT
+ *       soak N SECONDS          send `soak N`, then check N numbered lines
+ *                               (each carrying 03, 7E and 7D) arrive in order
+ *       delay MS
+ *
+ * Opening sends a control HELLO (again every 0.3 s, for --wait seconds,
+ * default 3); the board starts a new session and answers.
+ * The host then serves the board's other channels (hal/link/qlink_port.h):
+ * the clock (its epoch milliseconds after HELLO and every minute), host
+ * files under --root DIR (no ".." and nothing outside DIR; without --root
+ * every file request is refused), and audio (tones are reported on stderr
+ * and played with afplay on macOS or aplay elsewhere when present). On exit
+ * it sends BYE and waits for the line to go quiet before closing.
+ * PORT is a serial device (baud = N MHz * 1e6 / 868, default 84) or
+ * unix:/path (QEMU -serial unix:/path,server). Bytes the board sends outside
+ * frames (ROM output, panics) are shown as they come.
+ *
+ * Pacing: one console frame in flight to the board (window 1, at most 14
+ * payload bytes), written in pieces of at most 24 bytes 3 ms apart. The
+ * Tang Nano's USB bridge drops board-to-host bytes when a single host write
+ * is large (docs/2026-11-18-SPECTRE-84-SPIKES.md).
+ * Exit: 0 pass, 1 failure, 2 usage, 3 timeout. */
 #define _DARWIN_C_SOURCE
 #define _GNU_SOURCE
 #include "qlink.h"
@@ -37,6 +72,7 @@
 static int fd = -1;
 static int is_serial;
 static double last_write;
+/* ---- what the board sends ---------------------------------------------------- */
 static int echo_out = 1;
 static char *seen;           /* console output since the last expect */
 static size_t seen_n, seen_cap;
@@ -48,6 +84,7 @@ static int req_ready;
 static int tones_heard;
 static qlink_t ql;
 static int port_closed;
+/* ---- the board's other channels ---------------------------------------------- */
 static const char *root;     /* --root: the directory host files are served from */
 static char root_real[PATH_MAX];
 static double clock_sent;

@@ -8,6 +8,8 @@
 # to the registered owner; namespace/lister/simple use AC.tidySmall for bounded
 # heap reclamation; simpleUntil caps handles at 64 with 60s leases and sweeps
 # dead/expired clients on each request.
+#
+# Endpoint owners. Clients and services must share the same ep wire version.
 
 EP = use "ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".

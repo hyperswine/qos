@@ -2,6 +2,13 @@
  * clock Unix epoch milliseconds as ASCII decimal text (hal/classes/devices.c).
  * Invariant: decimal text avoids 31-bit RV32 Int overflow; returns length
  * written (0 when time is unknown); caller supplies max >= 21 bytes. */
+
+/* clock.h -- the CLOCK device class: wall-clock time.
+ *
+ *   clkNow d   -> String   milliseconds since the Unix epoch, ASCII decimal;
+ *                          "" while the time is unknown
+ *
+ * Decimal text, because epoch milliseconds do not fit a 31-bit RV32 Int. */
 #ifndef QOS_CLASS_CLOCK_H
 #define QOS_CLASS_CLOCK_H
 #include <stdint.h>

@@ -14,6 +14,8 @@
  * space, the same relationship System.qa has with a loaded process on
  * virt.  No V values cross it in v1 -- both sides build their own.
  */
+
+/* qos_abi.h -- the QOS Portable host <-> app ABI (the retired docs/QOS-PORTABLE.md, removed in 4707a87). */
 #ifndef QOS_ABI_H
 #define QOS_ABI_H
 

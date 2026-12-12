@@ -1,8 +1,8 @@
 #: cflags -DQOS_BLK_TEST
 #: expect HOLDS
 # Queued cancellation, active cancellation, global queue bound and drain.
-B = use "../std/blockio#b3:d5f373b3cb904ce1d99db38cff80da08".
-Native = use "../std/block#b3:1a2fc4f0a017260629654aa68e5e53ee".
+B = use "../std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
+Native = use "../std/block#b3:9979b6bf4b6e6c7810b3ff7a17cdecc7".
 blkTestStall : Unit -> Int .
 blkTestBusy : Unit -> Int .
 err why (Err text) = why == text.

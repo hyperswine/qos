@@ -3,6 +3,9 @@
  * adapters).
  * Invariant: every symbol here is weak so an identical definition in fprisc
  * always wins at link time. */
+
+/* rtshim.c -- what a QOS Native image needs that fprisc's machine/virt lacks.
+ * Everything here is weak: the same symbol in fprisc wins. */
 #include "fpr.h"
 #include <stddef.h>
 

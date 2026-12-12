@@ -3,6 +3,26 @@
  * Invariant: self-disabling when FPR_DRM=0, no connected display, or DRM
  * master is held elsewhere (falls back to offscreen rendering); acquires
  * KD_GRAPHICS on $FPR_DRM_TTY while active and restores it on normal exit. */
+
+/* drm_scanout.h -- the monitor link: a KMS dumb-buffer present for the
+ * gfx tier, raw DRM uapi ioctls only (kernel headers, no libdrm).
+ *
+ * The gfx tier renders into an offscreen FBO (surfaceless EGL); this
+ * header adds the last hop the fpr-linux-shell's C shim proved out:
+ * pick the first /dev/dri/card* with a connected connector, take its
+ * preferred mode, create one dumb XRGB framebuffer, SetCrtc once, and
+ * per frame glReadPixels the FBO and blit it centered (vertically
+ * flipped -- GL rows run bottom-up) into the mapping. gfx.c can instead
+ * import its exported dma-buf and perform that transfer on the GPU.
+ *
+ * Wholly optional and self-disabling: no /dev/dri, no connected
+ * display, no DRM master (a compositor holds it), or FPR_DRM=0 all
+ * mean "render offscreen exactly as before", one stderr line says
+ * which.  A dumb buffer + SetCrtc is deliberately the simplest
+ * possible scanout: no GBM, no EGL surfaces, no page flipping --
+ * tearing is possible and stated.  vc4 on a Pi 4 exposes the KMS
+ * node as card0 or card1 depending on boot config; the v3d render
+ * node has no connectors and is skipped by the probe. */
 #ifndef DRM_SCANOUT_H
 #define DRM_SCANOUT_H
 
@@ -165,7 +185,14 @@ static int drm_try_card(drm_out_t *o, const char *path, int gw, int gh) {
 
   /* Only the DRM MASTER may modeset.  A process is master automatically
    * only when it is the first to open the primary node, which we are not:
-   * on a console image the kernel's fbdev emulation has already opened it. */
+   * on a console image the kernel's fbdev emulation has already opened it
+   * (that is what puts a text console on the screen).  Without this the
+   * probe gets all the way to SetCrtc and fails there with EACCES, which
+   * reads as a permissions problem and is not one.
+   *
+   * It legitimately fails when something else IS master -- a compositor,
+   * or another qosp -- and then this card is simply not ours: say so and
+   * let the caller try the next one, or render offscreen. */
   if (ioctl(fd, DRM_IOCTL_SET_MASTER, 0) < 0) {
     qos_hostlog("[gfx] %s: not DRM master (%s) -- another process holds the "
                 "display", path, strerror(errno));

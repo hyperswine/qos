@@ -4,6 +4,21 @@
  * Invariant: uses 64-bit modulo on 64-bit targets and a split 32-bit fold
  * (avoiding __umoddi3) on 32-bit targets; both produce identical uint32_t
  * results in [0, 1e9+7). */
+
+/* blk_hash.h -- QLog's chunk hash in C (blk_pack.h's blkHashSlice): the
+ * 31-polynomial mod p = 1e9+7 over bytes, the same fold as qlog.fpr's
+ * hashByte and mkdisk.sol, so a disk hashes the same on every target.
+ *
+ * On a 32-bit target a 64-bit `% p` is a libcall per byte (__umoddi3: 70
+ * instructions a byte on rv32imac, gcc 14.2). There the fold uses qlog.fpr's
+ * split form in 32-bit arithmetic: with split = floor(p / 31), 31 * split =
+ * p - 23, so for acc < p and q = acc / split (0..31)
+ *   acc * 31 + b  ==  (acc - q * split) * 31 + b - q * 23   (mod p)
+ * and that value lies in [-713, p + 255]; one correction brings it back into
+ * [0, p). 18 instructions a byte on rv32imac. A 64-bit target keeps the
+ * 64-bit form, where `% p` is a multiply-high (RV64: 16 a byte, the split 20).
+ * Pure C, no runtime dependency: tests/host/blkhash_check.c checks the split
+ * form against the 64-bit one. */
 #ifndef QOS_BLK_HASH_H
 #define QOS_BLK_HASH_H
 #include <stdint.h>

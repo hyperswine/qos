@@ -1,6 +1,9 @@
 # Intent: Development live-reload bridge from `std/compile` source watches to
 # durable QOS publications (`std/qpublication`) and owned MVU event ports
 # (`std/mvu`). Exposes one-shot `publishSource` and polling watcher `watchFrom`.
+#
+# Explicit development bridge: daemon source watch -> durable QOS publication
+# -> owned MVU event port. Register NAME=FILE with (retired) qos.py run --watch-module.
 profile extbase.
 
 CP = use "std/compile".

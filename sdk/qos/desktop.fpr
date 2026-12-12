@@ -2,6 +2,10 @@
 # Exposes typed desktop events, storage/clock jobs, commands, standard evdev
 # keycodes, the `text` panel builder, and wire translation (`fromWire`,
 # `commands`, `performLogs`) for generated desktop adapters.
+#
+# Public desktop API v2. Wire conversion stays in the generated adapter.
+# Storage is bound by Main to the installed manifest ID, independent of app
+# version/source filename. Cooperative native plugins are not isolated.
 
 AW = use "programs/mods/appwire".
 S = use "programs/mods/scene2d".

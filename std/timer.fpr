@@ -3,6 +3,24 @@
 # via scheduler-bounded wakes), blocking `sleep`, and hardware liveness `ping`.
 # Uses `std/actor` for checked sends/waits so a dead timer service panics
 # explicitly rather than parking callers forever.
+#
+# std/timer.fpr -- std.timer: the client for Timer.qa (mods/timer.fpr).
+#
+#   svc = spawn TM.actor;            # or System.qa's /services/timer
+#   _ = T.after svc 30;              # fire-and-forget: ONE send, no
+#                                    # round trip -- TFire lands in
+#                                    # YOUR mailbox ~30 ms later
+#   ... do other work ...
+#   f = receiveFrom me svc;          # collect the fire when ready
+#
+#   _ = T.sleep svc 50;              # blocking: after + wait for it
+#
+# The wake story is the scheduler's own: while you sit in receive you
+# are BLOCKED (backlog, costing nothing); Timer.qa's TFire moves you
+# to the ready zone under the ordinary admission bounds -- the same
+# WCET-bounded machinery every message wake rides.  No polling, no
+# busy loop, and on native QOS the deadline itself is a CLINT
+# interrupt serviced on an AUXILIARY hart (never hart 0).
 
 TM = use "../programs/mods/timer".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".

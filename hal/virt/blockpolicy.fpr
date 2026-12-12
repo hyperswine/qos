@@ -2,6 +2,10 @@
 # ownership state-machine policy (`profile builtin` raw C library).
 # Consumed by `hal/virt/blk.c` via `hal/virt/blockpolicy.h`; performs no clock,
 # allocation, scheduling, or MMIO effects.
+#
+# First block-policy slice: exact deadline decisions, no clock, allocation,
+# scheduling or device effects here. Ownership transitions are interpreted by
+# the caller using one atomic state; physical DMA/reset effects remain there.
 profile builtin.
 
 expired : I64 -> I64 -> I64 -> I64 -> I64 -> Int .

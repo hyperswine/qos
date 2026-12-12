@@ -6,6 +6,9 @@
  *   Portable's emulated UART (custom `rd`/`wr` callbacks routed through its
  *   HAL table). Implementation lives in hal/drivers/uart16550.c.
  */
+
+/* uart16550.h -- a 16550-compatible UART as a CONSOLE instance (console.h).
+ * QEMU virt's UART0, and QOS Portable's emulated one through its MMIO table. */
 #ifndef QOS_DRIVER_UART16550_H
 #define QOS_DRIVER_UART16550_H
 #include <stdint.h>

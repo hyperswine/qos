@@ -4,6 +4,10 @@
  * Invariant: the fixed protocol arena has image lifetime; only the single
  * bound network owner actor may access frames or protocol state, and binding
  * succeeds at most once per image. */
+
+/* Actor binding and boxed/raw memory conversions, no protocol policy. The
+ * fixed arena has image lifetime, including after actor failure. Only the
+ * installed actor may access it; no automatic restart/reuse after TX failure. */
 #include "fpr.h"
 #if defined(__riscv) && __riscv_xlen == 64 && !defined(FPR_POSIX)
 #include "virt/netpolicy.h"

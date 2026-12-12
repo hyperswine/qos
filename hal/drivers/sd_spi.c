@@ -4,6 +4,10 @@
  * Invariant: operates on a fixed [lba0 .. lba0 + 8*pages) sector window without
  * DMA; medium errors and writes to read-only volumes fail-stop the caller via
  * fpr_actor_fail; flush returns 1 (unsupported, writes go straight through). */
+
+/* sd_spi.c -- the SD-over-SPI BLOCK driver (sd_spi.h). One request at a time,
+ * polled SPI without DMA; flush is unsupported (sd.c writes through). Medium
+ * failures fail-stop the calling actor, as the class contract asks. */
 #include "fpr.h"
 #include "sd_spi.h"
 
@@ -56,9 +60,14 @@ const qos_block_ops sd_spi_ops = {
   .pages = sd_pages, .read = sd_read_pages, .write_record = sd_write_record, .flush = sd_flush,
 };
 
+/* blkPackPair (QLog's two-record batch), the same primitive every block
+ * board links (hal/blk_pack.h). */
 #include "../blk_pack.h"
 
-/* SD over SPI has no virtio recovery budget: report version 0 and refuse sets. */
+/* The native block-policy knobs (std/block.fpr: deadline, reset probes,
+ * waiter factor) belong to virtio's recovery machinery. An SD card over SPI
+ * has none: it reports version 0 with no budget, and refuses any budget as
+ * invalid (-1) rather than pretending to apply it. */
 static V sd_budget_get(V u) {
   (void)u;
   hdr_t *t = (hdr_t *)fpr_alloc(8 + 4 * sizeof(V));

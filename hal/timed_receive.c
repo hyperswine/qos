@@ -5,6 +5,38 @@
  * Invariant: deadlines are absolute Sys.uptimeMs (10 MHz timebase); queued
  * messages are delivered even past the deadline; timeouts return a static Err
  * ("deadline") without heap allocation. */
+
+/* timed_receive.c -- deadline receives for QOS on the pinned FP-RISC runtime.
+ *
+ * std/actor's deadline calls wait by polling receiveFromNow and napping
+ * 100 us between looks (154 us per call where a blocking receive answers in
+ * under 1 us: docs/2026-11-24-TIMED-RECEIVE.md).  FP-RISC main grows builtin
+ * deadline receives (receiveUntil/receiveFromUntil, hyperswine/fprisc#112);
+ * until QOS's fprisc pin moves there, these are the same waits as QOS
+ * primitives (core/foreign.fpr), built on what the pinned runtime already
+ * exports: fpr_wait_{any,from}_until_c park the actor on its mailbox AND its
+ * hart's sleeper list through the runtime's block/recheck handshake, so a
+ * send from any hart or the deadline wakes it, whichever comes first.
+ *
+ *   Sys.receiveUntil me until          : Result a String
+ *       Ok message (any sender) | Err "deadline"
+ *   Sys.receiveFromUntil me from until : Result a String
+ *       Ok message from `from` (others stay queued) | Err "deadline" |
+ *       the dead-sender Err of receiveFromNow once `from` ended, drained
+ *   Sys.waitInbox me until             : Int
+ *       park until ANY message is queued or the deadline passes, taking
+ *       nothing: 1 ready without parking, 2 woken after parking, 0 no
+ *       timed wait here (a plane process): the caller paces itself
+ *
+ * `until` is a std/actor deadline: absolute milliseconds on Sys.uptimeMs
+ * (10 MHz timebase).  The mailbox is looked at first: a queued message is
+ * taken even past the deadline, and an expired deadline is one poll, never
+ * a park.  A wake that finds nothing re-checks the clock and parks for the
+ * time left.  Timeouts answer one static Err: they allocate nothing.
+ *
+ * Included by hal/core/lifecycle.c (native kernel, native processes,
+ * Spectre) and qos/appside/hal.c (Portable app images), so every image that
+ * links QOS's lifecycle primitives links these too. */
 #include "fpr.h"
 
 /* receiveNow's direct entry (actors.c FPR_FN): Ok message | Err "empty" */
@@ -65,8 +97,14 @@ static int qtr_empty(V result) {
 }
 
 /* One park until a message (from `from`, or any when 0) or the deadline.
- * Falls back to a short sleep when a migrated sleeper entry is cancelling
- * or when running as a plane process without deadline-receive ABI. */
+ * The pinned runtime answers 0 in two cases: an earlier Sys.sleepUs entry
+ * still linked on another hart's sleeper list (the actor migrated mid-sleep)
+ * -- a 1 us parked sleep cancels it, after which the wait parks -- and a
+ * process on the kernel's plane (plane ABI v6 has no deadline receive).
+ * There it naps until the fprisc pin moves to plane ABI v7, keeping the
+ * pacing each caller had before: `slice_us` is 100 for a reply wait
+ * (std/actor's napUntil) and the whole time left for receiveUntil (whose
+ * callers slept their full period, 16-25 ms, then looked), at most 1 s. */
 static void qtr_park(V me, V from, uint64_t deadline, uint64_t slice_us) {
   int waited = from ? fpr_wait_from_until_c(me, from, deadline) : fpr_wait_any_until_c(me, deadline);
   if (waited) return;

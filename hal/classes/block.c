@@ -4,6 +4,15 @@
  * Invariant: wrong argument types panic (fpr_cpanic); missing disks,
  * out-of-range pages, or oversized requests fail-stop only the calling actor
  * (fpr_actor_fail) before invoking driver ops. */
+
+/* block.c -- the BLOCK class's FP-RISC primitives, once for every driver.
+ *
+ * Each primitive finds the instance behind its Device (devtable_entry_of),
+ * checks the arguments against the contract in block.h, and calls the
+ * instance's ops. Failure rules (the virtio driver's, which they replace):
+ * a wrong argument TYPE is a programming error (fpr_cpanic); a missing disk,
+ * a page out of range or an oversized request fail-stops the calling actor
+ * (fpr_actor_fail), as the medium's own failures do inside the ops. */
 #include "fpr.h"
 #include "devtable.h"
 #include "block.h"

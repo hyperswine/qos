@@ -21,6 +21,11 @@
  * Limits, the same on both targets: one appended record is at most
  * QOS_KV_PAYLOAD_MAX bytes; a reply (a whole replay) at most
  * QOS_KV_REPLY_MAX, refused by name beyond that. */
+
+/* store_abi.h -- the kv storage channel's size contract, shared by both
+ * sides on both targets: the portable host (qos/portable/store.c), the
+ * portable app side (qos/appside/entry.c), the native kernel trampoline
+ * (loader/process.c) and the native process side (qos/native/proc_entry.c). */
 #ifndef QOS_STORE_ABI_H
 #define QOS_STORE_ABI_H
 

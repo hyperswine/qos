@@ -4,6 +4,10 @@
  * Invariant: mixer thread and audio device start lazily via pthread_once
  * outside the voice mutex so AudioQueue buffer priming cannot deadlock; apps
  * that never play sound never touch audio hardware. */
+
+/* snd_raw.c -- see snd_raw.h.  One mixer thread, started lazily by the
+ * first play; the device (or the dump, or nothing) is opened there,
+ * so an app that never makes a sound never touches audio. */
 #include "snd_raw.h"
 #include "hostlog.h"
 
@@ -60,6 +64,14 @@ static int music_decode(void);
 
 /* ---- Public sound API ---- */
 
+/* ---- the music channel: one MP3 file, decoded as it plays, looped ----
+ * Loaded whole (a 3-minute track is ~4 MB), decoded a frame at a time
+ * inside the mixer (minimp3, public domain: ~50 us per 1152-sample
+ * frame), channels averaged to mono, resampled to RATE by linear
+ * interpolation, faded in over a second, under the voices at its own
+ * volume.  Paths resolve as given, then under FPR_ASSETS, then beside
+ * the .qa (qos_snd_set_assets).  FPR_SND_MUSIC=0 mutes it (the scripted
+ * checks assert the effects' bursts over silence). */
 void qos_snd_set_assets(const char *qa_path) {
   if (!qa_path) return;
   const char *slash = strrchr(qa_path, '/');

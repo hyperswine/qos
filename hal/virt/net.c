@@ -4,6 +4,34 @@
  * Invariant: one TX frame in flight; senders park on completion with a
  * deadline, and a stalled or abandoned frame that expires takes the NIC
  * terminally offline so DMA buffers are never reused while in flight. */
+
+/* net.c — the network HAL module: virtio-net + a PoC transport.
+ *
+ * Two layers, one honest boundary:
+ *
+ *  1. virtio-net MMIO driver (both legacy v1 and modern v2 register
+ *     layouts): probes the virt machine's 8 virtio-mmio slots, brings up
+ *     RX/TX split virtqueues in static memory, moves Ethernet frames.
+ *     Polled, no interrupts; a transmit parks the sending actor until
+ *     the device completes it (never the hart), with a deadline.
+ *
+ *  2. A minimal transport so FPRISC can speak to the host: ARP responder,
+ *     IPv4 (no fragments), and a small-table (NETCONN) TCP with no retransmit,
+ *     no congestion control, and fire-and-forget sends. This is a QEMU
+ *     slirp demonstration: raw FP-RISC policy on RV64 (netpolicy.fpr),
+ *     legacy C transport on RV32. RV64 exposes frame-only mechanisms to
+ *     std/net, the protocol actor. The legacy native net API refuses bypasses.
+ *
+ * FPRISC surface (every unknown FPRISC name links against fpr_g_*):
+ *   netPoll 0    -> Int     pump the NIC; the next connection id
+ *                           (1..NETCONN) with buffered request bytes,
+ *                           else 0 (fair rotation across peers)
+ *   netRead c    -> String  drain up to 1 KiB of connection c
+ *   netWrite c s -> Int     send s on connection c (segmented)
+ *   netClose c   -> Int     FIN and release connection c's slot
+ *
+ * Static identity (slirp defaults, no DHCP — PoC simplification):
+ *   guest 10.0.2.15, gateway 10.0.2.2, MAC from device config space. */
 #include "fpr.h"
 #if __riscv_xlen == 64
 #include "virtio.h"
@@ -50,6 +78,8 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 
 #define F_NET_MAC     (1u << 5)
 
+/* split virtqueue, QSZ descriptors, legacy page layout (works for modern
+ * too since modern takes explicit addresses): desc+avail | page | used */
 #define QSZ 8
 typedef struct { u64 addr; u32 len; u16 flags; u16 next; } __attribute__((packed)) vq_desc_t;
 typedef struct { u16 flags, idx, ring[QSZ], used_event; } __attribute__((packed)) vq_avail_t;
@@ -70,6 +100,21 @@ typedef struct {
 
 #define FRAMESZ 1792
 
+/* ---- the transmit buffer: one owner, a parked wait for completion -------
+ * tx_buf holds one frame.  A sender takes it (tx_take), builds the frame,
+ * notifies the device and PARKS (fpr_actor_sleep_us) between checks of the
+ * used ring, so the hart serves other actors meanwhile; QEMU completes
+ * within microseconds, so a short bounded spin catches most frames before
+ * the first park.  Until 2026-10-02 this was a 4,000,000-iteration spin
+ * holding the hart on every netWrite (docs/2026-10-02-QOS-AUDIT.md).
+ *
+ * Failure follows the disk's rule (docs/2026-10-01-DISK-HARDENING.md): a
+ * frame the device does not complete within NET_DEADLINE takes the network
+ * OFFLINE -- the buffer may still be read by DMA, so it is never reused --
+ * and fail-stops the caller; every later send is refused the same way.  A
+ * sender killed while it owns the buffer leaves it an ORPHAN: the next
+ * sender reclaims it once the used ring shows that frame complete, or takes
+ * the network offline when it is past the deadline. */
 #ifndef NET_DEADLINE_TICKS
 #define NET_DEADLINE_TICKS 50000000ULL /* 5 s at the virt CLINT's 10 MHz */
 #endif
@@ -112,6 +157,7 @@ typedef struct {
   u8  rx[RXRING];
   u32 rxlen;
 } conn_t;
+/* ---- transport: ARP + IPv4 + one-connection TCP ------------------------ */
 static const u8 our_ip[4] = {10, 0, 2, 15};
 static u8 gw_mac[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff}; /* learned from ARP/traffic */
 static conn_t conns[NETCONN];    /* v6: a small table, not one slot */
@@ -136,6 +182,7 @@ static void nic_tx(u32 flen);
 
 /* ---- Public device setup and FP-RISC surface ---- */
 
+/* ---- device table hook + FPRISC surface ----------------------------------- */
 void net_setup(void) {
   static int done;
   if (done) return;
@@ -289,6 +336,7 @@ static void nset(u8 *d, u8 v, u32 n) { while (n--) *d++ = v; }
 static int neq(const u8 *a, const u8 *b, u32 n) { while (n--) if (*a++ != *b++) return 0; return 1; }
 #endif
 
+/* dbg console (bypasses FPRISC, boot-time only) */
 static void nputs(const char *s) { while (*s) hal_putc(*s++); }
 static void nputhex(u64 v, int digits) {
   for (int i = digits - 1; i >= 0; i--) {
@@ -507,6 +555,8 @@ static conn_t *conn_alloc(void) {
   return 0;                      /* table full: the SYN goes unanswered */
 }
 
+/* v6: the arg is the CONNECTION ID.  netPoll 0 -> the next id with
+ * buffered rx (fair rotation) or 0; read/write/close address the id. */
 static conn_t *conn_of(V d) {
   if (!ISINT(d)) return 0;
   sw id = UNTAG(d);

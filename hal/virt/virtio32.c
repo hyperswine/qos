@@ -3,6 +3,14 @@
  * Invariant: on RV64 this file compiles empty because virtio.fpr and
  * blockpolicy.fpr provide the same symbols; both implementations are held to
  * the independent reference in tests/host/virtio_check.c. */
+
+/* virtio32.c -- the rv32 virtio-mmio setup and block policy.
+ *
+ * On rv64 these are virtio.fpr and blockpolicy.fpr: FP-RISC raw library units
+ * whose exports are the C symbols in virtio.h and blockpolicy.h. The raw ABI
+ * has no rv32 lowering, so an rv32 image keeps this C, written from those
+ * units line by line (as plic.c is for plic.fpr); on rv64 this file is empty.
+ * tests/host/virtio_check.c is the independent reference both are held to. */
 #include "fpr.h"
 #if __riscv_xlen == 32
 #include "virtio.h"

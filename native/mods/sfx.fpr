@@ -2,6 +2,27 @@
 # (`native/mods/sfx.fpr`). Mirrors `programs/mods/sfx.fpr`'s tone riffs
 # `(wave, f0, f1, ms, vol, delay)` (wave 0 sine / 1 square / 2 tri / 3 noise /
 # 4 saw) while routing `sndPlay` through `native/gamehost.fpr` (`H.tone`).
+#
+# native/mods/sfx.fpr -- mods/sfx for the native game runner: the QOS module's
+# cues and functions unchanged (SDK 0.6.5 programs/mods/sfx.fpr), with
+# `sndPlay` defined here over the host's synthesizer (native/gamehost.c)
+# where QOS supplies it as a HAL primitive.
+#
+# sfx.fpr -- sound effects as DATA: a riff is a list of tones, a tone is
+# (wave, f0, f1, ms, vol, delay) for the host's synthesizer (sndPlay,
+# hal/unix/snd_raw.h).  No samples, no files: every cue below is a few
+# integers, the way the glyph font is a few bits per letter.
+#
+#   wave  0 sine  1 square  2 triangle  3 noise  4 saw
+#   f0/f1 Hz, swept linearly over ms      vol 0..1000      delay ms
+#
+#   Sfx.play Sfx.hit             one riff
+#   Sfx.playAll riffs            a frame's worth, in order
+#
+# The cues are the vocabulary a card game needs: the UI ticks (cursor,
+# pick, cancel, refuse), the table (call, attack, hit, destroyed, the HQ
+# struck, shots and ambushes), the clock (your turn, the enemy's, turn
+# over), and the frame (the game opening, ending, closing).
 
 H = use "../gamehost".
 

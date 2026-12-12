@@ -4,6 +4,16 @@
  * per-process console-capture primitives by dispatching through the `qos_hal_t`
  * table installed by `qos/appside/entry.c`. No libc or host syscalls. */
 
+/* hal.c (qosapp) -- the app image's HAL: every obligation the runtime
+ * has (hal_putc, the wfi/ipi/timer doorbells, ctx fabrication) and
+ * every fpr_g_ device capability the image exports (device, the
+ * register tier, net) dispatches through the qos_hal_t table the boot
+ * record delivered.  This file plus entry.c is the whole platform
+ * surface of a QOS Portable app: no libc, no syscalls, no link-time
+ * binding to the host -- "the HAL is a table delivered as a C pointer,
+ * called like regular C functions" (the bootstrap design), and the
+ * safety mechanisms live in the FPRISC layer above, not here. */
+
 #include "fpr.h"
 #include "blk_pack.h"
 #include "qos_abi.h"
@@ -20,25 +30,57 @@ extern uw fpr_current_id(void);
 #define QOS_BLOCK_SPIN_NS 2000
 #endif
 
+/* ---- blk: the disk tier (hal/virt/blk.c's surface, table transport)
+ * qosp.disk as 4 KiB pages; every record/log/file notion stays FPRISC
+ * policy (mods/qlog.fpr) -- the same module System.qa runs over
+ * virtio-blk on native.  entry.c refuses version-mismatched tables,
+ * so on a v5 host these entries always exist; blkPages still reports
+ * 0 when the host could not open its backing file, the graceful
+ * no-disk state system.fpr gates on.  A request that cannot complete
+ * fail-stops its caller, as on virt (below); argument errors panic. */
+
+/* The deadline: how long a caller waits for its page before the disk counts
+ * as stalled, in 10 MHz machine-clock ticks (5 s, as on virt); a test build
+ * shortens it.  Past it the caller lets go of its request -- the worker
+ * still owns the buffer and frees it when the host call returns -- and
+ * fail-stops.  A refused submission (the host refuses while its worker is
+ * stalled past the deadline: hal/unix/blk_raw.c), an I/O error and an
+ * out-of-range page fail-stop the caller too: its RPC callers hear
+ * "dead actor", and the rest of the system runs on. */
 #ifndef QOS_BLK_DEADLINE_TICKS
 #define QOS_BLK_DEADLINE_TICKS 50000000ULL
 #endif
 
-#define QOS_CAPTURE_KEEP (64u * 1024)
-#define QOS_CAPTURE_NOTE 64
+/* ---- per-process console capture ------------------------------------
+ * Sys.captureConsole pid sends what the actors of a launched process print
+ * to a buffer instead of the host console, until Sys.releaseConsole pid;
+ * the launcher drains it with Sys.takeConsole pid -- the Editor's Run shows
+ * a program's output this way (programs/mods/appjobs.fpr).
+ *
+ * The buffer keeps the LAST QOS_CAPTURE_KEEP bytes: a program that prints
+ * faster than its launcher drains loses its oldest output, and the next
+ * take says how much ("[N earlier bytes not kept]"), never silently.  The
+ * capture belongs to the actor that asked for it -- only that actor takes
+ * or releases it -- and if that actor ends first, its resource list
+ * releases the capture (fpr_actor_resource_add): a launcher that is killed
+ * cannot leak one.  hal_putc runs on any hart, under the console lock for
+ * a print; nothing allocates under g_capture_lock. */
+#define QOS_CAPTURE_KEEP (64u * 1024)  /* well past the 400 lines the Editor keeps */
+#define QOS_CAPTURE_NOTE 64  /* room for the "[N earlier bytes not kept]" line */
 
 typedef struct capture {
   struct capture *next;
-  uw pid, owner;
-  uw start, len;
-  uw lost;
+  uw pid, owner;  /* the process captured, the actor that captures it */
+  uw start, len;  /* the ring: len bytes from start */
+  uw lost;  /* bytes overwritten since the last take */
   fpr_resource_t res;
   char ring[QOS_CAPTURE_KEEP];
-  char out[QOS_CAPTURE_NOTE + QOS_CAPTURE_KEEP];
+  char out[QOS_CAPTURE_NOTE + QOS_CAPTURE_KEEP];  /* the owner's take, copied out under the lock */
 } capture_t;
 
 static capture_t *g_captures;
 static fpr_lock_t g_capture_lock;
+/* ---- device discovery through the table ----------------------------- */
 static fpr_dev_t devcells[8];
 static char devnames[8][16];
 static int ndevcells;
@@ -65,8 +107,8 @@ static const qos_input_ops portable_input_ops = {QOS_INPUT_OPS_VERSION, portable
 static const qos_clock_ops portable_clock_ops = {QOS_CLOCK_OPS_VERSION, portable_clk_now};
 static const qos_audio_ops portable_audio_ops = {QOS_AUDIO_OPS_VERSION, portable_aud_tone};
 
-/* ---- Runtime hal_* obligations ------------------------------------------- */
 
+/* ---- the hal_* obligations (actors.c / runtime.c contract) ---------- */
 void hal_putc(char c) {
   if (__atomic_load_n(&g_captures, __ATOMIC_ACQUIRE)) {
     uw pid = fpr_current_pid();
@@ -75,10 +117,13 @@ void hal_putc(char c) {
   qos_hal->putc(c);
 }
 
+/* actors.c's stack guard: this image cannot protect memory, its host can */
 void hal_stack_guard(void *lo, uw size) { qos_hal->stack_guard(lo, size); }
 void hal_stack_unguard(void *lo, uw size) { qos_hal->stack_unguard(lo, size); }
 void hal_heap_release(void *p, uw bytes) { qos_hal->heap_release(p, bytes); }
 
+/* an app never boots a machine: its heap is the arena the boot record hands
+ * it (entry.c), so the runtime's own boot path is not reachable here */
 void hal_heap_span(char **lo, char **hi, char **span_hi) {
   (void)lo; (void)hi; (void)span_hi;
   fpr_cpanic("hal_heap_span: an app's heap comes from the boot record");
@@ -88,16 +133,32 @@ void hal_poweroff(int code) { qos_hal->poweroff(code); }
 void fpr_park(void) { for (;;) qos_hal->wfi(); }
 void hal_wfi_enable(void) {}
 void hal_wfi(void) { qos_hal->hart_wait(fpr_hart()->id); }
+/* how long an actor about to block on an otherwise idle hart re-checks its
+ * mailbox before it blocks (fprisc/runtime/actors.c spin_until, guarded by
+ * hart_quiet).  The posix machine reads $FPR_BLOCK_SPIN_NS and defaults to
+ * 2 us; a freestanding image has no environment, so here it is a build
+ * constant.  Without this definition the runtime's weak default of 0
+ * applied, and every cross-hart reply paid a block, a wake, a ship and a
+ * kernel sleep: 4,380 ns a round trip against 446 ns with the spin
+ * (docs/2026-11-06-ZERO-OVERHEAD-OS-AMENDED.md, tests/ipcbench.fpr).
+ * The comparison arm is QOSCFLAGS_EXTRA=-DQOS_BLOCK_SPIN_NS=0. */
 uw hal_block_spin_ns(void) { return QOS_BLOCK_SPIN_NS; }
+/* the CLINT model's mtime (10 MHz ticks, net_raw.c's CLINT_MTIME): the
+ * clock the parked sleep (actors.c) and the timer service read */
 uint64_t hal_mtime(void) { return qos_hal->mmio_read(0x2000u + 49144u, 8); }
 void hal_ipi_send(uw hart) { qos_hal->hart_ring(hart); }
 void hal_ipi_clear(uw hart) { qos_hal->hart_clear(hart); }
 void hal_timer_park(uw hart) { qos_hal->hart_timer_park(hart); }
 void hal_timer_arm(uw hart, uw ticks) { qos_hal->hart_timer_arm(hart, ticks); }
 
+/* ---- first-activation contexts for ctx_*.S ------------------------
+ * Same rule as posix/hal.c: on x86-64 the fabricated entry state must
+ * look like post-call (entry %rsp == 8 mod 16) so that gcc's 16-byte
+ * spills inside the trampoline are aligned.  AArch64 and RISC-V do not
+ * need the bias. */
 void fpr_ctx_fabricate(uw *ctx, void (*entry)(void), uw stack_top16,
                        fpr_hart_t *owner) {
-  (void)owner;
+  (void)owner;  /* the hart pointer is the plain global, not a ctx slot */
   ctx[0] = (uw)(uintptr_t)entry;
 #if defined(__x86_64__)
   ctx[1] = stack_top16 - 8;
@@ -132,7 +193,7 @@ FPR_FN(fpr_g_reg32, h_reg32, 2);
 FPR_FN(fpr_g_read, h_read, 1);
 FPR_FN(fpr_g_write, h_write, 2);
 
-static V h_pin_count(V d) { (void)d; return TAG(0); }
+static V h_pin_count(V d) { (void)d; return TAG(0); }  /* no pin bus here: no pins */
 static V h_pin_mode_of(V p) { (void)p; return pin_refuse("Pin.modeOf (the pin bus)", "Pin.modeOf: capability not granted by this host's HAL table"); }
 static V h_pin_mode(V p, V m) { (void)p; (void)m; return pin_refuse("Pin.mode (the pin bus)", "Pin.mode: capability not granted by this host's HAL table"); }
 static V h_pin_read(V p) { (void)p; return pin_refuse("Pin.read (the pin bus)", "Pin.read: capability not granted by this host's HAL table"); }
@@ -214,6 +275,10 @@ FPR_FN(fpr_g_device, h_device, 1);
 
 /* ---- Network tier -------------------------------------------------------- */
 
+/* ---- net: the posix contract, table transport (v6: multi-conn).
+ * The FPRISC arg was always there; it is the CONNECTION ID now --
+ * netPoll 0 returns the next id with buffered bytes (0 = none), and
+ * netRead/netWrite/netClose address that id. */
 static V h_netPoll(V d) {
   fpr_confined_refuse("netPoll (the network)");
   (void)d;
@@ -241,7 +306,9 @@ FPR_FN(fpr_g_netRead, h_netRead, 1);
 FPR_FN(fpr_g_netWrite, h_netWrite, 2);
 FPR_FN(fpr_g_netClose, h_netClose, 1);
 
-/* Shared actor binding; Portable uses its socket transport inside the actor. */
+/* Shared actor binding; Portable uses its socket transport inside the actor.
+ * Found by -I (QOS: hal/; the installed SDK: platform/hal/), so an image
+ * build never has to copy this tree's folder layout. */
 #include "net_actor_bridge.c"
 
 /* ---- Block storage tier -------------------------------------------------- */
@@ -249,7 +316,7 @@ FPR_FN(fpr_g_netClose, h_netClose, 1);
 static V h_blkPages(V d) {
   fpr_confined_refuse("blkPages (the raw disk)");
   (void)d;
-  if (!qos_hal->blk_pages) return TAG(0);
+  if (!qos_hal->blk_pages) return TAG(0);  /* pre-v5 table: honest no-disk */
   return TAG((sw)qos_hal->blk_pages());
 }
 static V h_blkRead(V d, V pv) {
@@ -306,11 +373,15 @@ static V h_blkWriteRecord(V d, V pv, V hv, V sv) {
     fpr_actor_fail("blk: record batch write failed");
   return TAG((sw)(header->len + payload->len));
 }
+/* ABI v19 gives operation 2 its barrier meaning. The worker serializes it
+ * after preceding writes; a timeout abandons only the caller reference. */
 static V h_blkFlush(V d) {
   fpr_confined_refuse("blkFlush (the raw disk)");
   (void)d;
   return TAG((sw)disk_wait(0, 0, 0, 2, 0));
 }
+/* `until` is a std/actor deadline: absolute milliseconds since boot
+ * (Sys.uptimeMs); the timebase is 10 MHz ticks. */
 static V h_blkWaitInbox(V me, V until) {
   sw ms = UNTAG(until);
   if (ms < 0 || (uint64_t)ms > UINT64_MAX / 10000) return TAG(0);
@@ -326,6 +397,9 @@ FPR_FN(fpr_g_blkWaitInbox, h_blkWaitInbox, 2);
 
 /* ---- Graphics, input, audio & wall clock --------------------------------- */
 
+/* glHas 0 -> Int: 1 when this host grants the gfx tier, 0 when not -- so a
+ * system service can decline to claim /services/graphics instead of
+ * panicking on its first frame */
 static V h_glHas(V d) { (void)d; return TAG(qos_hal->gfx_init ? 1 : 0); }
 static V h_glInit(V wv, V hv) {
   fpr_confined_refuse("glInit (the display)");
@@ -343,6 +417,7 @@ static V h_glRender(V scene) {
   qos_hal->gfx_render((uint64_t)scene, &draws, &dynBytes);
   return mktup2i((sw)draws, (sw)dynBytes);
 }
+/* ---- glRenderUi scene ui dist -> (draws, dynBytes): the scene, then the 2D layer */
 static V h_glRenderUi(V scene, V ui, V distv) {
   fpr_confined_refuse("glRenderUi (the display)");
   need_gfx();
@@ -359,6 +434,7 @@ static V h_glSavePpm(V pathv) {
   copy_cstr(pathv, path, sizeof path, "glSavePpm: path must be a String");
   return TAG(qos_hal->gfx_save_ppm(path));
 }
+/* ---- glMesh name text -> triangle count: register a program-carried mesh */
 static V h_glMesh(V namev, V textv) {
   fpr_confined_refuse("glMesh (the display)");
   need_gfx();
@@ -372,8 +448,12 @@ static V h_glMesh(V namev, V textv) {
 static V h_inputPoll(V u) {
   fpr_confined_refuse("inputPoll (the keyboard and pointer)");
   (void)u;
+  /* input is its OWN capability: the portable host grants it via the
+   * tty/evdev tier without any GL slot populated.  Checking need_gfx
+   * here would refuse a capability the table actually carries. */
   if (!qos_hal->gfx_input_poll)
     fpr_cpanic("input: capability not granted by this host");
+  /* uniform shape (Mod.resolve convention): (0, 0, 0) = no event */
   int64_t kind = 0, a = 0, c = 0;
   qos_hal->gfx_input_poll(&kind, &a, &c);
   V *t = (V *)fpr_alloc(32);
@@ -381,6 +461,7 @@ static V h_inputPoll(V u) {
   t[1] = TAG((sw)kind); t[2] = TAG((sw)a); t[3] = TAG((sw)c);
   return (V)t;
 }
+/* ---- snd: sndPlay (wave, f0, f1, ms, vol, delay) -> voice slot -------- */
 static V h_sndPlay(V tone) {
   fpr_confined_refuse("sndPlay (the sound device)");
   if (!qos_hal->snd_play)
@@ -394,6 +475,7 @@ static V h_sndPlay(V tone) {
   }
   return TAG((sw)qos_hal->snd_play(a[0], a[1], a[2], a[3], a[4], a[5]));
 }
+/* ---- sndMusic path vol -> 1 playing / 0 off / -1 not found */
 static V h_sndMusic(V pathv, V volv) {
   fpr_confined_refuse("sndMusic (the sound device)");
   if (!qos_hal->snd_music) fpr_cpanic("snd: music not granted by this host (a pre-v9 qosp)");
@@ -402,6 +484,7 @@ static V h_sndMusic(V pathv, V volv) {
   copy_cstr(pathv, path, sizeof path, "sndMusic: path must be a String");
   return TAG((sw)qos_hal->snd_music(path, (int64_t)UNTAG(volv)));
 }
+/* ---- timeNow u -> epoch seconds (0 on a host without a clock) */
 static V h_timeNow(V u) {
   (void)u;
   if (!qos_hal->clock_now) return TAG(0);
@@ -447,6 +530,8 @@ FPR_FN(fpr_g_audTone, h_audTone, 3);
 
 /* ---- Console capture & host memory query --------------------------------- */
 
+/* ---- Sys.captureConsole / takeConsole / releaseConsole -------------------
+ * (the capture above; declared in core/foreign.fpr) */
 static V h_capture_console(V pidv) {
   fpr_confined_refuse("Sys.captureConsole (another program's console)");
   if (!ISINT(pidv)) fpr_cpanic("Sys.captureConsole: pid must be an Int");
@@ -502,6 +587,9 @@ static V h_release_console(V pidv) {
   buddy_free(c);
   return fpr_mkresult(0, "");
 }
+/* Sys.memTotal () -> Int: the host's physical memory in bytes, 0 when it
+ * cannot say (ABI v22) -- what a launcher sizes a confined program's budget
+ * by, since the arena is address space, not memory */
 static V h_mem_total(V u) {
   (void)u;
   return TAG((sw)(qos_hal->mem_total ? qos_hal->mem_total() : 0));
@@ -540,6 +628,7 @@ static void capture_unlink(capture_t *c) {
   fpr_unlock(&g_capture_lock);
 }
 
+/* the owner ended without releasing: its resource list calls this */
 static void capture_drop(void *arg) {
   capture_unlink((capture_t *)arg);
   buddy_free(arg);
@@ -554,6 +643,7 @@ static capture_t *capture_owned(uw pid) {
   return found && found->owner == fpr_current_id() ? found : 0;
 }
 
+/* ---- the register tier (stubs.c's mkreg handlers, table-backed) ----- */
 static V mkreg(V dev, V off, uint32_t width) {
   if (ISINT(dev) || TID(dev) != T_DEVICE) fpr_cpanic("reg: not a Device");
   if (!ISINT(off)) fpr_cpanic("reg: offset not an Int");
@@ -564,12 +654,17 @@ static V mkreg(V dev, V off, uint32_t width) {
   return (V)r;
 }
 
+/* ---- raw pins: not carried by the current QOS HAL table ------------ */
 static V pin_refuse(const char *cap, const char *msg) {
   fpr_confined_refuse(cap);
   fpr_cpanic(msg);
   return 0;
 }
 
+/* ---- the console class: the 16550 driver over the table's MMIO -------
+ * Portable has no device table entries with ops; its console instance is
+ * the emulated 16550 the table already serves, driven by the same driver
+ * QEMU virt uses (hal/drivers/uart16550.c). */
 static uint8_t con_rd(uintptr_t a) { return (uint8_t)qos_hal->mmio_read(a, 1); }
 static void con_wr(uintptr_t a, uint8_t v) { qos_hal->mmio_write(a, v, 1); }
 
@@ -600,6 +695,9 @@ static int64_t disk_wait(uint64_t page, const char *src, uint64_t len, int write
   if (!qos_hal->blk_done(job)) {
     fpr_actor_cleanup_set(qos_hal->blk_release, job);
     uint64_t start = hal_mtime();
+    /* Fast page-cache hits finish in a few microseconds: spin briefly before
+     * parking, then ramp the sleep interval up to 200 us for slow flushes or
+     * stalled disks so deadline behavior stays unchanged. */
     while (hal_mtime() - start < 100ULL) {
       if (qos_hal->blk_done(job)) goto done;
     }
@@ -609,7 +707,7 @@ static int64_t disk_wait(uint64_t page, const char *src, uint64_t len, int write
       if (qos_hal->blk_done(job)) break;
       if (hal_mtime() - start >= QOS_BLK_DEADLINE_TICKS) {
         fpr_actor_cleanup_clear(job);
-        qos_hal->blk_release(job);
+        qos_hal->blk_release(job);  /* the worker's reference keeps the buffer */
         fpr_actor_fail("blk: request timed out (the disk worker stalled)");
       }
       if (sleep_us < 200) sleep_us = blk_next_sleep_us(sleep_us);
@@ -628,6 +726,12 @@ static void check_block_range(uw page, uw count) {
     fpr_actor_fail("blk: page out of range");
 }
 
+/* ---- gfx: the nullable table tier ----------------------------------
+ * The renderer (and Mesa's dynamic linking) lives in the HOST image --
+ * the one boundary the static philosophy concedes, kept concentrated
+ * there; the app stays freestanding.  A host built without GFX=1
+ * leaves these entries NULL, and calling one is a missing capability,
+ * reported the same honest way stubs.c reports the bus tier. */
 static uw put_dec(char *d, uw v) {
   char t[24];
   uw n = 0, k = 0;
@@ -651,11 +755,18 @@ static void copy_cstr(V sv, char *dst, uw cap, const char *what) {
   dst[n] = 0;
 }
 
+/* ---- gfx: the nullable table tier ----------------------------------
+ * The renderer (and Mesa's dynamic linking) lives in the HOST image --
+ * the one boundary the static philosophy concedes, kept concentrated
+ * there; the app stays freestanding.  A host built without GFX=1
+ * leaves these entries NULL, and calling one is a missing capability,
+ * reported the same honest way stubs.c reports the bus tier. */
 static void need_gfx(void) {
   if (!qos_hal->gfx_init)
     fpr_cpanic("gfx: capability not granted by this host (build qosp with GFX=1)");
 }
 
+/* ---- input, clock, and audio device classes (hal/classes) ----------- */
 static uint32_t portable_in_read(void *st, uint8_t *dst, uint32_t max) {
   (void)st;
   if (!qos_hal->gfx_input_poll) return 0;

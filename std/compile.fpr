@@ -2,6 +2,41 @@
 # over Unix socket). Exposes profile compilation (`compile`, `qosApp`,
 # `bareMetal`, `plugin`) and checked versioned publication/watch replies
 # (`publication`, `watchVersion`) parsed into `Reply`.
+#
+# std/compile.fpr -- std.compile: the fpr compiler AS A SERVICE, from
+# inside a running QOS Portable app.
+#
+# The compiler itself never runs inside QOS: it is a host process
+# (tools/fprd/QosFprd.hs hosting ./fprc behind a unix domain socket),
+# and Sys.compile is the app's one-call bridge -- the source string
+# goes to qosp's compile worker (the HAL table's compile_* entries, ABI
+# v21; the calling actor parks meanwhile and holds no hart), qosp's C
+# side speaks the socket, and the reply comes back as Ok <assembly .s
+# text> or Err <compiler diagnostics>.  What to compile, when, and where
+# the result goes (e.g. a NEW file on qosp.disk via mods/qlog) stays app
+# policy -- see tests/editor.fpr for the whole loop, and the Editor app
+# (programs/mods/editapp.fpr, runprog.fpr) for build and run.
+#
+# Not in std/std.fpr on purpose: std's charter is "no unbounded worst
+# case", and a compile's cost is the program's, not std's.  This
+# module is the honest home for the bounded-call WRAPPER: one
+# request, one framed reply, no retries.
+#
+#   compile profile src    the general form; profile is a token the
+#                          daemon whitelists ("qos-portable",
+#                          "bare-metal") -- never shell passthrough
+#   qosApp src             compile for THIS tier (a qosp app image)
+#   bareMetal src          compile for the rv64 bare-metal profile
+#   plugin slot id src     the PACKAGE op: source -> a hot-loadable
+#                          module .qa (bytes in the Ok), linked at
+#                          sub-slot <slot>'s base against the CURRENT
+#                          shell -- append it to the qlog store as
+#                          "apps/<id>.qa" and LR.load pulls it through
+#                          the compat gate: the whole edit-compile-
+#                          swap ladder without leaving QOS.  The slot
+#                          is the runtime mapping base: one slot per
+#                          LIVE version, exactly like the disk-seeded
+#                          flow (tests/selfhost.fpr is the loop).
 
 S = use "std/string".
 

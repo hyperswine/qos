@@ -2,6 +2,8 @@
 # (`native/gamehost.c`). Exposes window/GL rendering, input polling, wall-clock
 # timing, synth/music playback, and append-only local storage for
 # `native/mods/gamerun.fpr` and `native/mods/sfx.fpr`.
+#
+# gamehost.fpr -- the native game runner's host mechanisms (gamehost.c).
 
 GameHost.init : Int -> Int -> Unit .
 GameHost.mesh : String -> String -> Int .

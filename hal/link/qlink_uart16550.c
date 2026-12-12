@@ -7,6 +7,11 @@
  *   (referenced by hal/drivers/qlink_dev.h). Does not touch FCR so bytes
  *   already queued before init are preserved.
  */
+
+/* qlink_uart16550.c -- qlink over a 16550 UART (QEMU virt's UART0 at
+ * 0x10000000): the serial backend and the board's one port. QEMU's
+ * `-serial unix:PATH,server` puts tools/qhost on the other end
+ * (qhost attach unix:PATH). The port starts on first use (qlink_dev's init). */
 #include "qlink_port.h"
 #include "fpr.h"
 

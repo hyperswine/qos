@@ -2,6 +2,13 @@
 # Checks `Sys.caps Unit` for `/services/display write` before printing a greeting
 # and exercising memory growth (100k-element list -> `fpr_grow_memory`).
 # Without the grant, touches no console output and returns a refusal string.
+#
+# hello_proc.fpr -- the dynamically loaded process, now CAPABILITY-
+# GATED.  System.qa serializes the user's grants into the entry ABI;
+# Sys.caps hands them back here, and THIS side enforces them: without
+# /services/display (write) the process touches no console byte and
+# returns a refusal string for the loader to render.  Also still
+# exercises memory growth (large list -> fpr_grow_memory round trips).
 
 main =
   cs = Sys.caps Unit;

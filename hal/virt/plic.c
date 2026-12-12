@@ -3,6 +3,13 @@
  * Invariant: on RV64 this translation unit compiles empty because plic.fpr
  * provides the same symbols via raw FP-RISC layouts; claim masks and completes
  * the source until the servicing actor re-arms it via hal_irq_ack. */
+
+/* plic.c -- the rv32 PLIC driver.
+ *
+ * On rv64 the driver is plic.fpr: FP-RISC over typed layouts, a raw library
+ * unit whose exports are hal_irq_open / hal_irq_claim / hal_irq_ack (virt.mk,
+ * fprisc docs/2026-09-19-LAYOUTS.md) -- the design essay lives there now.  The raw ABI has no
+ * rv32 lowering, so an rv32 image keeps this C; on rv64 this file is empty. */
 #include "fpr.h"
 #if __riscv_xlen == 32
 
@@ -24,7 +31,7 @@ void hal_irq_open(uw src) {
   plic_set_enable(src, 1);
 }
 
-/* claim AND mask; 0 = nothing pending */
+/* claim AND mask (see the essay); 0 = nothing pending */
 sw hal_irq_claim(void) {
   uint32_t src = *PLIC_CLAIM(IRQ_CTX);
   if (!src) return 0;

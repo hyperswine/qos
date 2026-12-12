@@ -5,6 +5,37 @@
  * Invariant: nonblocking reads on tty (VMIN=0/VTIME=0) and pipes (O_NONBLOCK);
  * explicit FPR_EVDEV=<path> isolates replay streams from live tty/mouse input;
  * terminal attributes are restored at normal exit. */
+
+/* tty_raw.c (posix) -- the TERMINAL input tier: fpr_g_inputPoll for
+ * images built WITHOUT the GL stack (GFX=1 links gfx_fpr.c's poll
+ * instead; the two are never in the same image -- see the Makefile).
+ *
+ * Source priority (qos_headless_poll, below) mirrors the gfx tier's:
+ *
+ *   1. FPR_EVDEV set  -> qos_evdev_poll (evdev_raw.c): a kbdsim FIFO,
+ *      a pre-baked event file, or a real /dev/input/eventN on Linux.
+ *      Deterministic replay and the simulated keyboard keep working
+ *      exactly as they do under GFX=1 / qosp.
+ *   2. otherwise      -> RAW stdin.  If stdin is a tty it is switched
+ *      to non-canonical no-echo mode (VMIN=0/VTIME=0: reads never
+ *      block, matching the poll contract) and restored at normal exit. The
+ *      Portable host owns SIGINT/SIGTERM; its forced deadline skips cleanup.
+ *      A pipe works too (tests feed bytes that way).
+ *
+ *   3. FPR_EVDEV=auto -> every real keyboard, discovered, plus the mouse
+ *      (mice_raw.c): what a Pi on its own console wants.
+ *
+ * Bytes are decoded to LINUX INPUT-EVENT KEYCODES -- the same codes,
+ * with the same modifier bias, the evdev tier delivers -- so a program's
+ * key map works unchanged over either source.  Terminals only report
+ * presses, so every event is (4, code, 1); the press/release distinction
+ * is what the evdev tier buys over this one. */
+
+/* QOSP_HOST: compiled into the qosp HOST binary (haltab input tier) --
+ * everything here is plain posix EXCEPT the fpr_g_inputPoll wrapper at
+ * the bottom, which needs the app runtime.  The guard keeps ONE
+ * implementation of the decode/raw-mode/winch discipline for both
+ * dispatch worlds, per the haltab.c essay. */
 #ifndef QOSP_HOST
 #include "fpr.h"
 #endif
@@ -19,6 +50,18 @@
 #include <termios.h>
 #include <unistd.h>
 
+/* The WHOLE keyboard, not a demo's keys: every byte a US-layout terminal
+ * sends is named by the Linux input-event code of the key that makes it,
+ * with the evdev tier's modifier bias (evdev_raw.c decode_key: shift +1000,
+ * ctrl +4000, alt +8000) -- so `H` is 1035 here exactly as it is from a
+ * real keyboard, and a program's key map works over either source.  This
+ * used to know seventeen keys and silently drop the rest, Enter and Escape
+ * included.
+ *
+ * What a terminal cannot say stays unsaid: releases (every event is a
+ * press), and the keys it folds together -- ^H is Backspace, ^I Tab, ^M and
+ * ^J Enter; ^C ^Z ^\ are signals (ISIG stays on).  Bytes >= 0x80 (UTF-8
+ * text) name no key and are skipped: keycodes are control input, not text. */
 #define B_SHIFT 1000
 #define B_CTRL  4000
 #define B_ALT   8000
@@ -79,6 +122,19 @@ int qos_tty_poll(int64_t *kind, int64_t *a, int64_t *c) {
  *   FPR_EVDEV=<path>  explicit source only (replay determinism)
  *   FPR_EVDEV=auto    real keyboards + mouse, plus tty size (raw stdin drained)
  *   unset             terminal, plus mouse when stdin is a tty */
+
+/* ---- the headless tier's ONE source policy ----------------------------
+ * (haltab.c's table entry and the app-tier primitive below both ask here.)
+ *
+ *   FPR_EVDEV=<path>  that source and nothing else: a replay must not be
+ *                     contaminated by a live terminal or a moving mouse.
+ *   FPR_EVDEV=auto    every real keyboard (press AND release), plus the
+ *                     mouse.  The terminal still reports its size, and goes
+ *                     raw so the same keystrokes -- which a console also
+ *                     delivers to stdin -- are neither echoed nor left for
+ *                     the shell.  No keyboard readable: the terminal, below.
+ *   unset             the terminal; and the mouse when stdin IS a terminal
+ *                     (a piped run keeps its exact event stream). */
 int qos_headless_poll(int64_t *kind, int64_t *a, int64_t *c) {
   const char *ev = getenv("FPR_EVDEV");
   if (ev && *ev && strcmp(ev, "auto")) return qos_evdev_poll(kind, a, c);
@@ -109,6 +165,14 @@ FPR_FN(fpr_g_inputPoll, h_inputPoll, 1);
 
 /* ---- Helpers ---- */
 
+/* ---- terminal size ---------------------------------------------------
+ * Reported through the SAME poll as keys, as kind 5: (5, cols, rows).
+ * Dirty at startup (so a program learns its terminal on the first poll)
+ * and again on every SIGWINCH; a poll with the flag set reports the
+ * size BEFORE any queued key.  Size is read from whichever of stdout/
+ * stdin is a tty -- a fully piped run (both redirected) never sees a
+ * kind-5 event, so replay-style tests keep their exact event stream,
+ * and the FPR_EVDEV tier is untouched (no sizes there either). */
 static void tty_winch(int s) { (void)s; win_dirty = 1; }
 
 static int win_poll(int64_t *kind, int64_t *a, int64_t *c) {
@@ -127,6 +191,7 @@ static void tty_restore(void) {
   if (tty_state == 1) tcsetattr(0, TCSAFLUSH, &tty_saved);
 }
 
+/* ---- the obligation (app tier only) ---------------------------------- */
 #ifndef QOSP_HOST
 static void tty_sig(int s) {
   tty_restore();

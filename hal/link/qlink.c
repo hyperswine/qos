@@ -6,6 +6,8 @@
  *   dispatch declared in hal/link/qlink.h. Used by both hal/link/qlink_port.c
  *   (board side) and tools/qhost/qhost.c (host side) with no heap or OS calls.
  */
+
+/* qlink.c -- the qlink frame codec and session (qlink.h). */
 #include "qlink.h"
 
 static uint16_t crc16_step(uint16_t crc, const uint8_t *p, size_t n);

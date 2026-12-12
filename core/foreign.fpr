@@ -2,6 +2,26 @@
 # (`hal/`, `qos/`, `loader/`). Passed to `fpr` via `--foreign=` so every QOS
 # unit sees these link-time `fpr_g_` symbols without baking QOS into the
 # compiler's own type environment.
+#
+# foreign.fpr -- the primitives QOS supplies, declared by QOS.
+#
+# Every name here is implemented in C in THIS tree, and a signature with no
+# definition is a foreign declaration: it resolves at link time to the
+# `fpr_g_` symbol of that name.  The compiler is handed this file with
+# `--foreign=` (dependency.mk: QOS_FOREIGN) and joins it to the prelude, so
+# every unit sees these names exactly as it used to see builtins.
+#
+# They USED to be builtins: the compiler's own type environment named one
+# operating system's HAL -- glRender, blkRead, Pin.*, Sys.caps, Apps.* -- so
+# a language implementation could not be read without QOS in it.  The line
+# is now where the implementation is (../fprisc/docs/2026-09-19-HAL.md): what the
+# runtime or the machine layer implements, the compiler declares (actors,
+# Mod.*, the logs, Sys.irqBind, register access); what QOS implements, QOS
+# declares -- here.
+#
+# The types are the ones the compiler had, verbatim, including the many that
+# are `a -> b`: those were never really typed, and giving them honest types is
+# now a change to THIS file rather than to the compiler.
 
 # ---- Graphics, input, sound (qos/appside/hal.c -> hal/unix/gfx.c, evdev_raw.c, snd_raw.c)
 glInit : Int -> Int -> Int .
@@ -61,6 +81,8 @@ Pin.tlen : a -> Int .
 Pin.tclear : a -> Unit .
 
 # ---- System grants, store, compiler, console capture, timed receives (qos/appside/entry.c, qos/native/proc_entry.c)
+
+# ---- the system: what an app was granted, its store, its compiler  (qos/appside/entry.c, qos/native/proc_entry.c)
 Sys.caps : Unit -> a .
 Sys.storeReq : a -> b .
 Sys.compile : String -> String -> Result String String .

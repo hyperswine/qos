@@ -8,12 +8,62 @@
 # H help, P screenshot, Q quit.
 #: host gl
 #: expect dungeon over
+#
+# dungeon.fpr -- the dungeon crawler (github.com/hyperswine/dungeon_game),
+# a 2D JavaFX game, remade in pure FP-RISC on QOS: turn-based, top-down,
+# with an angled camera that follows the player.
+#
+# THE TRANSLATION.  The Java original is a textbook OOP exercise -- an
+# Entity inheritance tree, a CombatStrategy strategy, CombatDecorator
+# decorators, a GoalComposite composite, JavaFX properties with change
+# listeners, and a mutable Dungeon the controllers reach into.  None of
+# that survives contact with a language where the model is one immutable
+# value:
+#
+#   Entity subclasses          -> ONE `Th` sum type; behaviour is a `case`
+#                                 in a pure function, not virtual dispatch
+#   CombatStrategy (strategy)  -> `stanceOf m`, a pure function of state:
+#                                 the stance IS what the model says it is
+#   CombatDecorator (wrapper)  -> `statsOf m`, a fold of the live effects
+#                                 into one derived record
+#   GoalComposite (composite)  -> a recursive `Goal` type + `goalMet`,
+#                                 which is what the pattern was imitating
+#   BooleanProperty + listener -> derived every frame from the model; a
+#                                 value that is a function of state is
+#                                 never stored, so it cannot go stale
+#   Dungeon mutation + probes  -> `step : Ev -> Model -> (Model, Cmds)`
+#   Controllers                -> MVU update + subs (std.MVU)
+#
+# WHAT IS KEPT.  Walls; boulders pushed onto floor switches; doors that
+# open only to a matching key; portal pairs; treasure; a sword with five
+# swings; an invincibility potion that makes contact lethal and sends the
+# enemies running; a nuke that clears its neighbourhood; a taunt that
+# pulls every enemy one step; the exit; enemies that pursue on every
+# second player turn; and the AND/OR goal tree over exit / enemies /
+# boulders / treasure.
+#
+# WHAT IS ASSUMED.  The Java enemy re-ran A* per move; here one BFS from
+# the player each enemy turn gives every enemy an optimal step (and a
+# flee step while the player is invincible) for less work and no ties
+# broken by queue order.  Sprites become solids: the walker's cube,
+# sphere, disc and coin.  Hyper-scroll/dungeon-pass, sound and the level
+# editor are out; the level is built in code (`level0`).
+#
+# KEYS  arrows / WASD: step (and face) that way -- one turn each
+#       space: interact with the tile you face (push, unlock, take, exit)
+#       1-4: use inventory slot (potion, nuke, taunt, key)
+#       R: restart   H: help   P: screenshot   Q: quit
+#
+#   make qos-app PROG=programs/dungeon.fpr
+#   (cd qos && make portable-gl && ./qosp-gl --yes ../app.qa)
+#   headless: xvfb-run -a ./qosp-gl ... with FPR_EVDEV=keys.evd
+#   ((retired) qos/tests-host/dungeon-check.py drives a scripted run)
 profile extbase.
 
 MV = use "std/mvu".
 Services = use "mods/services".
 EP = use "mods/ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
-EC = use "mods/epclient#b3:90453aaf58bb982fc27559daa5ce14f7".
+EC = use "mods/epclient#b3:bc019d85727dfe9f5487f31501dcd036".
 S2 = use "mods/scene2d".
 Fm = use "mods/fontm".
 Core = use "mods/coreutil".
@@ -47,7 +97,9 @@ Center = S2.Center.
 Mid = S2.Mid.
 Grow = S2.Grow.
 
-# ---- Rules re-exported from mods/dungeonrules.fpr ---------------------------
+# ---- the rules, re-exported ---------------------------------------------------------------
+# The shell renders and wires; every rule lives in mods/dungeonrules.fpr.
+# These aliases are what let `case k of Wall -> ...` read the same here.
 Wall = R.Wall.
 Boulder = R.Boulder.
 Switch = R.Switch.
@@ -108,6 +160,10 @@ init env = initModel.
 
 # The rules are silent; the shell prints a line whenever the recorded message
 # changes (also serving as the headless transcript) and issues MQuit on exit.
+
+# the only command this game issues is the one that ends it.  The rules
+# are silent; the SHELL is what speaks, printing a line whenever the
+# recorded message changes -- which is also the headless transcript.
 update env ev m =
   m2 = step ev m;
   m3 = announce m m2;
@@ -134,6 +190,13 @@ scene m =
   Scene Nil es4 lights (cameraOf m).
 
 # Angled follow camera during play; pulled back onto board centre on overlays.
+
+# the angled follow camera: behind and above the player, looking down at
+# the tile they stand on.  This is the whole "top-down 3D" of the brief --
+# a fixed pitch, no rotation, so the board never becomes disorienting.
+# On the screens that are ABOUT the dungeon rather than played in it --
+# title, won, lost -- the same rig pulls back onto the board's centre, so
+# the level you just walked is what is behind the words.
 cameraOf m | m.screen == scPlay = followCam m.
 cameraOf m = wideCam m.
 followCam m =
@@ -145,7 +208,7 @@ wideCam m = ((0, 15500, 11500), (0, 0, 700), 1000).
 groundEnts m es =
   Ent "plane" (0, 0 - 40, 0) 0 (60000, 100, 60000) (70, 70, 120) :: es.
 
-# Floor checker skipped under walls.
+# the floor: a checker so movement is legible, skipped under walls
 tileEnts m x0 y0 es0 =
   (_, _, es) = Sys.loop (x0, y0, es0) (fn (x, y, cur) ->
     if y >= m.h then (False, (x, y, cur))
@@ -221,6 +284,7 @@ playerEnts m es =
   es4 = Ent "cube" (x + dx * 340, 460, z + dy * 340) 0 (180, 180, 180) (1000, 1000, 1000) :: es3;
   ringEnts m x z es4.
 
+# the invincibility ring, and the aura's wider one
 ringEnts m x z es | m.invT > 0 =
   Ent "disc" (x, 40, z) (m.ms / 2 % 6284) (1100, 30, 1100) (980, 900, 470, 500) :: es.
 ringEnts m x z es | m.auraT > 0 =
@@ -256,6 +320,8 @@ overTree m title c =
          t "{m.turn} turns, {m.took} treasure, {lenOf m.ens} enemies left" dim 19 ::
          t "R to go again, Q to quit" accent 17 :: Nil).
 
+# the HUD: a status strip along the top, the goal checklist on the left,
+# the bag and the log along the bottom
 playTree m =
   Box (Col :: W uiW :: H uiH :: Pad 12 :: Gap 10 :: Nil)
       (statusBar m ::
@@ -316,16 +382,22 @@ overLine m | m.screen == scLost =
   m.
 overLine m = m.
 
+# ---- the 3D board ------------------------------------------------------------------------
+# One cell is `cell` world units (mods/dungeonrules); the board is
+# centred on the origin so the camera maths stays symmetric.
 wx m x = x * cell - m.w * cell / 2.
 wz m y = y * cell - m.h * cell / 2.
 
-# Keyed things read apart at a glance: id 1 keeps base colour, id 2 shifts violet.
+# keyed things read apart at a glance without a second mesh: id 1 keeps
+# the base colour, id 2 shifts toward violet
 tintOf c 1 = c.
 tintOf c i = (r, g, b) = c; (r - 40, g + 30, b + 60).
 
+# a slow float, offset per item so the room does not pulse in unison
 bob m o = sinM ((m.ms + o) / 3 % 6284) * 60 / 1000.
 
-# Milli-precision Bhaskara sine over milli-radians (no floats).
+# a milli-precision sine over milli-radians (Bhaskara), the same one
+# the game examples use -- there is no float in this program at all
 sinM x =
   r = ((x % 6283) + 6283) % 6283;
   if r > 3142
@@ -333,7 +405,9 @@ sinM x =
     else 16 * r * (3142 - r) * 1000 / (5 * 3142 * 3142 - 4 * r * (3142 - r)).
 cosM x = sinM (x + 1571).
 
-# Every colour in this program is milli (0..1000) on both 3D and 2D layers.
+# EVERY colour in this program is MILLI (0..1000), on both the 3D walker
+# and the 2D layer -- the first cut wrote 0..255 and the dungeon came out
+# a coal mine.
 sun = (900, 870, 800).
 sky = (150, 160, 240).
 ambient = (400, 420, 500).
@@ -363,12 +437,14 @@ ink = (930, 940, 960).
 dim = (610, 640, 710).
 accent = (940, 825, 470).
 panel = (30, 32, 48, 880).
-glass = (30, 32, 48, 620).
-scrim = (12, 12, 22, 560).
+glass = (30, 32, 48, 620).  # the HUD reads over the board, not instead of it
+scrim = (12, 12, 22, 560).  # a full-screen dim under the end cards
 card  = (26, 28, 44, 900).
 
 t s c f = Lbl (Fs f :: Fg c :: Nil) s.
 
+# a full-screen scrim with one centred card on it: the same shape for
+# the title, the keys and the two endings
 sheet kids =
   Box (Col :: W uiW :: H uiH :: Center :: Mid :: Bga scrim :: Nil)
       (Box (Col :: Pad 30 :: Gap 12 :: Mid :: Round 16 :: Bga card :: Nil) kids :: Nil).

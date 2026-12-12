@@ -29,6 +29,26 @@ also has a native `qos` CLI. A step that starts another Sol script uses
 (`K.solCommand` in `tools/sdk/sdk.sol`; the checkout is `FPRISC_ROOT`, else
 `toolchain/` when `.installed` exists, else `fprisc.path`, else `../fprisc`).
 
+## Comments are part of the source
+
+Every file opens with an `Intent:` header, and the code below it carries its own
+comments. Keep both when you edit, move, split or reformat code:
+
+- The **`Intent:` header** says what the file is for, the invariants it holds and
+  its neighbours. Update it when those change; do not drop it.
+- The **comments beside the code** hold what the code cannot show: why it is done
+  this way, what breaks otherwise, the contract with the other side, measurements
+  and past failures. A header summarises them and does not replace them.
+- A refactor moves a comment with the code it explains. Shorten one only when no
+  reason, constraint or contract is lost. Delete one only when it is no longer
+  true, and say so in the commit.
+- Before pushing a refactor, read the comment lines the diff removes
+  (`git diff --color-moved=dimmed-zebra`) and account for each.
+
+Module pins follow this too: adding or removing comment lines can change the hash
+of a pinned module, so run `tools/release-modules.sol check` and
+`tools/fpr-lock.sol check` after editing one.
+
 ## Sol-only main
 
 All repository-owned Python and shell script files have been removed from `main`,

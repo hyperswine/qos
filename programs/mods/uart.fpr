@@ -9,6 +9,52 @@
 # arrive as bare Int messages, drain via conRead, ack via Sys.irqAck, and push
 # (URx bytes) to any subscriber; owner -1 marks shared data-plane access while
 # keeping config owner-only; Sys.loop rewinds per-message arena garbage.
+#
+# uart.fpr -- UART.qa: the console main actor.  ONE actor owns a console
+# instance (hal/classes/console.h: a 16550 on QEMU virt and Portable, the
+# qlink console channel on Spectre boards); everything else in the system
+# talks to it in messages, and the DEVICE talks to it in interrupts.  The
+# registers are the driver's (hal/drivers/uart16550.c): this actor asks the
+# class to take bytes (conWrite), hand over bytes (conRead) and say when to
+# interrupt (conArm).
+#
+#   * TX is "DMA-shaped": a client's write ENQUEUES bytes into the
+#     actor's outgoing buffer and returns immediately; the actor
+#     drains the buffer into the THR FIFO on transmit interrupts
+#     (conArm tx), not by spinning.  flush is the completion
+#     round trip.
+#   * RX interrupts (IER.RDA) interrupt THIS ACTOR ONLY: the irq
+#     arrives as a plain Int message (Sys.irqBind, actors.c), the
+#     actor takes what the device holds (conRead), appends to its rx buffer,
+#     re-arms the source (Sys.irqAck), and hands data DOWNSTREAM as
+#     ordinary messages -- a subscriber gets (URx bytes) pushes, a
+#     poller gets them from UGet.
+#   * On QOS Portable there is no PLIC: irqBind/irqAck are weak
+#     no-ops, the emulated 16550 always has room (the host tty never fills),
+#     so TX drains synchronously at the kick and RX drains at every
+#     message -- the SAME protocol, a synchronous backend.
+#
+# The message surface (RPC envelope: send svc (me, <msg>)):
+#   UOpen              -> UOk        claim the device (one owner at a time)
+#   UParams div        -> UErr       line settings belong to the console
+#                                    driver and the board manifest
+#   UBuf cap           -> UOk        outgoing-buffer byte budget
+#   UArm               -> UOk        enable interrupts, bind irq, go live
+#   UWrite s           -> UOkI n     enqueue n=strlen s (0 = budget full)
+#   UFlush             -> UOk        answered when the tx buffer is EMPTY
+#   UGet               -> UOkS s     take the rx buffer (may be "")
+#   USub a             -> UOk        push future rx chunks to a as (URx s)
+#   UClose             -> UOk        release the device, unsubscribe
+#   UShare             -> UOk        owner opts into SHARED writes: any
+#                                    capability-routed caller may
+#                                    UWrite/UFlush/UGet (System.qa's
+#                                    /services/uart tier; config stays
+#                                    owner-only)
+# and the DEVICE's own arm: a bare Int (the irq number).
+#
+# Protocol safety lives in std/uart.fpr's LINEAR PHASE-TYPED handle;
+# this actor still answers UErr honestly if spoken to out of order
+# (a raw-message caller is not type-checked).
 
 UMsg = Type (UOpen | UParams d | UBuf n | UArm | UWrite s | UFlush
              | UGet | USub a | UClose | UShare).

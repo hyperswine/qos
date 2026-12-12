@@ -3,6 +3,11 @@
  * Invariant: connections are 1-indexed (1..QOS_NET_MAXCONN) with fair poll
  * rotation; peer EOF is surfaced once as an empty read before freeing the
  * slot; writes never block (tails queue up to QOS_NET_TXCAP). */
+
+/* net_raw.c -- the raw hosted device tier (see net_raw.h).  This is
+ * net.c's I/O logic verbatim, minus every fpr.h type: the extraction
+ * exists so qosp (runtime/portable) and posix.bin share ONE socket and
+ * pseudo-bus implementation instead of drifting copies. */
 #include "net_raw.h"
 #include "hostlog.h"
 
@@ -20,6 +25,10 @@
 #define RXCAP   8192
 #define MAXCONN QOS_NET_MAXCONN
 
+/* ---- the register tier: a 16550-ish uart over stdio ----------------
+ * (net.c's model, moved whole: LSR always reports THR empty; DR
+ * follows a nonblocking stdin peek; mtime is 10MHz-ish ticks from
+ * CLOCK_MONOTONIC at virt's offset.) */
 #define CLINT_MTIME (QOS_CLINT_BASE + 49144) /* virt's mtime offset, honored */
 #define UART_THR (QOS_UART_BASE + 0)
 #define UART_RBR (QOS_UART_BASE + 0)
@@ -29,6 +38,7 @@
 #define UART_LSR (QOS_UART_BASE + 5)
 #define UART_SCR (QOS_UART_BASE + 7)
 
+/* ---- device discovery: the same table shape as virt hal.c ----------- */
 typedef struct {
   const char *name;
   uint64_t base;

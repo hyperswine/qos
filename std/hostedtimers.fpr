@@ -3,6 +3,10 @@
 # removed subscriptions and closed pools always kill their worker actors.
 # Enforces bounded timer quotas (`defaults`), token-checked delivery (`fire`),
 # and owner-liveness polling in `std/hostedtime.fpr` slices.
+#
+# The hosted loop owns a Pool, never the application model. Every timer is
+# moved through its chain exactly once, retained or cancelled. No keep/drop
+# copies an owner. The actor address is private mechanism inside that owner.
 
 Time = use "hostedtime".
 

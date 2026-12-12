@@ -3,6 +3,10 @@
  * KMS initial framebuffer in hal/unix/drm_scanout.h.
  * Invariant: header-only inline helpers; renders XRGB8888 over QOS_BOOT_BACKGROUND
  * without heap allocation. */
+
+/* QOS boot wordmark: SVG strokes rasterized at the display's resolution.
+ * Shared by the early fbdev splash and KMS's initial framebuffer so the
+ * logo survives the display handoff until the application draws a frame. */
 #ifndef QOS_BOOT_LOGO_H
 #define QOS_BOOT_LOGO_H
 #include <math.h>

@@ -20,6 +20,30 @@
  *     `"HELLO"` reply. Host uses small frames/window 1 with chunked writes
  *     to avoid Tang Nano's USB bridge dropping board-to-host bytes.
  */
+
+/* qlink.h -- one framed, checked byte stream carrying several channels over a
+ * UART (QOS docs/2026-11-18-DEVICE-CLASSES.md; limits measured in
+ * docs/2026-11-18-SPECTRE-84-SPIKES.md). The same code runs on the board and
+ * on the host (tools/qhost): no allocation, no OS calls.
+ *
+ * Frame on the wire:  7E | ch | seq | ack | len | payload[len] | crc16 hi lo | 7E
+ *   - 7E, 7D and 03 inside a frame are sent as 7D, b ^ 20 (a raw 03 resets
+ *     Simple-Risc cores, so it never appears inside a frame).
+ *   - crc16 is CRC-16/CCITT-FALSE over ch..payload.
+ *   - ch bits 0-5: the channel; bit 6: an ack-only frame (no payload, no
+ *     sequence number of its own); bit 7: unreliable (sequenced for order,
+ *     never retransmitted: display tiles, log lines).
+ *   - seq numbers this side's reliable frames (mod 256); ack is the last
+ *     reliable frame received in order from the peer.
+ * Sessions: the host opens with an unreliable control frame "HELLO"; the
+ * board resets its sequence state (qlink_reset) and answers "HELLO".
+ * Reliable frames are go-back-N with a window: unacked frames are resent
+ * after rto_ms. Bytes outside frames are handed to `raw` (ROM output, panics).
+ *
+ * Pacing: a side with tx_chunk > 0 writes a frame in pieces of at most
+ * tx_chunk bytes; the host uses that with window 1 and small frames, because
+ * the Tang Nano's USB bridge drops board-to-host bytes when one host write
+ * is large (24-byte writes are safe). */
 #ifndef QOS_QLINK_H
 #define QOS_QLINK_H
 #include <stddef.h>

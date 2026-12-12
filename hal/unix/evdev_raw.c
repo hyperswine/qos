@@ -4,6 +4,12 @@
  * Invariant: explicit FPR_EVDEV=<path> disables discovery and synthetic
  * injection for replay determinism; one EV_KEY event is surfaced per poll
  * with consistent modifier bias (+1000 shift, +4000 ctrl, +8000 alt). */
+
+/* evdev_raw.c -- see evdev_raw.h.  The reading discipline handles all
+ * three source shapes with one code path: nonblocking reads into an
+ * accumulation buffer (a FIFO or a slow real device may deliver a
+ * partial record; a pre-baked file delivers many at once), records
+ * consumed one per poll so an MVU tick sees at most one event. */
 #include "evdev_raw.h"
 #include "hostlog.h"
 
@@ -17,8 +23,11 @@
 #ifdef __linux__
 #include <linux/input.h>
 #else
-/* Not Linux: no evdev bus, but the wire record format still works for
- * kbdsim FIFOs and pre-baked replay files. */
+/* Not Linux: no evdev bus, but the RECORD FORMAT still works -- the fd
+ * FPR_EVDEV names is a (retired) tools/kbdsim.py FIFO or a pre-baked event file
+ * carrying these same fixed-layout records.  Defining the wire struct
+ * locally makes the simulated-keyboard/replay tier portable (macOS
+ * included); only the /dev/input/eventN real-device shape is Linux. */
 #include <sys/time.h>
 struct input_event {
   struct timeval time;
@@ -27,6 +36,8 @@ struct input_event {
   unsigned int value;
 };
 #define EV_KEY 0x01
+/* the keycodes the decoder itself names (the WIRE speaks these
+ * numbers on every platform; only /dev/input is Linux) */
 #define KEY_Q 16
 #define KEY_P 25
 #define KEY_A 30
@@ -42,7 +53,25 @@ struct input_event {
 #define KEY_CAPSLOCK 58
 #endif
 
+/* Up to MAXKBD simultaneous sources.  FPR_EVDEV names ONE explicit
+ * source (device node, kbdsim FIFO, or a pre-baked file) and, for
+ * replay determinism, DISABLES discovery.  With it unset, Linux hosts
+ * AUTO-DISCOVER real keyboards: scan /dev/input/event0..31 and keep
+ * every node whose EV_KEY capability bitmap covers the letter block
+ * (KEY_Q..KEY_M, 16..50) -- the same classification the qos-shell shim
+ * used; mice/buttons/lid switches all fail it.  Every attempt is
+ * logged once to stderr, because "plugged a keyboard in and nothing
+ * happened" is otherwise undiagnosable: the usual cause is the process
+ * not being in the `input` group (EACCES), and the log says so. */
 #define MAXKBD  8
+/* ---- synthetic injection --------------------------------
+ * A windowing host (gfx.c under FPR_DESKTOP_GL) translates its own key
+ * events to EVDEV CODES and injects them here, so the modifier state
+ * machine below -- shift/ctrl/alt biasing, the capslock lock semantics
+ * -- stays the ONE place that owns keyboard meaning, and the app-side
+ * keymap (appkit keyChar) works unchanged.  FPR_EVDEV set = injection
+ * DISABLED: an explicit source is the replay-determinism contract, and
+ * a live window must not be able to contaminate a replay. */
 #define INJ_CAP 128
 
 static int ev_fds[MAXKBD];
@@ -96,6 +125,9 @@ int qos_evdev_poll(int64_t *kind, int64_t *a, int64_t *c) {
         qos_hostlog("[input] first key event: code %u value %d",
                     (unsigned)ev.code, (int)ev.value);
       }
+      /* MODIFIER STATE lives in decode_key, the one decoder every
+       * source -- device records and injected synthetics alike --
+       * passes through (biasing rationale documented there). */
       if (qos_evdev_decode_key(ev.code, (int)ev.value, kind, a, c)) return 1;
       continue;
     }

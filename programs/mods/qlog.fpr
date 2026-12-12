@@ -21,13 +21,89 @@
 # alternating checksummed superblocks at pages 0 and np-1, staged SWAP
 # compaction); invalid nonzero media is never silently reformatted; actor
 # handles Wire.TimedRpc tags 1..14 and stops itself on partial I/O failure.
+#
+# qlog.fpr -- the append-only page log, as a separately compiled module,
+#             plus the STORAGE ACTOR System.qa spawns to own it.
+#
+# The on-disk layout is docs/2026-08-26-DISK.txt made concrete:
+#
+#   Portable v3: [ METADATA | DATA | SWAP | BACKUP METADATA ]
+#   Native buffered v2: [ METADATA | DATA | SWAP ]
+#
+#   Flush-capable services use v3: two canonical checksummed superblocks,
+#   a monotonically increasing generation, and data-before-metadata barriers.
+#   The last physical page is reserved from SWAP. v1/v2 images migrate only
+#   when their DATA bounds leave room for it; invalid nonzero media is refused.
+#   Native currently reports flush unsupported and retains buffered v2.
+#
+#   METADATA   page 0, one line:  "QLOG <head> v<ver> w<wr> c<commit>
+#              d<dataEnd> s<swapHead> m<merkleRoot>".  head is the DATA
+#              log's first free page; w is the write flag (1 = append in
+#              flight, 2 = compaction in flight); c is the commit flag
+#              (0 = the last write never completed -- `ensure` rolls it
+#              back by truncation at head, which never moved); d is the
+#              first page past the DATA partition (0 = unpartitioned
+#              legacy image, data runs to the end); s is the SWAP
+#              cursor; m is the merkle root minted by the last compact.
+#              A bare "QLOG <head>" superblock (the v1 grammar) still
+#              opens: every field defaults, images interoperate.
+#   DATA       append only and BOUNDED (appends past d are refused):
+#     a record   header page "QREC <npages> <paylen> <url> h<hash>", a
+#                "QDEL 0 0 <url> h<hash>" tombstone, or a BULK record
+#                "QBLK <npages> <paylen> <count> h<hash>" whose payload
+#                packs <count> small chunks ("<len> <url>\n" + bytes,
+#                repeated) into shared pages; then <npages> whole
+#                payload pages -- page-aligned, so a reader that knows
+#                where a record starts does arithmetic.  h is the chunk
+#                hash (31-polynomial mod 1e9+7 over the payload; 0
+#                never occurs, so a v1 header's absent field reads as
+#                "no hash" and verification skips it).
+#     recency    position: later records for a url shadow earlier ones;
+#                nothing is rewritten but the superblock.
+#   SWAP       pages [d, pageCount): a circular buffer -- swapWrite
+#              appends at the cursor and wraps, overwriting the oldest,
+#              the reserved region actor paging (docsdata: /actorchunks)
+#              lands in.
+#
+#   compact    v3 stages the complete live image in SWAP and flushes it,
+#              commits its recovery descriptor in BOTH superblocks, copies
+#              it to DATA, flushes, then commits stable metadata in both slots.
+#              Startup replays an interrupted copy from its checked stage.
+#              Insufficient staging space is refused before any mutation.
+#              v2 retains its buffered in-place sweep. Copy LIVE records in log
+#              order, truncate by writing the new head.  Liveness is
+#              positional (a record is dead iff a later QDEL covers its
+#              url; a bulk survives if ANY of its chunks is live; a
+#              tombstone survives while an older kept record still
+#              carries its url) -- so the sweep is IDEMPOTENT: compact
+#              of a compacted log rewrites the same pages to the same
+#              places and mints the same merkle root, which is the
+#              fold of the live chunk hashes stored in the superblock.
+#
+# TWO read disciplines, both exported:
+#   readLatest  -- the FILE read: the newest record for the url wins
+#                  (a .qa, a text file, a binary blob).
+#   replayAll   -- the EVENT-SOURCE read: concatenate EVERY live record
+#                  for the url in log order.  This is Sol's Persistent
+#                  model mapped onto the log: an app's kv url is a msg
+#                  stream, `append` logs one msg, replay folds them.
+#
+# The ACTOR (spawned by System.qa; single writer, which is what keeps
+# append-only sound with no further ceremony) answers Svc.TimedRpc
+# requests (caller, id, deadline, tag, url, payload) with
+# Result String StorageError replies (std/storageprotocol reply):
+#   tag 1 read-latest   2 append-record   3 replay-concat
+#   tag 4 tombstone     5 stats           6 compact
+#   tag 7 append-bulk (payload = packed chunks)   8 verify-hashes
+#   tag 9 replace a replay value atomically (durable v3 only)
+# Diagnostics stay text inside qlog; the reply types them on the way out.
 
 Core = use "./coreutil#b3:3636ceca9efcb0f5d1d156fdc4a9853a".
 Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
 P = use "std/storageprotocol#b3:32b56c0999c0a8d65ace5f8affade87e".
 # Page-source choice is explicit. Raw access is for standalone tools/tests;
 # all storage actors and native bootstrap use a routed block service.
-B = use "std/blockio#b3:d5f373b3cb904ce1d99db38cff80da08".
+B = use "std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 Rpc = Wire.Rpc.
 
@@ -268,6 +344,7 @@ idxReplayF : PageSource -> List Ent -> String -> (String, List Ent) .
 idxReplayF dev idx url = replayFill True False "" dev idx idx url Nil Nil 0 (0 - 1) "".
 idxCountE : List Ent -> String -> Int .
 idxCountE idx url = countEntries idx url 0.
+# ---- the v1 tuple index (kept for API compat; skips bulk records) -----------
 scanIdx dev head = scanTupleIndex dev head 1 Nil.
 idxLatest dev idx url = ilGo dev idx url (Err "no such file").
 idxReplay : PageSource -> List (String, Int, Int) -> String -> String -> String .

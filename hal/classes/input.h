@@ -3,6 +3,15 @@
  * hal/classes/devices.c.
  * Invariant: read never blocks and emits whole 4-byte events only; a full
  * driver queue drops newest events and counts them. */
+
+/* input.h -- the INPUT device class: key (and later pointer) events.
+ *
+ *   inRead d   -> String   the events waiting now, 4 bytes each:
+ *                          [kind, code lo, code hi, value]; kind 1 = key
+ *                          (evdev key codes; value 1 down, 0 up, 2 repeat)
+ *
+ * A driver never blocks; events stay queued until read, and a full queue
+ * drops the newest events and counts them. */
 #ifndef QOS_CLASS_INPUT_H
 #define QOS_CLASS_INPUT_H
 #include <stdint.h>

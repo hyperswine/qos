@@ -9,6 +9,10 @@
 # Invariants: parseNat refuses values above 63-bit fixnum natMax (2^62 - 1)
 # without truncation; concat uses pairwise passes for O(n log n) allocation;
 # loop-based helpers avoid stack depth proportional to input length.
+#
+# coreutil.fpr -- small pure helpers shared by separately compiled modules.
+# Domain parsers and policies stay with their owning modules; this file holds
+# only generic boolean, string-token, and list mechanics.
 
 and2 a b = case a of True -> b | False -> False.
 or2 a b = case a of True -> True | False -> b.

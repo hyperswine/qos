@@ -3,6 +3,12 @@
  * qos_console_ops (hal/classes/console.h).
  * Invariant: validates Device class and contract version before dispatch;
  * wrong argument types panic via fpr_cpanic; conRead caps reads at 512 bytes. */
+
+/* console.c -- the CONSOLE class's FP-RISC primitives, once for every driver.
+ *
+ * Each finds the instance behind its Device (devtable_entry_of), checks the
+ * arguments against console.h and calls the instance's ops. A wrong argument
+ * TYPE is a programming error (fpr_cpanic). */
 #include "fpr.h"
 #include "devtable.h"
 #include "console.h"

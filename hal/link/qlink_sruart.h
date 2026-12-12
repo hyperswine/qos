@@ -8,6 +8,12 @@
  *   the 32-byte RX FIFO does not overrun. Implementation lives in
  *   hal/link/qlink_sruart.c.
  */
+
+/* qlink_sruart.h -- qlink over Simple-Risc's UART (TX 0x10000000, STATUS +4
+ * bit0 TX ready / bit1 RX waiting, RX +8), with a console channel: what a
+ * board image prints goes out in console frames, keys come back from the
+ * host program (tools/qhost). Polled: the host sends one small frame and
+ * waits for its ack, so the 32-byte receive FIFO never overruns. */
 #ifndef QOS_QLINK_SRUART_H
 #define QOS_QLINK_SRUART_H
 #include <stdint.h>

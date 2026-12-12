@@ -8,6 +8,11 @@
 # readRecord, writeRecord, readRecordUntil, and writeRecordUntil handlers.
 # Invariants: Only System (pid 0) may invoke /services/files/compact;
 # /services/files/schema is read-only; fs == 0 reports status 0 and "no disk".
+#
+# Files.qa: one disk owner, namespace endpoints for named log records.
+# /services/files/<record>/{latest,replay,snapshot,generation,stats,append,replace,replace-at,delete}
+# Only System (pid 0) may compact the whole log. Apps receive grants to
+# their record prefix; opening a record does not give them a raw disk.
 
 Endpoint = use "./leaseslots#b3:61e1b8d3eec93a70fcace4fad47d4fc1".
 EP = use "ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".

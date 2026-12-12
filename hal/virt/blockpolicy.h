@@ -2,6 +2,9 @@
  * state machine (blockpolicy.fpr on RV64, hal/virt/virtio32.c on RV32).
  * Invariant: enum values must stay in lockstep with the raw FP-RISC transition
  * table; tests verify both against an independent reference. */
+
+/* Allocation-free ownership policy ABI. Keep numbers in sync with the raw
+ * FP-RISC transition table; tests compare against an independent reference. */
 #ifndef QOS_BLOCKPOLICY_H
 #define QOS_BLOCKPOLICY_H
 

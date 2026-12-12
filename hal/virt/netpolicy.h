@@ -2,6 +2,8 @@
  * network policy unit (netpolicy.fpr).
  * Invariant: qos_net_conn field offsets and total stride (16416 bytes) are
  * statically asserted at compile time to match the FP-RISC layout. */
+
+/* Raw RV64 FP-RISC ABI. Sizes/offsets are asserted at the mechanism boundary. */
 #ifndef QOS_NETPOLICY_H
 #define QOS_NETPOLICY_H
 #include <stdint.h>

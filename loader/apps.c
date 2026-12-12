@@ -3,6 +3,23 @@
  * `fpr_qa_listing` generated into `apps_data.c` by `tools/qa-registry.sol`).
  * Disk-backed `/apps` overrides these by id at the `System.qa` layer. */
 
+/* apps.c -- the baked-in .qa app registry (the rodata half of /apps).
+ *
+ * QOS apps live at /apps/<Id>.qa. This file is the SHIPPED set: .qa
+ * archives compiled into the image as rodata. A disk-backed /apps
+ * overrides these by Id at the System.qa layer -- rodata is the
+ * fallback, disk is the install target (docs/2026-07-19-QA-FORMAT.md).
+ * Every app runs as a loaded process (Sys.placeImageAt, loader/process.c);
+ * the co-compiled name->entry table and Apps.entry/Apps.run are gone.
+ *
+ * The table, generated into apps_data.c by tools/qa-registry.sol:
+ *   fpr_qa_blobs[]   : { id, archive }   the .qa archives
+ *
+ * FPRISC surface (fpr_g_*):
+ *   Apps.list  Unit   -> String   newline-joined app ids present in rodata
+ *   Apps.read  id     -> String   the raw .qa bytes for that id (Err-empty
+ *                                  if absent; the VFS turns "" into Err) */
+
 #include "fpr.h"
 
 typedef struct { const char *id; const str_t *archive; } qa_blob_t;
@@ -27,6 +44,8 @@ static V g_apps_read(V id) {
   return (V)fpr_mkstr((const uint8_t *)"", 0); /* absent: empty */
 }
 
+/* Apps.entry / Apps.run: DELETED with name-dispatch.  The launcher is
+ * System.qa's builtin shell; every other app is a loaded process. */
 FPR_FN(fpr_g_Apps_x2elist, g_apps_list, 1);
 FPR_FN(fpr_g_Apps_x2eread, g_apps_read, 1);
 

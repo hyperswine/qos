@@ -4,8 +4,51 @@
 # `Mod.compatAt`), detaches refused tables without touching `sys/live`, records
 # accepted module chains to `sys/live` for boot `replay`, and spawns `LLaunch`
 # apps under fresh pids (`Sys.spawnApp`) with manifest grants.
+#
+# std/loader.fpr -- std.loader: code as DATA, interpreted by a service.
+#
+# The loader actor is the only thing that turns disk records into live
+# code, and it RECORDS what it did -- so the running module set is a
+# pure function of the log:
+#
+#   LLoad id     read apps/<id>.qa from the Files service, refuse it
+#                unless it passes EVERY gate (the abi stamp, every import
+#                found in this app's exports by name, then the arity
+#                compat chain against the previously newest table),
+#                attach it, and append the
+#                new attach chain as the sys/live record
+#   LReplay u    read sys/live and re-attach the whole chain in order --
+#                the boot step: kill the machine, boot the same disk,
+#                and the same live set reassembles, hot-swaps included,
+#                with no compiler and no operator anywhere
+#   LList u      the live chain, newest last ("a b c")
+#   LLaunch id   read apps/<id>.qa, attach it through the same host
+#                gate, and RUN it: its `app me` export is spawned under
+#                a fresh pid (Sys.spawnApp), handed the launcher's
+#                handle as its first message, and its table is popped
+#                straight back out of the registry -- the registry is
+#                the module chain; an app is a process, not a binding.
+#                Answers Ok <actor>.  Apps are runtime state: nothing
+#                is recorded, so a reboot starts none of them.
+#
+# The gates make refusal the loader's ONLY failure mode: a version that
+# was built for another ABI, needs a name this app does not export, or
+# drifts an export's arity is REFUSED and
+# detached, the previous binding stands, and sys/live is NOT written --
+# the log never records a set that was not actually live.
+#
+# Resolution stays Mod.find's newest-attachment-wins (`bind`), exactly
+# std.livereload's contract; what this module adds is that the registry
+# being resolved against is itself REBUILT FROM THE DISK on boot.
+#
+#   me = myself 0;
+#   fs = FS.serve (device "blk");
+#   ld = serve fs;
+#   n  = expectOk (replay me ld);      # boot: the disk decides what's live
+#   _  = expectOk (load me ld "edit2");# a swap: one message, one record
+#   f  = bind "editLine";
 
-FS = use "fs#b3:e96838de2078e808a77bad71c8281783".
+FS = use "fs#b3:e0bb2591baa73f9f134d4aaec603a080".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 Plug = use "../programs/mods/plug".
 Manifest = use "../programs/mods/manifest".
@@ -23,6 +66,8 @@ serveWith fs ns = AC.spawnWith (AC.Dynamic 64) (loaderNs fs ns).
 
 # ---- Client API -------------------------------------------------------------
 
+# std/actor's correlated request/reply: a loader that refused the request
+# or has ended is an Err, like any refusal of the loader's own
 load : Int -> Int -> String -> Result Int String .
 load me ld id = flat (AC.call me ld (LLoad id)).
 

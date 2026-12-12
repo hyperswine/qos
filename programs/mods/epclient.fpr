@@ -10,6 +10,15 @@
 # Invariants: Endpoint is linear (`1`), preventing leaks, double-close, and
 # use-after-close at compile time; read/write/close use callFlat to avoid
 # intermediate Result wrappers on the fast path; wire errors match EP.flat.
+#
+# epclient.fpr -- the client side of ep.fpr with OWNED endpoints.
+#
+# ep.fpr's open answers (owner, handle): two Ints anyone may copy, keep after
+# close, or forget, while the owner actor keeps the handle until Close.  Here
+# an open endpoint is a linear `Endpoint`, so the compiler refuses one that is
+# never closed, closed twice, or used after it was closed.  read and write
+# hand it back; close consumes it.  The messages are ep.fpr's own (the same
+# pinned version), so this speaks to every namespace and owner unchanged.
 
 EP = use "ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
@@ -97,7 +106,7 @@ closeUntil until me ep =
   Endpoint o h = ep;
   EP.flat (AC.callUntil until me o (EP.Timed until (Close h))).
 
-# Deadline-aware pair forms (formerly epdeadline.fpr).
+# Deadline-aware pair forms (formerly epdeadline.fpr) and owned Endpoint wrappers.
 openPairUntil : Int -> Int -> Int -> String -> String -> Result (Int, Int) String .
 openPairUntil until me ns url mode = case AC.callUntil until me ns (NsOpen url mode) of
     Err why -> Err "namespace: {why}"

@@ -3,6 +3,8 @@
  * RV32 C mirror in hal/virt/virtio32.c.
  * Invariant: signatures use raw pointers/words and C integers; no heap
  * allocation or tagged FP-RISC values cross this boundary. */
+
+/* Allocation-free RV64 FP-RISC entries; raw pointers/words, C Ints. */
 #ifndef QOS_VIRTIO_H
 #define QOS_VIRTIO_H
 #include <stdint.h>

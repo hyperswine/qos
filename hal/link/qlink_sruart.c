@@ -6,6 +6,10 @@
  *   UART at `0x10000000` (PLIC source 10 on RX ready). Before `qcon_init`,
  *   `qcon_putc` falls back to raw TX polling.
  */
+
+/* qlink_sruart.c -- qlink over Simple-Risc's UART: the serial backend, the
+ * board's one port (qlink_board_port, which hal/drivers/qlink_dev.c's
+ * instances name) and the qcon_* console the boot HAL prints through. */
 #include "qlink_sruart.h"
 #include "qlink_port.h"
 

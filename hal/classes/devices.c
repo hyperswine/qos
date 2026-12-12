@@ -3,6 +3,10 @@
  * declared in hal/classes/{input,clock,hostfs,audio}.h.
  * Invariant: wrong argument types panic (fpr_cpanic); hostfs transport/policy
  * failures surface as FP-RISC Err String values; reads/writes chunk cleanly. */
+
+/* devices.c -- the FP-RISC primitives of the INPUT, CLOCK, HOSTFS and AUDIO
+ * classes, once for every driver (contracts in input.h, clock.h, hostfs.h,
+ * audio.h). A wrong argument TYPE is a programming error (fpr_cpanic). */
 #include "fpr.h"
 #include "devtable.h"
 #include "input.h"

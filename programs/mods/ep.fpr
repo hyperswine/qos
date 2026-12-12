@@ -13,6 +13,47 @@
 # and (id, r); pid 0 (System) is unconditionally allowed; URLs ending in '/'
 # resolve to "/" (lister), others to longest '/'-boundary registered prefix;
 # cooperative trust model (docs/2026-10-02-QOS-AUDIT.md).
+#
+# ep.fpr -- ENDPOINTS: the one contract every URL in QOS is reached by.
+#
+# A URL names a resource an ACTOR owns.  The namespace (one actor, System's)
+# knows which actor owns which URL prefix and which process may open what.
+# Everything else is four messages, spoken directly between a client and
+# the owner once the namespace has introduced them:
+#
+#   open   the client asks the NAMESPACE: NsOpen url mode.  The namespace
+#          authorizes (the caller's pid's grants: a '/'-boundary prefix of
+#          url with that mode, or pid 0 which is the system itself), resolves
+#          (the longest registered prefix of url; a url ending in '/' is a
+#          listing and resolves to "/"), FORWARDS the client's own request
+#          envelope to the owner -- (client, id, Open url mode) -- and
+#          answers the client Ok (owner, id) at once.  The owner answers
+#          the client directly: (id, Opened h), (id, Refused why), or
+#          (id, Redirect a) when another actor serves this url (it has
+#          forwarded the envelope on; the client waits on `a` instead).
+#          From here on the namespace is out of the conversation.
+#   read   Read h n       -> Ok v    (an IoV; IStr bytes for a file)
+#   write  Write h v      -> Ok v    (what the owner says about it)
+#   close  Close h        -> Ok 0; a Read the owner still holds for that
+#          handle is answered Err "closed" first.  Close is the only
+#          cancellation.
+#
+# Every exchange is std/actor's correlated request (from, id, q) and reply
+# (id, r): a refused send and a dead peer are answers (Err "mailbox full",
+# Err "dead actor"), never a wait.  An owner whose reply is refused because
+# the client has ended closes that handle itself.
+#
+# Registration is the service's own act: NsReg url owner.  There is no
+# dispatch table anywhere; a new service claims its URL with one message
+# and no edit to System or QSys (tests/epecho.fpr is that proof).  A
+# listing -- `ls /services/` -- is a READ of the URL "/services/", served
+# by the lister registered at "/": a directory is a read of a namespace
+# URL, not a verb.
+#
+# Trust: the namespace is the single authorization point, but nothing
+# stops a program on the same plane from sending Open to an owner
+# directly.  This is a cooperative system without hardware isolation
+# (docs/2026-10-02-QOS-AUDIT.md), and the contract says so.
 
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 
@@ -107,8 +148,10 @@ namespace me = _ = Sys.loop (NsSt Nil Nil) (nsStep me); Unit.
 lister : Int -> Int -> Unit .
 lister ns me = _ = Sys.loop (Nil, 1) (lsStep ns me); Unit.
 
+# ---- an owner with no state of its own ------------------------------------------
 # `simple rd wr`: every open is a handle bound to its url and its client;
 # Read h n answers rd me client url, Write h v answers wr me client url v.
+# Enough for a device register, a clock, a log, a listing of something.
 simple rd wr me = _ = Sys.loop (Nil, 1) (sStep (rd, wr) me); Unit.
 
 # a read-only or write-only owner says so

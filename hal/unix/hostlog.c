@@ -3,6 +3,8 @@
  * Invariant: pre-sink lines buffer in a 32-entry rolling window and replay
  * outside hl_mu so the app's sink can take its own locks; qos_console_putc
  * never calls qos_hostlog so console stalls cannot deadlock fpr_logput. */
+
+/* hostlog.c -- see hostlog.h for the contract. */
 #include "hostlog.h"
 
 #include <poll.h>
@@ -12,6 +14,9 @@
 #include <string.h>
 #include <unistd.h>
 
+/* pending lines from before the app registered its ring: replayed in
+ * order at registration.  A rolling window -- if boot somehow emits
+ * more than PEND_N lines, the OLDEST drop (stderr kept them all). */
 #define PEND_N 32
 #define PEND_W 160
 #ifndef QOS_CONSOLE_WAIT_MS
@@ -85,8 +90,14 @@ void qos_console_putc(char c) {
 
 /* ---- Helpers ---- */
 
-/* The console's own notes go to stderr ONLY: qos_console_putc runs under the
- * app's console lock, so calling qos_hostlog would re-enter fpr_logput. */
+/* The console's own notes go to stderr ONLY.  qos_console_putc runs inside
+ * the app's console echo (fpr_logput holds fpr_con_lock around hal_putc), so
+ * a note through qos_hostlog would call the app's sink -- fpr_logput again,
+ * on the same thread -- which spins for ever on the lock it already holds.
+ * That was the "panic last words" hang: a panic echoed, the console
+ * stalled or recovered mid-line, and the panic record was never written
+ * (docs/2026-10-03-PREEXISTING-FAILURES.md).  The header's law applies:
+ * nothing that runs under the app's locks may reach the sink. */
 static void console_note(const char *fmt, unsigned long v) {
   fprintf(stderr, fmt, v);
   fputc('\n', stderr);

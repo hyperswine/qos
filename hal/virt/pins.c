@@ -4,8 +4,23 @@
  * Invariant: out-pin writes latch into pin_out and append to pin_trace; in-pin
  * reads pull from an active bit pattern (Pin.feed), a wired out-pin (Pin.wire),
  * or float to 0. A silicon backend replaces these bodies with GPIO MMIO. */
+
+/* pins.c -- the virt pin bus (docs/2026-09-19-HAL.md): QOS Native's GPIO tier.
+ *
+ * Was part of the compiler tree's hal/virt/hal.c (fprisc, before the split).  A pin bus is a DEVICE, and
+ * devices are the QOS HAL's: the machine layer under the language keeps only
+ * what the runtime itself needs (boot, context switch, a console byte, the
+ * doorbell and the timer, register access).  ../../docs/2026-09-19-HAL.md. */
 #include "fpr.h"
 
+/* ---- GPIO pins (the C HAL tier; docs/2026-09-19-HAL.md) -----------------------
+ * A 32-pin bank with runtime-settable direction -- the portable
+ * contract System.qa serves as /pins/<n> URLs.  THIS backend is the
+ * QEMU-virt SIM: out-pin writes latch; an in-pin reads the latch of
+ * whatever out-pin it is WIRED to (Pin.wire, the sim's test jumper --
+ * how a matrix keypress is emulated with zero hardware).  A silicon
+ * backend replaces these bodies with the target's GPIO MMIO; Pin.* is
+ * the raw tier every pin service sits on. */
 #define NPINS 32
 #define PIN_TRACE_CAP 4096
 

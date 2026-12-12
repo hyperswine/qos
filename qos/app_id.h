@@ -2,6 +2,18 @@
  * enforcing one safe path component (1..64 chars of `[A-Za-z0-9_.-]`, no
  * leading `.`/`-`, no `..`) in both portable (`host.c`/`store.c`) and native
  * (`loader/process.c`). Mirrors `programs/mods/manifest.fpr` `validId`. */
+
+/* app_id.h -- what an app id may be, checked in C where an id becomes a
+ * path or a url: the portable host (qos/portable/host.c, store.c binds
+ * qos-store/<id>.kv) and the native kernel (loader/process.c places the
+ * process and builds apps/<id>/<id>.kv).  The launchers refuse a bad id
+ * first, by name, when they parse the manifest (programs/mods/manifest.fpr
+ * validId); these are the same rule again, below the parser.
+ *
+ * An id is ONE safe path component: 1..64 bytes of A-Z a-z 0-9 _ - .,
+ * not starting with '.' or '-', with no "..".  So "../escaped", "a/b",
+ * ".", ".." and over-long ids (which the native url used to truncate,
+ * letting two ids that share a prefix share a store) are refused. */
 #ifndef QOS_APP_ID_H
 #define QOS_APP_ID_H
 

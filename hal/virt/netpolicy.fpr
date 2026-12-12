@@ -2,6 +2,10 @@
 # raw C library). Operates solely on caller-owned bounded buffers (fixed
 # `10.0.2.15:80`, 4 peer slots, no retransmit/congestion control); consumed by
 # `hal/net_actor_bridge.c` via `hal/virt/netpolicy.h`.
+#
+# Allocation-free RV64 Ethernet/ARP/IPv4/TCP policy. All addresses refer to
+# caller-owned bounded buffers; no MMIO, scheduler, allocation or DMA here.
+# PoC server: fixed 10.0.2.15:80, four peers, no retransmit/congestion control.
 profile builtin.
 
 receive : Addr -> Int -> Addr -> Addr -> Addr -> Int .

@@ -4,9 +4,46 @@
 # init/update/subs/view loop directly on the main thread via `native/gamehost.fpr`
 # (`hal/unix/gfx.c`, `snd_raw.c`, local append-only data directory) with no QOS
 # actors underneath.
+#
+# native/mods/gamerun.fpr -- Game.run for the host: the runner of a std/game
+# app as an ordinary executable, with no QOS under it.
+#
+#   Game = use "std/game".
+#   Run = use "mods/gamerun".
+#   main = Run.run { name = "dungeon", width = 960, height = 600, meshes = Nil,
+#                    frame = 160000, flags = 0, sound = Run.silent, storage = False }
+#                  (Game.app init update subs view)
+#
+# The same source as the QOS runner (programs/mods/gamerun.fpr) takes: a game
+# names `mods/gamerun` and the build decides which one it gets (the native
+# build puts native/ ahead of programs/ on FPR_PATH; tools/native-game.sol).
+#
+# The game is four pure functions (std/game.fpr). This module keeps the
+# runner's contract in one loop on the main thread, with no actors:
+#   - each frame: every waiting input goes through `subs`' decoders to update;
+#     the tick subscription is paid for the time that passed (at most
+#     `catchUp` periods a frame: a stalled window does not replay minutes);
+#     pending Latest jobs take one step; `view` is drawn
+#   - a transition's commands are performed once, in order, after the model
+#     changed. A storage task is answered before the next command (files are
+#     read and written here, synchronously): Err "no storage" without storage
+#   - Capture keeps the frame that transition renders, as
+#     /tmp/<name>-<n>.ppm (the QOS graphics service's naming)
+#   - Quit ends the run after the transition that asked for it; so does
+#     closing the window
+#
+# The window, renderer, input and sound are QOS Portable's host tiers
+# (hal/unix gfx.c and snd_raw.c) linked into the executable through
+# native/gamehost.c. Storage is one append-only record file per name under
+# $FPR_GAME_DATA, or ./data/<name>-native.
+#
+# config.sound has the QOS type (cue -> variation -> Int); `tone` below is
+# what a cue is made of here.
 profile extbase.
 
 G = use "std/game".
+# the pure parts both runners share; found on FPR_PATH (programs/ here,
+# native/ in a project that vendors this runner)
 GC = use "mods/gameclock".
 H = use "../gamehost".
 Program = use "std/program".

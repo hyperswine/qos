@@ -4,11 +4,34 @@
  * Invariant: explicit FPR_EVDEV=<path> (keyboard replay) suppresses live
  * pointer discovery; SYN_DROPPED and device errors emit cancellation (kind 10);
  * motion and button changes are queued so neither drops the other. */
+
+/* mice_raw.c (unix) -- evdev mouse/wheel/primary-contact touch, with
+ * the legacy PS/2 aggregate fallback described below.
+ *
+ * The fallback MOUSE tier: /dev/input/mice, the kernel's
+ * PS/2-style aggregate of every pointer plugged in.  It needs no window
+ * system and no per-device discovery, so it is what a bare Linux console
+ * (the Pi target) has; it is simply absent under containers and on hosts
+ * that are not Linux, and then this tier reports nothing, once, in the log.
+ *
+ * It used to live inside gfx.c's desktop-GL poll, so an image without the
+ * GL stack had no mouse at all.  Input is its own capability: both the GL
+ * tier and the headless tier (tty_raw.c) read pointers through here.
+ *
+ *   kind 2  (2, dx, dy)      relative motion, PS/2 sense: +y is UP
+ *   kind 3  (3, buttons, 0)  the button mask after a change
+ *                            (1 left, 2 right, 4 middle)
+ *
+ * A packet can carry motion AND a button change; the change used to be
+ * dropped whenever the pointer was also moving.  Here the motion is
+ * reported first and the change on the next poll. */
 #include "evdev_raw.h"
 #include "hostlog.h"
 
 #include <errno.h>
 #include <fcntl.h>
+/* Evdev pointers report facts at SYN_REPORT boundaries. The FP-RISC input
+ * adapter owns viewport mapping, capture, wheel pacing and activation. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -5,10 +5,45 @@
 # verified by `rebuild`. Log grammar: product, retire, staff, tax, lowat, price,
 # restock, sale, void. See docs/2026-09-07-POS1-DESIGN.md.
 #: disk-mb 64
+#
+# pos1.fpr -- POS v1 (docs/2026-09-07-POS1-DESIGN.md): a point of sale for one small
+# shop in FP-RISC on QOS Portable, served by FPRLive.  Registers are
+# websocket sessions over ONE model actor; the disk holds ONE append-only
+# log, and that log is the shop.
+#
+# THE ONE RULE.  Every change to the shop is a LINE, and one function --
+# `apply` -- is the only thing that reads a line into the model.  A live
+# handler validates (guards that refuse and say why), then `commit`s the
+# line: apply it and queue it for the disk.  Boot is the same `apply`
+# folded over the log.  So the state a register shows is, by construction,
+# what a restart would rebuild -- there is no second interpretation of a
+# sale anywhere.  Stock, revenue and the "void" mark on a receipt are
+# caches of that fold; `rebuild` folds the disk again and compares.
+#
+#   product <sku> <price> <stock> <name...>       (a new product; cents)
+#   retire <sku> <cashier> <at>
+#   staff <name> <pin>
+#   tax <basis points>   lowat <n>   price <sku> <cents> <cashier> <at>
+#   restock <sku> <delta> <cashier> <at>
+#   sale <n> <cashier> <at> <pay> <tendered> <total> <tax> <sku>=<qty>=<price>...
+#   void <n> <cashier> <at>
+#
+# A checkout is ONE line, so it is atomic on the disk (QLOG's commit flag
+# rolls a torn page back at the next open): the receipt, the stock change
+# and the revenue all come from that line or none of them do.  A void or
+# a restock is a NEW line that names what it corrects; a committed sale
+# is never rewritten.
+#
+#   (retired) ./qos.py run programs/pos1.fpr            open http://127.0.0.1:8123/
+#   login ana / 1234 (or ben / 2222)
+#
+# (retired) qos/tests-host/pos1-check.py drives it as websocket registers, the
+# well-behaved and the adversarial (the last-unit race, a void twice, a
+# crash across a checkout, a thousand receipts, delta-not-reshape edits).
 profile extbase.
 
 MV = use "std/mvu".
-FS = use "std/fs#b3:e96838de2078e808a77bad71c8281783".
+FS = use "std/fs#b3:e0bb2591baa73f9f134d4aaec603a080".
 Services = use "mods/services".
 G  = use "std/view".
 FL = use "mods/fprlive".
@@ -37,7 +72,7 @@ initModel = { cat = Nil, tax = 0, lowAt = 3, sales = Nil, nsale = 0, revenue = 0
 noSess = { sid = 0, cashier = "", cart = Nil, toast = "", role = "", con = Nil }.
 mkProduct sku price stock name = { sku = sku, name = name, price = price, stock = stock, retired = 0 }.
 
-# Seed for a shop that has never been opened.
+# the seed: a shop that has never been opened gets this, on the disk
 seed =
   "product FW 500 12 flat white" :: "product LB 400 12 long black" :: "product CT 900 12 cheese toastie" ::
   "product BR 600 12 brownie" :: "product CC 700 12 carrot cake" :: "product SW 300 12 sparkling water" ::
@@ -116,9 +151,9 @@ withUser env sid msg arg m s | strEq msg "dismiss" = (toast m sid "" "", Nil).
 withUser env sid msg arg m s | strEq msg "theme" = ({ m | theme = 1 - m.theme }, Nil).
 withUser env sid msg arg m s = (refuse m sid "no such action: {msg}", Nil).
 
-# ---- Log interpreter & disk ------------------------------------------------
-# The whole meaning of the log, live and at boot alike.
 
+# ---- the interpreter: one line into the model --------------------------------------
+# the whole meaning of the log, live and at boot alike
 apply m line =
   case words line of
     Nil -> m
@@ -313,8 +348,8 @@ restock m sid s (sku, ds) =
         then refuse m sid "{p.name}: the shelf holds 9999"
         else say (commit m "restock {sku} {d} {s.cashier} {timeNow 0}") sid "{p.name}: +{d}, now {p.stock + d}")).
 
-# ---- Admin console ---------------------------------------------------------
 
+# ---- the admin console: the data model, live ---------------------------------------------------
 console env m sid s cmd =
   (m2, out) = run env m s (words cmd);
   s2 = sGet m2.sess sid;
@@ -494,6 +529,7 @@ invRow m p =
 
 # Admin tab
 
+# ---- admin: the data console ---------------------------------------------------------------------------
 admin m s =
   El "div" [Cls "col gap-3"]
     [ El "div" [Cls "row gap-2 wrap"]
@@ -519,6 +555,7 @@ sPut m s = { m | sess = s :: sDel m.sess s.sid }.
 sDel : (xs : List {sid : Int | r} | measure xs) -> Int -> List {sid : Int | r} .
 sDel xs sid = case xs of Nil -> Nil | s :: r -> if s.sid == sid then sDel r sid else s :: sDel r sid.
 forget m sid = { m | sess = sDel m.sess sid }.
+# a toast: text with a role (ok, warn, bad, celebrate)
 toast m sid role text =
   s = sGet m.sess sid;
   sPut m { s | toast = text, role = role }.
@@ -540,6 +577,7 @@ hasP cat sku =
 priceOf cat sku = p = findP cat sku; p.price.
 stockOf cat sku = p = findP cat sku; p.stock.
 nameOf cat sku = p = findP cat sku; p.name.
+# the product sku changed by f
 mapP : (xs : List {sku : String | r} | measure xs) -> String -> ({sku : String | r} -> {sku : String | r}) -> List {sku : String | r} .
 mapP xs sku f = case xs of Nil -> Nil | p :: r -> if strEq p.sku sku then f p :: r else p :: mapP r sku f.
 setStock cat sku d = mapP cat sku (fn p -> { p | stock = p.stock + d }).

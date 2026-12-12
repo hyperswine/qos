@@ -3,6 +3,20 @@
 # ABI/digest verification (mods/qaimg), and interactive permission gating.
 # Delegates OS-level memory mapping, hashing, code protection, and app entry to
 # the C HAL primitives in `qos/portable/host.c` (declared below).
+#
+# qosp.fpr -- QOS Portable's host IS an FP-RISC program.
+#
+# It reads the archive, interprets the manifest, gates the abi, verifies the
+# image, asks for the permissions and builds the capability blob -- with the
+# SAME modules the native kernel launches with (mods/qar.fpr,
+# mods/manifest.fpr), so there is one implementation of each and none of
+# them has a capacity.  This used to be main() in C, with its own manifest
+# parser beside it (32 permissions, 95-byte urls, a 4 KiB blob, each
+# silently cut): docs/2026-09-19-BOUNDS.md, ../fprisc/docs/2026-09-19-C-REDUCTION.md.
+#
+# What stays in C is what only C on this OS can do, and it is declared here
+# as signatures with no definition -- this program's own HAL, linked with
+# `fpr build --with` (portable/host.c and the device tiers in hal/unix):
 unsafe base.
 
 QAR = use "../../programs/mods/qar".
@@ -10,13 +24,17 @@ M   = use "../../programs/mods/manifest".
 QI  = use "../../programs/mods/qaimg".
 
 # ---- Host C HAL boundary (qos/portable/host.c) ------------------------------
-Host.init       : Bool -> Result String String .                       # fault reporting; reserve the arena
+
+# fault reporting; the arena at its address
+Host.init       : Bool -> Result String String .
 Host.sdkInfo    : Unit -> String .
 Host.abi        : Unit -> String .                                     # "<abi>.<codegenRev>" this host was built for
 Host.sha256Pair : String -> String -> String .
 Host.sha256     : String -> String .                                   # lower-case hex
-Host.loadImage  : String -> String -> String -> List Int -> String -> Result String String . # path, sha, IMAGE, LOAD nums, RELOC
-Host.run        : String -> String -> String -> Result String String . # id, name, caps -> main's result
+# path, sha, IMAGE, LOAD's numbers, RELOC: place it where the arena is, move its address words, publish code r-x
+Host.loadImage  : String -> String -> String -> List Int -> String -> Result String String .
+# id, name, caps: enter the image; main's result
+Host.run        : String -> String -> String -> Result String String .
 Host.log        : String -> Unit .                                     # one /logs/host line
 
 # ---- Entry point & launch driver --------------------------------------------
@@ -61,8 +79,10 @@ launch o expected =
 
 # ---- Verification & permission gates ----------------------------------------
 
+# ---- the abi stamp ----------------------------------------------------------
 # fprc stamps `abi = "<QOS_ABI_VERSION>.<codegenRev>"` into every manifest at
-# pack time; an unstamped archive is accepted with a warning.
+# pack time; a mismatch used to be an undiagnosable crash mid-run.  An
+# unstamped archive is a pre-stamp one: accepted, with a warning.
 abiGate man =
   want = Host.abi Unit;
   if M.abi man == ""
@@ -74,12 +94,19 @@ abiGate man =
         Sys.exit 1.
 
 # LOAD may carry `sha <hex>` (IMAGE digest) and `relsha <hex>` (RELOC+IMPORT digest).
+
+# ---- the image's integrity --------------------------------------------------
+# the LOAD section may carry `sha <hex>`: the sha-256 of IMAGE.  Absent =
+# nothing claimed, nothing to refuse (docs/2026-07-19-QA-FORMAT.md).  mods/qaimg.fpr
+# reads the section; hashing is the host's one piece of arithmetic.
 shaGate m img = if QI.sha m == ""
     then Unit
     else if QI.sha m == Host.sha256 img
       then Unit
-      else die "IMAGE sha256 mismatch (corrupt archive)".
+      else die "IMAGE sha256 mismatch (corrupt archive)".  # the wording (retired) check-all.sh names
 
+# `relsha <hex>`: the sha-256 of RELOC and IMPORT together, which change what
+# the image does as surely as IMAGE does (docs/2026-10-03-PREEXISTING-FAILURES.md)
 relShaGate m qa rel = if QI.relsha m == ""
     then Unit
     else if QI.relsha m == Host.sha256Pair rel (sectionOr qa "IMPORT")
@@ -114,6 +141,9 @@ sectionOr qa name = case QAR.optionalExtent qa name of
     Err e -> die "{name}: {e}"
   | Ok r -> case QAR.sectionSlice qa r of Ok b -> b | Err e -> die "{name}: {e}".
 
+# ---- the permission gate ----------------------------------------------------
+# every permission is asked (or granted, under --yes); a REQUIRED one denied
+# ends the launch.  The answer is the first byte of a line of stdin.
 saidYes u = case Sys.readLine Unit of
     Err _ -> False
   | Ok ln -> if strlen ln == 0
@@ -135,8 +165,11 @@ gateOne man yes kind p r granted =
 
 die msg = _ = Host.log (strcat "qosp: " msg); Sys.exit 1.
 
+# ideally this should be a builtin
 or2 a b = if a then True else b.
 
+# whether an environment variable is set
 isSet name = case Sys.env name of Ok _ -> True | Err _ -> False.
 
+# append two lists. Note this is not tail recursive
 append xs ys = case xs of Nil -> ys | h :: t -> h :: append t ys.

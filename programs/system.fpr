@@ -5,16 +5,48 @@
 # permission flow as every app, and loads `.qa` processes via `Sys.placeImageAt`
 # (loader/process.c). See docs/2026-07-19-QA-FORMAT.md and
 # docs/2026-10-01-PROCESS-IMAGES.md.
+#
+# system.fpr -- System.qa: the QOS bootstrap process, the .qa launcher with
+#               static permission flow, and the shipped apps, all co-compiled
+#               into one image (the name-dispatch era -- docs/2026-07-19-QA-FORMAT.md).
+#
+# Boot flow (mirrors the request):
+#   crt0 -> fpr_rt_init sets up the clean HAL -> fpr_fn_main (this file's
+#   `main`, actor 0) IS System.qa. It reads its own config to find the
+#   startup app id, then LAUNCHES it through the permission flow. That app
+#   is TUIAppLauncher, which is "just another app": it uses only the
+#   URL-addressed services System.qa hands it (keyboard/display/clock/apps),
+#   never touching lower-level code.
+#
+#   System.qa (main, actor 0)
+#     |  owns: the service router (URL -> capability), the .qa loader,
+#     |        the permission-grant UI, the FSProcess duties (/apps registry)
+#     |  reader (actor) --Key--> System.qa    display writes go straight to UART
+#     v
+#   launch "TUIAppLauncher"  --perm flow-->  launcher_main caps
+#     |                                         |  grid of app icons + header
+#     v                                         v
+#   pick "HelloProc" -> launch  --perm flow-->  a loaded process
+#
+# Services are URL strings; a capability is a granted (url, mode) the app
+# may exercise through System.qa's `svc*` helpers. The app never sees a
+# device register -- it says `svcReadKey caps` and `svcWriteLine caps s`.
 
 # ---- Imports, types & foreign declarations ---------------------------------
 
 # Runtime-resolvable modules: the alias evaluates to the hash string, so
 # "{TimeFmt}/pad2" is a complete mod-service URL.
+
+# ---- runtime-resolvable modules --------------------------------------------
+# Modules System.qa is willing to resolve BY URL at runtime.  The alias
+# evaluates to the hash string, so "{TimeFmt}/pad2" is a complete
+# mod-service URL; the app that asks for it never links the module's
+# name, only the (hash, fn) identity -- the FPRLive wire shape.
 TimeFmt   = use "mods/timefmt#b3:dccf5d0ace5b8be3838fa3eb26124614".
 SVCM      = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
 SysAbi    = use "mods/sysabi".
 EP        = use "mods/ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
-EC        = use "mods/epclient#b3:90453aaf58bb982fc27559daa5ce14f7".
+EC        = use "mods/epclient#b3:bc019d85727dfe9f5487f31501dcd036".
 SysEp     = use "mods/sysep".
 AppsEP    = use "mods/appsep".
 AC        = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
@@ -27,7 +59,7 @@ Lifecycle = use "std/lifecycle".
 FS        = use "std/fs".
 Block     = use "std/block".
 Endpoint  = use "mods/epservice#b3:636a8a20f2447c79dc4df72820abd0ef".
-BlockEP   = use "mods/blockep#b3:5992dc9e97c5febdb5cec7de4f590270".
+BlockEP   = use "mods/blockep#b3:65c95771325a48f3bf57b44a0ac41903".
 BlockIO   = use "std/blockio".
 UartM     = use "mods/uart".
 TimerM    = use "mods/timer".
@@ -44,21 +76,58 @@ IStr  = EP.IStr.
 IFn   = EP.IFn.
 IErr  = EP.IErr.
 
+# The interpretation itself is mods/manifest.fpr: ONE implementation, shared
+# with the host tools (tools/qainfo.fpr) and held against the portable
+# host's C parser by (retired) tools/qainfo-parity.sh.  `lines` stays here for the
+# config reader below.
 Io4 = Type (Io4 con me clk st).
 
 # Foreign primitives implemented in loader/process.c: QAR2 flat-image placement
 # (verifying SHA hashes before allocating), pid reservation, and namespace binding.
+
+# QAR2: the container work stays HERE (the Loader does the dirty work; C
+# never parses the archive, nor -- any more -- the LOAD section inside it).
+# LOAD is a few lines of text: it is sliced out and read by mods/qaimg.fpr,
+# which also refuses an inconsistent one by name.  IMAGE is the payload: it
+# goes to the placer by (offset, length) ONLY, never as a sliced String.
+#
+# The placer is this file's own foreign primitive (loader/process.c): the
+# archive, IMAGE/RELOC/IMPORT extents, LOAD's six numbers including nativeabi,
+# the capability blob, pid and (sha, relsha). Placement verifies the hashes
+# before allocating. The image is relocatable (linked
+# at 0); the placer puts it in a block from the buddy and moves it there
+# (docs/2026-10-01-PROCESS-IMAGES.md).  The pid is the launcher's, reserved
+# before placement so the namespace already holds the process's grants.
 Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String, String) -> (Int, String, Int) .
 Sys.reservePid : Unit -> Int .
 Sys.bindNs : Int -> Unit .
 
-# Inline bootstrap config (in a full QOS this lives at /system/config on disk).
+# System.qa CONFIG + BOOTSTRAP
+#
+# System.qa's config is a key-value block (same mini-TOML). In a full QOS
+# this is /system/config on disk; here it is inline rodata so `make run`
+# needs no disk. The one key that matters for boot: `startup`.
 systemConfig =
   strcat "name = \"System\"\n"
   (strcat "startup = \"TUIAppLauncher\"\n"
           "version = \"1\"\n").
 
-# Board consoles: (console instance, PLIC source) from bsp/BOARD/board.json.
+# System.qa's own persistent MVU in miniature: Model = boot count,
+# init = replay "sys/boots" off the log, update = append one msg.
+# Reboot on the same disk.img and the number climbs -- the whole
+# Persistent story in one line of state.
+# storage lives on hart 1 when there is one, so it keeps serving while
+# hart 0 is inside a synchronous process run (the syscall channel
+# depends on this); bound into C for the trampoline.
+# UART.qa on the SYSTEM tier: opened, ARMED (the receive interrupt pushes
+# bytes to the keyboard endpoint, which subscribed; the transmit drains on
+# THRE) and SHARED, so any capability-holder routed through /services/uart
+# -- the display endpoint included -- may enqueue tx.  The one 16550 is
+# console + keyboard, and this actor is its only driver: nothing else in
+# System.qa touches a register.
+# the board's consoles: (console instance, PLIC source) each, the names the
+# board manifest gives them (bsp/BOARD/board.json); the virt machine has
+# one, con0.  Adding a second is one entry here, and /services/uart/1.
 board = ("con0", 10) :: Nil.
 
 # ---- Entry: System.qa main (actor 0) ---------------------------------------
@@ -66,6 +135,11 @@ board = ("con0", 10) :: Nil.
 # 2. Read config -> startup app id.
 # 3. Launch it through the same permission gate every app goes through.
 
+# ---- System.qa main : actor 0, THE system process --------------------------
+# 1. bring up the clean HAL registers (the bootstrap the request describes)
+# 2. read config -> startup app id
+# 3. launch it through the SAME permission flow every app goes through
+#    (the launcher is not privileged; it asks for its perms like anyone)
 main : Unit .
 main =
   me = myself 0;
@@ -178,15 +252,28 @@ launchPersisted onBuiltin io qa m reqG optG =
   caps = mkCaps con (ioMe io) (ioClk io) granted (manId m) (ioSt io);
   runEntry onBuiltin con qa m caps.
 
-# Load seam: loadMode="process" -> QAR2 flat-image loading (Sys.placeImageAt);
-# anything else is the built-in launcher (runBuiltin). Granted caps are
-# serialized as "appid\nurl mode\n..." and ride fpr_process_entry's fourth arg.
+# runEntry: the load seam. loadMode="process" -> QAR2 flat-image
+# loading (Sys.placeImageAt, loader/qaimg.c) -- one copy, one
+# zero-fill, no header walking. Anything else is the launcher itself
+# (runBuiltin below): name-dispatch (Apps.entry/Apps.run) is gone.
+#
+# CAPS THROUGH THE PROCESS ABI (the launch-path blocker, now closed):
+# the granted set is serialized as "appid\nurl mode\n..." and rides
+# fpr_process_entry's fourth argument; the process reads it back via
+# Sys.caps and enforces its own gate.  Same trust model as the
+# co-compiled path -- neither has an MMU behind it; both make the
+# grant the app's ONLY story about what it may touch.
 runEntry : ((Int, Int) -> String -> Caps -> Unit) -> (Int, Int) -> String -> Manifest.Man -> Caps -> Unit .
 runEntry onBuiltin con qa m caps =
   if strEq (manMode m) "process"
     then Sys.bindApp (manId m) >> runProcess con qa caps
     else onBuiltin con (manEntry m) caps.
 
+# NAME-DISPATCH IS DEAD.  The only in-image app is the launcher --
+# System.qa's builtin shell (it launches the processes, and was built in
+# while there was a single process slot it could not share).  Everything
+# else is a loaded process.  Apps.entry/Apps.run and the genapps entry
+# table are deleted with it.
 runBuiltin : (Int, Int) -> String -> Caps -> Unit .
 runBuiltin con entry caps =
   if strEq entry "launcher_main"
@@ -233,8 +320,9 @@ runProcessVerified con qa load m exts caps =
   nums = QaImg.nativeNums m load;
   runProcessLoaded con (placeGranted con qa exts nums (QaImg.sha m) (QaImg.relsha m) caps).
 
-# Reserve pid first and record grants in the namespace under it before placing
-# the image; storage grant is scoped to the app's own stream.
+# the process's pid is reserved first and its grants recorded in the
+# namespace under it, so an open from its first instruction on is judged
+# by what the user granted; the storage grant is scoped to its own stream
 placeGranted : (Int, Int) -> String -> List Int -> List Int -> String -> String -> Caps -> (Int, String, Int) .
 placeGranted con qa exts nums sha relsha caps =
   (u, ns) = con;
@@ -243,8 +331,11 @@ placeGranted con qa exts nums sha relsha caps =
     Ok n -> retractIfRefused (capMe caps) ns pid (Sys.placeImageAt qa exts nums (capsBlob caps) pid (sha, relsha))
   | Err e -> (0, "process grants not recorded: {e}", 0).
 
-# If placement fails after grants were recorded, overwrite with an empty grant
-# set (pids are never reused).
+# a placement refused after the grants were recorded would leave them in the
+# namespace for a pid that will never run (pids are never reused): record an
+# EMPTY grant set for it, which the namespace reads first.  (A true retraction
+# needs an NsUngrant message in mods/ep.fpr, which every pinned user of that
+# module would have to re-pin for; this is the same effect without the churn.)
 retractIfRefused : Int -> Int -> Int -> (Int, String, Int) -> (Int, String, Int) .
 retractIfRefused me ns pid res = case res of (ok, msg, root) ->
   if ok == 0
@@ -268,8 +359,13 @@ runProcessLoaded con res =
         then runProcessShared con msg root
         else putLn con (strcat "process load failed: " msg).
 
-# ok=2: transparent-ACB launch -- actors run on the shared plane under their
-# own pid; wait for T_RESULT from the root actor alone.
+# ok=2: the TRANSPARENT-ACB launch -- the process's actors are queued
+# on the shared plane with their own pid; main's result arrives as a
+# T_RESULT message FROM ITS ROOT ACTOR, so the launcher waits for that
+# sender alone (receiveFromRes: no other Result in its mailbox can be
+# taken for the exit, and a root that dies without answering is
+# "process failed: dead actor").  Its hart serves other actors
+# meanwhile -- including the process's.
 runProcessShared : (Int, Int) -> String -> Int -> Unit .
 runProcessShared con pidmsg root =
   _ = putLn con (strcat "launched shared (" (strcat pidmsg ")"));
@@ -278,13 +374,30 @@ runProcessShared con pidmsg root =
     Ok m -> processEnded con m
   | Err e -> putLn con (strcat "process failed: " e).
 
+# the root's own message: main's result as Ok text (an Err would be the
+# process's own report)
 processEnded : (Int, Int) -> _ -> Unit .
 processEnded con m = case m of
     Ok s -> putLn con (strcat "process exited: " s)
   | Err e -> putLn con (strcat "process failed: " e).
 
 # Read a .qa by id from /apps/<id>.qa; disk overrides shipped rodata.
+
+# THE LAUNCHER CORE  (System.qa's LaunchElf seam)
+#
+# Given an app id, run the whole flow:
+#   read /apps/<id>.qa  ->  parse  ->  ask permissions  ->  gate  ->  dispatch
+# On full grant, resolve the manifest `entry` symbol to a co-compiled PAP
+# via Apps.entry / Apps.run and hand it the granted capabilities.
+# loadMode="process" maps the .qa's IMAGE section (QAR2 flat image)
+# into the process slot and jumps to LOAD's entry with the same caps.
+
+# read a .qa by id: an image is a URL object, /apps/<id>.qa, served by
+# the /apps endpoint below ("" if absent everywhere)
 qaFor io id = AppsEP.read (ioMe io) (stNs (ioSt io)) id.
+# the /apps endpoint's fetch: the DISK is the install target and overrides
+# the shipped rodata set -- "apps/<id>.qa" on the log wins; rodata is the
+# fallback ("" if absent everywhere)
 qaImage st me id =
   if stHas st
     then qaFromDisk st me id
@@ -296,9 +409,11 @@ qaFromDisk st me id =
   | Err why -> if why == "no such file" then Ok (Apps.read id) else Err why.
 appsText url = "the app images: /apps/<id>.qa".
 
+# "appid\nurl mode\n" per grant
 capsBlob : Caps -> String .
 capsBlob caps = Manifest.capsBlob (capId caps) (capGranted caps).
 
+# keep only the (url,mode) pairs whose parallel Bool is True
 keepGranted : (perms : List a | measure perms) -> List Bool -> List a .
 keepGranted perms bs =
   case perms of
@@ -312,6 +427,7 @@ keepGranted perms bs =
 # Remembered decisions replay silently; a required perm remembered as denied
 # is re-asked so manifest promotions cannot brick an app.
 
+# askAll with memory: replay a remembered decision, prompt on a miss
 askAllRem : Io4 -> String -> Bool -> List (String, String) -> List Bool .
 askAllRem io stored isReq perms =
   Io4 con me clk st = io;
@@ -334,6 +450,11 @@ promptDecisions io keyboard stored isReq perms = case perms of
         | Ok b -> if and2 isReq (bNot b) then askPerm io keyboard url mode else sayRem io url mode b;
       answer :: promptDecisions io keyboard stored isReq rest.
 
+# THE PERMISSION FLOW  (the compulsory static gate)
+
+# render one permission prompt and read y/n. `caps` here is the console +
+# reader actor needed for IO; the app-facing capability set is separate.
+# Returns True (grant) / False (deny).
 askPerm : Io4 -> (Int, Int) -> String -> String -> Bool .
 askPerm io keyboard url mode =
   Io4 con me clk st0 = io;
@@ -358,6 +479,17 @@ sayRem io url mode b =
   _ = putLn con "]";
   b.
 
+# ---- remembered permission decisions (persisted on the log) -----------------
+# One record per app at "sys/perms/<aid>": the FULL decision set,
+# appended only when a prompt was actually shown, so readLatest wins
+# and reruns don't grow the log.  Line format: "<y|n> <url> <mode>".
+# Remembered decisions replay silently ([remembered y/n] echoed in the
+# prompt's place); a REQUIRED perm remembered as denied is RE-ASKED
+# (a manifest may promote an optional to required -- auto-denying
+# forever would brick the app; also, the set is only persisted when
+# the launch actually proceeds, so a stored required-deny can only
+# arrive via that promotion path).  `make wipe-disk` forgets all;
+# a QDEL (storage tag 4) on sys/perms/<aid> forgets one app.
 permsUrl aid = strcat "sys/perms/" aid.
 
 permsStored : Io4 -> String -> Result String String .
@@ -381,6 +513,8 @@ persistPerms1 io aid req reqG opt optG =
       Ok value -> Ok Unit
     | Err why -> Err why.
 
+# would asking this list show at least one prompt?  (absent, or a
+# required perm remembered as denied -> yes)
 permsNeedAsk : String -> (perms : List (String, String) | measure perms) -> Bool -> Bool .
 permsNeedAsk stored perms isReq =
   case perms of
@@ -411,6 +545,7 @@ validPermAtom s i0 end =
       b = charAt s i;
       if b > 32 and b != 127 then (True, (i + 1, True)) else (False, (i, False)));
   ok.
+# end index (inclusive) of the line starting at i; \n excluded
 plEnd : String -> Int -> Int -> Int .
 plEnd s i0 n =
   (_, res) = Sys.loop (i0, n - 1) (fn (i, _) ->
@@ -418,6 +553,7 @@ plEnd s i0 n =
     else if charAt s i == 10 then (False, (i, i - 1))
     else (True, (i + 1, n - 1)));
   res.
+# look up (url, mode) in a stored blob -> Ok Bool | Err "absent"
 pLook : String -> String -> String -> Result Bool String .
 pLook s url mode =
   n = strlen s;
@@ -432,6 +568,7 @@ pLook s url mode =
           else (True, (j + 2, Err "absent"))
       else (True, (j + 2, Err "absent")));
   res.
+# render a decision set: parallel (url,mode) list + Bool list -> blob
 rendPerms : (perms : List (String, String) | measure perms) -> List Bool -> String .
 rendPerms perms bs =
   case perms of
@@ -443,6 +580,7 @@ rendPermLine url mode b =
   strcat (if b then "y " else "n ")
          (strcat url (strcat " " (strcat mode (chr 10)))).
 
+# all required granted?  (fold AND over the Bool list)
 allTrue : (bs : List Bool | measure bs) -> Bool .
 allTrue bs = case bs of Nil -> True | b :: r -> and2 b (allTrue r).
 bNot b = if b then False else True.
@@ -451,6 +589,13 @@ bNot b = if b then False else True.
 # Pre-opened routes for the built-in launcher avoid open/close per call;
 # missing routes fall back through Svc.read/Svc.write (which enforces grants).
 
+# the handles the svc* helpers below use: opened ONCE, at the builtin
+# launch, so a write or a read is one round trip to the owner (an app that
+# opens its own pays the same).  The launch owns them (EC.Endpoint, linear)
+# and closes them when the launcher returns; the capability set carries a
+# route to each, plain data it may copy (EC.NoRoute when not granted or
+# refused, and Svc then does the whole open/op/close and faults by name).
+# The record is st plus five fields: row-typed, nothing ripples.
 runLauncher : Caps -> Unit .
 runLauncher caps =
   Caps con me clk granted aid st = caps;
@@ -467,6 +612,7 @@ withEps me st granted =
   (clock, h5) = epOf me st.ns granted "/services/clock" "read" h4;
   ({ has = st.has, act = st.act, uart = st.uart, timer = st.timer, ns = st.ns,
      disp = disp, line = line, kbd = kbd, poll = poll, clock = clock }, h5).
+# a route to url, its endpoint added to those the launch holds
 epOf : Int -> Int -> List (String, String) -> String -> String -> List EC.Endpoint -> (EC.Route, List EC.Endpoint) .
 epOf me ns granted url mode held = if EP.covered granted url mode
     then (case EC.open me ns url mode of
@@ -482,8 +628,20 @@ closeAll me eps = case eps of
     Nil -> Unit
   | ep :: rest -> _ = EC.close me ep; closeAll me rest.
 
+# CAPABILITIES  -- what a launched app actually receives
+#
+# A capability set is everything an app needs to talk to System.qa services
+# WITHOUT any device knowledge: the console pair (for display), the reader
+# actor handle (for keyboard), the CLINT reg (for clock), and a granted-URL
+# list so svc* can enforce at the call site too. Bundled as a big tuple and
+# threaded like any linear-ish token (it is copied, not linear, in this PoC).
+#
+#   caps = (con, me, clk, granted)
+# where granted is the list of (url,mode) the user allowed.
 mkCaps con me clk granted aid st = Caps con me clk granted aid st.
 
+# is (url,mode) in the granted set?  services check this so a bug that
+# calls an ungranted service faults loudly instead of silently working.
 hasCap : Caps -> String -> String -> Bool .
 hasCap caps url mode = anyPerm (capGranted caps) url mode.
 anyPerm : (g : List (String, String) | measure g) -> String -> String -> Bool .
@@ -498,17 +656,35 @@ svcWriteLn : Caps -> String -> Unit .
 svcWriteLn caps s = expectU (fastW caps (stLine (capSt caps)) "/services/display/line" (IStr s)).
 svcReadKey : Caps -> Int .
 svcReadKey caps = expectI (fastR caps (stKbd (capSt caps)) "/services/keyboard").
+# nonblocking key poll (0 = none waiting): what makes an app DYNAMIC --
+# it can tick a clock or animate between keystrokes instead of parking
+# in getc.  Same capability as svcReadKey.
 svcPollKey : Caps -> Int .
 svcPollKey caps = expectI (fastR caps (stPoll (capSt caps)) "/services/keyboard/poll").
 svcClock : Caps -> Int .
 svcClock caps = expectI (fastR caps (stClock (capSt caps)) "/services/clock").
 
+# /services/modules: URL-addressed module resolution (the URL method).
+# url is "<hash>/<fn>"; the answer is (1, fn) or (0, 0) -- a miss is
+# DATA, because a resolver that panics on absence cannot front a disk
+# module store or an FPRLive remote peer, where misses are routine.
+# Today's backend is the link-time module table (Mod.resolve); swapping
+# in .qa module archives or a remote node changes THIS function only.
+# through the funnel for the gate; the resolved value rides IFn.  (No
+# in-tree caller applies the fn today -- dynamic application goes through
+# Mod.fn PAPs -- so the opaque carrier is honest.)
 svcModFn caps url =
   case Svc.read caps (strcat "/services/modules/" url) of
     IFn f -> (1, f)
   | _ -> (0, 0).
 
-# App-scoped persistent kv at "apps/<id>/<id>.kv".
+# /services/storage: the app-scoped persistent kv (Sol's Persistent
+# model on the append-only log).  The app's kv URL is FIXED BY ITS ID --
+# "apps/<id>/<id>.kv" -- and built HERE, from the capability, so an app
+# physically cannot name another app's stream.  svcKvAppend logs one
+# msg (one QREC); svcKvReplay hands back the concatenated stream and
+# the app folds its own update over it -- event sourcing, with the app
+# as the runner.  Diskless boots answer Err: absence is data.
 kvUrl caps = strcat "apps/" (strcat (capId caps) (strcat "/" (strcat (capId caps) ".kv"))).
 svcKvAppend caps line = kvRes (Svc.write caps "/services/storage/kv" (IStr line)).
 svcKvReplay caps = kvRes (Svc.read caps "/services/storage/kv").
@@ -517,7 +693,14 @@ kvRes r = case r of IStr s -> Ok s | IErr e -> Err e | _ -> Err "storage: bad sh
 storeRpc caps tag url pay = storeRpc1 (capMe caps) (capSt caps) tag url pay.
 storeRpc1 me st tag url pay = SysEp.storeCall me st tag url pay.
 
-# /pins/<n> raw GPIO tier and /services/keypad matrix scan over sys/pinmap.keypad.
+# /pins/<n>: the raw GPIO tier as capability-gated URLs.  Direction,
+# level, read -- dynamically reconfigurable while running, which is
+# the whole point: what pad does what is a RUNTIME decision an app
+# makes through its grant, not a build-time wiring table.  Typical
+# FPRISC then wraps these into services: svcKeypadScan below IS
+# /services/keypad, built from mods/matrixkpd over svcPin*, with its
+# pin map read from the "sys/pinmap.keypad" storage url -- remapping a
+# soldered-differently board is one storage write, no rebuild.
 svcPinMode : Caps -> Int -> Int -> Unit .
 svcPinMode caps n m = expectU (Svc.write caps (pinUrl n "/mode") (IInt m)).
 svcPinWrite : Caps -> Int -> Int -> Unit .
@@ -534,6 +717,7 @@ kpdMap caps =
     else kpdDefaultMap.
 kpdMap1 r = case r of Ok s -> s | Err why -> if why == "no such file" then kpdDefaultMap else error "keypad map unavailable: {why}".
 
+# /services/keypad: one scan (key ASCII | 0) over the current pin map
 svcKeypadScan : Caps -> Int .
 svcKeypadScan caps =
   if hasCap caps "/services/keypad" "read"
@@ -546,6 +730,8 @@ kpScan1 caps text = case MK.wiringOf (SysEp.pinNumber (Pin.count Unit)) text of
       _ = MK.init (svcPinMode caps) rows cols;
       MK.scan (svcPinWrite caps) (svcPinRead caps) rows cols.
 
+# one round trip on a handle the launch opened; the whole open/op/close
+# through Svc when it opened none
 fastW : Caps -> EC.Route -> String -> IoV -> IoV .
 fastW caps route url v = case route of
     EC.NoRoute -> Svc.write caps url v
@@ -555,6 +741,12 @@ fastR caps route url = case route of
     EC.NoRoute -> Svc.read caps url
   | EC.Route o h -> epVal (EC.readRoute (capMe caps) route 0).
 epVal r = case r of Ok v -> v | Err e -> IErr e.
+# ---- the URL-addressed services: ONE funnel (mods/sysabi.fpr) ---------------
+# Every service call below is `Svc.read caps url` / `Svc.write caps url v`
+# -- the Sol read/write collapse, upstreamed.  The svc* names survive as
+# wrappers so app code is untouched, but the capability check and the
+# dispatch now live in exactly one place (the router), keyed by the URL
+# itself.  A service that forgets its own gate can no longer exist.
 expectU r = case r of IUnit -> Unit | IErr e -> error e | _ -> Unit.
 expectI r = case r of IInt v -> v | IErr e -> error e | _ -> 0 - 1.
 capBug url = error (strcat "capability fault: app used ungranted service " url).
@@ -564,6 +756,20 @@ capBug url = error (strcat "capability fault: app used ungranted service " url).
 # Vector under Sys.loopWith for O(1) idle memory), polls /services/keyboard,
 # and re-enters the permission flow when launching a selected app.
 
+# TUIAppLauncher  -- the main app System.qa starts. A paginated grid of app
+# icons with a header bar (clock + count). "Just an app": it reads the app
+# list via /services/apps, draws via /services/display, and takes keys via
+# /services/keyboard. Selecting an app re-enters the launch flow.
+#
+# Layout (80 col):
+#   +--------------------------------------------------------------+
+#   | QOS  12:34            Apps 1-6 / 6                    page 1  |
+#   +--------------------------------------------------------------+
+#   |  [1] HelloProc     [2] ...                                       |
+#   |  [4] ...                                                      |
+#   +--------------------------------------------------------------+
+#   |  1-9 launch   n/p page   q quit                              |
+#   +--------------------------------------------------------------+
 launcherPageN = 8.                        # list rows per page
 
 launcher_main : Caps -> Unit .
@@ -572,6 +778,19 @@ launcher_main caps =
                                           # the shell doesn't list itself
   launcherLoop caps ids 0.
 
+# Full-screen launcher on the TUI module: diff frames, a LIVE clock in the
+# header (ticks between keystrokes via svcPollKey), and j/k selection.  A
+# tick repaints exactly the clock cells; a selection move repaints exactly
+# two rows -- the module's diff renderer is what makes "dynamic" cheap.
+#
+# Memory is O(1) however long it idles.  The screen is TUI's two buffers
+# in ONE linear Vector, made here once: a frame draws into the back half,
+# emits what differs from the front, and swaps by flipping an offset.  The
+# loop is Sys.loopWith: each step (draw, wait for a key or the next second,
+# act on it) runs in an arena, only the small state (sel, page, front
+# offset) is copied to the next step, and the Vector threads through by
+# identity.  The launcher's own pool is never reset, so before this every
+# redraw left a frame buffer behind (2026-10-01).
 launcherLoop : Caps -> List String -> Int -> Unit .
 launcherLoop caps ids page =
   _ = TUI.enterScreen (svcWrite caps);
@@ -579,6 +798,7 @@ launcherLoop caps ids page =
   _ = Vector.Lin.free v;
   lQuit caps.
 
+# one step: a frame, then a key (> 0) or 0 when the clock second changed
 lStep : Caps -> List String -> (Int, Int, Int) -> (Vector 1 Int) -> (Bool, (Int, Int, Int), (Vector 1 Int)) .
 lStep caps ids st v =
   (sel, page, fo) = st;
@@ -586,8 +806,13 @@ lStep caps ids st v =
   (fo2, v2) = TUI.frameV (svcWrite caps) v fo (launcherW ids sel page sec) (80, 24);
   lKey caps ids sel page fo2 (Sys.arena (fn u -> lPoll caps sec)) v2.
 
-# Parks 20 ms between empty polls inside an arena so idle seconds stay O(1)
-# memory and message slabs drain on 8 MiB boards (docs/2026-11-19-SPECTRE-SYSTEM.md).
+# Every poll allocates a little (the route's substring, the boxed reply);
+# the wait runs in an arena of its own inside the step's, so a long idle
+# second keeps only the key code.  It parks 20 ms between empty polls --
+# it used to spin, and a faster compiler exhausted the heap of an idle
+# launcher within seconds (2026-10-01); at 1 ms the replies' message slabs
+# were not released fast enough for an 8 MiB board
+# (docs/2026-11-19-SPECTRE-SYSTEM.md).
 lPoll : Caps -> Int -> Int .
 lPoll caps sec =
   Sys.loop 0 (fn _ ->
@@ -625,6 +850,9 @@ lPick caps ids slot page fo v =
 
 # Nested launch: drop to plain screen for line-chrome permission gate, run app,
 # then re-enter TUI and invalidate front buffer.
+
+# nested launch: DROP to the plain screen (the permission gate is line
+# chrome), run the app, come back and repaint from an invalid front.
 lRun : Caps -> List String -> Int -> Int -> Int -> String -> (Vector 1 Int) -> (Bool, (Int, Int, Int), (Vector 1 Int)) .
 lRun caps ids sel page fo id v =
   _ = TUI.leaveScreen (svcWrite caps);
@@ -639,11 +867,19 @@ lQuit caps =
   _ = TUI.leaveScreen (svcWrite caps);
   svcWriteLn caps "  (launcher exit)".
 
+# an app launching another app: rebuild the io triple from our own caps and
+# re-enter the permission flow. This is the launcher using System.qa's
+# launch service on /services/apps.
 launchFromApp : Caps -> String -> Unit .
 launchFromApp caps id =
   io = Io4 (capCon caps) (capMe caps) (capClk caps) (capSt caps);
   launchWith rejectNestedBuiltin io id.
 
+# The apps service: reading /services/apps yields the app id list. We route
+# it through the capability check like everything else.
+# discovery is a DISK read like everything else: the seeded apps/index
+# record names the installed set; rodata's list is the diskless
+# fallback.  Same storage protocol as the kv streams, different url.
 appsList : Caps -> List String .
 appsList caps =
   if hasCap caps "/services/apps" "read"
@@ -699,6 +935,9 @@ launcherHdrW ids page sec sz =
     (TUI.LFix 12, TUI.lineW 3 0 "  {pad2 (sec / 60)}:{pad2 (sec - (sec / 60) * 60)}") ::
     Nil) sz.
 
+# the selectable rows: the selection is white-on-blue with a chevron;
+# everything else default.  Rows are cells, so the diff pays only for
+# the two rows the selection swap touches.
 appListW : List String -> Int -> Int -> (Int, Int) -> List (List Int) .
 appListW ids sel page sz =
   (w, h) = sz;
@@ -719,8 +958,13 @@ appRowOne id sel slot w =
 
 # ---- Helpers ----
 
-# Console client (talks to UART.qa via SysEp.consoleWrite; no register access)
 
+# ---- the console: UART.qa's client, through System.qa's own endpoints --------
+# con = (uart, ns): the UART service actor -- writes go to it, chunked
+# against its outgoing budget by mods/sysep.fpr's consoleWrite -- and the
+# namespace: a key is a read of /services/keyboard, the endpoint UART.qa
+# pushes received bytes to.  System.qa touches no 16550 register.  The
+# driver is mods/uart.fpr, and this is its client like any app's.
 puts : (Int, Int) -> String -> Unit .
 puts con s = (u, ns) = con; SysEp.consoleWrite (myself 0) u s.
 putc : (Int, Int) -> Int -> Unit .
@@ -753,6 +997,8 @@ spawnUart me nm irq =
   r3 = uartCall me a UartM.UArm;         # interrupts: rx pushed to the keyboard endpoint, tx drained on THRE
   r4 = uartCall me a UartM.UShare;
   a.
+# the send is checked and the wait answers: a UART service that refused
+# its configuration or ended is a named panic at boot, not a hang
 uartCall : Int -> Int -> _ -> Unit .
 uartCall me a msg = case send a (me, msg) of
     Err e -> error "system: the UART service refused its configuration ({e})"
@@ -762,8 +1008,10 @@ uartAwait me a = case receiveFromRes me a of
     Ok r -> drop r
   | Err e -> error "system: the UART service {e} before answering".
 
-# Timer.qa lives on the last live hart (IRQ hart) so fire messages start on
-# the hart that drains them.
+# Timer.qa: the time service.  ALL the CLINT/interrupt work lives in
+# this one actor (the deadline interrupt itself is serviced by the
+# IRQ HART -- the last live hart, auxiliary by design); spawn it
+# THERE so the fire messages start life on the hart that drains them.
 spawnTimer : Unit -> Int .
 spawnTimer u =
   if Sys.harts Unit > 1
@@ -791,6 +1039,7 @@ bootRecord io con n = case storeRpc1 (ioMe io) (ioSt io) 2 "sys/boots" "b" of
     Err why -> putLn con "storage: boot append failed ({why})"
   | Ok u -> putLn con "storage: disk online -- boot #{n} on this log".
 
+# read a top-level string key from a config block
 configGet : String -> String -> String .
 configGet cfg key =
   cfgGo (lines cfg) key.
@@ -809,6 +1058,8 @@ ioMe  (Io4 _ me _ _) = me.
 ioClk (Io4 _ _ k _) = k.
 ioSt  (Io4 _ _ _ st) = st.
 
+# st is the RECORD {has, act, uart, timer} (see mods/svc.fpr): field
+# projections, so adding a service never ripples an arity change
 stHas st = st.has.
 stAct st = st.act.
 stNs st = st.ns.
@@ -833,6 +1084,12 @@ manMode m = Manifest.mode m.
 
 # Formatting, strings & list prelude
 
+# SHIPPED APPS  -- each is "just an app": it receives caps and uses ONLY
+# svcWrite / svcReadKey / svcClock. No device access, no launcher internals.
+# Every app's entry symbol is the FPRISC global fprc emits as fpr_g_<name>,
+# which tools/qa-registry.sol wires into the rodata entry table.
+
+# render an Int as decimal string
 showInt : Int -> String .
 showInt n = if n < 0 then strcat "-" (showNat (0 - n)) else showNat n.
 showNat : Int -> String .
@@ -843,6 +1100,7 @@ showNat n0 =
     if n < 10 then (False, (0, next)) else (True, (n / 10, next)));
   res.
 
+# /services/clock answers milliseconds since boot
 secsOf ms = ms / 1000.
 clockStr : Caps -> String .
 clockStr caps =
@@ -853,6 +1111,7 @@ clockStr caps =
 pad2 : Int -> String .
 pad2 n = Core.pad2 n.
 
+# split "<head>/<tail>" at the first '/' (charAt is 0-based; '/' = 47; -1 = none)
 findSlash : String -> Int -> Int -> Int .
 findSlash s i0 n =
   (_, res) = Sys.loop (i0, 0 - 1) (fn (i, _) ->
@@ -873,11 +1132,18 @@ splitLines s =
     else if charAt s i == 10 then (True, (i + 1, i + 1, slPush s st (i - 1) acc))
     else (True, (st, i + 1, acc)));
   res.
+# push s[st..en] unless empty (blank lines are skipped, as before)
 slPush : String -> Int -> Int -> List String -> List String .
 slPush s st en acc = if en < st
     then acc
     else slice s st en :: acc.
 
+# THE .qa MANIFEST -- application policy over the shared QAR2 parser
+
+# QAR owns container validation and section extents. This module interprets
+# the MANIFEST payload's minimal TOML subset and applies launch policy.
+
+# split manifest text into lines (list of strings)
 lines : String -> List String .
 lines s =
   n = strlen s;
@@ -903,13 +1169,19 @@ rev xs = revGo xs Nil.
 nth : (xs : List a | measure xs) -> Int -> Result a String .
 nth xs i = case xs of Nil -> Err "nth" | x :: r -> if i <= 0 then Ok x else nth r (i - 1).
 
+# byte value of char i (0-based); 0 if out of range
 byteAt s i = if or2 (i < 0) (i >= strlen s) then 0 else charAt s i.
 strEq : String -> String -> Bool .
 strEq a b = Core.strEq a b.
+# substring s[i..j] inclusive, 0-based -- ON the O(1) runtime prim
+# (`substr s off len`).  The old FPRISC-level subGo copied char by char:
+# quadratic, one allocation per byte, and it SHADOWED the prim -- the
+# exact trap the retired docs/PROCESS-LOADING.md, removed in 4707a87 recorded for ELF payloads.
 slice s i j = substr s i (j - i + 1).
 isSpace c = or2 (c == 32) (c == 9).
 isNL c = or2 (c == 13) (c == 10).
 
+# index of first byte b at/after i; -1 if none
 findByte : String -> Int -> Int -> Int .
 findByte s b i0 =
   n = strlen s;
@@ -919,6 +1191,7 @@ findByte s b i0 =
     else (True, (i + 1, 0 - 1)));
   res.
 
+# trim leading/trailing spaces
 ltrim : String -> Int -> Int .
 ltrim s i0 =
   n = strlen s;
@@ -929,6 +1202,7 @@ rtrim s j0 =
 trim : String -> String .
 trim s = slice s (ltrim s 0) (rtrim s (strlen s - 1)).
 
+# strip a leading/trailing double-quote pair if present
 unquote s =
   n = strlen s;
   if and2 (n >= 2) (and2 (byteAt s 0 == 34) (byteAt s (n - 1) == 34))
@@ -936,4 +1210,5 @@ unquote s =
     else s.
 
 maxI a b = if a > b then a else b.
+# ---- the launcher widget tree ----------------------------------------------
 minI a b = if a < b then a else b.

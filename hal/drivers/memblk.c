@@ -2,6 +2,18 @@
  * (hal/drivers/memblk.h) for block-contract conformance tests.
  * Invariant: reads and writes operate directly on the caller-provided RAM
  * buffer with zero-padding on partial pages; flush is a no-op returning 0. */
+
+/* memblk.c -- a BLOCK class driver over RAM: the class's reference driver.
+ *
+ * It keeps the contract in hal/classes/block.h with nothing else in the way,
+ * so a conformance test run against it and against a real driver
+ * (tests/blockconform.fpr) shows the real one behaves the same. An image adds
+ * an instance with a static memblk_t and one device table line:
+ *
+ *   static uint8_t ram[16 * BLOCK_PAGE];
+ *   static memblk_t mem0 = {.bytes = ram, .pages = 16};
+ *   {"mem0", {T_DEVICE, 0, 0}, NULL, NULL, .cls = FPR_DEV_BLOCK,
+ *    .ops = &memblk_ops, .state = &mem0} */
 #include "fpr.h"
 #include "memblk.h"
 

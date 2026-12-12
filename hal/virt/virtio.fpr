@@ -2,6 +2,9 @@
 # queue setup, and DRIVER_OK readiness (`profile builtin` raw C library).
 # Consumed by `hal/virt/blk.c` and `hal/virt/net.c` via `hal/virt/virtio.h`;
 # callers own queue memory, reset confirmation, and DMA lifetimes.
+#
+# Shared virtio-mmio initialization. Allocation-free RV64 library; the
+# caller owns queue memory and device-specific DMA/completion lifetimes.
 profile builtin.
 
 probe : Int -> Addr .

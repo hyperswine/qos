@@ -2,6 +2,10 @@
 # Keeps delays in milliseconds and converts only bounded sleep slices (<=1000 ms)
 # to microseconds so long timers never overflow full-duration multiplication.
 # Used by `std/hostedtimers.fpr`.
+#
+# Pure timer admission and arithmetic, in milliseconds. Keep the full delay
+# in that unit and convert only bounded sleep slices. Long timers then need
+# no arbitrary upper limit or overflowing full-duration multiplication.
 
 validDelay ms = ms >= 0.
 validPeriod ms = ms >= 1.

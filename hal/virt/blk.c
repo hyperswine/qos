@@ -5,6 +5,44 @@
  * death or timeout (orphan/reclaim/confirmed-reset state machine via
  * blockpolicy.h) and move terminally to OFFLINE if reset fails. Nothing halts
  * the machine; errors fail-stop only the calling actor. */
+
+/* blk.c — virtio-blk page transfers and DMA ownership mechanism.
+ *
+ * The contract is deliberately dumb: the disk is an array of 4 KiB PAGES
+ * (8 virtio sectors each), read and written whole. No log, no records, no
+ * index, no files — every one of those is POLICY and lives in FPRISC
+ * (the log is programs/mods/qlog.fpr). The HAL will happily read or overwrite any
+ * page directly; that the filesystem above chooses to only ever APPEND
+ * is the filesystem's discipline, not the driver's.
+ *
+ * It is a BLOCK class driver (hal/classes/block.h): virtio_blk_ops below,
+ * named in bsp/virt/board.json (tools/board.sol); the FP-RISC primitives (blkPages, blkRead,
+ * blkWrite, ...) are the class's, in hal/classes/block.c.
+ *
+ * A page read materializes as a 4096-byte String on the FPRISC heap:
+ * "streaming" is the FPRISC pattern of read page -> inspect -> drop,
+ * page by page, which is why runtime.c's free-list classes now reach
+ * 8 KiB (a page String + headers must be reclaimable on drop).
+ *
+ * Driver notes:
+ *   - same virtio-mmio probe as net.c (legacy v1 + modern v2), but
+ *     DeviceID 2; the two probes scan the same 8 slots and claim
+ *     different devices, so net + blk coexist.
+ *   - one virtqueue, one outstanding request, actor-parked timed poll for
+ *     completion — the UART discipline again. A request is the standard
+ *     3-descriptor chain: 16-byte header, 4 KiB data, 1 status byte.
+ *   - negotiates FLUSH when offered, plus VERSION_1 on modern devices.
+ *
+ * Failure (2026-10-01, docs/2026-10-01-DISK-HARDENING.md): nothing here
+ * halts the machine and nothing waits without a deadline.  A request the
+ * device does not complete within BLK_DEADLINE, an I/O error, a missing
+ * disk or an out-of-range page FAIL-STOPS the calling actor
+ * (fpr_actor_fail: its RPC callers hear "dead actor").  The DMA buffers of
+ * a request the device may still be working on stay reserved until the
+ * used ring shows it complete or a reset is confirmed; a stalled orphan is
+ * reset by the next caller once it is older than the deadline, and a
+ * device that does not come back from reset takes the disk OFFLINE --
+ * every later request is refused at once. */
 #include "fpr.h"
 #include "../blk_pack.h"
 #include "../classes/block.h"
@@ -18,6 +56,7 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 #define FENCE() __asm__ volatile("fence rw, rw" ::: "memory")
 #define FENCE_IO() __asm__ volatile("fence io, io" ::: "memory")
 
+/* ---- virtio-mmio (register map identical to net.c) -------------------- */
 #define VIRTIO_SLOT0   0x10001000UL
 #define VIRTIO_NSLOTS  8
 #define VIRTIO_STRIDE  0x1000UL
@@ -52,6 +91,7 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 #define ST_DRIVER_OK  4
 #define ST_FEAT_OK    8
 
+/* split virtqueue, same static layout trick as net.c */
 #define QSZ 8
 typedef struct { u64 addr; u32 len; u16 flags; u16 next; } __attribute__((packed)) vq_desc_t;
 typedef struct { u16 flags, idx, ring[QSZ], used_event; } __attribute__((packed)) vq_avail_t;
@@ -60,15 +100,20 @@ typedef struct { u16 flags, idx; vq_uelem_t ring[QSZ]; u16 avail_event; } __attr
 #define D_NEXT  1
 #define D_WRITE 2
 
+/* ---- the page geometry: THE contract ---------------------------------- */
 #define PAGE_SZ      4096
 #define SEC_SZ       512
 #define SEC_PER_PAGE (PAGE_SZ / SEC_SZ)
 
+/* one outstanding request: header + data + status, physically static */
 #define BLK_F_FLUSH (1u << 9)
 #define BLK_T_FLUSH 4
 #define BLK_T_IN    0   /* device -> memory (read)  */
 #define BLK_T_OUT   1   /* memory -> device (write) */
 
+/* The deadline: how long a request may take before the device counts as
+ * stalled, in 10 MHz CLINT ticks (5 s); a test build shortens it.  Without
+ * a usable clock (early boot) the same wait is counted in 200 us parks. */
 #ifndef BLK_DEADLINE_TICKS
 #define BLK_DEADLINE_TICKS 50000000ULL
 #endif
@@ -142,6 +187,9 @@ static void stage_payload(const u8 *src, uw len, uw capacity);
 
 /* ---- Public device setup, BLOCK class ops, and FP-RISC surface ---- */
 
+/* a request that cannot be made: refused, the caller fail-stops */
+
+/* ---- device table hook + FPRISC surface -------------------------------- */
 void blk_setup(void) {
   static int done;
   if (done) return;
@@ -149,6 +197,9 @@ void blk_setup(void) {
   if (!blk_probe()) bputs("[blk] no virtio-blk device found\n");
 }
 
+/* ---- the BLOCK class ops (hal/classes/block.h) --------------------------
+ * hal/classes/block.c checks every argument and page range before calling
+ * these; they move pages and keep the DMA and failure discipline above. */
 static uint64_t vb_pages(void *st) {
   (void)st;
   return blk ? blk_pages : 0;
@@ -258,6 +309,9 @@ static V h_blkTestClaim(V command) {
 static V h_blkTestResetCount(V u) {
   (void)u; return TAG(__atomic_load_n(&blk_test_resets, __ATOMIC_ACQUIRE));
 }
+/* test-only (never in an ordinary build): withhold the doorbell of the
+ * next request (a device that never completes it), and make the next
+ * reset fail to come back */
 static V h_blkTestStall(V u) { (void)u; blk_test_stall = 1; return TAG(0); }
 static V h_blkTestStallNth(V n) { blk_test_stall = (unsigned)UNTAG(n); return TAG(0); }
 static V h_blkTestResetFails(V u) { (void)u; blk_test_reset_fails = 1; return TAG(0); }

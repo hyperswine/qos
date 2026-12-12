@@ -3,6 +3,10 @@
 # relay I/O execution with bounded restart budget (16), per-request deadlines,
 # cooperative administrator cancellation/drain/final-flush barriers, and
 # batched multi-page reads (`ReadRange`) / header+payload writes (`WriteRecord`).
+#
+# Shared block owner. Mailboxes have 64 slots per sender; admitted pending I/O
+# has a separate global bound of 64. Administrator identity is cooperative
+# inside a trusted image; process authorization belongs to the namespace.
 
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
@@ -159,6 +163,7 @@ start ctx oldWorker oldRelay remaining me from id until q =
     Offline
   else startAdmitted ctx oldWorker oldRelay (remaining - (if reuse then 0 else 1)) me from id until q.
 
+# This kind of nested style is a bit awkward and against style guides, should use monadic |>? instead
 startAdmitted : Context -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Request -> Active .
 startAdmitted (Context admin dev query update) oldWorker oldRelay remaining me from id until q =
   case helper oldWorker (io me dev) of

@@ -4,6 +4,10 @@
 # `netWrite`/`netClose`). Owns CAS installation (`start`), admin-gated `Stop`,
 # typed RPC calls (`call`, `callUntil`), and legacy compatibility helpers
 # (`poll`, `read`, `write`, `close`). Never auto-replaces a failed owner.
+#
+# One network owner per image. RV64 speaks Ethernet frames and owns the raw
+# FP-RISC protocol arena; Portable/RV32 serialize their compatibility transport.
+# The installed owner is never replaced automatically after failure.
 
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 

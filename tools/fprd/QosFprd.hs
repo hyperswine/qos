@@ -1,23 +1,53 @@
 {-# LANGUAGE ScopedTypeVariables #-}
--- Intent: Native QOS compiler daemon (`qos-fprd`), speaking the framed UNIX
--- socket protocol of `qos/portable/compile.c`. Owns three CLI modes (`daemon`,
--- `selftest`, `request`), dispatches whitelisted profiles (`qos-portable`,
--- `bare-metal`, `check`, `plugin:<slot>:<id>`, `publication:<id>`,
--- `watch:<id>:<hash>`) to time-bounded child builds, and writes no QOS storage
--- (QOS keeps attachment and storage policy).
+-- qos-fprd: the QOS compiler daemon, native.
 --
--- Protocol (4-byte little-endian length + payload in both directions):
---   socket   --socket PATH, else $FPRD_SOCK, else /tmp/fprd.sock (0600).
---            Refuses to replace a non-socket or another user's socket.
---   request  "<profile>\n<source bytes>"
---   reply    "ok\n<bytes>" | "err\n<message>". Publications prefix the .qa with
---            "name<TAB>version<TAB>root-hash<LF>"; unchanged watches answer
---            "ok\nsame\n".
+-- It replaces tools/fprd.py and the Pi SDK's Python runner (both retired in
+-- the Sol-only cutover). The protocol is the one qos/portable/compile.c
+-- speaks, unchanged:
 --
--- Layouts:
---   SDK      executable at <root>/bin/qos-fprd beside <root>/sdk.json; tools
---            and sources come from <root>, builds/caches under --work.
---   checkout FPRISC_ROOT names the fprisc checkout, FPR_HOME the qos checkout.
+--   socket   --socket PATH, else $FPRD_SOCK, else /tmp/fprd.sock; made 0600.
+--            A path that is not a socket, or is another user's, is refused
+--            rather than replaced (qosp checks the server's uid too).
+--   frame    4-byte little-endian length + payload, both directions.
+--   request  "<profile>\n<source bytes>"; the profile is a whitelisted token,
+--            never passed through to a command line:
+--              qos-portable | bare-metal    whole-program assembly
+--              check                        the front end only (types, safety,
+--                                           linearity, contracts), nothing linked
+--              plugin:<slot>:<id>           a relocatable plugin .qa (the slot is
+--                                           the old protocol's and is ignored)
+--              publication:<id>             commit a checked version, then its
+--                                           frozen .qa
+--              watch:<id>:<hash or ->       a publication of a file registered
+--                                           with --watch ID=FILE
+--   reply    "ok\n<bytes>" | "err\n<message>". A publication's bytes are
+--            "name<TAB>version<TAB>root-hash<LF>" then the .qa; an unchanged
+--            watch answers "ok\nsame\n".
+--
+-- One connection at a time, requests served in order, each compile a child
+-- process with its own deadline (the compiler and `make plugin-qa`), so a
+-- compiler crash or runaway build never takes the daemon with it. The daemon
+-- writes no QOS storage and attaches nothing: QOS keeps that policy.
+--
+-- Two layouts:
+--   SDK      the executable is <root>/bin/qos-fprd beside <root>/sdk.json (the
+--            Pi's compiler SDK). Compiler, sources, make, gcc and sol all come
+--            from <root>; --work holds builds, caches and temporaries.
+--   checkout FPRISC_ROOT names the fprisc checkout and FPR_HOME the qos one
+--            (what tools/fprd.py required). SOL selects the Sol runner.
+--
+-- Commands:
+--   qos-fprd daemon [--socket PATH] [--work DIR] [--watch ID=FILE]...
+--   qos-fprd selftest
+--   qos-fprd request [--socket PATH] PROFILE [FILE]
+-- `request` sends one request (FILE's bytes, or none) to a running daemon and
+-- writes the reply after its status line to stdout (exit 0 on "ok", 1 on
+-- "err"): the probe an install uses against the installed service.
+-- `daemon` writes its pid to $QOSP_READY_FILE once it is listening, exits 0
+-- on SIGTERM or SIGINT (the supervisor's acknowledged stop) and nonzero on any
+-- other ending. `selftest` starts a real daemon on a private socket and drives
+-- check, plugin, publication (stable and updated) and a refused source
+-- through the wire protocol; it does not load the plugin into qosp.
 module Main (main) where
 
 import Control.Concurrent (forkIO, myThreadId, newEmptyMVar, putMVar, takeMVar, threadDelay)
