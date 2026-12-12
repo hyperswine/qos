@@ -1,6 +1,9 @@
-# Editor.qa: a minimalist text editor (programs/mods/editapp.fpr) with qsh worksheets.
-# Named FP-RISC documents can use the optional host compiler.
+# Intent: Desktop Editor.qa entry point (`programs/mods/editapp.fpr`).
+# Launches the minimalist text editor with qsh worksheets and optional host
+# compiler integration for named FP-RISC documents.
 A = use "../../programs/mods/editapp".
+
 appMain : Int -> Unit .
 appMain me = A.run me.
+
 main = Unit.

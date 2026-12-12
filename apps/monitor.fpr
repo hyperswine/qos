@@ -1,4 +1,5 @@
-# monitor root: module-table carrier only
+# Intent: Module-table carrier root for the Monitor app (`programs/mods/monitorapp.fpr`).
 A = use "../programs/mods/monitorapp".
+
 main : unsafe Unit .
 main = A.appMeta 0.

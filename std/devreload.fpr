@@ -1,5 +1,6 @@
-# Explicit development bridge: daemon source watch -> durable QOS publication
-# -> owned MVU event port. Register NAME=FILE with (retired) qos.py run --watch-module.
+# Intent: Development live-reload bridge from `std/compile` source watches to
+# durable QOS publications (`std/qpublication`) and owned MVU event ports
+# (`std/mvu`). Exposes one-shot `publishSource` and polling watcher `watchFrom`.
 profile extbase.
 
 CP = use "std/compile".
@@ -12,11 +13,15 @@ publishSource me publisher name from source = case CP.publication name source of
     Err why -> Err why
   | Ok CP.Same -> Err "development publication: expected a package"
   | Ok (CP.Built package) -> published me publisher from package.
+
+watchFrom publisher name known me port = Ok (AC.spawnWith (AC.Dynamic 64) (watch publisher name known port "")).
+
+# ---- Helpers ----
+
 published me publisher from package =
   info = {name = package.name, from = from, to = package.hash, version = package.version};
   case P.publish me publisher info package.qa of Err why -> Err why | Ok archive -> Ok info.
 
-watchFrom publisher name known me port = Ok (AC.spawnWith (AC.Dynamic 64) (watch publisher name known port "")).
 watch : Int -> String -> String -> Int -> String -> Int -> Unit .
 watch publisher0 name0 known0 port0 lastError0 me =
   _ = Sys.loop {publisher = publisher0, name = name0, known = known0, port = port0, why = lastError0} (fn cur ->
@@ -28,10 +33,12 @@ watch publisher0 name0 known0 port0 lastError0 me =
     fresh = AC.boundary me {publisher = cur.publisher, name = cur.name, known = state.known, port = cur.port, why = state.why};
     (True, fresh));
   Unit.
+
 poll me publisher name known port = case CP.watchVersion name known of
     Err why -> Err why
   | Ok CP.Same -> Ok known
   | Ok (CP.Built package) -> notify me publisher known port package.
+
 notify me publisher known port package = case published me publisher known package of
     Err why -> Err why
   | Ok info -> _ = AC.sendOrDie port (MV.EReload (MV.copyReload info)); Ok info.to.

@@ -1,0 +1,192 @@
+# Intent: Small pure boolean, string-token, natural-number, and list utilities
+# shared by separately compiled QOS modules.
+# Ownership: Pure library module; domain parsers and policies stay in their
+# owning modules (e.g. programs/mods/qlog.fpr, programs/mods/ep.fpr).
+# Contract: Exports boolean combinators (and2, or2, not1), formatting (pad2),
+# string equality/splitting/tokenizing (strEq, lines, wordAt), strict and
+# compatibility integer parsers (natMax, parseNat, parseDigits, parseDigitsAt),
+# and stack-safe list/string combinators (listAppend, listLen, concat, joinWith).
+# Invariants: parseNat refuses values above 63-bit fixnum natMax (2^62 - 1)
+# without truncation; concat uses pairwise passes for O(n log n) allocation;
+# loop-based helpers avoid stack depth proportional to input length.
+
+and2 a b = case a of True -> b | False -> False.
+or2 a b = case a of True -> True | False -> b.
+not1 a = case a of True -> False | False -> True.
+
+# Two-digit zero padding for clock and money fields (n >= 0).
+pad2 n = if n < 10 then "0{n}" else "{n}".
+
+strEq : String -> String -> Bool .
+strEq a b = case strlen a == strlen b of
+    True -> strEqGo a b 0 (strlen a)
+  | False -> False.
+
+# Split on newlines, omitting empty lines.
+lines : String -> List String .
+lines s = linesGo s 0 (strlen s) "".
+
+# Read a space/newline-delimited token at 0-based i (n = the end, exclusive),
+# returning the next byte index.
+wordAt : String -> Int -> Int -> (String, Int) .
+wordAt s i n =
+  end = wordEnd s i n;
+  (substr s i (end - i), if end < n then end + 1 else end).
+
+# Strict natural-number parsing for format boundaries. Int is exact (it never
+# wraps or traps), so the bound below is a format rule, not overflow
+# protection: a boundary value must stay a one-word Int (63-bit fixnum,
+# 2^62 - 1), so downstream sizes and counters keep fixed-cost arithmetic.
+# Larger inputs are refused with an error, never truncated. (This is the
+# value the retired `intMax` builtin had; v1.0 removes it.)
+natMax = 4611686018427387903.
+
+parseNat : String -> Result Int String .
+parseNat s = case strlen s == 0 of
+    True -> Err "empty natural number"
+  | False -> parseNatGo s 0 (strlen s) 0.
+
+# Compatibility parser: consume the leading digit run, returning zero when
+# there are no leading digits. Existing format readers use this behavior.
+parseDigits : String -> Int .
+parseDigits s = parseDigitsAt s 0.
+
+parseDigitsAt : String -> Int -> Int .
+parseDigitsAt s i = parseDigitsGo s i (strlen s) 0.
+
+listAppend : (xs : List a | measure xs) -> List a -> List a .
+listAppend xs ys = case xs of Nil -> ys | x :: rest -> x :: listAppend rest ys.
+
+listLen : (xs : List a | measure xs) -> Int .
+listLen xs = case xs of Nil -> 0 | _ :: rest -> 1 + listLen rest.
+
+# Concatenate many strings in O(n log n) bytes of garbage: pairwise
+# passes instead of one growing accumulator (a per-piece `strcat acc x`
+# copies the whole prefix every time -- quadratic in the total length,
+# which a long-lived pool pays for as its high-water mark).
+# (accumulator loops throughout: a list as long as a receipt log must
+# not cost a stack frame per element)
+concat : List String -> String .
+concat xs =
+  (_, out) = Sys.loop (xs, "") (fn st ->
+    (cur, _) = st;
+    case cur of
+        Nil -> (False, (Nil, ""))
+      | x :: Nil -> (False, (Nil, x))
+      | _ -> (True, (concatPairs cur Nil, "")));
+  out.
+
+joinWith : String -> List String -> String .
+joinWith sep Nil = "".
+joinWith sep (x :: r) = concat (x :: joinSep sep r Nil).
+
+# ---- Helpers ----
+
+strEqGo : String -> String -> Int -> Int -> Bool .
+strEqGo a b i n =
+  (_, ok) = Sys.loop (i, True) (fn st ->
+    (cur, _) = st;
+    if cur >= n then (False, (cur, True))
+    else if charAt a cur == charAt b cur then (True, (cur + 1, True))
+    else (False, (cur, False)));
+  ok.
+
+linesGo : String -> Int -> Int -> String -> List String .
+linesGo s i n acc =
+  (_, curAcc, rev) = Sys.loop (i, acc, Nil) (fn st ->
+    (curI, curA, curRev) = st;
+    if curI >= n then (False, st) else
+      c = charAt s curI;
+      if c == 10 then
+        nextRev = if strlen curA == 0 then curRev else curA :: curRev;
+        (True, (curI + 1, "", nextRev))
+      else (True, (curI + 1, strcat curA (chr c), curRev)));
+  fin = if strlen curAcc == 0 then rev else curAcc :: rev;
+  revS fin Nil.
+
+linesCh : String -> Int -> Int -> String -> Int -> List String .
+linesCh s i n acc c = case c == 10 of
+    True -> linesNl s i n acc
+  | False -> linesGo s (i + 1) n (strcat acc (chr c)).
+
+linesNl : String -> Int -> Int -> String -> List String .
+linesNl s i n acc = case strlen acc == 0 of
+    True -> linesGo s (i + 1) n ""
+  | False -> acc :: linesGo s (i + 1) n "".
+
+linesEnd acc = case strlen acc == 0 of True -> Nil | False -> acc :: Nil.
+
+wordEnd : String -> Int -> Int -> Int .
+wordEnd s i n =
+  Sys.loop i (fn cur ->
+    if cur >= n then (False, cur) else
+      c = charAt s cur;
+      if c == 32 or c == 10 then (False, cur) else (True, cur + 1)).
+
+wordGo : String -> Int -> Int -> String -> (String, Int) .
+wordGo s i n acc =
+  (outI, outAcc) = Sys.loop (i, acc) (fn st ->
+    (curI, curAcc) = st;
+    if curI >= n then (False, st) else
+      c = charAt s curI;
+      if or2 (c == 32) (c == 10) then (False, (curI + 1, curAcc))
+      else (True, (curI + 1, strcat curAcc (chr c))));
+  (outAcc, outI).
+
+wordCh : String -> Int -> Int -> String -> Int -> (String, Int) .
+wordCh s i n acc c = case or2 (c == 32) (c == 10) of
+    True -> (acc, i + 1)
+  | False -> wordGo s (i + 1) n (strcat acc (chr c)).
+
+parseNatGo : String -> Int -> Int -> Int -> Result Int String .
+parseNatGo s i n acc =
+  (_, res) = Sys.loop (i, Ok acc) (fn st ->
+    (curI, curRes) = st;
+    case curRes of
+        Err why -> (False, st)
+      | Ok curAcc ->
+          if curI >= n then (False, st) else
+            c = charAt s curI;
+            if and2 (c >= 48) (c <= 57) then
+              if curAcc <= (natMax - (c - 48)) / 10 then (True, (curI + 1, Ok (curAcc * 10 + (c - 48))))
+              else (False, (curI, Err "natural number overflow"))
+            else (False, (curI, Err "not a natural number")));
+  res.
+
+parseNatCh : String -> Int -> Int -> Int -> Int -> Result Int String .
+parseNatCh s i n acc c = case and2 (c >= 48) (c <= 57) of
+    True -> (case acc <= (natMax - (c - 48)) / 10 of
+        True -> parseNatGo s (i + 1) n (acc * 10 + (c - 48))
+      | False -> Err "natural number overflow")
+  | False -> Err "not a natural number".
+
+parseDigitsGo : String -> Int -> Int -> Int -> Int .
+parseDigitsGo s i n acc =
+  (_, out) = Sys.loop (i, acc) (fn st ->
+    (curI, curAcc) = st;
+    if curI >= n then (False, st) else
+      c = charAt s curI;
+      if and2 (c >= 48) (c <= 57) then (True, (curI + 1, curAcc * 10 + (c - 48)))
+      else (False, st));
+  out.
+
+parseDigitsCh : String -> Int -> Int -> Int -> Int -> Int .
+parseDigitsCh s i n acc c = case and2 (c >= 48) (c <= 57) of
+    True -> parseDigitsGo s (i + 1) n (acc * 10 + (c - 48))
+  | False -> acc.
+
+concatPairs : List String -> List String -> List String .
+concatPairs xs acc =
+  (_, outAcc) = Sys.loop (xs, acc) (fn st ->
+    (cur, curAcc) = st;
+    case cur of
+        a :: b :: r -> (True, (r, strcat a b :: curAcc))
+      | a :: Nil -> (False, (Nil, a :: curAcc))
+      | Nil -> (False, (Nil, curAcc)));
+  revS outAcc Nil.
+
+revS : (xs : List String | measure xs) -> List String -> List String .
+revS xs acc = case xs of Nil -> acc | x :: r -> revS r (x :: acc).
+
+joinSep : String -> (xs : List String | measure xs) -> List String -> List String .
+joinSep sep xs acc = case xs of Nil -> revS acc Nil | x :: r -> joinSep sep r (x :: sep :: acc).

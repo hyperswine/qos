@@ -1,53 +1,15 @@
-# ============================================================================
-# std/loader.fpr -- std.loader: code as DATA, interpreted by a service.
-#
-# The loader actor is the only thing that turns disk records into live
-# code, and it RECORDS what it did -- so the running module set is a
-# pure function of the log:
-#
-#   LLoad id     read apps/<id>.qa from the Files service, refuse it
-#                unless it passes EVERY gate (the abi stamp, every import
-#                found in this app's exports by name, then the arity
-#                compat chain against the previously newest table),
-#                attach it, and append the
-#                new attach chain as the sys/live record
-#   LReplay u    read sys/live and re-attach the whole chain in order --
-#                the boot step: kill the machine, boot the same disk,
-#                and the same live set reassembles, hot-swaps included,
-#                with no compiler and no operator anywhere
-#   LList u      the live chain, newest last ("a b c")
-#   LLaunch id   read apps/<id>.qa, attach it through the same host
-#                gate, and RUN it: its `app me` export is spawned under
-#                a fresh pid (Sys.spawnApp), handed the launcher's
-#                handle as its first message, and its table is popped
-#                straight back out of the registry -- the registry is
-#                the module chain; an app is a process, not a binding.
-#                Answers Ok <actor>.  Apps are runtime state: nothing
-#                is recorded, so a reboot starts none of them.
-#
-# The gates make refusal the loader's ONLY failure mode: a version that
-# was built for another ABI, needs a name this app does not export, or
-# drifts an export's arity is REFUSED and
-# detached, the previous binding stands, and sys/live is NOT written --
-# the log never records a set that was not actually live.
-#
-# Resolution stays Mod.find's newest-attachment-wins (`bind`), exactly
-# std.livereload's contract; what this module adds is that the registry
-# being resolved against is itself REBUILT FROM THE DISK on boot.
-#
-#   me = myself 0;
-#   fs = FS.serve (device "blk");
-#   ld = serve fs;
-#   n  = expectOk (replay me ld);      # boot: the disk decides what's live
-#   _  = expectOk (load me ld "edit2");# a swap: one message, one record
-#   f  = bind "editLine";
-# ============================================================================
+# Intent: Service-backed code loader (`std.loader`) that turns `apps/<id>.qa`
+# records from `std/fs` into live module bindings or launched app processes.
+# Enforces ABI, import, and export-arity compatibility gates (`Plug.attach` +
+# `Mod.compatAt`), detaches refused tables without touching `sys/live`, records
+# accepted module chains to `sys/live` for boot `replay`, and spawns `LLaunch`
+# apps under fresh pids (`Sys.spawnApp`) with manifest grants.
 
-FS = use "fs#b3:003341b238aa26c8ac496e32371dc6ec".
+FS = use "fs#b3:e96838de2078e808a77bad71c8281783".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 Plug = use "../programs/mods/plug".
 Manifest = use "../programs/mods/manifest".
-EP = use "../programs/mods/ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
+EP = use "../programs/mods/ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
 
 Sys.pidOf : Int -> Int .
 
@@ -59,10 +21,8 @@ LMsg = Type (LLoad id | LList u | LReplay u | LLaunch id).
 serve fs = serveWith fs 0.
 serveWith fs ns = AC.spawnWith (AC.Dynamic 64) (loaderNs fs ns).
 
-# ---- the client side --------------------------------------------------------
+# ---- Client API -------------------------------------------------------------
 
-# std/actor's correlated request/reply: a loader that refused the request
-# or has ended is an Err, like any refusal of the loader's own
 load : Int -> Int -> String -> Result Int String .
 load me ld id = flat (AC.call me ld (LLoad id)).
 
@@ -78,10 +38,6 @@ list me ld = case AC.call me ld (LList 0) of
 launch : Int -> Int -> String -> Result Int String .
 launch me ld id = flat (AC.call me ld (LLaunch id)).
 
-flat r = case r of
-    Ok inner -> inner
-  | Err e -> Err "loader unavailable: {e}".
-
 # newest attached export wins; a miss is loud (the loader gated every load)
 bind : String -> _ .
 bind name =
@@ -90,12 +46,17 @@ bind name =
     then f
     else error "loader: no attached module exports {name}".
 
-# ---- the loader actor -------------------------------------------------------
+# ---- Helpers ----
+
+flat r = case r of
+    Ok inner -> inner
+  | Err e -> Err "loader unavailable: {e}".
+
 # Loop state: the attach CHAIN, newest first (ids only; table indices
 # are attach order, which replay reproduces exactly).
-
 loaderNs : Int -> Int -> Int -> Unit .
 loaderNs fs ns me = lLoop fs ns me Nil.
+
 lLoop : Int -> Int -> Int -> List String -> Unit .
 lLoop fs ns me chain0 =
   _ = Sys.loop chain0 (fn chain ->
@@ -118,6 +79,7 @@ lLaunch fs ns me chain from id =
   case r of
     Err e -> _ = AC.reply from (Err "launch {id}: {e}"); chain
   | Ok qa -> lLaunch2 fs ns me chain from id r qa.
+
 lLaunch2 : Int -> Int -> Int -> List String -> (Int, Int) -> String -> _ -> String -> List String .
 lLaunch2 fs ns me chain from id r qa =
   ar = Plug.attach qa;
@@ -125,6 +87,7 @@ lLaunch2 fs ns me chain from id r qa =
   case ar of
     Err e -> _ = AC.reply from (Err "launch {id}: {e}"); chain
   | Ok n -> lStart fs ns me chain from id (lGrants qa).
+
 lStart : Int -> Int -> Int -> List String -> (Int, Int) -> String -> List (String, String) -> List String .
 lStart fs ns me chain from id gs =
   (ok, f) = Mod.findAt (Mod.plugs 0 - 1) "app";
@@ -133,6 +96,7 @@ lStart fs ns me chain from id gs =
   if ok == 1
     then lRun fs ns me chain from id gs f
     else _ = AC.reply from (Err "launch {id}: no `app` export"); chain.
+
 lRun : Int -> Int -> Int -> List String -> (Int, Int) -> String -> List (String, String) -> _ -> List String .
 lRun fs ns me chain from id gs f =
   h = Sys.spawnApp f;
@@ -150,6 +114,7 @@ lLoad fs ns me chain from id wm =
   case r of
     Err e -> _ = AC.reply from (Err "loader {id}: {e}"); chain
   | Ok qa -> lAttach fs ns me chain from id 1 r qa wm.
+
 lAttach : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> _ -> String -> Int -> List String .
 lAttach fs ns me chain from id u r qa wm =
   before = Mod.plugs 0;
@@ -158,17 +123,20 @@ lAttach fs ns me chain from id u r qa wm =
   case ar of
     Err e -> _ = AC.reply from (Err "loader {id}: {e}"); chain
   | Ok n -> lGate fs ns me chain from id before wm.
+
 lGate : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> Int -> List String .
 lGate fs ns me chain from id before wm =
   if before == 0
     then lLive fs ns me chain from id wm      # first attachment: nothing to gate
     else lGate2 fs ns me chain from id before wm.
+
 lGate2 : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> Int -> List String .
 lGate2 fs ns me chain from id before wm =
   (ok, why) = Mod.compatAt (before - 1) before;
   if ok == 1
     then lLive fs ns me chain from id wm
     else lRefuse fs ns me chain from id why.
+
 lRefuse : Int -> Int -> Int -> List String -> (Int, Int) -> String -> String -> List String .
 lRefuse fs ns me chain from id why =
   # a refused version must leave every binding as it was: detach the
@@ -176,6 +144,7 @@ lRefuse fs ns me chain from id why =
   _ = Mod.detachLast Unit;
   _ = AC.reply from (Err "loader {id}: incompatible, refused: {why}");
   chain.
+
 # The load is live only once sys/live says so: the reply and the new chain
 # follow the record.  An append that fails is a failed load -- the table is
 # detached, the chain stays as it was, and the caller hears why -- so the
@@ -186,19 +155,23 @@ lLive fs ns me chain from id wm =
   case wm of
     1 -> lRecorded fs ns me chain from id chain2 (lManifest me fs chain2)
   | w -> lAdopt fs ns me from chain2.
+
 lRecorded : Int -> Int -> Int -> List String -> (Int, Int) -> String -> List String -> Result String String -> List String .
 lRecorded fs ns me chain from id chain2 h = case h of
     Ok u -> lAdopt fs ns me from chain2
   | Err e -> lUnrecorded fs ns me chain from id e.
+
 lAdopt : Int -> Int -> Int -> (Int, Int) -> List String -> List String .
 lAdopt fs ns me from chain2 =
   _ = AC.reply from (Ok (Mod.plugs 0 - 1));
   chain2.
+
 lUnrecorded : Int -> Int -> Int -> List String -> (Int, Int) -> String -> String -> List String .
 lUnrecorded fs ns me chain from id e =
   _ = Mod.detachLast Unit;
   _ = AC.reply from (Err "loader {id}: sys/live not recorded ({e}); the load was rolled back");
   chain.
+
 lManifest : Int -> Int -> List String -> Result String String .
 lManifest me fs chain2 = FS.append me fs "sys/live" (lRenderNl (lRev chain2 Nil) "").
 
@@ -210,6 +183,7 @@ lReplay fs ns me chain from =
   case r of
     Err e -> _ = AC.reply from (if FS.missing e then Ok 0 else Err "boot replay failed: {e}"); chain
   | Ok mf -> lRep fs ns me chain from (splitNl mf 0 0 Nil) 0.
+
 lRep : Int -> Int -> Int -> List String -> (Int, Int) -> (ids : List String | measure ids) -> Int -> List String .
 lRep fs ns me chain from ids n = case ids of
     Nil -> _ = AC.reply from (Ok n); chain
@@ -239,28 +213,33 @@ lGrants : String -> List (String, String) .
 lGrants qa = case Manifest.parseQa qa of
     Ok m -> lCat (Manifest.req m) (Manifest.opt m)
   | Err e -> Nil.
+
 lCat : (l : List a | measure l) -> List a -> List a .
 lCat l b = case l of Nil -> b | x :: r -> x :: lCat r b.
 
-# ---- small string helpers ---------------------------------------------------
-
 lRev : (l : List a | measure l) -> List a -> List a .
 lRev l acc = case l of Nil -> acc | x :: r -> lRev r (x :: acc).
+
 lRender : (l : List String | measure l) -> String -> String .
 lRender l acc = case l of
     Nil -> acc
   | s :: r -> lRender r (lJoin acc s).
+
 lJoin acc s = if strlen acc == 0 then s else "{acc} {s}".
+
 lRenderNl : (l : List String | measure l) -> String -> String .
 lRenderNl l acc = case l of Nil -> acc | s :: r -> lRenderNl r "{acc}{s}\n".
+
 splitNl : String -> Int -> Int -> List String -> List String .
 splitNl s i st acc = splitNlGo s i st (strlen s - i) acc.
+
 splitNlGo : String -> Int -> Int -> (rem : Int | measure rem) -> List String -> List String .
 splitNlGo s i st rem acc = if rem <= 0
     then lRev acc Nil
     else if charAt s i == 10
       then splitNlGo s (i + 1) (i + 1) (rem - 1) (splitPush s st i acc)
       else splitNlGo s (i + 1) st (rem - 1) acc.
+
 splitPush s st i acc = if i > st
     then substr s st (i - st) :: acc
     else acc.

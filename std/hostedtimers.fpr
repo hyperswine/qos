@@ -1,50 +1,20 @@
-# The hosted loop owns a Pool, never the application model. Every timer is
-# moved through its chain exactly once, retained or cancelled. No keep/drop
-# copies an owner. The actor address is private mechanism inside that owner.
+# Intent: Linearly owned timer pool (`Pool 1 msg`) for `std/hosted.fpr`.
+# Moves every armed timer actor through its linear `Chain` exactly once so
+# removed subscriptions and closed pools always kill their worker actors.
+# Enforces bounded timer quotas (`defaults`), token-checked delivery (`fire`),
+# and owner-liveness polling in `std/hostedtime.fpr` slices.
+
 Time = use "hostedtime".
+
 Sys.alive : Int -> Bool .
 
 defaults = { maxTimers = 32, checkMs = 50 }.
+
 Chain 1 msg = Type (Empty | Armed Int Int msg Bool Int (Chain msg)).
 Pool 1 msg = Type (Pool Int Int (Chain msg)).
 
 open : (limit : Int | limit >= 1 and limit <= 1024) -> Pool msg .
 open limit = Pool limit 0 Empty.
-
-# Ordinary data, including a directly constructed Every, is validated before
-# changing the active set. Duplicate declarations share one timer, and each
-# declaration still counts towards the bounded reconciliation input.
-validate : (specs : List (Int, msg) | measure specs) -> Int -> Result Unit String .
-validate specs left = case specs of
-    Nil -> Ok Unit
-  | (ms, msg) :: rest -> if left <= 0 then Err "subscription budget exhausted"
-      else if not (Time.validPeriod ms) then Err "subscription period must be positive"
-      else validate rest (left - 1).
-
-member : Int -> msg -> (specs : List (Int, msg) | measure specs) -> Bool .
-member ms msg specs = case specs of
-    Nil -> False
-  | (period, value) :: rest -> (period == ms and value == msg) or member ms msg rest.
-
-# A finite structural traversal also moves every owned tail. The returned
-# count is the number released, not an unverified cache of open actors.
-trim : List (Int, msg) -> (chain : Chain msg | measure chain) -> (Int, Chain msg) .
-trim specs chain = case chain of
-    Empty -> (0, Empty)
-  | Armed token ms msg repeating actor rest ->
-      (removed, tail) = trim specs rest;
-      if repeating and not (member ms msg specs) then
-        _ = kill actor; (removed + 1, tail)
-      else (removed, Armed token ms msg repeating actor tail).
-
-contains : Int -> msg -> (chain : Chain msg | measure chain) -> (Bool, Chain msg) .
-contains ms msg chain = case chain of
-    Empty -> (False, Empty)
-  | Armed token period value repeating actor rest ->
-      if repeating and period == ms and value == msg then
-        (True, Armed token period value repeating actor rest)
-      else (found, tail) = contains ms msg rest;
-        (found, Armed token period value repeating actor tail).
 
 sync : (Int -> event) -> Int -> Int -> List (Int, msg) -> Pool msg -> (Result Unit String, Pool msg) .
 sync wake owner checkMs specs pool = case retain specs pool of
@@ -94,6 +64,57 @@ fire : Int -> Pool msg -> (Result (List msg) String, Pool msg) .
 fire token pool = Pool limit used chain = pool;
   (result, removed, next) = deliver token chain;
   (result, Pool limit (used - removed) next).
+
+close : Pool msg -> Unit .
+close pool = Pool limit used chain = pool; closeChain chain.
+
+# Immutable inspection hands the owner back, as Vector.len does. Used by focused
+# lifecycle tests; application models do not receive this resource.
+usage : Pool msg -> (Int, Pool msg) .
+usage pool = Pool limit used chain = pool; (used, Pool limit used chain).
+
+tokens : Pool msg -> (List Int, Pool msg) .
+tokens pool = Pool limit used chain = pool;
+  (ids, next) = chainTokens chain;
+  (ids, Pool limit used next).
+
+# ---- Helpers ----
+
+# Ordinary data, including a directly constructed Every, is validated before
+# changing the active set. Duplicate declarations share one timer, and each
+# declaration still counts towards the bounded reconciliation input.
+validate : (specs : List (Int, msg) | measure specs) -> Int -> Result Unit String .
+validate specs left = case specs of
+    Nil -> Ok Unit
+  | (ms, msg) :: rest -> if left <= 0 then Err "subscription budget exhausted"
+      else if not (Time.validPeriod ms) then Err "subscription period must be positive"
+      else validate rest (left - 1).
+
+member : Int -> msg -> (specs : List (Int, msg) | measure specs) -> Bool .
+member ms msg specs = case specs of
+    Nil -> False
+  | (period, value) :: rest -> (period == ms and value == msg) or member ms msg rest.
+
+# A finite structural traversal also moves every owned tail. The returned
+# count is the number released, not an unverified cache of open actors.
+trim : List (Int, msg) -> (chain : Chain msg | measure chain) -> (Int, Chain msg) .
+trim specs chain = case chain of
+    Empty -> (0, Empty)
+  | Armed token ms msg repeating actor rest ->
+      (removed, tail) = trim specs rest;
+      if repeating and not (member ms msg specs) then
+        _ = kill actor; (removed + 1, tail)
+      else (removed, Armed token ms msg repeating actor tail).
+
+contains : Int -> msg -> (chain : Chain msg | measure chain) -> (Bool, Chain msg) .
+contains ms msg chain = case chain of
+    Empty -> (False, Empty)
+  | Armed token period value repeating actor rest ->
+      if repeating and period == ms and value == msg then
+        (True, Armed token period value repeating actor rest)
+      else (found, tail) = contains ms msg rest;
+        (found, Armed token period value repeating actor tail).
+
 deliver : Int -> (chain : Chain msg | measure chain) -> (Result (List msg) String, Int, Chain msg) .
 deliver wanted chain = case chain of
     Empty -> (Ok Nil, 0, Empty)
@@ -107,21 +128,11 @@ deliver wanted chain = case chain of
           Ok u -> (Ok [msg], 0, Armed token ms msg repeating actor rest)
         | Err why -> _ = kill actor; (Err "timer ended before acknowledgement ({why})", 1, rest).
 
-close : Pool msg -> Unit .
-close pool = Pool limit used chain = pool; closeChain chain.
 closeChain : (chain : Chain msg | measure chain) -> Unit .
 closeChain chain = case chain of
     Empty -> Unit
   | Armed token ms msg repeating actor rest -> _ = kill actor; closeChain rest.
 
-# Immutable inspection hands the owner back, as Vector.len does. Used by focused
-# lifecycle tests; application models do not receive this resource.
-usage : Pool msg -> (Int, Pool msg) .
-usage pool = Pool limit used chain = pool; (used, Pool limit used chain).
-tokens : Pool msg -> (List Int, Pool msg) .
-tokens pool = Pool limit used chain = pool;
-  (ids, next) = chainTokens chain;
-  (ids, Pool limit used next).
 chainTokens : (chain : Chain msg | measure chain) -> (List Int, Chain msg) .
 chainTokens chain = case chain of
     Empty -> (Nil, Empty)
@@ -144,6 +155,7 @@ worker wake owner checkMs repeating ms token self =
               | Ok borrowed -> _ = drop borrowed; True;
     (again, Unit));
   Unit.
+
 waitOwner : Int -> Int -> Int -> Bool .
 waitOwner owner checkMs left0 =
   case Sys.loop (False, left0) (fn st -> case st of (_, left) ->

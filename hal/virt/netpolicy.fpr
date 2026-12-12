@@ -1,55 +1,13 @@
-# Allocation-free RV64 Ethernet/ARP/IPv4/TCP policy. All addresses refer to
-# caller-owned bounded buffers; no MMIO, scheduler, allocation or DMA here.
-# PoC server: fixed 10.0.2.15:80, four peers, no retransmit/congestion control.
+# Intent: Allocation-free RV64 Ethernet/ARP/IPv4/TCP server policy (`profile builtin`
+# raw C library). Operates solely on caller-owned bounded buffers (fixed
+# `10.0.2.15:80`, 4 peer slots, no retransmit/congestion control); consumed by
+# `hal/net_actor_bridge.c` via `hal/virt/netpolicy.h`.
 profile builtin.
-Byte = Layout { value : U8 }.
-Conn = Layout { active : U32 @ 0, port : U16 @ 14, receive : U32 @ 16, sequence : U32 @ 20, fin : U32 @ 24, length : U32 @ 28 }.
-w n = I64.truncN n.
-# The U32 fields are read and written as two 16-bit halves (little-endian, plain
-# memory): as unsigned Ints, with no I32 a raw unit could not convert. A store
-# keeps the low 32 bits, so sequence arithmetic wraps there.
-Half = Layout { value : U16 }.
-load at = Half.value (Half.at at) + 65536 * Half.value (Half.at (Addr.add at 2)).
-store at v = _ = Half.setValue (Half.at at) (bit v 65535); Half.setValue (Half.at (Addr.add at 2)) (bit (shr v 16) 65535).
-b p i = Byte.value (Byte.at (Addr.add p i)).
-put p i v = Byte.setValue (Byte.at (Addr.add p i)) v.
-# a logical shift right; the builtin's count must be proved 0 <= k < 64, and
-# every caller passes 8 or 16 (the out-of-range arm is never taken)
-shr n shift = case shift >= 0 and shift < 64 of True -> I64.toInt (I64.shrU (w n) shift) | False -> 0.
-bit n mask = I64.toInt (I64.and (w n) (w mask)).
-u16 p i = b p i * 256 + b p (i + 1).
-u32 p i = u16 p i * 65536 + u16 p (i + 2).
-put16 p i v = _ = put p i (shr v 8); put p (i + 1) v.
-put32 p i v = _ = put16 p i (shr v 16); put16 p (i + 2) (bit v 65535).
-copy : unsafe Addr -> Addr -> Int -> Int -> Unit .
-copy to from n i = if i >= n then Unit else _ = put to i (b from i); copy to from n (i + 1).
-equal : unsafe Addr -> Addr -> Int -> Int -> Bool .
-equal a z n i = if i >= n then True else if b a i != b z i then False else equal a z n (i + 1).
-foldSum s = bit s 65535 + shr s 16.
-sumBytes : unsafe Addr -> Int -> Int -> Int -> Int .
-sumBytes p n i s = if i + 1 < n then sumBytes p n (i + 2) (s + u16 p i) else if i < n then s + b p i * 256 else s.
-checksum : Addr -> Int -> Int -> Int .
-checksum p n seed = 65535 - foldSum (foldSum (sumBytes p n 0 seed)).
-ours p i = b p i == 10 and b p (i + 1) == 0 and b p (i + 2) == 2 and b p (i + 3) == 15.
-ourIp p i = _ = put p i 10; _ = put p (i + 1) 0; _ = put p (i + 2) 2; put p (i + 3) 15.
-conn table i = Conn.at (Addr.add table (i * 16416)).
-find : unsafe Addr -> Addr -> Int -> Int -> Int .
-find table peer port i = if i >= 4 then -1 else
-  c = conn table i;
-  if load (Conn.activeAt c) != 0 and Conn.port c == port and equal (Addr.add (Conn.addr c) 10) peer 4 0 then i else find table peer port (i + 1).
-free : unsafe Addr -> Int -> Int .
-free table i = if i >= 4 then -1 else if load (Conn.activeAt (conn table i)) == 0 then i else free table (i + 1).
-# ARP replies only to valid Ethernet/IPv4 requests for our fixed address.
-arp f n mac out = if n < 42 then 0 else
-  if u16 f 14 != 1 or u16 f 16 != 2048 or b f 18 != 6 or b f 19 != 4 or u16 f 20 != 1 then 0 else
-  if ours f 38 then
-    _ = copy out (Addr.add f 22) 6 0;
-    _ = copy (Addr.add out 6) mac 6 0;
-    _ = put16 out 12 2054; _ = put16 out 14 1; _ = put16 out 16 2048;
-    _ = put out 18 6; _ = put out 19 4; _ = put16 out 20 2;
-    _ = copy (Addr.add out 22) mac 6 0; _ = ourIp out 28;
-    _ = copy (Addr.add out 32) (Addr.add f 22) 10 0; 42
-  else 0.
+
+receive : Addr -> Int -> Addr -> Addr -> Addr -> Int .
+receive f n mac table out = if n < 14 then 0 else
+  case u16 f 12 of 2054 -> arp f n mac out | 2048 -> ipv4 f n mac table out | other -> 0.
+
 # Encode a TCP frame; the owner sends exactly the returned length through
 # the frame HAL. A failed TX leaves the owner stopped, without state replay.
 emit : Addr -> Int -> Addr -> Int -> Addr -> Addr -> Int .
@@ -70,7 +28,96 @@ emit address flags payload n mac out =
   _ = put16 tcp 16 (if check == 0 then 65535 else check);
   _ = store (Conn.sequenceAt c) (load (Conn.sequenceAt c) + n + (if bit flags 3 != 0 then 1 else 0));
   54 + n.
+
+# Fair poll and bounded client read policy; C only allocates/copies Strings.
+poll : unsafe Addr -> Int -> Int -> Int .
+poll table cursor k = if k >= 4 then 0 else
+  i = bit (cursor + k) 3; c = conn table i;
+  if load (Conn.activeAt c) != 0 and (load (Conn.lengthAt c) > 0 or load (Conn.finAt c) != 0) then i + 1 else poll table cursor (k + 1).
+
+readSize : Addr -> Int .
+readSize address = min 1024 (load (Conn.lengthAt (Conn.at address))).
+
+consume : Addr -> Int -> Unit .
+consume address n = c = Conn.at address; left = load (Conn.lengthAt c) - n;
+  _ = copy (Addr.add address 32) (Addr.add address (32 + n)) left 0; store (Conn.lengthAt c) left.
+
+segment : Int -> Int .
+segment n = min 1200 n.
+
+connection : Addr -> Int -> Addr .
+connection table id = if id < 1 or id > 4 then Addr.null Unit else
+  c = conn table (id - 1);
+  if load (Conn.activeAt c) == 0 then Addr.null Unit else Conn.addr c.
+
+close : Addr -> Unit .
+close address = store (Conn.activeAt (Conn.at address)) 0.
+
+# ---- Helpers ----
+
+Byte = Layout { value : U8 }.
+Conn = Layout { active : U32 @ 0, port : U16 @ 14, receive : U32 @ 16, sequence : U32 @ 20, fin : U32 @ 24, length : U32 @ 28 }.
+Half = Layout { value : U16 }.
+
+w n = I64.truncN n.
+
+# The U32 fields are read and written as two 16-bit halves (little-endian, plain
+# memory): as unsigned Ints, with no I32 a raw unit could not convert. A store
+# keeps the low 32 bits, so sequence arithmetic wraps there.
+load at = Half.value (Half.at at) + 65536 * Half.value (Half.at (Addr.add at 2)).
+store at v = _ = Half.setValue (Half.at at) (bit v 65535); Half.setValue (Half.at (Addr.add at 2)) (bit (shr v 16) 65535).
+
+b p i = Byte.value (Byte.at (Addr.add p i)).
+put p i v = Byte.setValue (Byte.at (Addr.add p i)) v.
+
+# a logical shift right; the builtin's count must be proved 0 <= k < 64, and
+# every caller passes 8 or 16 (the out-of-range arm is never taken)
+shr n shift = case shift >= 0 and shift < 64 of True -> I64.toInt (I64.shrU (w n) shift) | False -> 0.
+bit n mask = I64.toInt (I64.and (w n) (w mask)).
 min a z = if a < z then a else z.
+
+u16 p i = b p i * 256 + b p (i + 1).
+u32 p i = u16 p i * 65536 + u16 p (i + 2).
+put16 p i v = _ = put p i (shr v 8); put p (i + 1) v.
+put32 p i v = _ = put16 p i (shr v 16); put16 p (i + 2) (bit v 65535).
+
+copy : unsafe Addr -> Addr -> Int -> Int -> Unit .
+copy to from n i = if i >= n then Unit else _ = put to i (b from i); copy to from n (i + 1).
+
+equal : unsafe Addr -> Addr -> Int -> Int -> Bool .
+equal a z n i = if i >= n then True else if b a i != b z i then False else equal a z n (i + 1).
+
+foldSum s = bit s 65535 + shr s 16.
+sumBytes : unsafe Addr -> Int -> Int -> Int -> Int .
+sumBytes p n i s = if i + 1 < n then sumBytes p n (i + 2) (s + u16 p i) else if i < n then s + b p i * 256 else s.
+checksum : Addr -> Int -> Int -> Int .
+checksum p n seed = 65535 - foldSum (foldSum (sumBytes p n 0 seed)).
+
+ours p i = b p i == 10 and b p (i + 1) == 0 and b p (i + 2) == 2 and b p (i + 3) == 15.
+ourIp p i = _ = put p i 10; _ = put p (i + 1) 0; _ = put p (i + 2) 2; put p (i + 3) 15.
+
+conn table i = Conn.at (Addr.add table (i * 16416)).
+
+find : unsafe Addr -> Addr -> Int -> Int -> Int .
+find table peer port i = if i >= 4 then -1 else
+  c = conn table i;
+  if load (Conn.activeAt c) != 0 and Conn.port c == port and equal (Addr.add (Conn.addr c) 10) peer 4 0 then i else find table peer port (i + 1).
+
+free : unsafe Addr -> Int -> Int .
+free table i = if i >= 4 then -1 else if load (Conn.activeAt (conn table i)) == 0 then i else free table (i + 1).
+
+# ARP replies only to valid Ethernet/IPv4 requests for our fixed address.
+arp f n mac out = if n < 42 then 0 else
+  if u16 f 14 != 1 or u16 f 16 != 2048 or b f 18 != 6 or b f 19 != 4 or u16 f 20 != 1 then 0 else
+  if ours f 38 then
+    _ = copy out (Addr.add f 22) 6 0;
+    _ = copy (Addr.add out 6) mac 6 0;
+    _ = put16 out 12 2054; _ = put16 out 14 1; _ = put16 out 16 2048;
+    _ = put out 18 6; _ = put out 19 4; _ = put16 out 20 2;
+    _ = copy (Addr.add out 22) mac 6 0; _ = ourIp out 28;
+    _ = copy (Addr.add out 32) (Addr.add f 22) 10 0; 42
+  else 0.
+
 # Bounds precede every variable-offset read. Reject fragments and corrupt
 # checksums before locating or mutating a connection.
 ipv4 f n mac table out = if n < 54 then 0 else
@@ -79,6 +126,7 @@ ipv4 f n mac table out = if n < 54 then 0 else
   size = u16 ip 2;
   if size < ihl + 20 or size > n - 14 or b ip 9 != 6 or bit (u16 ip 6) 16383 != 0 then 0 else
   if ours ip 16 then checkedIp ip ihl size f mac table out else 0.
+
 checkedIp ip ihl size f mac table out = if checksum ip ihl 0 != 0 then 0 else
   tcp = Addr.add ip ihl; thl = shr (b tcp 12) 4 * 4; count = size - ihl;
   if thl < 20 or thl > count or u16 tcp 2 != 80 then 0 else
@@ -89,6 +137,7 @@ checkedIp ip ihl size f mac table out = if checksum ip ihl 0 != 0 then 0 else
     if index < 0 then
       if bit flags 6 == 2 then openPeer table (free table 0) f ip tcp seq mac out else 0
     else peer (Conn.addr (conn table index)) flags seq (Addr.add tcp thl) (count - thl) mac out.
+
 openPeer table index f ip tcp seq mac out = if index < 0 then 0 else
   c = conn table index; address = Conn.addr c;
   _ = store (Conn.activeAt c) 1; _ = copy (Addr.add address 4) (Addr.add f 6) 6 0;
@@ -96,12 +145,14 @@ openPeer table index f ip tcp seq mac out = if index < 0 then 0 else
   _ = store (Conn.receiveAt c) (seq + 1);
   _ = store (Conn.sequenceAt c) 65536; _ = store (Conn.lengthAt c) 0; _ = store (Conn.finAt c) 0;
   emit address 2 f 0 mac out.
+
 peer address flags seq payload n mac out =
   c = Conn.at address;
   if bit flags 4 != 0
     then _ = if seq == load (Conn.receiveAt c) then store (Conn.activeAt c) 0 else Unit; 0
     else if seq == load (Conn.receiveAt c) then accept c address flags payload n mac out else
       if n > 0 or bit flags 1 != 0 then emit address 0 payload 0 mac out else 0.
+
 accept c address flags payload n mac out =
   used = load (Conn.lengthAt c); take = min n (16384 - used);
   _ = copy (Addr.add address (32 + used)) payload take 0;
@@ -110,24 +161,3 @@ accept c address flags payload n mac out =
   _ = store (Conn.receiveAt c) (load (Conn.receiveAt c) + take + (if finish then 1 else 0));
   _ = if finish then store (Conn.finAt c) 1 else Unit;
   if n > 0 or bit flags 1 != 0 then emit address 0 payload 0 mac out else 0.
-receive : Addr -> Int -> Addr -> Addr -> Addr -> Int .
-receive f n mac table out = if n < 14 then 0 else
-  case u16 f 12 of 2054 -> arp f n mac out | 2048 -> ipv4 f n mac table out | other -> 0.
-# Fair poll and bounded client read policy; C only allocates/copies Strings.
-poll : unsafe Addr -> Int -> Int -> Int .
-poll table cursor k = if k >= 4 then 0 else
-  i = bit (cursor + k) 3; c = conn table i;
-  if load (Conn.activeAt c) != 0 and (load (Conn.lengthAt c) > 0 or load (Conn.finAt c) != 0) then i + 1 else poll table cursor (k + 1).
-readSize : Addr -> Int .
-readSize address = min 1024 (load (Conn.lengthAt (Conn.at address))).
-consume : Addr -> Int -> Unit .
-consume address n = c = Conn.at address; left = load (Conn.lengthAt c) - n;
-  _ = copy (Addr.add address 32) (Addr.add address (32 + n)) left 0; store (Conn.lengthAt c) left.
-segment : Int -> Int .
-segment n = min 1200 n.
-connection : Addr -> Int -> Addr .
-connection table id = if id < 1 or id > 4 then Addr.null Unit else
-  c = conn table (id - 1);
-  if load (Conn.activeAt c) == 0 then Addr.null Unit else Conn.addr c.
-close : Addr -> Unit .
-close address = store (Conn.activeAt (Conn.at address)) 0.

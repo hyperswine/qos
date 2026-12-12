@@ -1,44 +1,7 @@
-# hello_proc.fpr -- the dynamically loaded process, now CAPABILITY-
-# GATED.  System.qa serializes the user's grants into the entry ABI;
-# Sys.caps hands them back here, and THIS side enforces them: without
-# /services/display (write) the process touches no console byte and
-# returns a refusal string for the loader to render.  Also still
-# exercises memory growth (large list -> fpr_grow_memory round trips).
-
-and2 a b = if a then b else False.
-lfC = 10.
-# does any "url mode" line match?
-hasGrant : unsafe String -> String -> String -> Bool .
-hasGrant s url mode = hgGo s 0 (strlen s) (url + " " + mode).
-hgGo : unsafe String -> Int -> Int -> String -> Bool .
-hgGo s i n want =
-  if i >= n
-    then False
-    else hgLine s i n want (lineEnd s i n).
-hgLine : unsafe String -> Int -> Int -> String -> Int -> Bool .
-hgLine s i n want e =
-  if lineEq s i (e - 1) want
-    then True
-    else hgGo s (e + 1) n want.
-lineEnd : unsafe String -> Int -> Int -> Int .
-lineEnd s i n = if i >= n then n else if charAt s i == lfC then i else lineEnd s (i + 1) n.
-lineEq : unsafe String -> Int -> Int -> String -> Bool .
-lineEq s i j want =
-  if (j - i + 1) == strlen want
-    then leGo s i j want 0
-    else False.
-leGo : unsafe String -> Int -> Int -> String -> Int -> Bool .
-leGo s i j want k =
-  if i > j
-    then True
-    else if charAt s i == charAt want k
-      then leGo s (i + 1) j want (k + 1)
-      else False.
-
-grow : unsafe Int -> List Int -> List Int .
-grow n acc = if n == 0 then acc else grow (n - 1) (Cons n acc).
-lenAcc : unsafe List w38 -> Int -> Int .
-lenAcc xs acc = case xs of Nil -> acc | _ :: t -> lenAcc t (acc + 1).
+# Intent: Capability-gated dynamically loaded process fixture (`apps/hello_proc.fpr`).
+# Checks `Sys.caps Unit` for `/services/display write` before printing a greeting
+# and exercising memory growth (100k-element list -> `fpr_grow_memory`).
+# Without the grant, touches no console output and returns a refusal string.
 
 main =
   cs = Sys.caps Unit;
@@ -52,3 +15,47 @@ hello =
   n = lenAcc xs 0;
   _ = print "hello from a CAPABILITY-GATED loaded process! list len = {n}";
   "wrote greeting".
+
+# ---- Helpers ----
+
+and2 a b = if a then b else False.
+lfC = 10.
+
+# does any "url mode" line match?
+hasGrant : unsafe String -> String -> String -> Bool .
+hasGrant s url mode = hgGo s 0 (strlen s) (url + " " + mode).
+
+hgGo : unsafe String -> Int -> Int -> String -> Bool .
+hgGo s i n want =
+  if i >= n
+    then False
+    else hgLine s i n want (lineEnd s i n).
+
+hgLine : unsafe String -> Int -> Int -> String -> Int -> Bool .
+hgLine s i n want e =
+  if lineEq s i (e - 1) want
+    then True
+    else hgGo s (e + 1) n want.
+
+lineEnd : unsafe String -> Int -> Int -> Int .
+lineEnd s i n = if i >= n then n else if charAt s i == lfC then i else lineEnd s (i + 1) n.
+
+lineEq : unsafe String -> Int -> Int -> String -> Bool .
+lineEq s i j want =
+  if (j - i + 1) == strlen want
+    then leGo s i j want 0
+    else False.
+
+leGo : unsafe String -> Int -> Int -> String -> Int -> Bool .
+leGo s i j want k =
+  if i > j
+    then True
+    else if charAt s i == charAt want k
+      then leGo s (i + 1) j want (k + 1)
+      else False.
+
+grow : unsafe Int -> List Int -> List Int .
+grow n acc = if n == 0 then acc else grow (n - 1) (Cons n acc).
+
+lenAcc : unsafe List w38 -> Int -> Int .
+lenAcc xs acc = case xs of Nil -> acc | _ :: t -> lenAcc t (acc + 1).

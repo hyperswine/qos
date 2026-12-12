@@ -1,25 +1,9 @@
-# foreign.fpr -- the primitives QOS supplies, declared by QOS.
-#
-# Every name here is implemented in C in THIS tree, and a signature with no
-# definition is a foreign declaration: it resolves at link time to the
-# `fpr_g_` symbol of that name.  The compiler is handed this file with
-# `--foreign=` (dependency.mk: QOS_FOREIGN) and joins it to the prelude, so
-# every unit sees these names exactly as it used to see builtins.
-#
-# They USED to be builtins: the compiler's own type environment named one
-# operating system's HAL -- glRender, blkRead, Pin.*, Sys.caps, Apps.* -- so
-# a language implementation could not be read without QOS in it.  The line
-# is now where the implementation is (../fprisc/docs/2026-09-19-HAL.md): what the
-# runtime or the machine layer implements, the compiler declares (actors,
-# Mod.*, the logs, Sys.irqBind, register access); what QOS implements, QOS
-# declares -- here.
-#
-# The types are the ones the compiler had, verbatim, including the many that
-# are `a -> b`: those were never really typed, and giving them honest types is
-# now a change to THIS file rather than to the compiler.
+# Intent: Foreign HAL/runtime primitive declarations supplied by QOS's C layer
+# (`hal/`, `qos/`, `loader/`). Passed to `fpr` via `--foreign=` so every QOS
+# unit sees these link-time `fpr_g_` symbols without baking QOS into the
+# compiler's own type environment.
 
-
-# ---- graphics, input, sound  (qos/appside/hal.c -> the host's gfx.c, evdev_raw.c, snd_raw.c)
+# ---- Graphics, input, sound (qos/appside/hal.c -> hal/unix/gfx.c, evdev_raw.c, snd_raw.c)
 glInit : Int -> Int -> Int .
 glMesh : String -> String -> Int .
 glRender : a -> b .
@@ -29,7 +13,7 @@ inputPoll : a -> b .
 sndPlay : a -> Int .
 sndMusic : String -> Int -> Int .
 
-# ---- block and net devices  (hal/virt/blk.c, net.c natively; hal/unix/*_raw.c portably)
+# ---- Block and net devices (hal/virt/blk.c, net.c natively; hal/unix/*_raw.c portably)
 blkPages : a -> Int .
 blkPackPair : String -> String -> String -> String .
 blkWriteRecord : Device -> Int -> String -> String -> Int .
@@ -45,7 +29,7 @@ netRead : Int -> a .
 netWrite : Int -> a -> Unit .
 netClose : Int -> Unit .
 
-# ---- the console class  (hal/classes/console.c natively; qos/appside/hal.c portably)
+# ---- Console class (hal/classes/console.c natively; qos/appside/hal.c portably)
 # d is a console instance (`device "con0"`); hal/classes/console.h is the contract
 conOpen : Device -> Int .
 conWrite : Device -> String -> Int .
@@ -53,7 +37,7 @@ conRead : Device -> String .
 conArm : Device -> Int -> Int -> Int .
 conSize : Device -> Int .
 
-# ---- input, clock, host files, audio  (hal/classes/devices.c; contracts in hal/classes/*.h)
+# ---- Input, clock, host files, audio (hal/classes/devices.c; contracts in hal/classes/*.h)
 inRead : Device -> String .
 clkNow : Device -> String .
 hfRead : Device -> String -> Result String String .
@@ -62,7 +46,7 @@ hfWrite : Device -> String -> String -> Result String String .
 hfAppend : Device -> String -> String -> Result String String .
 audTone : Device -> Int -> Int -> Int .
 
-# ---- the pin bus  (hal/virt/pins.c; docs/2026-09-19-HAL.md)
+# ---- Pin bus (hal/virt/pins.c; docs/2026-09-19-HAL.md)
 # how many pins the board has (0: no pin bus; pins are 0 .. count - 1)
 Pin.count : Unit -> Int .
 # a pin's direction as Pin.mode set it: 0 in, 1 out
@@ -76,7 +60,7 @@ Pin.tget : a -> Int .
 Pin.tlen : a -> Int .
 Pin.tclear : a -> Unit .
 
-# ---- the system: what an app was granted, its store, its compiler  (qos/appside/entry.c, qos/native/proc_entry.c)
+# ---- System grants, store, compiler, console capture, timed receives (qos/appside/entry.c, qos/native/proc_entry.c)
 Sys.caps : Unit -> a .
 Sys.storeReq : a -> b .
 Sys.compile : String -> String -> Result String String .
@@ -101,7 +85,7 @@ Sys.shutdownComplete : Int -> Unit .
 Sys.ready : Unit -> Unit .
 timeNow : a -> Int .
 
-# ---- the kernel's launcher  (loader/process.c, loader/apps.c)
+# ---- Kernel launcher (loader/process.c, loader/apps.c)
 Sys.init : Unit -> Unit .
 Sys.arenaFree : Unit -> Int .
 Sys.bindApp : a -> b .

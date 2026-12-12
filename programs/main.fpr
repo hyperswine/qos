@@ -1,7 +1,10 @@
-# Main Profile: graphical boot entry. The disk supplies onboard .qa tiles.
+# Intent: Graphical desktop boot entry point for the Main profile (`#: host gl`).
+# Delegates directly to `external/qos-guishell/src/guishell.fpr`; requires
+# `unsafe extbase.` because the shell and its pinned `std/fs`/`std/storage`
+# snapshots carry markers outside the safe root profile.
 #: host gl
-# unsafe program: the shell and the frozen store modules it pins (std/fs,
-# std/storage) carry markers this compiler's safety check refuses in a safe root.
 unsafe extbase.
+
 Shell = use "../external/qos-guishell/src/guishell".
+
 main = Shell.main.

@@ -1,6 +1,6 @@
 #: expect development publication: old=20 new=30 state=kept owned=stopped PASS
 unsafe extbase.
-FS = use "std/fs#b3:003341b238aa26c8ac496e32371dc6ec".
+FS = use "std/fs#b3:e96838de2078e808a77bad71c8281783".
 P = use "std/qpublication".
 D = use "std/devreload".
 CP = use "std/compile".
@@ -8,7 +8,7 @@ LR = use "std/mvureload".
 Plug = use "../programs/mods/plug".
 MV = use "std/mvu".
 S = use "std/string".
-SVC = use "std/storage#b3:5ab9ec3bb7e7866df19e137bf5ea1898".
+SVC = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
 SP = use "std/storageprotocol".
 Sys.alive : Int -> Bool .
 ok r = case r of Ok x -> x | Err why -> error why.

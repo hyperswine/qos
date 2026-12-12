@@ -1,51 +1,20 @@
-# native/mods/gamerun.fpr -- Game.run for the host: the runner of a std/game
-# app as an ordinary executable, with no QOS under it.
-#
-#   Game = use "std/game".
-#   Run = use "mods/gamerun".
-#   main = Run.run { name = "dungeon", width = 960, height = 600, meshes = Nil,
-#                    frame = 160000, flags = 0, sound = Run.silent, storage = False }
-#                  (Game.app init update subs view)
-#
-# The same source as the QOS runner (programs/mods/gamerun.fpr) takes: a game
-# names `mods/gamerun` and the build decides which one it gets (the native
-# build puts native/ ahead of programs/ on FPR_PATH; tools/native-game.sol).
-#
-# The game is four pure functions (std/game.fpr). This module keeps the
-# runner's contract in one loop on the main thread, with no actors:
-#   - each frame: every waiting input goes through `subs`' decoders to update;
-#     the tick subscription is paid for the time that passed (at most
-#     `catchUp` periods a frame: a stalled window does not replay minutes);
-#     pending Latest jobs take one step; `view` is drawn
-#   - a transition's commands are performed once, in order, after the model
-#     changed. A storage task is answered before the next command (files are
-#     read and written here, synchronously): Err "no storage" without storage
-#   - Capture keeps the frame that transition renders, as
-#     /tmp/<name>-<n>.ppm (the QOS graphics service's naming)
-#   - Quit ends the run after the transition that asked for it; so does
-#     closing the window
-#
-# The window, renderer, input and sound are QOS Portable's host tiers
-# (hal/unix gfx.c and snd_raw.c) linked into the executable through
-# native/gamehost.c. Storage is one append-only record file per name under
-# $FPR_GAME_DATA, or ./data/<name>-native.
-#
-# config.sound has the QOS type (cue -> variation -> Int); `tone` below is
-# what a cue is made of here.
+# Intent: Standalone host runner for `std/game` apps (`native/mods/gamerun.fpr`).
+# Drop-in counterpart to `programs/mods/gamerun.fpr` when `native/` precedes
+# `programs/` on `FPR_PATH` (`tools/native-game.sol`): runs the game's
+# init/update/subs/view loop directly on the main thread via `native/gamehost.fpr`
+# (`hal/unix/gfx.c`, `snd_raw.c`, local append-only data directory) with no QOS
+# actors underneath.
 profile extbase.
 
 G = use "std/game".
-# the pure parts both runners share; found on FPR_PATH (programs/ here,
-# native/ in a project that vendors this runner)
 GC = use "mods/gameclock".
 H = use "../gamehost".
 Program = use "std/program".
 
 silent name variation = GC.silent name variation.
+
 # one voice of the host's sound tier (hal/unix/snd_raw.h)
 tone wave f0 f1 ms vol delay = H.tone wave f0 f1 ms vol delay.
-
-catchUp = 5.
 
 run config app =
   _ = H.init config.width config.height;
@@ -57,6 +26,11 @@ run config app =
   _ = Sys.loop w0 (frame config app dir);
   _ = print "{config.name} over";
   0.
+
+# ---- Helpers ----
+
+catchUp = 5.
+Taking = Type (Nothing | Taken i).
 
 loadMeshes : (ms : List (String, String) | measure ms) -> Unit .
 loadMeshes ms = case ms of
@@ -87,7 +61,6 @@ inputs config app dir w n =
     if kind == 0 then w
     else inputs config app dir (taken config app dir w (inputOf kind (H.evA Unit) (H.evB Unit))) (n - 1).
 
-Taking = Type (Nothing | Taken i).
 # the host's events (gfx.c): 4 a key by evdev code (1 press, 0 release, 2
 # autorepeat, which is nobody's), 1 a character, 6 the wheel
 inputOf kind a b =
@@ -150,6 +123,7 @@ perform config app dir es0 w0 =
     | G.ECancel key :: more ->
         (True, (more, { w | jobs = G.cancelJob key w.jobs })));
   wf.
+
 appendEffects : (xs : List a | measure xs) -> List a -> List a .
 appendEffects xs ys = case xs of Nil -> ys | x :: r -> x :: appendEffects r ys.
 
@@ -157,6 +131,8 @@ appendEffects xs ys = case xs of Nil -> ys | x :: r -> x :: appendEffects r ys.
 stored dir (G.Replay name) = H.replay "{dir}/{name}".
 stored dir (G.ReadLatest name) = H.latest "{dir}/{name}".
 stored dir (G.Append name text) = _ = H.mkdirs (parentOf "{dir}/{name}"); H.append "{dir}/{name}" text.
+
 parentOf path = cut path (strlen path - 1).
+
 cut : String -> (i : Int | measure i) -> String .
 cut path i = if i <= 0 then "." else if charAt path i == 47 then substr path 0 i else cut path (i - 1).

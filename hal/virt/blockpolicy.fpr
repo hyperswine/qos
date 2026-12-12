@@ -1,18 +1,13 @@
-# First block-policy slice: exact deadline decisions, no clock, allocation,
-# scheduling or device effects here. Ownership transitions are interpreted by
-# the caller using one atomic state; physical DMA/reset effects remain there.
+# Intent: Allocation-free virtio-blk timeout, reset, budget, and atomic
+# ownership state-machine policy (`profile builtin` raw C library).
+# Consumed by `hal/virt/blk.c` via `hal/virt/blockpolicy.h`; performs no clock,
+# allocation, scheduling, or MMIO effects.
 profile builtin.
-w n = I64.truncN n.
-# Int has fewer bits than I64, and I64 orders as signed. Compare the top two bits separately rather
-# than truncating an unsigned clock/elapsed value into a signed tagged Int.
-high x = I64.toInt (I64.shrU x 62).
-low x = I64.toInt (I64.and x (I64.not (I64.shl (w 3) 62))).
-ge a b = if high a == high b then low a >= low b else high a > high b.
+
 expired : I64 -> I64 -> I64 -> I64 -> I64 -> Int .
 expired since now ticks parks parkLimit = if since == w 0
     then yes (ge parks parkLimit)
     else yes (ge (if now == w 0 then w 0 else now - since) ticks).
-yes b = if b then 1 else 0.
 
 # Recovery commands interpreted by the driver under its atomic ownership
 # protocol. State: 0 idle, 1 held, 2 orphan, 3 reclaiming, 4 resetting,
@@ -64,3 +59,15 @@ claimStep : Int -> Bool -> Bool -> Int .
 claimStep 3 completed resetDue = if completed then 1 else 0.
 claimStep 4 completed resetDue = if completed then 0 else if resetDue then 2 else 0.
 claimStep state completed resetDue = 0.
+
+# ---- Helpers ----
+
+w n = I64.truncN n.
+
+# Int has fewer bits than I64, and I64 orders as signed. Compare the top two bits separately rather
+# than truncating an unsigned clock/elapsed value into a signed tagged Int.
+high x = I64.toInt (I64.shrU x 62).
+low x = I64.toInt (I64.and x (I64.not (I64.shl (w 3) 62))).
+ge a b = if high a == high b then low a >= low b else high a > high b.
+
+yes b = if b then 1 else 0.

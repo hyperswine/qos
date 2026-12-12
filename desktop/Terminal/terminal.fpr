@@ -1,5 +1,8 @@
-# One startup entry; all subsequent communication is versioned data.
+# Intent: Desktop Terminal app entry point (`programs/mods/termapp.fpr`).
+# Exposes a single `appMain` entry; all subsequent communication is versioned data.
 A = use "../../programs/mods/termapp".
+
 appMain : Int -> Unit .
 appMain me = A.run me.
+
 main = Unit.

@@ -1,8 +1,11 @@
-# Public desktop API v2. Wire conversion stays in the generated adapter.
-# Storage is bound by Main to the installed manifest ID, independent of app
-# version/source filename. Cooperative native plugins are not isolated.
+# Intent: Public QOS Desktop SDK v2 (`sdk/qos/desktop.fpr`).
+# Exposes typed desktop events, storage/clock jobs, commands, standard evdev
+# keycodes, the `text` panel builder, and wire translation (`fromWire`,
+# `commands`, `performLogs`) for generated desktop adapters.
+
 AW = use "programs/mods/appwire".
 S = use "programs/mods/scene2d".
+
 Event = Type (Key Int | Tick | Resize Int Int | Pointer Int Int Int | Wheel Int Int | Focus Bool | Cancel | Arrived Int (Result Snapshot String)).
 Job = Type (Clock | Read String | Write String String | Remove String).
 Snapshot = Type (Time Int | Missing | Value String | Saved | Removed).
@@ -22,9 +25,7 @@ text viewport title subtitle rows =
   (w, h) = viewport;
   S.Box [S.Col, S.W w, S.H h, S.Pad 20, S.Gap 14, S.Bg (18, 30, 60), S.Clip]
     (label 28 title :: label 16 subtitle :: labels rows).
-label size text = S.Lbl [S.Fs size, S.Fg (940, 950, 990)] text.
-labels : (rows : List String | measure rows) -> List S.Sn .
-labels rows = case rows of Nil -> Nil | row :: rest -> label 20 row :: labels rest.
+
 fromWire (AW.Key k) = Key k.
 fromWire AW.Tick = Tick.
 fromWire (AW.Resize w h) = Resize w h.
@@ -40,6 +41,7 @@ fromWire (AW.Arrived token result) = Arrived token (case result of
   | Ok AW.StoreRemoved -> Ok Removed
   | Err why -> Err why
   | other -> Err "unsupported desktop SDK result").
+
 commands : (cs : List Cmd | measure cs) -> List AW.Cmd .
 commands cs = case cs of
     Nil -> Nil
@@ -55,3 +57,10 @@ performLogs cs = case cs of
     Nil -> Unit
   | Log s :: rest -> _ = print s; performLogs rest
   | _ :: rest -> performLogs rest.
+
+# ---- Helpers ----
+
+label size text = S.Lbl [S.Fs size, S.Fg (940, 950, 990)] text.
+
+labels : (rows : List String | measure rows) -> List S.Sn .
+labels rows = case rows of Nil -> Nil | row :: rest -> label 20 row :: labels rest.

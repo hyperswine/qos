@@ -3,16 +3,16 @@
 # Clock capability remains the legacy MVU mtime handle for now.
 profile extbase.
 
-Endpoint = use "epservice#b3:2cf0113f2d9dbfe09f6d3d2f5fa07499".
-EP = use "ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
-EC = use "epclient#b3:46fc628cd3970ebbd31625e3794265c2".
+Endpoint = use "epservice#b3:636a8a20f2447c79dc4df72820abd0ef".
+EP = use "ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
+EC = use "epclient#b3:90453aaf58bb982fc27559daa5ce14f7".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 Lifecycle = use "std/lifecycle".
-BlockEP = use "blockep#b3:320975dbabc361e21ba2175cc9beb3dc".
+BlockEP = use "blockep#b3:5992dc9e97c5febdb5cec7de4f590270".
 Files = use "files".
 GX = use "graphics".
 GL = use "glsvc".
-Wire = use "std/storage#b3:5ab9ec3bb7e7866df19e137bf5ea1898".
+Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
 
 claim me ns url owner = case EP.register me ns url owner of
     Ok _ -> Unit

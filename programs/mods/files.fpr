@@ -1,19 +1,22 @@
-# Files.qa: one disk owner, namespace endpoints for named log records.
-# /services/files/<record>/{latest,replay,snapshot,generation,stats,append,replace,replace-at,delete}
-# Only System (pid 0) may compact the whole log. Apps receive grants to
-# their record prefix; opening a record does not give them a raw disk.
-Endpoint = use "./leaseslots#b3:59ffb0c13d1ade7823cd029440665b0c".
-EP = use "ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
-Storage = use "std/storageclient#b3:1d0ac3b5c150a5d5130d6c1354b27548".
-SP = use "std/storageprotocol#b3:675dcc2922ad88289462745faa7d3a2f".
+# Intent: Files.qa namespace endpoint adapter over the storage owner for named
+# log records under /services/files/<record>/{latest,replay,snapshot,generation,
+# stats,append,replace,replace-at,delete}.
+# Ownership: Bridges ep.fpr leased endpoints (via leaseslots.fpr) to
+# std/storageclient and std/storageprotocol; apps receive grants only to their
+# record prefixes, never a raw disk.
+# Contract: Exports serve (leased deadline-aware endpoint loop) plus
+# readRecord, writeRecord, readRecordUntil, and writeRecordUntil handlers.
+# Invariants: Only System (pid 0) may invoke /services/files/compact;
+# /services/files/schema is read-only; fs == 0 reports status 0 and "no disk".
+
+Endpoint = use "./leaseslots#b3:61e1b8d3eec93a70fcace4fad47d4fc1".
+EP = use "ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
+Storage = use "std/storageclient#b3:787788b0c3277e384a00aa5fc8df475a".
+SP = use "std/storageprotocol#b3:32b56c0999c0a8d65ace5f8affade87e".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 
 serve : Int -> Int -> Unit .
 serve fs me = Endpoint.simpleUntil (readRecordUntil fs) (writeRecordUntil fs) me.
-result (Ok text) = Ok (EP.IStr text).
-result (Err why) = Err (SP.message why).
-request me fs op = Storage.request me (Storage.Owner fs) op.
-requestUntil until me fs op = Storage.requestUntil until me (Storage.Owner fs) op.
 
 readRecord fs me client url | EP.strEq url "/services/files/status" = Ok (EP.IInt (case fs == 0 of True -> 0 | False -> 1)).
 readRecord fs me client url | EP.strEq url "/services/files/schema" = Ok (EP.IStr (SP.schema SP.FilesAdapter)).
@@ -21,12 +24,6 @@ readRecord 0 _ _ _ = Err "no disk".
 readRecord fs me client url =
   (key, op) = recordOp url;
   readOp fs me key op.
-readOp fs me key "latest" = request me fs (SP.ReadLatest key) |> result.
-readOp fs me key "replay" = request me fs (SP.Replay key) |> result.
-readOp fs me key "snapshot" = request me fs (SP.Snapshot key) |> result.
-readOp fs me key "generation" = request me fs (SP.Generation key) |> result.
-readOp fs me key "stats" = request me fs (SP.Stats key) |> result.
-readOp _ _ _ _ = Err "unknown file read operation".
 
 writeRecord fs me client url value | EP.strEq url "/services/files/schema" = Err "storage schema is read-only".
 writeRecord 0 _ _ _ _ = Err "no disk".
@@ -38,22 +35,6 @@ writeRecord fs me client url (EP.IStr text) =
   (key, op) = recordOp url;
   writeOp fs me key op text.
 writeRecord _ _ _ _ _ = Err "file writes require bytes".
-writeOp fs me key "append" text = request me fs (SP.Append key text) |> result.
-writeOp fs me key "replace" text = request me fs (SP.Replace key text) |> result.
-writeOp fs me key "delete" _ = request me fs (SP.Delete key) |> result.
-writeOp fs me key "replace-at" frame = case SP.replacementFrame key frame of
-    Err why -> Err (SP.message why)
-  | Ok op -> result (request me fs op).
-writeOp _ _ _ _ _ = Err "unknown file write operation".
-
-recordOp url = splitRecord url 16 (strlen url - 1).
-split text i = splitRecord text 0 i.
-splitRecord text start i =
-  (_, res) = Sys.loop (i, ("", "")) (fn (j, acc) ->
-    if j < start then (False, (j, ("", "")))
-    else if charAt text j == 47 then (False, (j, (substr text start (j - start), substr text (j + 1) (strlen text - j - 1))))
-    else (True, (j - 1, acc)));
-  res.
 
 readRecordUntil fs until me client url | EP.strEq url "/services/files/status" = Ok (EP.IInt (if fs == 0 then 0 else 1)).
 readRecordUntil fs until me client url | EP.strEq url "/services/files/schema" = Ok (EP.IStr (SP.schema SP.FilesAdapter)).
@@ -67,6 +48,7 @@ readRecordUntil fs until me client url =
     | "generation" -> result (requestUntil until me fs (SP.Generation key))
     | "stats" -> result (requestUntil until me fs (SP.Stats key))
     | other -> Err "unknown file read operation".
+
 writeRecordUntil fs until me client url value | EP.strEq url "/services/files/schema" = Err "storage schema is read-only".
 writeRecordUntil 0 _ _ _ _ _ = Err "no disk".
 writeRecordUntil fs until me client url value | EP.strEq url "/services/files/compact" =
@@ -80,3 +62,36 @@ writeRecordUntil fs until me client url (EP.IStr text) =
     | "delete" -> result (requestUntil until me fs (SP.Delete key))
     | other -> Err "unknown file write operation".
 writeRecordUntil _ _ _ _ _ _ = Err "file writes require bytes".
+
+# ---- Helpers ----
+
+result (Ok text) = Ok (EP.IStr text).
+result (Err why) = Err (SP.message why).
+
+request me fs op = Storage.request me (Storage.Owner fs) op.
+requestUntil until me fs op = Storage.requestUntil until me (Storage.Owner fs) op.
+
+readOp fs me key "latest" = request me fs (SP.ReadLatest key) |> result.
+readOp fs me key "replay" = request me fs (SP.Replay key) |> result.
+readOp fs me key "snapshot" = request me fs (SP.Snapshot key) |> result.
+readOp fs me key "generation" = request me fs (SP.Generation key) |> result.
+readOp fs me key "stats" = request me fs (SP.Stats key) |> result.
+readOp _ _ _ _ = Err "unknown file read operation".
+
+writeOp fs me key "append" text = request me fs (SP.Append key text) |> result.
+writeOp fs me key "replace" text = request me fs (SP.Replace key text) |> result.
+writeOp fs me key "delete" _ = request me fs (SP.Delete key) |> result.
+writeOp fs me key "replace-at" frame = case SP.replacementFrame key frame of
+    Err why -> Err (SP.message why)
+  | Ok op -> result (request me fs op).
+writeOp _ _ _ _ _ = Err "unknown file write operation".
+
+recordOp url = splitRecord url 16 (strlen url - 1).
+split text i = splitRecord text 0 i.
+
+splitRecord text start i =
+  (_, res) = Sys.loop (i, ("", "")) (fn (j, acc) ->
+    if j < start then (False, (j, ("", "")))
+    else if charAt text j == 47 then (False, (j, (substr text start (j - start), substr text (j + 1) (strlen text - j - 1))))
+    else (True, (j - 1, acc)));
+  res.

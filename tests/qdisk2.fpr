@@ -24,7 +24,7 @@
 # URLs are boot-scoped ({boot}) so every run's own assertions stay
 # deterministic while the log underneath only ever grows.
 
-QL = use "../programs/mods/qlog#b3:1ed63e53ba8c28b7099d87d4fed55104".
+QL = use "../programs/mods/qlog#b3:038913bd8113dc7aa81a2b420059b3d5".
 Meta = QL.Meta.
 
 okOr r alt = case r of Ok s -> s | Err e -> alt.

@@ -1,12 +1,24 @@
-# Namespace adapter over the system-owned block protocol, with no Device handle.
-# Explicit grants authorize raw pages; no application gets such a grant by default.
-# Lifecycle administration stays with the direct protocol's creator.
-EP = use "ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
+# Intent: Namespace endpoint adapter over the system-owned std/blockio actor
+# without exposing raw Device handles or lifecycle administration.
+# Ownership: Bridges ep.fpr namespace opens (/services/block/{capacity,status,
+# budget,pages/<n>}) to a blockio actor; explicit grants authorize raw pages.
+# Contract: Exports Handle and serve (actor loop handling EP.Open, EP.Read,
+# EP.Write, EP.Close with mode enforcement and dead-client handle cleanup).
+# Invariants: Rejects EP.Timed (clients must use direct timed blockio);
+# enforces handle ownership and read/write open modes; reclaims actor heap
+# per message via AC.boundary.
+
+EP = use "ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-B = use "std/blockio#b3:50d46ec99d603aec6d8bcc5e68d80758".
-serve : Int -> Int -> a .
+B = use "std/blockio#b3:d5f373b3cb904ce1d99db38cff80da08".
+
 Handle = Type (Handle Int String Int String).
+
+serve : Int -> Int -> a .
 serve block me = loop block Nil me.
+
+# ---- Helpers ----
+
 loop : Int -> List Handle -> Int -> a .
 loop block handles me =
   _ = Sys.loop (block, handles) (fn st ->
@@ -18,8 +30,10 @@ loop block handles me =
     fresh = AC.boundary me (curBlock, next);
     (True, fresh));
   error "blockep: loop exited".
+
 again : (Int, List Handle) -> Int -> a .
 again state me = (block, handles) = state; loop block handles me.
+
 step : Int -> List Handle -> Int -> Int -> Int -> EP.Ep -> List Handle .
 step block handles me from id q = case q of
     EP.Timed until command -> _ = AC.reply (from, id) (Err "block endpoint: use the timed block protocol"); handles
@@ -31,71 +45,88 @@ step block handles me from id q = case q of
   | EP.Close h -> case find handles h from of
       Err why -> _ = AC.reply (from, id) (Err why); handles
     | Ok found -> _ = AC.reply (from, id) (Ok 0); without handles h.
+
 opened handles from id url mode = if mode == "read" or mode == "write" or mode == "rw" then
   h = Sys.nextId Unit;
   case AC.reply (from, id) (EP.Opened h) of
     Ok u -> Handle h url from mode :: handles
   | Err why -> handles
   else _ = AC.reply (from, id) (EP.Refused "block endpoint: invalid open mode"); handles.
+
 find : (hs : List Handle | measure hs) -> Int -> Int -> Result (String, String) String .
 find hs h caller = case hs of
     Nil -> Err "block endpoint: no such handle"
   | Handle id url client mode :: rest ->
       if id == h then if client == caller then Ok (url, mode) else Err "block endpoint: handle belongs to another client"
       else find rest h caller.
+
 without : (hs : List Handle | measure hs) -> Int -> List Handle .
 without hs h = case hs of
     Nil -> Nil
   | Handle id url client mode :: rest -> if id == h then rest else Handle id url client mode :: without rest h.
+
 readHandle : Int -> Int -> Int -> Result (String, String) String -> Result EP.IoV String .
 readHandle block me client found = case found of
     Err why -> Err why
   | Ok (url, mode) -> if mode == "read" or mode == "rw" then readAt block me client url else Err "block endpoint: handle is write-only".
+
 writeHandle : Int -> Int -> Int -> EP.IoV -> Result (String, String) String -> Result EP.IoV String .
 writeHandle block me client value found = case found of
     Err why -> Err why
   | Ok (url, mode) -> if mode == "write" or mode == "rw" then writeAt block me client url value else Err "block endpoint: handle is read-only".
+
 answered : List Handle -> Int -> Int -> Int -> Result EP.IoV String -> List Handle .
 answered handles from id h result = case AC.reply (from, id) result of
     Ok u -> handles
   | Err why -> if why == "dead actor" then without handles h else handles.
+
 readAt : Int -> Int -> Int -> String -> Result EP.IoV String .
 readAt block me client url =
   if EP.strEq url "/services/block/capacity" then pagesReply (B.call me block B.Capacity)
   else if EP.strEq url "/services/block/status" then statusReply (B.call me block B.Status)
   else if EP.strEq url "/services/block/budget" then budgetReply (B.call me block B.GetBudget)
   else pageRead block me (pageNumber block me url).
+
 writeAt : Int -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
 writeAt block me client url value = case value of
     EP.IStr bytes -> owned = keep bytes; pageWrite block me owned (pageNumber block me url)
   | other -> Err "block endpoint: writes require bytes".
+
 pagesReply (Ok (B.Pages n)) = Ok (EP.IInt n).
 pagesReply (Err why) = Err why.
 pagesReply other = Err "block endpoint: invalid capacity reply".
+
 statusReply (Ok (B.State mode queued active)) = Ok (EP.IStr "mode={mode} queued={queued} active={active}").
 statusReply (Err why) = Err why.
 statusReply other = Err "block endpoint: invalid status reply".
+
 budgetReply (Ok (B.Budget policy)) = (version, us, probes, factor) = policy; Ok (EP.IStr "version={version} deadlineUs={us} resetProbes={probes} waitFactor={factor}").
 budgetReply (Err why) = Err why.
 budgetReply other = Err "block endpoint: invalid budget reply".
+
 pageRead block me number = case number of
     Err why -> Err why
   | Ok p -> pageReply (B.call me block (B.Read p)).
+
 pageReply (Ok (B.Page bytes)) = Ok (EP.IStr bytes).
 pageReply (Err why) = Err why.
 pageReply other = Err "block endpoint: invalid page reply".
+
 pageWrite block me bytes number = case number of
     Err why -> Err why
   | Ok p -> writtenReply (B.call me block (B.Write p bytes)).
+
 writtenReply (Ok (B.Written n)) = Ok (EP.IInt n).
 writtenReply (Err why) = Err why.
 writtenReply other = Err "block endpoint: invalid write reply".
+
 pageNumber : Int -> Int -> String -> Result Int String .
 pageNumber block me url = if EP.prefixOf "/services/block/pages" url and strlen url > 22 then
     case B.capacity me block of
       Err why -> Err why
     | Ok pages -> if pages <= 0 then Err "block: page out of range" else parsePage url 22 0 (pages - 1)
   else Err "block endpoint: unknown path".
+
 parsePage : String -> Int -> Int -> Int -> Result Int String .
 parsePage url index value limit =
   len = strlen url;

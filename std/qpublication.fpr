@@ -1,8 +1,11 @@
-# Ready .qa publication through Files/qlog. One publisher owns this journal;
-# no other actor may append its catalog or change its immutable archive keys.
+# Intent: Durable `.qa` module publication journal over `std/fs` / `std/storageclient`.
+# One publisher actor owns `sys/reload/publications` and immutable `apps/live/<name>/<hash>.qa`
+# keys, validating archive structure (`ready`) and predecessor chains before
+# writing atomically (tag 13 batch when supported, two-step fallback otherwise).
+# Also provides `watchFrom` and `imageFor` for MVU live-reload consumers.
 profile extbase.
 
-FS = use "std/fs#b3:003341b238aa26c8ac496e32371dc6ec".
+FS = use "std/fs#b3:e96838de2078e808a77bad71c8281783".
 Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
@@ -15,18 +18,41 @@ QAR = use "../programs/mods/qar".
 QI = use "../programs/mods/qaimg".
 
 Request = Type (Publish info bytes).
+
 journal u = "sys/reload/publications".
 archive info = "live/{info.name}/{info.to}".
 imageKey info = "apps/{archive info}.qa".
+
 # Only a missing key is an empty catalog; storage errors are never emptiness.
 snapshot me fs = SP.messageResult (SP.optional (Storage.request me (Storage.Owner fs) (SP.ReadLatest (journal Unit)))).
+
 serve me fs = case snapshot me fs of
     Err why -> Err why
   | Ok text -> case C.parse text "" 0 of
       Err why -> Err why
     | Ok parsed -> Ok (AC.spawnWith (AC.Dynamic 64) (publisher fs text)).
+
 publish me actor info bytes = flat (AC.call me actor (Publish info bytes)).
+
+poll me fs name cursor = case snapshot me fs of Err why -> Err why | Ok text -> C.parse text name cursor.
+
+start me fs = case snapshot me fs of Err why -> Err why | Ok text -> catalogSize (C.parse text "" 0).
+
+# Caller may pass this starter directly to MV.runWatched; runner owns worker.
+watchFrom fs name cursor me port = Ok (AC.spawnWith (AC.Dynamic 64) (watch fs name cursor port)).
+
+imageFor me fs name hash = case poll me fs name 0 of
+    Err why -> Err why
+  | Ok pair -> (cursor, candidates) = pair; findImage hash candidates.
+
+# Pure archive checks do not attach code or mutate the runtime registry.
+# Cryptographic IMAGE/RELOC checks and root identity remain loader gates.
+ready qa = case M.parseQa qa of Err why -> Err why | Ok man -> readyLoad qa (QAR.sectionBytes qa "LOAD").
+
+# ---- Helpers ----
+
 flat result = case result of Ok inner -> inner | Err why -> Err "publisher: {why}".
+
 publisher : Int -> String -> Int -> Unit .
 publisher fs0 text0 me =
   _ = Sys.loop (fs0, text0) (fn pair ->
@@ -41,9 +67,11 @@ publisher fs0 text0 me =
     _ = AC.reply (from, rid) (case result of Ok updated -> Ok (archive info) | Err why -> Err why);
     (True, AC.boundary me (fs, next)));
   Unit.
+
 # Reject delimiter injection, empty identities, stale publishers and collisions.
 validField s = strlen s > 0 and not (S.contains "\t" s) and not (S.contains "\n" s) and not (S.contains "\r" s).
 validName s = validField s and not (S.contains "/" s) and not (S.contains " " s) and s != "." and s != "..".
+
 publishOne me fs text info bytes = if validName info.name and validName info.to and validField info.version and strlen bytes > 0
     then case ready bytes of
       Err why -> Err "publication image: {why}"
@@ -51,6 +79,7 @@ publishOne me fs text info bytes = if validName info.name and validName info.to 
         Err why -> Err why
       | Ok parsed -> publishChecked me fs text info bytes parsed
     else Err "publication: invalid identity, version or image".
+
 publishChecked me fs text info bytes parsed =
   (cursor, candidates) = parsed;
   last = latest candidates "";
@@ -62,6 +91,7 @@ publishChecked me fs text info bytes parsed =
         if last == info.to then writeMissing me fs info bytes text else
           publishPair me fs text info bytes
     else Err "publication: stale predecessor".
+
 # One publication owns both keys. Older Files owners and per-key namespace
 # adapters explicitly refuse this operation before writing either key.
 publishPair me fs text info bytes =
@@ -76,30 +106,35 @@ publishPair me fs text info bytes =
       Ok u -> Ok next
     | Err why -> if why == "storage: unknown request tag" or why == "unknown storage operation" then
         publishPreparedSeparate me fs key bytes log next else Err "publication batch: {batchFailure why}".
+
 batchFailure why = if S.startsWith "storage service:" why and not (S.contains "outcome unknown" why) then "{why} (outcome unknown)" else why.
+
 publishPreparedSeparate me fs key bytes log next = case FS.append me fs key bytes of
     Err why -> Err "publication image: {why}"
   | Ok u -> appendCatalog me fs log next.
+
 writeMissing me fs info bytes text = case FS.append me fs (imageKey info) bytes of
     Ok u -> Ok text
   | Err why -> Err "publication image: {why}".
+
 latest : (candidates : List C.Candidate | measure candidates) -> String -> String .
 latest candidates acc = case candidates of
     Nil -> acc
   | c :: rest -> info = C.identity c; latest rest info.to.
+
 catalogRow text info = "{text}{info.name}\t{info.version}\t{info.from}\t{info.to}\t{archive info}\n".
+
 advertise me fs text info =
   next = catalogRow text info;
   appendCatalog me fs (journal Unit) next.
+
 appendCatalog me fs log next =
   case FS.append me fs log next of
     Ok u -> Ok next
   | Err why -> Err "publication journal: {why}".
-poll me fs name cursor = case snapshot me fs of Err why -> Err why | Ok text -> C.parse text name cursor.
-start me fs = case snapshot me fs of Err why -> Err why | Ok text -> catalogSize (C.parse text "" 0).
+
 catalogSize r = case r of Err why -> Err why | Ok pair -> (cursor, candidates) = pair; Ok cursor.
-# Caller may pass this starter directly to MV.runWatched; runner owns worker.
-watchFrom fs name cursor me port = Ok (AC.spawnWith (AC.Dynamic 64) (watch fs name cursor port)).
+
 watch : Int -> String -> Int -> Int -> Int -> Unit .
 watch fs0 name0 cursor0 port0 me =
   _ = Sys.loop {fs = fs0, name = name0, cursor = cursor0, port = port0} (fn cur ->
@@ -108,25 +143,22 @@ watch fs0 name0 cursor0 port0 me =
     next = case result of Err why -> cur.cursor | Ok pair -> deliver me cur.port pair;
     (True, AC.boundary me {fs = cur.fs, name = cur.name, cursor = next, port = cur.port}));
   Unit.
+
 deliver me port pair =
   (cursor, candidates) = pair;
   _ = forward me port candidates;
   cursor.
+
 forward : Int -> Int -> (candidates : List C.Candidate | measure candidates) -> Unit .
 forward me port candidates = case candidates of
     Nil -> Unit
   | c :: rest -> info = C.identity c; _ = AC.sendOrDie port (MV.EReload (MV.copyReload info)); forward me port rest.
-imageFor me fs name hash = case poll me fs name 0 of
-    Err why -> Err why
-  | Ok pair -> (cursor, candidates) = pair; findImage hash candidates.
+
 findImage : String -> (candidates : List C.Candidate | measure candidates) -> Result String String .
 findImage hash candidates = case candidates of
     Nil -> Err "publication: image not published"
   | c :: rest -> info = C.identity c; if info.to == hash then Ok (C.image c) else findImage hash rest.
 
-# Pure archive checks do not attach code or mutate the runtime registry.
-# Cryptographic IMAGE/RELOC checks and root identity remain loader gates.
-ready qa = case M.parseQa qa of Err why -> Err why | Ok man -> readyLoad qa (QAR.sectionBytes qa "LOAD").
 readyLoad qa r = case r of Err why -> Err why | Ok load -> readyImage qa load (QAR.sectionBytes qa "IMAGE").
 readyImage qa load r = case r of Err why -> Err why | Ok image -> readyLayout qa (QI.load load image).
 readyLayout qa r = case r of

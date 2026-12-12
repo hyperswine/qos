@@ -1,31 +1,15 @@
-# Shared virtio-mmio initialization. Allocation-free RV64 library; the
-# caller owns queue memory and device-specific DMA/completion lifetimes.
+# Intent: Allocation-free RV64 virtio-mmio bus probing, feature negotiation,
+# queue setup, and DRIVER_OK readiness (`profile builtin` raw C library).
+# Consumed by `hal/virt/blk.c` and `hal/virt/net.c` via `hal/virt/virtio.h`;
+# callers own queue memory, reset confirmation, and DMA lifetimes.
 profile builtin.
-Reg = Layout { value : U32 }.
-w n = I32.truncN n.
-# the low 32 bits of a 64-bit value, as a register holds them
-low32 x = I32.truncN (I64.toInt x).
-reg base off = Reg.at (Addr.add base off).
-read base off = _ = Mem.fence Unit; v = Reg.value (reg base off); _ = Mem.fence Unit; v.
-write base off v = _ = Mem.fence Unit; _ = Reg.setValue (reg base off) v; Mem.fence Unit.
+
+probe : Int -> Addr .
+probe device = probeAt (Addr.ofI64 (I64.truncN 268439552)) 8 4096 device.
 
 # probeAt also supports a memory-backed register bank in the differential test.
 probeAt : Addr -> Int -> Int -> Int -> Addr .
 probeAt base slots stride device = scan base slots stride device 0.
-scan : unsafe Addr -> Int -> Int -> Int -> Int -> Addr .
-scan base slots stride device i = if i >= slots
-    then Addr.null Unit
-    else candidate base slots stride device i (Addr.add base (i * stride)).
-candidate : unsafe Addr -> Int -> Int -> Int -> Int -> Addr -> Addr .
-candidate base slots stride device i at = if read at 0 == w 1953655158 and read at 8 == w device
-    then versioned base slots stride device i at (read at 4)
-    else scan base slots stride device (i + 1).
-versioned : unsafe Addr -> Int -> Int -> Int -> Int -> Addr -> I32 -> Addr .
-versioned base slots stride device i at version = if version == w 1 or version == w 2
-    then at
-    else scan base slots stride device (i + 1).
-probe : Int -> Addr .
-probe device = probeAt (Addr.ofI64 (I64.truncN 268439552)) 8 4096 device.
 
 # Reset is separate: recovery must confirm reset before reusing DMA memory.
 negotiate : Addr -> I64 -> Int .
@@ -39,13 +23,6 @@ negotiate base lowMask =
   if read base 4 == w 2
     then modern base
     else _ = write base 40 (w 4096); 1.
-modern base =
-  _ = write base 20 (w 1);
-  high = read base 16;
-  _ = write base 36 (w 1);
-  _ = write base 32 (I32.and high (w 1));
-  _ = write base 112 (w 11);
-  if I32.testBit (read base 112) 3 then 1 else 0.
 
 # Queue layout is desc + avail in the first page, used in the second.
 # The caller clears it before setup. Return refusal before queue publication.
@@ -55,6 +32,46 @@ queue base index size memory =
   if size > 0 and size <= 4294967295 and I32.geU (read base 52) (w size)
     then queueSize base size memory
     else 0.
+
+ready : Addr -> Unit .
+ready base = write base 112 (w (if read base 4 == w 2 then 15 else 7)).
+
+# ---- Helpers ----
+
+Reg = Layout { value : U32 }.
+
+w n = I32.truncN n.
+
+# the low 32 bits of a 64-bit value, as a register holds them
+low32 x = I32.truncN (I64.toInt x).
+
+reg base off = Reg.at (Addr.add base off).
+read base off = _ = Mem.fence Unit; v = Reg.value (reg base off); _ = Mem.fence Unit; v.
+write base off v = _ = Mem.fence Unit; _ = Reg.setValue (reg base off) v; Mem.fence Unit.
+
+scan : unsafe Addr -> Int -> Int -> Int -> Int -> Addr .
+scan base slots stride device i = if i >= slots
+    then Addr.null Unit
+    else candidate base slots stride device i (Addr.add base (i * stride)).
+
+candidate : unsafe Addr -> Int -> Int -> Int -> Int -> Addr -> Addr .
+candidate base slots stride device i at = if read at 0 == w 1953655158 and read at 8 == w device
+    then versioned base slots stride device i at (read at 4)
+    else scan base slots stride device (i + 1).
+
+versioned : unsafe Addr -> Int -> Int -> Int -> Int -> Addr -> I32 -> Addr .
+versioned base slots stride device i at version = if version == w 1 or version == w 2
+    then at
+    else scan base slots stride device (i + 1).
+
+modern base =
+  _ = write base 20 (w 1);
+  high = read base 16;
+  _ = write base 36 (w 1);
+  _ = write base 32 (I32.and high (w 1));
+  _ = write base 112 (w 11);
+  if I32.testBit (read base 112) 3 then 1 else 0.
+
 queueSize base size memory =
   _ = write base 56 (w size);
   if read base 4 == w 1
@@ -63,6 +80,5 @@ queueSize base size memory =
              _ = address base 144 (Addr.add memory (size * 16));
              _ = address base 160 (Addr.add memory 4096);
              _ = write base 68 (w 1); 1.
+
 address base off ptr = bits = Addr.toI64 ptr; _ = write base off (low32 bits); write base (off + 4) (low32 (I64.shrU bits 32)).
-ready : Addr -> Unit .
-ready base = write base 112 (w (if read base 4 == w 2 then 15 else 7)).

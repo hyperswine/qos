@@ -1,6 +1,6 @@
 # Packet TX deadline kills the network owner; requests fail without replay.
 unsafe program.
-N = use "../std/net#b3:08db63ae1defd22363f22903eaa13e45".
+N = use "../std/net#b3:3875d8b050bc7338acc0cf1483046e9d".
 netTestStall : Unit -> Int .
 Sys.alive : Int -> Bool .
 beat boss me = _ = send boss 1; _ = Sys.sleepUs 10000; beat boss me.

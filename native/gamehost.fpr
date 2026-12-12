@@ -1,4 +1,8 @@
-# gamehost.fpr -- the native game runner's host mechanisms (gamehost.c).
+# Intent: Foreign host mechanism bindings for the standalone native game runner
+# (`native/gamehost.c`). Exposes window/GL rendering, input polling, wall-clock
+# timing, synth/music playback, and append-only local storage for
+# `native/mods/gamerun.fpr` and `native/mods/sfx.fpr`.
+
 GameHost.init : Int -> Int -> Unit .
 GameHost.mesh : String -> String -> Int .
 GameHost.render : a -> b -> Int -> Int .
@@ -15,6 +19,7 @@ GameHost.append : String -> String -> Result String String .
 GameHost.replay : String -> Result String String .
 GameHost.latest : String -> Result String String .
 GameHost.mkdirs : String -> Unit .
+
 init w h = GameHost.init w h.
 mesh name text = GameHost.mesh name text.
 render scene ents dist = GameHost.render scene ents dist.

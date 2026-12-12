@@ -1,6 +1,8 @@
-# Native virt composition of the shared correlated page protocol.
+# Intent: Native virt composition of the shared correlated block page protocol.
+# Wraps `std/blockio` (`serveWith`, `serveWithOn`, `call`) with QEMU virt's
+# `blkBudgetGet`/`blkBudgetSet` HAL primitives for budget inspection and updates.
 
-IO = use "std/blockio#b3:50d46ec99d603aec6d8bcc5e68d80758".
+IO = use "std/blockio#b3:d5f373b3cb904ce1d99db38cff80da08".
 
 blkBudgetGet : Unit -> (Int, Int, Int, Int) .
 blkBudgetSet : (Int, Int, Int, Int) -> Int .
@@ -12,6 +14,8 @@ serveOn : Int -> Int -> Device -> Int .
 serveOn hart admin dev = IO.serveWithOn hart admin dev query update.
 
 call me service q = IO.call me service q.
+
+# ---- Helpers ----
 
 query u = Ok (IO.Budget (blkBudgetGet Unit)).
 

@@ -1,6 +1,9 @@
-# One network owner per image. RV64 speaks Ethernet frames and owns the raw
-# FP-RISC protocol arena; Portable/RV32 serialize their compatibility transport.
-# The installed owner is never replaced automatically after failure.
+# Intent: Single-owner network service actor per QOS image.
+# On RV64, speaks raw Ethernet frames through the FP-RISC net-policy arena; on
+# Portable/RV32, serializes the compatibility transport (`netPoll`/`netRead`/
+# `netWrite`/`netClose`). Owns CAS installation (`start`), admin-gated `Stop`,
+# typed RPC calls (`call`, `callUntil`), and legacy compatibility helpers
+# (`poll`, `read`, `write`, `close`). Never auto-replaces a failed owner.
 
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 
@@ -34,9 +37,6 @@ start me =
     | Ok other -> Err "net: stopped"
     | Err why -> Err why.
 
-install : Int -> Int -> Int .
-install me candidate = actual = netBindOwner candidate; _ = if actual != candidate then kill candidate else Unit; actual.
-
 call : Int -> Int -> Request -> Result Reply String .
 call me owner q = case AC.call me owner q of Ok answer -> answer | Err why -> Err "network service: {why}".
 
@@ -45,15 +45,6 @@ callUntil until me owner q = case AC.callUntil until me owner q of Ok answer -> 
 
 # Compatibility-shaped helpers for existing browser modules. A failed request
 # kills only its calling actor, never the machine; checked callers use call.
-checked : Request -> Reply .
-checked q = me = myself 0; owner = netOwner Unit;
-  case owner == 0 of
-    True -> fail "network actor not started"
-  | False -> case call me owner q of Ok answer -> answer | Err why -> fail why.
-
-fail : String -> a .
-fail why = _ = Sys.logAt 2 "net: {why}"; _ = kill (myself 0); error "unreachable network caller".
-
 poll : Int -> Int .
 poll u = case checked Poll of Peer id -> id | other -> fail "invalid poll reply".
 
@@ -65,6 +56,20 @@ write id bytes = case checked (Write id bytes) of Wrote n -> n | other -> fail "
 
 close : Int -> Unit .
 close id = case checked (Close id) of Closed -> Unit | other -> fail "invalid close reply".
+
+# ---- Helpers ----
+
+install : Int -> Int -> Int .
+install me candidate = actual = netBindOwner candidate; _ = if actual != candidate then kill candidate else Unit; actual.
+
+checked : Request -> Reply .
+checked q = me = myself 0; owner = netOwner Unit;
+  case owner == 0 of
+    True -> fail "network actor not started"
+  | False -> case call me owner q of Ok answer -> answer | Err why -> fail why.
+
+fail : String -> a .
+fail why = _ = Sys.logAt 2 "net: {why}"; _ = kill (myself 0); error "unreachable network caller".
 
 # Lazy initialization: only the CAS winner receives requests and touches NIC
 # setup or protocol storage. Losing startup candidates are killed uninitialized.

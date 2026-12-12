@@ -1,13 +1,12 @@
-# One administrator owns network admission and Files/block shutdown. Its
-# polling loop remains runnable while the bootstrap actor waits on an app.
-# Host deadline enforcement is mechanism outside this actor. Completion
-# follows draining and, when Files exists, its final requested flush. Native
-# explicitly reports unsupported durability; an absent disk is drained only.
+# Intent: System lifecycle administrator owning network admission (`std/net`),
+# block device ownership (`std/blockio`), and Files startup/shutdown (`std/fs`).
+# Runs on a dedicated admin actor so host shutdown flags and `stop` RPCs drain
+# storage and quiesce Files even while the bootstrap actor waits on an app.
 
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-Net = use "std/net#b3:08db63ae1defd22363f22903eaa13e45".
-FS = use "std/fs#b3:003341b238aa26c8ac496e32371dc6ec".
-IO = use "std/blockio#b3:50d46ec99d603aec6d8bcc5e68d80758".
+Net = use "std/net#b3:3875d8b050bc7338acc0cf1483046e9d".
+FS = use "std/fs#b3:e96838de2078e808a77bad71c8281783".
+IO = use "std/blockio#b3:d5f373b3cb904ce1d99db38cff80da08".
 
 Context = Type (Context Int Int Int Int).
 Request = Type (Stop).
@@ -19,6 +18,7 @@ files (Context admin net block files) = files.
 
 start : Int -> Result Context String .
 start caller = startWith caller defaultBlock.
+
 startWith : Int -> (Int -> Int -> Device -> Int) -> Result Context String .
 startWith caller makeBlock =
   hart = if Sys.harts Unit > 1 then 1 else 0;
@@ -27,9 +27,18 @@ startWith caller makeBlock =
       Err why -> Err "lifecycle: startup failed: {why}"
     | Ok borrowed -> answer = keep borrowed; _ = drop borrowed; answer.
 
+stop : Int -> Context -> Result String String .
+stop caller ctx = _ = Sys.shutdownBegin Unit; case AC.callWithin 10000 caller (owner ctx) Stop of
+    Ok answer -> answer
+  | Err why -> Err "lifecycle: {why}".
+
+# ---- Helpers ----
+
 defaultBlock : Int -> Int -> Device -> Int .
 defaultBlock hart admin dev = IO.serveWithOn hart admin dev unsupported unsupported.
+
 unsupported q = Err "block: native budgets unsupported".
+
 actor : Int -> Int -> (Int -> Int -> Device -> Int) -> Int -> Unit .
 actor caller hart makeBlock me =
   net = case Net.start me of Ok a -> a | Err why -> _ = Sys.logAt 2 "network: offline ({why})"; 0;
@@ -52,13 +61,9 @@ actor caller hart makeBlock me =
         _ = send caller (Ok ctx);
         loop ctx me.
 
-stop : Int -> Context -> Result String String .
-stop caller ctx = _ = Sys.shutdownBegin Unit; case AC.callWithin 10000 caller (owner ctx) Stop of
-    Ok answer -> answer
-  | Err why -> Err "lifecycle: {why}".
-
 loop : Context -> Int -> Unit .
 loop ctx me = _ = Sys.loop ctx (loopTurn me); Unit.
+
 loopTurn : Int -> Context -> (Bool, Context) .
 loopTurn me ctx =
   if Sys.shutdownRequested Unit != 0 then
@@ -80,6 +85,7 @@ finish (Context admin net disk store) me =
   case AC.deadlineAfter 10000 of
     Err why -> Err why
   | Ok until -> finishUntil until (Context admin net disk store) me.
+
 finishUntil : Int -> Context -> Int -> Result String String .
 finishUntil until (Context admin net disk store) me =
   networkResult = if net == 0 then Ok "network offline" else
@@ -102,6 +108,7 @@ drainOffline me disk = case IO.call me disk IO.Drain of
     Ok IO.Drained -> Ok "storage offline; block drained"
   | Err why -> Err "offline storage drain failed: {why}"
   | Ok other -> Err "offline storage drain returned an invalid reply".
+
 drainOfflineUntil : Int -> Int -> Int -> Result String String .
 drainOfflineUntil until me disk = case IO.callUntil until me disk IO.Drain of
     Ok IO.Drained -> Ok "storage offline; block drained"

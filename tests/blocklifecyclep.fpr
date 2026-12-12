@@ -1,6 +1,6 @@
 # Delayed Portable read: control remains responsive, queued write never starts,
 # cancellation leaves the HAL worker to drain, and service drain stays closed.
-B = use "../std/blockio#b3:50d46ec99d603aec6d8bcc5e68d80758".
+B = use "../std/blockio#b3:d5f373b3cb904ce1d99db38cff80da08".
 err why (Err text) = why == text.
 err why other = False.
 client boss svc me =

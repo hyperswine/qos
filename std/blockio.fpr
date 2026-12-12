@@ -1,24 +1,16 @@
-# Shared block owner. Mailboxes have 64 slots per sender; admitted pending I/O
-# has a separate global bound of 64. Administrator identity is cooperative
-# inside a trusted image; process authorization belongs to the namespace.
+# Intent: Shared block-device owner actor and correlated request/reply client
+# (`std/blockio`). Enforces a global 64-entry pending queue, single-worker +
+# relay I/O execution with bounded restart budget (16), per-request deadlines,
+# cooperative administrator cancellation/drain/final-flush barriers, and
+# batched multi-page reads (`ReadRange`) / header+payload writes (`WriteRecord`).
 
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-Wire = use "std/storage#b3:5ab9ec3bb7e7866df19e137bf5ea1898".
+Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
 
 Sys.alive : Int -> Bool .
 
 Request = Type (Timed Int Request | Capacity | Read Int | Write Int String | GetBudget | Configure (Int, Int, Int, Int) | Status | Cancel Int | CancelFor Int Int | Drain | Completed (Result Reply String) | Flush | ReadRange Int Int | WriteRecord Int String String).
 Reply = Type (Pages Int | Page String | Written Int | Budget (Int, Int, Int, Int) | State Int Int Bool | Cancelled Bool | Drained | Flushed Bool).
-
-# State = admission mode (0 open, 1 draining, 2 drained), queued I/O, active.
-Context = Type (Context Int Device (Unit -> Result Reply String) ((Int, Int, Int, Int) -> Result Reply String)).
-Pending = Type (Pending Int Int Int Request).
-Active = Type (Idle Int Int Int | Running Int Int Int Int Bool Int Int | Offline).
-Mode = Type (Open | Closing Int Int | Closed).
-Queue = Type (Queue (List Pending) (List Pending)).
-Owner = Type (Owner Active Queue Int Mode).
-
-unsupported q = Err "block: native budgets unsupported".
 
 serve : Int -> Device -> Int .
 serve admin dev = serveWith admin dev unsupported unsupported.
@@ -53,6 +45,19 @@ capacity me service = case call me service Capacity of
     Ok (Pages n) -> Ok n
   | Err why -> Err why
   | other -> Err "block: invalid capacity reply".
+
+# ---- Helpers ----
+
+# State = admission mode (0 open, 1 draining, 2 drained), queued I/O, active.
+Context = Type (Context Int Device (Unit -> Result Reply String) ((Int, Int, Int, Int) -> Result Reply String)).
+Pending = Type (Pending Int Int Int Request).
+Active = Type (Idle Int Int Int | Running Int Int Int Int Bool Int Int | Offline).
+Mode = Type (Open | Closing Int Int | Closed).
+Queue = Type (Queue (List Pending) (List Pending)).
+Owner = Type (Owner Active Queue Int Mode).
+Removal = Type (Absent | Removed (List Pending)).
+
+unsupported q = Err "block: native budgets unsupported".
 
 flatten : Result (Result Reply String) String -> Result Reply String .
 flatten r = case r of Ok reply -> reply | Err why -> Err "block service: {why}".
@@ -154,7 +159,6 @@ start ctx oldWorker oldRelay remaining me from id until q =
     Offline
   else startAdmitted ctx oldWorker oldRelay (remaining - (if reuse then 0 else 1)) me from id until q.
 
-# This kind of nested style is a bit awkward and against style guides, should use monadic |>? instead
 startAdmitted : Context -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Request -> Active .
 startAdmitted (Context admin dev query update) oldWorker oldRelay remaining me from id until q =
   case helper oldWorker (io me dev) of
@@ -170,6 +174,7 @@ startAdmitted (Context admin dev query update) oldWorker oldRelay remaining me f
 
 helper prior entry = if prior != 0 and Sys.alive prior then Ok prior else
   Wire.spawnResult (hartId 0) 2 262144 entry.
+
 helperFailed worker relay from id why =
   _ = kill worker; _ = kill relay;
   _ = AC.reply (from, id) (Err "block: helper command refused: {why}"); Offline.
@@ -244,6 +249,7 @@ closedFlushUntil until ctx (Owner (Idle worker relay remaining) queue count Clos
 closedFlushUntil until ctx state me from id = respond state from id (Err "block: flush already active").
 
 respond state from id result = _ = AC.reply (from, id) result; state.
+
 status (Owner active queue count mode) = Ok (State (modeId mode) count (case active of Running from id worker relay cancelled until remaining -> True | other -> False)).
 
 modeId Open = 0.
@@ -300,7 +306,6 @@ cancel state from id caller target = case state of Owner active queue count mode
   | Idle worker relay remaining -> cancelQueued state from id caller target
   | Offline -> cancelQueued state from id caller target.
 
-Removal = Type (Absent | Removed (List Pending)).
 cancelQueued : Owner -> Int -> Int -> Int -> Int -> Owner .
 cancelQueued state from id caller target = case state of Owner active (Queue front back) count mode ->
   case removePending front caller target of

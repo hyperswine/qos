@@ -1,5 +1,8 @@
-# One startup entry; all subsequent communication is versioned data.
+# Intent: Desktop Disk app entry point (`programs/mods/diskapp.fpr`).
+# Exposes a single `appMain` entry; all subsequent communication is versioned data.
 A = use "../../programs/mods/diskapp".
+
 appMain : Int -> Unit .
 appMain me = A.run me.
+
 main = Unit.

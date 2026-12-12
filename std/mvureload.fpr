@@ -1,30 +1,36 @@
-# QOS adapter for MVU.runLive: store retrieval and image attachment only.
-# Policy (attach/gate/scoped binding) lives in FP-RISC std/reload.
-# This path does not write sys/live: replay remains the existing loader policy.
+# Intent: QOS adapter for `MVU.runLive`: retrieves `.qa` archives from `std/fs`
+# (or `std/qpublication`) and attaches them through `Plug.attach` under FP-RISC
+# `std/reload`'s attach/gate/scoped-binding policy. Does not write `sys/live`.
 profile extbase.
 
-FS = use "fs#b3:003341b238aa26c8ac496e32371dc6ec".
+FS = use "fs#b3:e96838de2078e808a77bad71c8281783".
 Plug = use "../programs/mods/plug".
 Reload = use "std/reload".
+Publication = use "std/qpublication".
+
 load me fs archive baseline = case FS.readLatest me fs "apps/{archive}.qa" of
     Err why -> Err "reload store: {why}"
   | Ok qa -> Reload.attachAt baseline Plug.attach qa.
+
 bindAt table name = Reload.bindAt table name.
+
+identityAt table = Mod.hashAt table.
 
 # Watcher/event adapter path: verify source identity before retrieval and again
 # before adoption. Archive addressing is platform policy, independent of hashes.
 loadVersion me fs archive baseline from to = case Reload.preflightVersionAt baseline from to of
     Err why -> Err why
   | Ok u -> versionBytes baseline from to (FS.readLatest me fs "apps/{archive}.qa").
-versionBytes baseline from to r = case r of
-    Err why -> Err "reload store: {why}"
-  | Ok qa -> Reload.attachVersionAt baseline from to Plug.attach qa.
-identityAt table = Mod.hashAt table.
 
 # Published identities map to immutable archives, never mutable app aliases.
-Publication = use "std/qpublication".
 loadPublished me fs baseline info = case Reload.preflightVersionAt baseline info.from info.to of
     Err why -> Err why
   | Ok u -> case Publication.imageFor me fs info.name info.to of
       Err why -> Err why
     | Ok archive -> loadVersion me fs archive baseline info.from info.to.
+
+# ---- Helpers ----
+
+versionBytes baseline from to r = case r of
+    Err why -> Err "reload store: {why}"
+  | Ok qa -> Reload.attachVersionAt baseline from to Plug.attach qa.

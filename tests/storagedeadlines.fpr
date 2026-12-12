@@ -1,14 +1,14 @@
 # One storage budget through a live relay, recovery, namespace and shutdown.
 unsafe program.
-FS = use "std/fs#b3:003341b238aa26c8ac496e32371dc6ec".
-B = use "std/blockio#b3:50d46ec99d603aec6d8bcc5e68d80758".
+FS = use "std/fs#b3:e96838de2078e808a77bad71c8281783".
+B = use "std/blockio#b3:d5f373b3cb904ce1d99db38cff80da08".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-W = use "std/storage#b3:5ab9ec3bb7e7866df19e137bf5ea1898".
+W = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
 SP = use "std/storageprotocol".
-EP = use "../programs/mods/ep#b3:cccc70654ca88d7e197a00dfd41f2f43".
-ED = use "../programs/mods/epclient#b3:46fc628cd3970ebbd31625e3794265c2".
-Endpoint = use "../programs/mods/epservice#b3:2cf0113f2d9dbfe09f6d3d2f5fa07499".
-Files = use "../programs/mods/files#b3:326368a7c72ac649a84d243668492604".
+EP = use "../programs/mods/ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
+ED = use "../programs/mods/epclient#b3:90453aaf58bb982fc27559daa5ce14f7".
+Endpoint = use "../programs/mods/epservice#b3:636a8a20f2447c79dc4df72820abd0ef".
+Files = use "../programs/mods/files#b3:d7d521314dedf7d3384716e3a8c28dc9".
 Sys.alive : Int -> Bool .
 ok (Ok value) = value.
 ok (Err why) = error why.
