@@ -1,3 +1,7 @@
+# Intent: Commit or verify every QOS library module listed under `modules` in release.toml.
+# Contract: `sol tools/release-modules.sol check|commit`.
+# Neighbors: release.toml, tools/fpr-lock.sol.
+
 # Commit every library module release.toml lists under `modules`, so each pin
 # in the tree names a committed version (release.toml, docs/2026-11-25-FPR-COMMIT-CLEAN.md).
 #   sol tools/release-modules.sol check    commit each one in a throwaway copy of the
@@ -7,6 +11,27 @@
 # signature break is minted by hand with `fpr commit <module> --major`.
 # FPRISC_ROOT names the compiler checkout (default ../fprisc), as in CI.
 B = use "sol/lib/build".
+run : List String -> Unit .
+run argv =
+  root = B.query ["pwd","-P"];
+  # read release.toml before any copy: the listing always comes from this tree
+  mods = modules root;
+  fpr = B.query ["realpath",B.setting "FPRISC_ROOT" "{root}/../fprisc"];
+  case argv of
+    ["commit"] -> if commitAll mods root fpr == 0 then Unit else Script.exit 1
+  | ["check"] ->
+      scratch = B.query ["mktemp","-d"];
+      # only what module resolution reads: never build outputs or a nested
+      # fprisc checkout (CI clones the compiler inside the workspace)
+      _ = B.command ["mkdir","{scratch}/tree"];
+      _ = List.map (fn p -> B.command ["cp","-a","{root}/{p}","{scratch}/tree/{p}"]) [".fpr","core","programs","std","release.toml"];
+      bad = commitAll mods "{scratch}/tree" fpr;
+      _ = B.command ["rm","-rf",scratch];
+      if bad == 0 then Unit else Script.exit 1
+  | _ -> error "usage: sol tools/release-modules.sol check|commit".
+
+# ---- Helpers ----
+
 quoted line = case Str.split 34 line of _ :: name :: _ -> [name] | _ -> [].
 listed : (lines : List String | measure lines) -> List String .
 listed lines = case lines of
@@ -37,22 +62,5 @@ commitAll mods root fpr =
   bad = List.filter refused results;
   _ = print "release modules: {List.len mods} listed, {List.len bad} refused";
   List.len bad.
-run : List String -> Unit .
-run argv =
-  root = B.query ["pwd","-P"];
-  # read release.toml before any copy: the listing always comes from this tree
-  mods = modules root;
-  fpr = B.query ["realpath",B.setting "FPRISC_ROOT" "{root}/../fprisc"];
-  case argv of
-    ["commit"] -> if commitAll mods root fpr == 0 then Unit else Script.exit 1
-  | ["check"] ->
-      scratch = B.query ["mktemp","-d"];
-      # only what module resolution reads: never build outputs or a nested
-      # fprisc checkout (CI clones the compiler inside the workspace)
-      _ = B.command ["mkdir","{scratch}/tree"];
-      _ = List.map (fn p -> B.command ["cp","-a","{root}/{p}","{scratch}/tree/{p}"]) [".fpr","core","programs","std","release.toml"];
-      bad = commitAll mods "{scratch}/tree" fpr;
-      _ = B.command ["rm","-rf",scratch];
-      if bad == 0 then Unit else Script.exit 1
-  | _ -> error "usage: sol tools/release-modules.sol check|commit".
+
 >! run (args Unit).

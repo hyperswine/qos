@@ -1,5 +1,14 @@
+# Intent: Configure LLVM/LLD CMake build restricting targets and registries to SDK targets only.
+# Neighbors: tools/build-sdk-lld.sol, tools/sdk-lld-link.sol.
+
 # Restrict InitializeAllTargets and its companion registries to SDK targets.
 K = use "sdk/sdk".
+configure llvm cfg build = dest = "{build}/include/llvm/Config"; _ = K.mkdirs dest;
+      _ = List.map (packageFile llvm cfg) ["LLVMConfig","LLVMExports"];
+      _ = List.map (header "{llvm}/include/llvm/Config" dest) ["Targets","AsmPrinters","AsmParsers","Disassemblers","TargetMCAs","TargetExegesis"]; Unit.
+
+# ---- Helpers ----
+
 targets = ["AArch64","RISCV","X86"].
 keepTargetLine line = case Str.split 40 line of
     macro :: args :: [] ->
@@ -25,6 +34,3 @@ packageFile llvm cfg name =
   path = "{cfg}/{name}.cmake";
   lines = Str.split 10 (K.readText path);
   K.writeText path (Str.join "\n" (List.concat (List.map (rewrite llvm cfg) lines)) + "\n").
-configure llvm cfg build = dest = "{build}/include/llvm/Config"; _ = K.mkdirs dest;
-      _ = List.map (packageFile llvm cfg) ["LLVMConfig","LLVMExports"];
-      _ = List.map (header "{llvm}/include/llvm/Config" dest) ["Targets","AsmPrinters","AsmParsers","Disassemblers","TargetMCAs","TargetExegesis"]; Unit.

@@ -1,10 +1,8 @@
+# Intent: Buildroot image driver for QOS Portable boards (qemu, rpi4, star64).
+# Owns: board defconfig selection, Buildroot tree validation, and out-of-tree build invocation.
+# Neighbors: tools/buildroot/board/qosp/.
+
 Unix = use "sol/lib/unix".
-envOr key fallback = case unwrap (Env.get key) of
-    EnvText value -> if value == "" then fallback else value
-  | EnvMissing -> fallback.
-toolStatus argv = unwrap (Proc.streamNow (ProcessSpec argv "" [] "" 0)).
-checked argv = code = toolStatus argv; if code == 0 then Unit else error "{argv} exited {code}".
-regular path = unwrap (Unix.isFileNow path).
 image external board goals =
   home = envOr "HOME" "";
   config = (case board of "qemu" -> "qosp_qemu_aarch64_defconfig" | "rpi4" -> "qosp_rpi4_defconfig"
@@ -22,5 +20,15 @@ image external board goals =
   _ = checked (makeArgs + goals);
   _ = print "br.sol: {board} images in {out}/images";
   if unwrap (Unix.isDirNow "{out}/images") then _ = toolStatus ["ls","-la","{out}/images"]; Unit else Unit.
+
+# ---- Helpers ----
+
+envOr key fallback = case unwrap (Env.get key) of
+    EnvText value -> if value == "" then fallback else value
+  | EnvMissing -> fallback.
+toolStatus argv = unwrap (Proc.streamNow (ProcessSpec argv "" [] "" 0)).
+checked argv = code = toolStatus argv; if code == 0 then Unit else error "{argv} exited {code}".
+regular path = unwrap (Unix.isFileNow path).
+
 >! case args Unit of external :: board :: goals -> image external board goals
   | _ -> error "usage: sol tools/buildroot/br.sol EXTERNAL_DIR qemu|rpi4|star64 [make arguments]".

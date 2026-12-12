@@ -1,3 +1,7 @@
+# Intent: Compile bare-metal hal/virt/*.fpr units into assembly with their C-callable export maps.
+# Owns: export symbol tables for plic, virtio, blockpolicy, and netpolicy.
+# Neighbors: tools/build-virt-hal.sol, tools/native-rt.sol, hal/virt/.
+
 exports unit = case unit of
     "plic" -> "irqOpen:hal_irq_open,irqClaim:hal_irq_claim,irqAck:hal_irq_ack"
   | "virtio" -> "probe:qos_virtio_probe,probeAt:qos_virtio_probe_at,negotiate:qos_virtio_negotiate,queue:qos_virtio_queue,ready:qos_virtio_ready"

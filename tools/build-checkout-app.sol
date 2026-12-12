@@ -1,22 +1,14 @@
+# Intent: Build QOS Portable apps (.qa) and plugins directly in Sol without Make.
+# Owns: fpr -> cc -> ld -> qa-pack pipeline, incremental caching, and manifest wiring.
+# Neighbors: tools/checkout-build.sol, tools/qa-pack.sol, tools/app-manifest.sol.
+
 # Build Portable apps (.qa) and plugins directly in Sol without Make.
 # Drives fpr -> ccobj.sol -> 2-pass link -> mkexports/mkimports -> app-manifest -> qa-pack.
 K = use "sdk/sdk".
 
-setting name fallback = case K.need (Env.get name) of
-    EnvText value -> if value == "" then fallback else value
-  | EnvMissing -> fallback.
-
-stem path = base = K.baseName path; suffix = K.suffix base; substr base 0 (Str.len base - Str.len suffix).
-
-linesOf path = List.filter (fn l -> l != "") (List.map Str.trim (Str.lines (K.readText path))).
-
 invoke env argv =
   status = K.need (Proc.streamNow (ProcessSpec argv "" env "" 0));
   if status == 0 then Unit else Script.abort status.
-
-capture env argv =
-  ProcessResult status out err = K.need (Proc.runNow (ProcessSpec argv "" env "" 0));
-  if status == 0 then Str.trim out else error "exit {status}: {argv}\n{err}".
 
 solCmd fprisc = case K.need (Env.get "SOL") of
     EnvText value -> if value != "" then [value] else [fprisc + "/fpr", "sol"]
@@ -35,6 +27,101 @@ resolveFprisc root =
      else if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path")
      else "{root}/../fprisc");
   K.realpath configured.
+
+buildApp source archive buildDir harts manifestArgs =
+  root = resolveRoot;
+  fprisc = resolveFprisc root;
+  fprc = "{fprisc}/fpr";
+  runner = solCmd fprisc;
+  env = [("FPRISC_ROOT", fprisc), ("FPR_HOME", root), ("FPR_PATH", "{root}/programs:{fprisc}"),
+         ("FPR_FOREIGN", "{root}/core/foreign.fpr"), ("FPRC", fprc), ("LC_ALL", "C.UTF-8")];
+  _ = K.mkdirs buildDir;
+  _ = K.mkdirs (K.parent archive);
+  spec = archSpec detectArch root fprisc;
+  nharts = if harts != "" then harts else setting "QOSHARTS" "8";
+  slab = setting "QOSSLAB" "32768";
+  stack = setting "QOSSTACK" "262144";
+  objCache = setting "QOS_OBJ_CACHE" "{buildDir}/rtobj";
+  asm = "{buildDir}/qosapp-{spec.name}.s";
+  _ = invoke env ([fprc] + spec.appFlags + ["--prelude={fprisc}/core/prelude.fpr", source, asm]);
+  units = linesOf "{asm}.units";
+  ccFlags = spec.cc + [
+    "-DFPR_POSIX", "-DFPR_QOSAPP", "-DFPR_NHARTS={nharts}",
+    "-DFPR_SLAB_SZ={slab}", "-DFPR_STACK_SZ={stack}"
+  ] + extraCflags + ["-I{fprisc}/runtime", "-I{root}/qos/appside", "-I{root}/hal"];
+  sources = [asm] + units + rtCommon root fprisc + [spec.ctx];
+  objsLine = capture env (runner + ["{root}/tools/ccobj.sol", "{root}/tools/ccobj-worker.sol", objCache] + ccFlags + ["--"] + sources);
+  objs = Str.words objsLine;
+  linkCmd = ccFlags + ["-T", spec.appLd] + spec.appLink + objs;
+  preElf = "{buildDir}/qosapp-{spec.name}.pre.elf";
+  expS = "{buildDir}/qosapp-{spec.name}-exports.s";
+  baseElf = "{buildDir}/qosapp-{spec.name}.elf";
+  movedElf = "{buildDir}/qosapp-{spec.name}.moved.elf";
+  _ = invoke env (linkCmd + ["-Wl,--defsym=QOS_SLOT_BASE=0", "-Wl,--unresolved-symbols=ignore-all", "-o", preElf]);
+  _ = invoke env (runner + ["{root}/tools/mkexports.sol", preElf, expS]);
+  _ = invoke env (linkCmd + ["-Wl,--defsym=QOS_SLOT_BASE=0", expS, "-o", baseElf]);
+  _ = invoke env (linkCmd + ["-Wl,--defsym=QOS_SLOT_BASE=0x10000000", expS, "-o", movedElf]);
+  mf = parseManifest manifestArgs (stem source);
+  genToml = "{buildDir}/qosapp-{spec.name}-gen.toml";
+  _ = invoke env (runner + ["{root}/tools/app-manifest.sol", "{root}/qos/appside/qos_abi.h",
+                            "{asm}.abirev", spec.abiCheck, genToml, mf.id, mf.name, mf.version]);
+  _ = invoke env (runner + ["{root}/tools/qa-pack.sol", "process", genToml, baseElf, movedElf, "268435456", archive]);
+  Unit.
+
+buildPlugin source archive buildDir = buildNamedPlugin source archive buildDir "".
+buildNamedPlugin source archive buildDir name =
+  root = resolveRoot;
+  fprisc = resolveFprisc root;
+  fprc = "{fprisc}/fpr";
+  runner = solCmd fprisc;
+  env = [("FPRISC_ROOT", fprisc), ("FPR_HOME", root), ("FPR_PATH", "{root}/programs:{fprisc}"),
+         ("FPR_FOREIGN", "{root}/core/foreign.fpr"), ("FPRC", fprc), ("LC_ALL", "C.UTF-8")];
+  _ = K.mkdirs buildDir;
+  _ = K.mkdirs (K.parent archive);
+  spec = archSpec detectArch root fprisc;
+  pid = stem source;
+  prefix = "{buildDir}/plug-{pid}-{spec.name}";
+  asm = "{prefix}.s";
+  _ = invoke env ([fprc] + spec.plugFlags + ["--prelude={fprisc}/core/prelude.fpr", source, asm]);
+  units = linesOf "{asm}.units";
+  linkBase = spec.cc + ["-T", spec.plugLd] + spec.plugLink;
+  uElf = "{prefix}.u.elf";
+  impS = "{prefix}.imp.s";
+  baseElf = "{prefix}.elf";
+  movedElf = "{prefix}.moved.elf";
+  _ = invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0", "-Wl,--unresolved-symbols=ignore-all", asm] + units + ["-o", uElf]);
+  _ = invoke env (runner + ["{root}/tools/mkimports.sol", spec.mkimp, uElf, impS]);
+  _ = invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0", asm] + units + [impS, "-o", baseElf]);
+  _ = invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0x10000000", asm] + units + [impS, "-o", movedElf]);
+  genToml = "{prefix}-gen.toml";
+  # a desktop app (a name given) declares the Main contract it was built against
+  _ = invoke env (runner + (if name == "" then ["{root}/tools/app-manifest.sol", "plugin", "{root}/qos/appside/qos_abi.h", "{asm}.abirev", genToml, pid]
+    else ["{root}/tools/app-manifest.sol", "desktop", "{root}/qos/appside/qos_abi.h", "{asm}.abirev", genToml, pid, name,
+          contractOf root "session", contractOf root "api"]));
+  _ = invoke env (runner + ["{root}/tools/qa-pack.sol", "plugin", genToml, baseElf, movedElf, "268435456", archive]);
+  Unit.
+
+plugins : String -> (pairs : List String | measure pairs) -> List String .
+plugins directory pairs = case pairs of
+    [] -> []
+  | source :: archive :: rest ->
+      _ = buildPlugin source archive directory;
+      archive :: plugins directory rest
+  | _ -> error "expected source and archive for each plugin".
+
+# ---- Helpers ----
+
+setting name fallback = case K.need (Env.get name) of
+    EnvText value -> if value == "" then fallback else value
+  | EnvMissing -> fallback.
+
+stem path = base = K.baseName path; suffix = K.suffix base; substr base 0 (Str.len base - Str.len suffix).
+
+linesOf path = List.filter (fn l -> l != "") (List.map Str.trim (Str.lines (K.readText path))).
+
+capture env argv =
+  ProcessResult status out err = K.need (Proc.runNow (ProcessSpec argv "" env "" 0));
+  if status == 0 then Str.trim out else error "exit {status}: {argv}\n{err}".
 
 detectArch =
   override = setting "APP_HOST" "";
@@ -124,91 +211,10 @@ rtCommon root fprisc =
 extraCflags =
   extra = Str.words (setting "QOSCFLAGS_EXTRA" "");
   if setting "FPR_COMPACT_CELLS" "1" == "0" then "-DFPR_LEGACY_CELLS" :: extra else extra.
-
-buildApp source archive buildDir harts manifestArgs =
-  root = resolveRoot;
-  fprisc = resolveFprisc root;
-  fprc = "{fprisc}/fpr";
-  runner = solCmd fprisc;
-  env = [("FPRISC_ROOT", fprisc), ("FPR_HOME", root), ("FPR_PATH", "{root}/programs:{fprisc}"),
-         ("FPR_FOREIGN", "{root}/core/foreign.fpr"), ("FPRC", fprc), ("LC_ALL", "C.UTF-8")];
-  _ = K.mkdirs buildDir;
-  _ = K.mkdirs (K.parent archive);
-  spec = archSpec detectArch root fprisc;
-  nharts = if harts != "" then harts else setting "QOSHARTS" "8";
-  slab = setting "QOSSLAB" "32768";
-  stack = setting "QOSSTACK" "262144";
-  objCache = setting "QOS_OBJ_CACHE" "{buildDir}/rtobj";
-  asm = "{buildDir}/qosapp-{spec.name}.s";
-  _ = invoke env ([fprc] + spec.appFlags + ["--prelude={fprisc}/core/prelude.fpr", source, asm]);
-  units = linesOf "{asm}.units";
-  ccFlags = spec.cc + [
-    "-DFPR_POSIX", "-DFPR_QOSAPP", "-DFPR_NHARTS={nharts}",
-    "-DFPR_SLAB_SZ={slab}", "-DFPR_STACK_SZ={stack}"
-  ] + extraCflags + ["-I{fprisc}/runtime", "-I{root}/qos/appside", "-I{root}/hal"];
-  sources = [asm] + units + rtCommon root fprisc + [spec.ctx];
-  objsLine = capture env (runner + ["{root}/tools/ccobj.sol", "{root}/tools/ccobj-worker.sol", objCache] + ccFlags + ["--"] + sources);
-  objs = Str.words objsLine;
-  linkCmd = ccFlags + ["-T", spec.appLd] + spec.appLink + objs;
-  preElf = "{buildDir}/qosapp-{spec.name}.pre.elf";
-  expS = "{buildDir}/qosapp-{spec.name}-exports.s";
-  baseElf = "{buildDir}/qosapp-{spec.name}.elf";
-  movedElf = "{buildDir}/qosapp-{spec.name}.moved.elf";
-  _ = invoke env (linkCmd + ["-Wl,--defsym=QOS_SLOT_BASE=0", "-Wl,--unresolved-symbols=ignore-all", "-o", preElf]);
-  _ = invoke env (runner + ["{root}/tools/mkexports.sol", preElf, expS]);
-  _ = invoke env (linkCmd + ["-Wl,--defsym=QOS_SLOT_BASE=0", expS, "-o", baseElf]);
-  _ = invoke env (linkCmd + ["-Wl,--defsym=QOS_SLOT_BASE=0x10000000", expS, "-o", movedElf]);
-  mf = parseManifest manifestArgs (stem source);
-  genToml = "{buildDir}/qosapp-{spec.name}-gen.toml";
-  _ = invoke env (runner + ["{root}/tools/app-manifest.sol", "{root}/qos/appside/qos_abi.h",
-                            "{asm}.abirev", spec.abiCheck, genToml, mf.id, mf.name, mf.version]);
-  _ = invoke env (runner + ["{root}/tools/qa-pack.sol", "process", genToml, baseElf, movedElf, "268435456", archive]);
-  Unit.
-
-buildPlugin source archive buildDir = buildNamedPlugin source archive buildDir "".
 # the Main desktop contract strings, as the SDK's qos command states them
 contractOf root key = case List.filter (fn l -> Str.startsWith "{key} = \"" l) (Str.lines (K.readText "{root}/tools/qos/common.fpr")) of
     [line] -> substr line (Str.len key + 4) (Str.len line - Str.len key - 6)
   | _ -> error "tools/qos/common.fpr needs one {key} line".
-buildNamedPlugin source archive buildDir name =
-  root = resolveRoot;
-  fprisc = resolveFprisc root;
-  fprc = "{fprisc}/fpr";
-  runner = solCmd fprisc;
-  env = [("FPRISC_ROOT", fprisc), ("FPR_HOME", root), ("FPR_PATH", "{root}/programs:{fprisc}"),
-         ("FPR_FOREIGN", "{root}/core/foreign.fpr"), ("FPRC", fprc), ("LC_ALL", "C.UTF-8")];
-  _ = K.mkdirs buildDir;
-  _ = K.mkdirs (K.parent archive);
-  spec = archSpec detectArch root fprisc;
-  pid = stem source;
-  prefix = "{buildDir}/plug-{pid}-{spec.name}";
-  asm = "{prefix}.s";
-  _ = invoke env ([fprc] + spec.plugFlags + ["--prelude={fprisc}/core/prelude.fpr", source, asm]);
-  units = linesOf "{asm}.units";
-  linkBase = spec.cc + ["-T", spec.plugLd] + spec.plugLink;
-  uElf = "{prefix}.u.elf";
-  impS = "{prefix}.imp.s";
-  baseElf = "{prefix}.elf";
-  movedElf = "{prefix}.moved.elf";
-  _ = invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0", "-Wl,--unresolved-symbols=ignore-all", asm] + units + ["-o", uElf]);
-  _ = invoke env (runner + ["{root}/tools/mkimports.sol", spec.mkimp, uElf, impS]);
-  _ = invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0", asm] + units + [impS, "-o", baseElf]);
-  _ = invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0x10000000", asm] + units + [impS, "-o", movedElf]);
-  genToml = "{prefix}-gen.toml";
-  # a desktop app (a name given) declares the Main contract it was built against
-  _ = invoke env (runner + (if name == "" then ["{root}/tools/app-manifest.sol", "plugin", "{root}/qos/appside/qos_abi.h", "{asm}.abirev", genToml, pid]
-    else ["{root}/tools/app-manifest.sol", "desktop", "{root}/qos/appside/qos_abi.h", "{asm}.abirev", genToml, pid, name,
-          contractOf root "session", contractOf root "api"]));
-  _ = invoke env (runner + ["{root}/tools/qa-pack.sol", "plugin", genToml, baseElf, movedElf, "268435456", archive]);
-  Unit.
-
-plugins : String -> (pairs : List String | measure pairs) -> List String .
-plugins directory pairs = case pairs of
-    [] -> []
-  | source :: archive :: rest ->
-      _ = buildPlugin source archive directory;
-      archive :: plugins directory rest
-  | _ -> error "expected source and archive for each plugin".
 
 >! case args Unit of
     "plugins" :: directory :: diskTool :: image :: size :: pairs ->

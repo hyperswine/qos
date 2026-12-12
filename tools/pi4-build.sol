@@ -1,3 +1,7 @@
+# Intent: Build the ARM64 Linux validation bundle for Raspberry Pi 4B hardware testing.
+# Owns: host-arch check, toolchain/path resolution, program compilation, and manifest emission.
+# Neighbors: tools/pi4/build-programs.sol, tools/pi4-bundle-manifest.sol.
+
 K = use "sdk/sdk".
 Programs = use "pi4/build-programs".
 Manifest = use "pi4-bundle-manifest".
@@ -13,5 +17,6 @@ buildBundle qos output =
   _ = Programs.compileBundle qos fpr out cc;
   _ = Manifest.manifest qos fpr out cc;
   print "BUNDLE COMPLETE".
+
 >! case args Unit of qos :: rest -> (case rest of out :: _ -> buildBundle qos out | [] -> buildBundle qos "")
   | _ -> error "usage: sol tools/pi4-build.sol QOS_ROOT [OUTPUT]".

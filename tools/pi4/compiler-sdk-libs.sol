@@ -1,3 +1,6 @@
+# Intent: Walk and stage the ldd shared-library closure of Pi4 compiler SDK binaries and extensions.
+# Neighbors: tools/pi4/compiler-sdk-tools.sol, tools/pi4/compiler-sdk-build.sol.
+
 # Walk the ldd closure of the staged executables and Python extension modules.
 S = use "../sdk/sort".
 systemLibrary name =
@@ -31,6 +34,7 @@ walkLibraries dest seen paths = case paths of
       if code != 0 then error "ldd failed for {path}: {err}" else
         (next,pending) = List.fold (dependency dest) (seen,rest) (Str.lines out);
         walkLibraries dest next pending.
+
 >! case args Unit of dest :: roots ->
     walkLibraries dest [] (List.rev roots)
   | _ -> error "expected LIB_DIRECTORY ELF_ROOTS...".

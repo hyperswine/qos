@@ -1,3 +1,6 @@
+# Intent: Capture and read back the Pi4's live HDMI framebuffer over SSH without disturbing the display.
+# Neighbors: tools/pi4/remote.sol.
+
 # Read back what the Pi's HDMI output shows, without touching the display.
 #   sol tools/pi4/hdmi-readback.sol --host HOST --tool REMOTE_KMS_READBACK --output FILE.ppm [--card /dev/dri/card1]
 # kms-readback (tools/pi4/kms-readback.c) maps the framebuffer of the active
@@ -22,4 +25,5 @@ capture parsed =
   _ = (if expected == "" or Str.contains expected header then Unit else error "capture is {header}, expected {expected}");
   _ = (if colours > 1 then Unit else error "the capture is one flat colour");
   print "hdmi readback: {header}, more than one colour, saved {output}".
+
 >! capture (R.need (CLI.parse options (args Unit))).

@@ -1,13 +1,6 @@
-# Run from the extracted SDK root. Native plugin build without a daemon.
-need r = case r of Ok value -> value | Err why -> error "{why}".
-check why ok = if ok then Unit else error why.
-command argv = ProcessResult status out err = need (Proc.runNow (ProcessSpec argv "" [] "" 0));
-  if status == 0 then Str.trim out else error "{argv}: {err}".
-realpath path = command ["realpath",path].
-parent path = command ["dirname",path].
-baseName path = command ["basename",path].
-isFile path = ProcessResult status _ _ = need (Proc.runNow (ProcessSpec ["test","-f",path] "" [] "" 0)); status == 0.
-mkdirs path = _ = command ["mkdir","-p",path]; Unit.
+# Intent: Standalone plugin build runner invoked from an extracted Pi4 compiler SDK root (no daemon).
+# Neighbors: tools/pi4/compiler-sdk.sol.
+
 cliMain argv =
   root = command ["pwd","-P"];
   _ = check "run from the extracted SDK root" (isFile "{root}/sdk.json");
@@ -26,4 +19,18 @@ cliMain argv =
     destination = realpath (parent out)+"/"+baseName out;
     execute ["make","plugin-qa-a64","PROG={realpath source}","PLUG_OUT={destination}","BUILD={realpath work}"]
   | _ -> error "usage: bin/sol run.sol check SOURCE | plugin SOURCE OUT WORK".
+
+# ---- Helpers ----
+
+# Run from the extracted SDK root. Native plugin build without a daemon.
+need r = case r of Ok value -> value | Err why -> error "{why}".
+check why ok = if ok then Unit else error why.
+command argv = ProcessResult status out err = need (Proc.runNow (ProcessSpec argv "" [] "" 0));
+  if status == 0 then Str.trim out else error "{argv}: {err}".
+realpath path = command ["realpath",path].
+parent path = command ["dirname",path].
+baseName path = command ["basename",path].
+isFile path = ProcessResult status _ _ = need (Proc.runNow (ProcessSpec ["test","-f",path] "" [] "" 0)); status == 0.
+mkdirs path = _ = command ["mkdir","-p",path]; Unit.
+
 >! cliMain (args Unit).

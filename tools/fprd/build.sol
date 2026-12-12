@@ -1,3 +1,6 @@
+# Intent: Build the native FP-RISC compiler daemon (qos-fprd) from tools/fprd/QosFprd.hs.
+# Neighbors: tools/fprd/QosFprd.hs.
+
 # Build the native compiler daemon, qos-fprd (tools/fprd/QosFprd.hs).
 #   sol tools/fprd/build.sol OUTPUT [FPRISC_ROOT]
 # It needs only GHC's boot packages plus network, which every FP-RISC build
@@ -23,6 +26,7 @@ build output fprisc =
     and Proc.streamNow (ProcessSpec (List.append ["cabal","exec","-v0","--"] ghc) fprisc [] "" 0) == Ok 0;
   _ = (if borrowed then Unit else B.command ghc);
   print "built {target}".
+
 >! case args Unit of
     [output] -> build output (B.setting "FPRISC_ROOT" "")
   | [output,fprisc] -> build output (B.query ["realpath",fprisc])

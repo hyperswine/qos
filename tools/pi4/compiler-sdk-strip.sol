@@ -1,3 +1,13 @@
+# Intent: Strip unneeded symbols from staged ELF binaries in the Pi4 compiler SDK while preserving modes.
+# Neighbors: tools/pi4/compiler-sdk-build.sol.
+
+stripTree sdk =
+  ProcessResult code paths err = unwrap (Proc.runNow (ProcessSpec ["find",sdk,"-type","f","-print0"] "" [] "" 0));
+  if code != 0 then error "listing SDK files failed: {err}" else
+    _ = List.map stripFile (List.filter (fn p -> p != "") (Str.split 0 paths)); Unit.
+
+# ---- Helpers ----
+
 step what argv = case Proc.streamNow (ProcessSpec argv "" [] "" 0) of
     Ok 0 -> Unit | result -> error "{what} failed: {result}".
 replace path =
@@ -18,8 +28,5 @@ stripFile path =
       # be rewritten in place (ETXTBSY); a rename leaves its inode alone.
       replace path
     else Unit.
-stripTree sdk =
-  ProcessResult code paths err = unwrap (Proc.runNow (ProcessSpec ["find",sdk,"-type","f","-print0"] "" [] "" 0));
-  if code != 0 then error "listing SDK files failed: {err}" else
-    _ = List.map stripFile (List.filter (fn p -> p != "") (Str.split 0 paths)); Unit.
+
 >! case args Unit of [sdk] -> stripTree sdk | _ -> error "expected SDK_DIRECTORY".

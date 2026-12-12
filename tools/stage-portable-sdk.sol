@@ -1,3 +1,7 @@
+# Intent: Contributor packaging step staging a native-binary QOS Portable SDK tree.
+# Owns: host/toolchain/stdlib/app staging and smoke verification prior to archiving.
+# Neighbors: tools/package-portable-sdk.sol, tools/sdk/sdk.sol.
+
 # stage-portable-sdk.sol -- contributor packaging step: stage a native binary
 # QOS Portable SDK (no rebuilding of the compiler, hosts or Main).
 #
@@ -15,6 +19,63 @@
 K = use "sdk/sdk".
 J = use "lib/json".
 CLI = use "sol/lib/cli".
+
+main : Unit .
+main = parsed = K.need (CLI.parse options (args Unit));
+  _ = K.check "--fprisc and --output are required" (opt parsed "fprisc" != "" and opt parsed "output" != "");
+  root = K.trimEnd (K.command ["/usr/bin/git", "rev-parse", "--show-toplevel"]);
+  _ = K.check "run from inside the QOS checkout" (K.isFile "{root}/tools/stage-portable-sdk.sol");
+  _ = K.check "Main source is missing; run git submodule update --init" (K.isFile "{root}/external/qos-guishell/src/guishell.fpr");
+  prefix = opt parsed "output";
+  _ = K.check "output already exists; use a fresh prefix" (K.pathExists prefix == False);
+  fprisc = K.realpath (opt parsed "fprisc");
+  compiler = K.realpath (if opt parsed "compiler" == "" then "{fprisc}/fpr" else opt parsed "compiler");
+  _ = K.check "build the compiler before staging" (K.isFile compiler);
+  arch = machine Unit;
+  profileDir = opt parsed "profile";
+  _ = K.check "profile must contain a prebuilt main.qa" (profileDir == "" or K.isFile "{profileDir}/main.qa");
+  _ = K.mkdirs "{prefix}/libexec/qos-portable";
+  prefixReal = K.realpath prefix;
+  sdk = "{prefixReal}/libexec/qos-portable";
+  _ = K.copy compiler "{sdk}/compiler/fpr";
+  _ = K.copy "{fprisc}/LICENSE" "{sdk}/compiler/LICENSE";
+  _ = List.fold (fn u folder -> modules "{fprisc}/{folder}" "{sdk}/compiler/{folder}") Unit ["core", "std", ".fpr"];
+  _ = List.fold (fn u folder -> modules "{root}/{folder}" "{sdk}/modules/{folder}") Unit ["core", "std", "programs/mods", ".fpr"];
+  _ = K.copy "{root}/external/qos-guishell/src/guishell.fpr" "{sdk}/modules/programs/mods/guishell.fpr";
+  _ = modules "{root}/sdk" "{sdk}/modules";
+  _ = List.fold (fn u name -> K.copy "{root}/tools/{name}" "{sdk}/tools/{name}") Unit ["desktop-adapter.fpr.in", "desktop-counter.fpr"];
+  _ = buildCommand root compiler fprisc "{sdk}/tools/qos" [];
+  lld = opt parsed "lld";
+  toolchain = if lld == "" then [] else shipLinker root sdk lld;
+  _ = K.copy "{root}/qos/appside/link-qosplug.ld" "{sdk}/support/link-qosplug.ld";
+  platform = List.map (fn p -> (name, source) = p;
+      _ = K.check "platform input missing: {source}" (K.isFile source);
+      _ = K.copy source "{sdk}/platform/{name}";
+      (name, K.sha256 "{sdk}/platform/{name}")) (K.sortBy (fn p -> (name, _) = p; name) (platformSources root fprisc));
+  abi = K.defineOf "QOS_ABI_VERSION" (K.readText "{root}/qos/appside/qos_abi.h");
+  codegen = K.bindingOf "codegenRev" (K.readText "{fprisc}/compiler/Codegen.hs");
+  dependencies = if toolchain == [] then ["Clang (ELF assembler)", "lld (ELF linker)"] else ["Clang (ELF assembler)"];
+  meta0 = J.JObj ([("format", J.JNum 1), ("abi", J.JStr "{abi}.{codegen}"), ("desktopApi", J.JStr api),
+      ("desktopSession", J.JStr session), ("architecture", J.JStr arch), ("os", J.JStr (system Unit)),
+      ("portableAbi", J.JStr abi), ("compilerSha256", J.JStr (K.sha256 compiler)),
+      ("qosRevision", J.JStr (K.revision root)), ("fpriscRevision", J.JStr (K.revision fprisc)),
+      ("qosDirty", J.JBool (K.dirty root)), ("fpriscDirty", J.JBool (K.dirty fprisc)),
+      ("dependencies", J.JArr (List.map J.JStr dependencies)),
+      ("platformFiles", J.JObj (List.map (fn p -> (n, h) = p; (n, J.JStr h)) platform)),
+      ("platformSha256", J.JStr (K.platformDigest platform))]
+    + (if toolchain == [] then [] else [("toolchainFiles", J.JObj toolchain),
+        ("toolchainLld", J.JStr (K.trimEnd (K.command ["{sdk}/toolchain/ld.lld", "--version"])))]));
+  meta = if profileDir == "" then meta0 else withProfile root compiler fprisc sdk profileDir "{abi}.{codegen}" meta0;
+  _ = K.writeJson "{sdk}/sdk.json" meta;
+  # Since 0.2.0 the package exports only `qos`; since 0.3.0 it is the native
+  # command beside the private, hash-matched compiler.
+  _ = K.mkdirs "{prefixReal}/bin";
+  _ = K.symlink "../libexec/qos-portable/tools/qos" "{prefixReal}/bin/qos";
+  # a hash inventory lets release packaging verify the exact staged inputs
+  _ = K.writeJson "{sdk}/files.sha256.json" (K.inventory sdk);
+  print "Staged {prefixReal}; SDK requires {if toolchain == [] then "Clang and lld" else "Clang"} on PATH".
+
+# ---- Helpers ----
 
 api = "qos.desktop/2".
 session = "qos.app-session/6".
@@ -124,60 +185,5 @@ withProfile root compiler fprisc sdk profileDir abi meta0 =
                                  ("profileApps", J.JArr (List.map J.JStr apps)),
                                  ("runtimeFiles", J.JObj hosts), ("diskLockContract", J.JNum 1), ("archiveDigestContract", J.JNum 1)])
   | other -> other.
-
-main : Unit .
-main = parsed = K.need (CLI.parse options (args Unit));
-  _ = K.check "--fprisc and --output are required" (opt parsed "fprisc" != "" and opt parsed "output" != "");
-  root = K.trimEnd (K.command ["/usr/bin/git", "rev-parse", "--show-toplevel"]);
-  _ = K.check "run from inside the QOS checkout" (K.isFile "{root}/tools/stage-portable-sdk.sol");
-  _ = K.check "Main source is missing; run git submodule update --init" (K.isFile "{root}/external/qos-guishell/src/guishell.fpr");
-  prefix = opt parsed "output";
-  _ = K.check "output already exists; use a fresh prefix" (K.pathExists prefix == False);
-  fprisc = K.realpath (opt parsed "fprisc");
-  compiler = K.realpath (if opt parsed "compiler" == "" then "{fprisc}/fpr" else opt parsed "compiler");
-  _ = K.check "build the compiler before staging" (K.isFile compiler);
-  arch = machine Unit;
-  profileDir = opt parsed "profile";
-  _ = K.check "profile must contain a prebuilt main.qa" (profileDir == "" or K.isFile "{profileDir}/main.qa");
-  _ = K.mkdirs "{prefix}/libexec/qos-portable";
-  prefixReal = K.realpath prefix;
-  sdk = "{prefixReal}/libexec/qos-portable";
-  _ = K.copy compiler "{sdk}/compiler/fpr";
-  _ = K.copy "{fprisc}/LICENSE" "{sdk}/compiler/LICENSE";
-  _ = List.fold (fn u folder -> modules "{fprisc}/{folder}" "{sdk}/compiler/{folder}") Unit ["core", "std", ".fpr"];
-  _ = List.fold (fn u folder -> modules "{root}/{folder}" "{sdk}/modules/{folder}") Unit ["core", "std", "programs/mods", ".fpr"];
-  _ = K.copy "{root}/external/qos-guishell/src/guishell.fpr" "{sdk}/modules/programs/mods/guishell.fpr";
-  _ = modules "{root}/sdk" "{sdk}/modules";
-  _ = List.fold (fn u name -> K.copy "{root}/tools/{name}" "{sdk}/tools/{name}") Unit ["desktop-adapter.fpr.in", "desktop-counter.fpr"];
-  _ = buildCommand root compiler fprisc "{sdk}/tools/qos" [];
-  lld = opt parsed "lld";
-  toolchain = if lld == "" then [] else shipLinker root sdk lld;
-  _ = K.copy "{root}/qos/appside/link-qosplug.ld" "{sdk}/support/link-qosplug.ld";
-  platform = List.map (fn p -> (name, source) = p;
-      _ = K.check "platform input missing: {source}" (K.isFile source);
-      _ = K.copy source "{sdk}/platform/{name}";
-      (name, K.sha256 "{sdk}/platform/{name}")) (K.sortBy (fn p -> (name, _) = p; name) (platformSources root fprisc));
-  abi = K.defineOf "QOS_ABI_VERSION" (K.readText "{root}/qos/appside/qos_abi.h");
-  codegen = K.bindingOf "codegenRev" (K.readText "{fprisc}/compiler/Codegen.hs");
-  dependencies = if toolchain == [] then ["Clang (ELF assembler)", "lld (ELF linker)"] else ["Clang (ELF assembler)"];
-  meta0 = J.JObj ([("format", J.JNum 1), ("abi", J.JStr "{abi}.{codegen}"), ("desktopApi", J.JStr api),
-      ("desktopSession", J.JStr session), ("architecture", J.JStr arch), ("os", J.JStr (system Unit)),
-      ("portableAbi", J.JStr abi), ("compilerSha256", J.JStr (K.sha256 compiler)),
-      ("qosRevision", J.JStr (K.revision root)), ("fpriscRevision", J.JStr (K.revision fprisc)),
-      ("qosDirty", J.JBool (K.dirty root)), ("fpriscDirty", J.JBool (K.dirty fprisc)),
-      ("dependencies", J.JArr (List.map J.JStr dependencies)),
-      ("platformFiles", J.JObj (List.map (fn p -> (n, h) = p; (n, J.JStr h)) platform)),
-      ("platformSha256", J.JStr (K.platformDigest platform))]
-    + (if toolchain == [] then [] else [("toolchainFiles", J.JObj toolchain),
-        ("toolchainLld", J.JStr (K.trimEnd (K.command ["{sdk}/toolchain/ld.lld", "--version"])))]));
-  meta = if profileDir == "" then meta0 else withProfile root compiler fprisc sdk profileDir "{abi}.{codegen}" meta0;
-  _ = K.writeJson "{sdk}/sdk.json" meta;
-  # Since 0.2.0 the package exports only `qos`; since 0.3.0 it is the native
-  # command beside the private, hash-matched compiler.
-  _ = K.mkdirs "{prefixReal}/bin";
-  _ = K.symlink "../libexec/qos-portable/tools/qos" "{prefixReal}/bin/qos";
-  # a hash inventory lets release packaging verify the exact staged inputs
-  _ = K.writeJson "{sdk}/files.sha256.json" (K.inventory sdk);
-  print "Staged {prefixReal}; SDK requires {if toolchain == [] then "Clang and lld" else "Clang"} on PATH".
 
 >! main.

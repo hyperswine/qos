@@ -1,3 +1,7 @@
+# Intent: Shared native RISC-V runtime, board table, and HAL preparation library.
+# Owns: cross-toolchain resolution, board devtable generation, and virt HAL compilation.
+# Neighbors: tools/build-native.sol, tools/build-process-app.sol, tools/board.sol, tools/virt-hal.sol.
+
 # Shared native RISC-V runtime, board, and HAL preparation for build-native and build-process-app.
 HAL = use "virt-hal".
 
@@ -5,23 +9,7 @@ command env argv =
   status = unwrap (Proc.streamNow (ProcessSpec argv "" env "" 0));
   if status == 0 then Unit else error "exit {status}: {argv}".
 
-board xlen = case Env.get "QOS_BOARD" of
-    Ok (EnvText b) -> if b != "" then b else if xlen == 32 then "virt32" else "virt"
-  | _ -> if xlen == 32 then "virt32" else "virt".
-
 linesOf path = List.filter (fn l -> l != "") (List.map Str.trim (Str.lines (readPath path))).
-
-buildClint env solCmd fpr buildDir =
-  virt = "{fpr}/machine/virt"; driver = "{virt}/build-clint.sol";
-  ProcessResult present _ _ = unwrap (Proc.runNow (ProcessSpec ["test", "-f", driver] "" [] "" 0));
-  case present of
-    0 -> command env (solCmd + [driver, "{fpr}/fpr", "{virt}/clint.fpr", "{buildDir}/virt-clint.s"])
-  | 1 -> command env ["make", "-s", "-f", "{virt}/virt.mk", "FPRC={fpr}/fpr", "BUILD={buildDir}", "VIRT_MACHINE={fpr}/machine", "{buildDir}/virt-clint.s"]
-  | _ -> error "cannot check for {driver}".
-
-compileHal env fpr halDir buildDir =
-  _ = List.map (HAL.compile env "{fpr}/fpr" halDir buildDir) ["plic", "virtio", "blockpolicy", "netpolicy"];
-  Unit.
 
 # solCmd: the Sol command as an argv list ($SOL, or the checkout's fpr sol)
 prepare env solCmd fpr root halDir buildDir xlen =
@@ -29,8 +17,6 @@ prepare env solCmd fpr root halDir buildDir xlen =
   _ = (if xlen == 64 then buildClint env solCmd fpr buildDir else Unit);
   _ = command env (solCmd + ["{root}/tools/board.sol", "{root}/bsp/{board xlen}/board.json", "{buildDir}/board-{board xlen}"]);
   if xlen == 64 then compileHal env fpr halDir buildDir else Unit.
-
-boardSources buildDir xlen = linesOf "{buildDir}/board-{board xlen}/sources.txt".
 
 virtHalSources fpr halDir buildDir xlen =
   raw = if xlen == 32 then ["{fpr}/machine/virt/rawunit.c", "{halDir}/virt/virtio32.c"]
@@ -67,3 +53,23 @@ rtProcessApp fpr root halDir buildDir xlen =
     List.map (fn name -> "{rt}/{name}.c") ["actors", "buddy", "mod", "bits", "vec"],
     boardSources buildDir xlen
   ].
+
+# ---- Helpers ----
+
+board xlen = case Env.get "QOS_BOARD" of
+    Ok (EnvText b) -> if b != "" then b else if xlen == 32 then "virt32" else "virt"
+  | _ -> if xlen == 32 then "virt32" else "virt".
+
+buildClint env solCmd fpr buildDir =
+  virt = "{fpr}/machine/virt"; driver = "{virt}/build-clint.sol";
+  ProcessResult present _ _ = unwrap (Proc.runNow (ProcessSpec ["test", "-f", driver] "" [] "" 0));
+  case present of
+    0 -> command env (solCmd + [driver, "{fpr}/fpr", "{virt}/clint.fpr", "{buildDir}/virt-clint.s"])
+  | 1 -> command env ["make", "-s", "-f", "{virt}/virt.mk", "FPRC={fpr}/fpr", "BUILD={buildDir}", "VIRT_MACHINE={fpr}/machine", "{buildDir}/virt-clint.s"]
+  | _ -> error "cannot check for {driver}".
+
+compileHal env fpr halDir buildDir =
+  _ = List.map (HAL.compile env "{fpr}/fpr" halDir buildDir) ["plic", "virtio", "blockpolicy", "netpolicy"];
+  Unit.
+
+boardSources buildDir xlen = linesOf "{buildDir}/board-{board xlen}/sources.txt".

@@ -1,7 +1,7 @@
+# Intent: Link the trimmed target-restricted ld.lld binary for the macOS portable SDK.
+# Neighbors: tools/build-sdk-lld.sol, tools/sdk-lld-config.sol.
+
 K = use "sdk/sdk".
-unused = ["lldCOFF","lldMachO","lldMinGW","lldWasm","LibDriver","WindowsDriver","WindowsManifest","libxml2"].
-library word = (Str.endsWith ".a" word or Str.endsWith ".tbd" word or Str.startsWith "-l" word)
-  and List.any (fn name -> Str.contains name word) unused == False.
 deploymentTarget u =
   version = K.trimEnd (K.command ["sw_vers","-productVersion"]);
   major = (case Str.split 46 version of first :: _ -> first | [] -> error "missing macOS version");
@@ -20,3 +20,9 @@ link work llvm source deployment =
   deps = List.drop 1 (K.lines (K.command ["otool","-L",path]));
   _ = K.check "{path} links libraries outside the system" (List.all (fn dep -> Str.startsWith "/usr/lib/" (Str.trim dep)) deps);
   _ = print (K.trimEnd (K.command [path,"--version"])); print path.
+
+# ---- Helpers ----
+
+unused = ["lldCOFF","lldMachO","lldMinGW","lldWasm","LibDriver","WindowsDriver","WindowsManifest","libxml2"].
+library word = (Str.endsWith ".a" word or Str.endsWith ".tbd" word or Str.startsWith "-l" word)
+  and List.any (fn name -> Str.contains name word) unused == False.

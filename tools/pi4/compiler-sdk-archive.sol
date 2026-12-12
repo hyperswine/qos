@@ -1,3 +1,7 @@
+# Intent: Create and size-check the Pi4 compiler SDK tarball beside its destination path.
+# Invariant: a failed size check preserves any previous archive at the destination.
+# Neighbors: tools/pi4/compiler-sdk-package.sol, tools/pi4/compiler-sdk.sol.
+
 # Build the archive beside its destination so a failed size check preserves
 # the previously published SDK. The caller owns the temporary directory.
 J = use "../lib/json".
@@ -26,5 +30,6 @@ pack sdk output scratch limit =
   _ = writePath "{output}.sha256" "{digest}  {name}\n";
   print (J.render (J.JObj [("archive",J.JStr output),("compressed_bytes",J.JNum size),
                           ("expanded_bytes",J.JNum expanded),("sha256",J.JStr digest)])).
+
 >! case args Unit of [sdk,output,scratch,limit] -> pack sdk output scratch (parseInt limit)
   | _ -> error "expected SDK OUTPUT SCRATCH MAX_COMPRESSED_MIB".

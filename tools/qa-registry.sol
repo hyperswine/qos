@@ -1,3 +1,18 @@
+# Intent: Emit the native kernel's compiled-in fallback app registry in QAPPS order.
+# Neighbors: tools/qa-placeholder.sol, tools/build-native.sol.
+
+registry : String -> (argv : List String | measure argv) -> Unit .
+registry out argv = case argv of
+    "--entries" :: rest ->
+      count = entryCount rest;
+      paths = List.drop (count + 1) rest;
+      if paths == [] then error "expected -- ARCHIVE..." else generate out (List.take count rest) paths
+  | "--" :: paths -> registry out paths
+  | [] -> error "expected at least one archive"
+  | paths -> generate out [] paths.
+
+# ---- Helpers ----
+
 # Emit the native kernel's fallback registry, in QAPPS order.
 readArchive path =
   reader = unwrap (Stream.openRead path 65536);
@@ -72,15 +87,7 @@ generate out names paths =
   writePath out (Str.join "\n" lines + "\n").
 entryCount : (words : List String | measure words) -> Int .
 entryCount words = case words of "--" :: _ -> 0 | word :: rest -> 1 + entryCount rest | [] -> error "expected -- before archives".
-registry : String -> (argv : List String | measure argv) -> Unit .
-registry out argv = case argv of
-    "--entries" :: rest ->
-      count = entryCount rest;
-      paths = List.drop (count + 1) rest;
-      if paths == [] then error "expected -- ARCHIVE..." else generate out (List.take count rest) paths
-  | "--" :: paths -> registry out paths
-  | [] -> error "expected at least one archive"
-  | paths -> generate out [] paths.
+
 >! case args Unit of
     "--out" :: out :: rest -> registry out rest
   | "--entries" :: rest -> registry "runtime/core/apps_data.c" ("--entries" :: rest)

@@ -1,4 +1,8 @@
 #!/usr/bin/env sol
+# Intent: Buildroot post-build hook for Star64 RISC-V QOS Portable images.
+# Owns: inittab HDMI console/autostart configuration and OpenSSH authorized_keys validation.
+# Neighbors: tools/buildroot/board/qosp/post-build.sol, tools/buildroot/br.sol.
+
 H = use "../post-build".
 publicKey line = case Str.words (Str.replace "\t" " " (Str.trim line)) of
     [] -> 0
@@ -29,4 +33,5 @@ configure target =
   its = "star64-uboot-fit-image.its";
   _ = H.command ["cp","{board}/{its}",images];
   H.runIn images ["{host}/bin/mkimage","-f",its,"-A","riscv","-O","u-boot","-T","firmware","opensbi_uboot_payload.img"].
+
 >! case args Unit of target :: _ -> configure target | [] -> configure (H.required "TARGET_DIR").

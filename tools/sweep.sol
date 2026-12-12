@@ -1,6 +1,10 @@
+# Intent: Implementation of the ./sweep check runner executing current Sol verification legs.
+# Neighbors: tools/sol-only-check.sol, tools/fpr-lock.sol, tools/release-modules.sol.
+
 # ./sweep's body. The old Bash leg manifest is archived; this runs current Sol checks only.
 B = use "sol/lib/build".
 K = use "sdk/sdk".
+
 >! argv = args Unit;
   _ = if argv == [] or argv == ["--in-place"] then Unit else error "usage: ./sweep [--in-place]; legacy leg filters are retired";
   runner = K.solCommand ".";

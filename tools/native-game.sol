@@ -1,3 +1,6 @@
+# Intent: Build a std/game app as a standalone native host executable without QOS.
+# Neighbors: native/gamehost.fpr, native/mods/gamerun.fpr.
+
 # Build a std/game app as a native executable for this machine, with no QOS:
 #   fpr sol tools/native-game.sol SOURCE.fpr --out OUT [--fprisc DIR]
 # The game names `mods/gamerun`; here it gets native/mods/gamerun.fpr (native/

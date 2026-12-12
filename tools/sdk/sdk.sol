@@ -1,3 +1,7 @@
+# Intent: Shared filesystem, process, hashing, JSON, and git helpers for QOS Sol build and SDK tools.
+# Owns: need/check, command/git/sha256, file/dir/temp utilities, and deterministic sorting.
+# Neighbors: tools/stage-portable-sdk.sol, tools/package-portable-sdk.sol, tools/build-host.sol.
+
 # sdk.sol -- what the SDK stager and packager share (tools/stage-portable-sdk.sol,
 # tools/package-portable-sdk.sol).
 #
@@ -9,21 +13,17 @@ P = use "sol/lib/proc".
 J = use "../lib/json".
 D = use "sol/lib/digest".
 
+Sort = use "sort".
+
 need r = case r of Ok x -> x | Err why -> error "{why}".
 check why yes = if yes then Unit else error why.
 
 # a tool's stdout; its failure is the script's
 command argv = need (P.output (Proc.runNow (P.withTimeout 1800000 (P.spec argv)))).
 commandIn dir argv = need (P.output (Proc.runNow (P.withTimeout 1800000 (P.inDir dir (P.spec argv))))).
-# Ok code, whatever it is
-status argv = case Proc.runNow (P.withTimeout 1800000 (P.spec argv)) of
-    Ok (ProcessResult code _ _) -> code
-  | Err why -> error why.
 
 trimEnd t = Str.trim t.
 dropChars n t = Str.slice t n (Str.len t).
-
-Sort = use "sort".
 sortBy : (a -> String) -> List a -> List a .
 sortBy key xs = Sort.sortBy key xs.
 sortText : List String -> List String .
@@ -59,7 +59,6 @@ files : String -> List String .
 files dir = sortText (List.map (fn p -> dropChars (Str.len dir + 1) p) (lines (command ["/usr/bin/find", dir, "-type", "f"]))).
 
 sha256 path = need (D.sha256File path).
-sha256Text text = Hex.encode (Sha256.bytes (need (Utf8.encode text))).
 
 readText path =
   r = need (Stream.openRead path 65536);
@@ -92,7 +91,6 @@ platformDigest pairs = sha256Text (Str.join "" (List.map (fn p -> (name, sha) = 
 field key value = need (J.get key value).
 text key value = need (J.text (field key value)).
 textOr d key value = case J.get key value of Ok (J.JStr t) -> t | _ -> d.
-has key value = case J.get key value of Ok _ -> True | Err _ -> False.
 truthy key value = case J.get key value of
     Ok (J.JBool b) -> b
   | Ok (J.JObj (_ :: _)) -> True
@@ -104,12 +102,6 @@ truthy key value = case J.get key value of
 git tree argv = command (["/usr/bin/git", "-C", tree] + argv).
 revision tree = trimEnd (git tree ["rev-parse", "HEAD"]).
 dirty tree = trimEnd (git tree ["status", "--porcelain"]) != "".
-
-# the leading decimal digits of a word ("22u /* ... */" -> "22")
-digitsOf : String -> String .
-digitsOf t = Str.slice t 0 (digitsEnd t 0 (Str.len t)).
-digitsEnd : String -> Int -> (rem : Int | measure rem) -> Int .
-digitsEnd t i rem = if rem <= 0 then i else if Str.at t i >= 48 and Str.at t i <= 57 then digitsEnd t (i + 1) (rem - 1) else i.
 
 # the number after `#define NAME` in a C header
 defineOf : String -> String -> String .
@@ -142,3 +134,18 @@ solCommand root =
 # the same, for a script that does not know the qos root: the enclosing
 # git checkout
 qosRoot = trimEnd (command ["/usr/bin/git", "rev-parse", "--show-toplevel"]).
+
+# ---- Helpers ----
+
+# Ok code, whatever it is
+status argv = case Proc.runNow (P.withTimeout 1800000 (P.spec argv)) of
+    Ok (ProcessResult code _ _) -> code
+  | Err why -> error why.
+sha256Text text = Hex.encode (Sha256.bytes (need (Utf8.encode text))).
+has key value = case J.get key value of Ok _ -> True | Err _ -> False.
+
+# the leading decimal digits of a word ("22u /* ... */" -> "22")
+digitsOf : String -> String .
+digitsOf t = Str.slice t 0 (digitsEnd t 0 (Str.len t)).
+digitsEnd : String -> Int -> (rem : Int | measure rem) -> Int .
+digitsEnd t i rem = if rem <= 0 then i else if Str.at t i >= 48 and Str.at t i <= 57 then digitsEnd t (i + 1) (rem - 1) else i.

@@ -1,3 +1,6 @@
+# Intent: Compile and validate the qsh WASI binary from the QOS checkout before publishing it.
+# Invariant: publishes the wasm artifact only after validation passes.
+
 # Run from the QOS checkout. Publish only after the wasm binary validates.
 K = use "../sdk/sdk".
 build source output =
@@ -10,6 +13,7 @@ build source output =
   _ = K.check "module exceeds the Portable decoder's 16 KiB limit" (size <= 16384);
   _ = K.need (Fs.copyPublishNow "{work}/module.wasm" output 65536 True);
   Unit.
+
 >! case args Unit of
     [source,output] -> build source output
   | _ -> error "usage: sol tools/qsh-wasi/compile.sol SOURCE.qsh OUTPUT.wasm".

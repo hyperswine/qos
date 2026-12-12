@@ -1,3 +1,16 @@
+# Intent: Generate .qa process and plugin TOML manifests from the public ABI and compiler sidecar.
+# Owns: ABI capability/version extraction and manifest rendering for checkout/build scripts.
+# Neighbors: tools/build-checkout-app.sol, tools/qa-pack.sol, programs/mods/manifest.fpr.
+
+generate mode entry header sidecar policy dest id name version = generateWith mode entry header sidecar policy dest id name version "".
+# A desktop app built from this tree declares the Main desktop contract it
+# was compiled against (appwire's session, the shell's desktop API), as an
+# SDK-built app does: no app is bundled with the SDK, so none is exempt.
+desktop header sidecar dest id name session api =
+  generateWith "plugin" "fpr_modtab" header sidecar "optional" dest id name "1" "desktopSession = \"{session}\"\ndesktopApi = \"{api}\"\n".
+
+# ---- Helpers ----
+
 # Generate process and plugin manifests from the public ABI and compiler sidecar.
 major header =
   definitions = List.map Str.words (Str.lines (readPath header));
@@ -10,15 +23,10 @@ major header =
 revision policy sidecar =
   if policy == "required" then Str.trim (readPath sidecar) else
     case Try.exists sidecar of Ok True -> Str.trim (readPath sidecar) | Ok False -> "0" | Err why -> error "cannot check {sidecar}: {why}".
-generate mode entry header sidecar policy dest id name version = generateWith mode entry header sidecar policy dest id name version "".
 generateWith mode entry header sidecar policy dest id name version extra =
   abi = major header; rev = revision policy sidecar;
   writePath dest "name = \"{name}\"\nid = \"{id}\"\nentry = \"{entry}\"\nversion = \"{version}\"\nloadMode = \"{mode}\"\nabi = \"{abi}.{rev}\"\n{extra}".
-# A desktop app built from this tree declares the Main desktop contract it
-# was compiled against (appwire's session, the shell's desktop API), as an
-# SDK-built app does: no app is bundled with the SDK, so none is exempt.
-desktop header sidecar dest id name session api =
-  generateWith "plugin" "fpr_modtab" header sidecar "optional" dest id name "1" "desktopSession = \"{session}\"\ndesktopApi = \"{api}\"\n".
+
 >! case args Unit of
     [header,sidecar,policy,dest,id,name,version] -> generate "process" "n/a" header sidecar policy dest id name version
   | ["plugin",header,sidecar,dest,id] -> generate "plugin" "fpr_modtab" header sidecar "optional" dest id id "1"

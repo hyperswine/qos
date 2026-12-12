@@ -1,3 +1,43 @@
+# Intent: Convert binary mesh assets into FP-RISC/QOS mesh source data.
+# Owns: little-endian binary field decoding and mesh table serialization.
+# Neighbors: programs/mods/graphics.fpr.
+
+part : F64 -> Bool -> String -> (String, String) .
+part scale floorIt spec =
+  fields = Str.split 61 spec;
+
+  case fields of name :: first :: rest ->
+    path = Str.join "=" (first :: rest); points = vertices path;
+    mapped = List.map (fn p -> (x, y, z) = p; (x * scale, z * scale, (0.0 - y) * scale)) points;
+
+    low = case mapped of
+      [] -> 0.0
+    | h :: t ->
+        (_, initial, _) = h;
+        if floorIt then
+          List.fold (fn m p -> (_, y, _) = p;
+                               if y < m then y else m)
+                    initial t
+        else
+          0.0;
+
+    words = List.map (fn p -> (x,y,z) = p; "{Num.round (x * 1000.0)} {Num.round ((y - low) * 1000.0)} {Num.round (z * 1000.0)}") mapped;
+    n = List.len points / 3;
+
+    _ = print "{name}: {n} triangles";
+
+    (name,"# {name}: {n} triangles from {path}\n{name} = " + Str.join "\n  + " (chunks words (List.len words)) + ".")
+  | _ -> error "expected NAME=STL".
+
+options : F64 -> Bool -> List String -> (argv : List String | measure argv) -> (F64, Bool, List String) .
+options scale floorIt paths argv = case argv of
+    [] -> (scale, floorIt, List.rev paths)
+  | "--scale" :: value :: rest -> options (float value) floorIt paths rest
+  | "--floor" :: rest -> options scale True paths rest
+  | p :: rest -> options scale floorIt (p :: paths) rest.
+
+# ---- Helpers ----
+
 # little-endian unsigned fields of a byte string, and the file reader
 number bytes little off width =
   part = Bytes.toList (unwrap (Bytes.slice off width bytes));
@@ -60,40 +100,6 @@ chunks words rem =
   case words of
     [] -> []
   | _  -> ("\"" + Str.join " " (List.take 48 words) + " \"") :: chunks (List.drop 48 words) (rem - 1).
-
-part : F64 -> Bool -> String -> (String, String) .
-part scale floorIt spec =
-  fields = Str.split 61 spec;
-
-  case fields of name :: first :: rest ->
-    path = Str.join "=" (first :: rest); points = vertices path;
-    mapped = List.map (fn p -> (x, y, z) = p; (x * scale, z * scale, (0.0 - y) * scale)) points;
-
-    low = case mapped of
-      [] -> 0.0
-    | h :: t ->
-        (_, initial, _) = h;
-        if floorIt then
-          List.fold (fn m p -> (_, y, _) = p;
-                               if y < m then y else m)
-                    initial t
-        else
-          0.0;
-
-    words = List.map (fn p -> (x,y,z) = p; "{Num.round (x * 1000.0)} {Num.round ((y - low) * 1000.0)} {Num.round (z * 1000.0)}") mapped;
-    n = List.len points / 3;
-
-    _ = print "{name}: {n} triangles";
-
-    (name,"# {name}: {n} triangles from {path}\n{name} = " + Str.join "\n  + " (chunks words (List.len words)) + ".")
-  | _ -> error "expected NAME=STL".
-
-options : F64 -> Bool -> List String -> (argv : List String | measure argv) -> (F64, Bool, List String) .
-options scale floorIt paths argv = case argv of
-    [] -> (scale, floorIt, List.rev paths)
-  | "--scale" :: value :: rest -> options (float value) floorIt paths rest
-  | "--floor" :: rest -> options scale True paths rest
-  | p :: rest -> options scale floorIt (p :: paths) rest.
 
 >! (scale,floorIt,paths) = options 1.0 False [] (args Unit);
   case paths of

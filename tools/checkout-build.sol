@@ -1,8 +1,48 @@
+# Intent: Contributor checkout build, pack, and bundle orchestrator.
+# Owns: Sol-driven checkout CLI commands (build, pack, host, native, apps) and artifact layout.
+# Neighbors: tools/checkout.sol, tools/build-checkout-app.sol, tools/build-host.sol.
+
 # Contributor build and packaging. Make supplies compiler/link mechanisms;
 # Sol owns paths, manifests, plugins and bundles. No shell command strings.
 K = use "sdk/sdk".
 CLI = use "sol/lib/cli".
 J = use "lib/json".
+main : List String -> Unit .
+main argv =
+  parsed = K.need (CLI.parse options argv);
+  operands = CLI.operands parsed;
+  root = K.realpath (CLI.valueOr "." "root" parsed);
+  _ = K.check "--root must name the QOS checkout" (K.isFile "{root}/tools/checkout-build.sol");
+  configured = setting "FPRISC_ROOT" (if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path") else if K.isFile "{root}/.installed" then "{root}/toolchain" else "{root}/../fprisc");
+  fpr = K.realpath (CLI.valueOr configured "fprisc" parsed);
+  env = [("FPRISC_ROOT",fpr),("FPR_HOME",root),("FPR_PATH","{root}/programs:{fpr}"),("FPR_FOREIGN","{root}/core/foreign.fpr")];
+  runner = K.solCommand root;
+  cwd = K.trimEnd (K.command ["pwd","-P"]);
+  workspace = setting "QOS_OUT" "{cwd}/.qos";
+  _ = K.mkdirs workspace;
+  if CLI.flag "help" parsed or operands == [] then
+    print "usage: fpr sol tools/qbuild.sol [--root QOS] [--fprisc FPRISC] build [fpr|host|native|all] | app SOURCE | plugin SOURCE | pack SOURCE [--out DIR] [--bundle] [--plugin SOURCE]"
+  else case operands of
+    ["build"] -> compilerBuild root env >> hostBuild root env False
+  | ["build",what] ->
+    _ = K.check "expected fpr, host, native or all" (List.has what ["fpr","host","native","all"]);
+    _ = compilerBuild root env;
+    _ = if what == "host" or what == "all" then hostBuild root env False else Unit;
+    if what == "native" or what == "all" then invoke root env (runner + ["{root}/tools/build-native.sol","{workspace}/qos-native.elf"]) else Unit
+  | ["app",source] ->
+    item = project source; out = CLI.valueOr "{workspace}/{stem item.source}.qa" "out" parsed;
+    buildDir = "{workspace}/build"; _ = K.mkdirs buildDir;
+    invoke root env ((runner + ["{root}/tools/build-checkout-app.sol","app",item.source,out,buildDir,CLI.valueOr "" "harts" parsed])+item.assignments)
+  | ["plugin",source] ->
+    out = CLI.valueOr "{workspace}/{stem source}.qa" "out" parsed;
+    buildDir = "{workspace}/build"; _ = K.mkdirs buildDir;
+    invoke root env (runner + ["{root}/tools/build-checkout-app.sol","plugin",K.realpath source,out,buildDir])
+  | ["profile"] -> invoke root env (runner + ["{root}/tools/main-profile.sol","--root",root,"--fprisc",fpr,"--output",CLI.valueOr "{root}/build/profiles/Main" "out" parsed])
+  | ["pack",source] -> package root env runner parsed source workspace
+  | _ -> error "unknown build command or operands; use --help".
+
+# ---- Helpers ----
+
 setting name fallback = case K.need (Env.get name) of EnvText value -> if value == "" then fallback else value | EnvMissing -> fallback.
 options = List.map (fn name -> CLI.Option name "" CLI.One) ["root","fprisc","harts","out","name","disk-mb"] +
   [CLI.Option "plugin" "" CLI.Many] + List.map (fn name -> CLI.Option name "" CLI.Switch) ["bundle","gfx","no-plugins","verbose","help"].
@@ -101,36 +141,3 @@ package root env runner parsed arg workspace =
     invoke root env ["cc","-O2","-Wall","-Wextra","-DBUNDLE_HOST=\"{host}\"","-DBUNDLE_APP=\"{name}.qa\"","-DBUNDLE_DISK=\"{disk}\"","{root}/tools/bundle-runner.c","-o","{destination}/run"]
     else Unit;
   print "packed {destination}".
-main : List String -> Unit .
-main argv =
-  parsed = K.need (CLI.parse options argv);
-  operands = CLI.operands parsed;
-  root = K.realpath (CLI.valueOr "." "root" parsed);
-  _ = K.check "--root must name the QOS checkout" (K.isFile "{root}/tools/checkout-build.sol");
-  configured = setting "FPRISC_ROOT" (if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path") else if K.isFile "{root}/.installed" then "{root}/toolchain" else "{root}/../fprisc");
-  fpr = K.realpath (CLI.valueOr configured "fprisc" parsed);
-  env = [("FPRISC_ROOT",fpr),("FPR_HOME",root),("FPR_PATH","{root}/programs:{fpr}"),("FPR_FOREIGN","{root}/core/foreign.fpr")];
-  runner = K.solCommand root;
-  cwd = K.trimEnd (K.command ["pwd","-P"]);
-  workspace = setting "QOS_OUT" "{cwd}/.qos";
-  _ = K.mkdirs workspace;
-  if CLI.flag "help" parsed or operands == [] then
-    print "usage: fpr sol tools/qbuild.sol [--root QOS] [--fprisc FPRISC] build [fpr|host|native|all] | app SOURCE | plugin SOURCE | pack SOURCE [--out DIR] [--bundle] [--plugin SOURCE]"
-  else case operands of
-    ["build"] -> compilerBuild root env >> hostBuild root env False
-  | ["build",what] ->
-    _ = K.check "expected fpr, host, native or all" (List.has what ["fpr","host","native","all"]);
-    _ = compilerBuild root env;
-    _ = if what == "host" or what == "all" then hostBuild root env False else Unit;
-    if what == "native" or what == "all" then invoke root env (runner + ["{root}/tools/build-native.sol","{workspace}/qos-native.elf"]) else Unit
-  | ["app",source] ->
-    item = project source; out = CLI.valueOr "{workspace}/{stem item.source}.qa" "out" parsed;
-    buildDir = "{workspace}/build"; _ = K.mkdirs buildDir;
-    invoke root env ((runner + ["{root}/tools/build-checkout-app.sol","app",item.source,out,buildDir,CLI.valueOr "" "harts" parsed])+item.assignments)
-  | ["plugin",source] ->
-    out = CLI.valueOr "{workspace}/{stem source}.qa" "out" parsed;
-    buildDir = "{workspace}/build"; _ = K.mkdirs buildDir;
-    invoke root env (runner + ["{root}/tools/build-checkout-app.sol","plugin",K.realpath source,out,buildDir])
-  | ["profile"] -> invoke root env (runner + ["{root}/tools/main-profile.sol","--root",root,"--fprisc",fpr,"--output",CLI.valueOr "{root}/build/profiles/Main" "out" parsed])
-  | ["pack",source] -> package root env runner parsed source workspace
-  | _ -> error "unknown build command or operands; use --help".

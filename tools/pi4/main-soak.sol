@@ -1,3 +1,7 @@
+# Intent: Isolated Main Profile soak driver on a Raspberry Pi 4B with synthetic key input.
+# Invariant: runs an isolated bundle without disturbing the installed QOS session.
+# Neighbors: tools/pi4/remote.sol, tools/pi4/soak.sol.
+
 # Exercise an isolated, matching Main bundle on a Pi with key input; the
 # installed session is not touched. The remote directory holds runner,
 # qosp-es, main.qa and Main.disk; both boots use a copy of Main.disk on the
@@ -14,6 +18,44 @@ R = use "remote".
 J = use "../lib/json".
 CLI = use "sol/lib/cli".
 options = List.map (fn k -> CLI.Option k "" CLI.One) ["host","remote-dir","output","seconds","harts","max-growth-mib","viewport","shortcuts"].
+soak : unsafe CLI.Parsed -> Unit .
+soak parsed =
+  host = CLI.valueOr "" "host" parsed; base = CLI.valueOr "" "remote-dir" parsed; output = CLI.valueOr "" "output" parsed;
+  _ = (if host == "" or base == "" or output == "" then error "usage: sol tools/pi4/main-soak.sol --host HOST --remote-dir DIR --output DIR" else Unit);
+  seconds = parseInt (CLI.valueOr "600" "seconds" parsed);
+  harts = parseInt (CLI.valueOr "4" "harts" parsed);
+  growth = parseInt (CLI.valueOr "16" "max-growth-mib" parsed);
+  shortcuts = parseInt (CLI.valueOr "10" "shortcuts" parsed);
+  _ = (if seconds < 60 or not (List.has harts [1,4]) then error "seconds must be at least 60 and harts 1 or 4" else Unit);
+  _ = R.local ["mkdir","-p",output];
+  tag = R.stamp Unit;
+  work = "{base}/soak-{tag}"; store = "/var/lib/qosp/check-main-soak-{tag}";
+  before = R.ssh host 20 "cat /var/run/qosp/state";
+  hashes = R.ssh host 20 "cd {R.q base} && sha256sum qosp-es main.qa Main.disk";
+  _ = R.ssh host 30 "mkdir {R.q work} {R.q store} && cp {R.q base}/Main.disk {R.q store}/Main.disk";
+  ctx = {host = host, base = base, work = work, store = store, output = output, harts = harts, viewport = CLI.valueOr "" "viewport" parsed, shortcuts = shortcuts};
+  started = clockNow Unit;
+  _ = bootStart ctx 1 seconds seconds;
+  samples = soakCycle ctx (started + seconds - 20) 0 [];
+  _ = bootFinish ctx 1 120;
+  steady = List.drop 3 samples;
+  low = if steady == [] then 0 else List.fold (fn m x -> if x < m then x else m) (steady ! 0) steady;
+  high = List.fold (fn m x -> if x > m then x else m) 0 steady;
+  _ = (if List.len steady < 2 then error "fewer than two samples after warmup ({List.len samples} cycles)" else Unit);
+  _ = (if high - low > growth * 1024 then error "RSS grew {high - low} KiB after warmup (limit {growth} MiB)" else Unit);
+  _ = bootStart ctx 2 30 20;
+  _ = bootFinish ctx 2 120;
+  after = R.ssh host 20 "cat /var/run/qosp/state";
+  _ = (if after == before then Unit else error "the installed session changed: {before} -> {after}");
+  result = J.JObj [("passed",J.JBool True),("seconds",J.JNum seconds),("harts",J.JNum harts),("cycles",J.JNum (List.len samples)),
+    ("rss_kib",J.JArr (List.map (fn x -> J.JNum x) samples)),("steady_growth_kib",J.JNum (high - low)),("bundle_hashes",J.JStr hashes),
+    ("installed_session",J.JStr (Str.trim before)),("work",J.JStr work),("store",J.JStr store),
+    ("scope",J.JStr "isolated Main with key input, two boots and clean shutdowns; sampled residency, not reachability")];
+  _ = R.write "{output}/result.json" (J.pretty result + "\n");
+  print "main soak: {List.len samples} cycles over {seconds} s, steady RSS {low}..{high} KiB, both boots shut down cleanly".
+
+# ---- Helpers ----
+
 clockNow u = parseInt (R.local ["date","+%s"]).
 logCount ctx boot text = parseInt (Str.trim (R.ssh ctx.host 20 "grep -c -F {R.q text} {R.q ctx.work}/boot{boot}.log || true")).
 bootPanicked ctx boot = Str.trim (R.ssh ctx.host 20 "grep -c -E 'PANIC|SIGSEGV' {R.q ctx.work}/boot{boot}.log || true") != "0".
@@ -64,40 +106,6 @@ soakCycle ctx until n samples =
     kib = sampleRss ctx;
     _ = print "cycle {n + 1}: RSS {kib} KiB";
     soakCycle ctx until (n + 1) (kib :: samples).
-soak : unsafe CLI.Parsed -> Unit .
-soak parsed =
-  host = CLI.valueOr "" "host" parsed; base = CLI.valueOr "" "remote-dir" parsed; output = CLI.valueOr "" "output" parsed;
-  _ = (if host == "" or base == "" or output == "" then error "usage: sol tools/pi4/main-soak.sol --host HOST --remote-dir DIR --output DIR" else Unit);
-  seconds = parseInt (CLI.valueOr "600" "seconds" parsed);
-  harts = parseInt (CLI.valueOr "4" "harts" parsed);
-  growth = parseInt (CLI.valueOr "16" "max-growth-mib" parsed);
-  shortcuts = parseInt (CLI.valueOr "10" "shortcuts" parsed);
-  _ = (if seconds < 60 or not (List.has harts [1,4]) then error "seconds must be at least 60 and harts 1 or 4" else Unit);
-  _ = R.local ["mkdir","-p",output];
-  tag = R.stamp Unit;
-  work = "{base}/soak-{tag}"; store = "/var/lib/qosp/check-main-soak-{tag}";
-  before = R.ssh host 20 "cat /var/run/qosp/state";
-  hashes = R.ssh host 20 "cd {R.q base} && sha256sum qosp-es main.qa Main.disk";
-  _ = R.ssh host 30 "mkdir {R.q work} {R.q store} && cp {R.q base}/Main.disk {R.q store}/Main.disk";
-  ctx = {host = host, base = base, work = work, store = store, output = output, harts = harts, viewport = CLI.valueOr "" "viewport" parsed, shortcuts = shortcuts};
-  started = clockNow Unit;
-  _ = bootStart ctx 1 seconds seconds;
-  samples = soakCycle ctx (started + seconds - 20) 0 [];
-  _ = bootFinish ctx 1 120;
-  steady = List.drop 3 samples;
-  low = if steady == [] then 0 else List.fold (fn m x -> if x < m then x else m) (steady ! 0) steady;
-  high = List.fold (fn m x -> if x > m then x else m) 0 steady;
-  _ = (if List.len steady < 2 then error "fewer than two samples after warmup ({List.len samples} cycles)" else Unit);
-  _ = (if high - low > growth * 1024 then error "RSS grew {high - low} KiB after warmup (limit {growth} MiB)" else Unit);
-  _ = bootStart ctx 2 30 20;
-  _ = bootFinish ctx 2 120;
-  after = R.ssh host 20 "cat /var/run/qosp/state";
-  _ = (if after == before then Unit else error "the installed session changed: {before} -> {after}");
-  result = J.JObj [("passed",J.JBool True),("seconds",J.JNum seconds),("harts",J.JNum harts),("cycles",J.JNum (List.len samples)),
-    ("rss_kib",J.JArr (List.map (fn x -> J.JNum x) samples)),("steady_growth_kib",J.JNum (high - low)),("bundle_hashes",J.JStr hashes),
-    ("installed_session",J.JStr (Str.trim before)),("work",J.JStr work),("store",J.JStr store),
-    ("scope",J.JStr "isolated Main with key input, two boots and clean shutdowns; sampled residency, not reachability")];
-  _ = R.write "{output}/result.json" (J.pretty result + "\n");
-  print "main soak: {List.len samples} cycles over {seconds} s, steady RSS {low}..{high} KiB, both boots shut down cleanly".
 main : Unit -> Unit .
+
 >! soak (R.need (CLI.parse options (args Unit))).

@@ -1,12 +1,10 @@
+# Intent: Top-level CLI entrypoint for building and packaging the Raspberry Pi 4B compiler SDK.
+# Neighbors: tools/pi4/compiler-sdk-build.sol, tools/pi4/compiler-sdk-package.sol.
+
 CLI = use "sol/lib/cli".
 J = use "../lib/json".
 options = List.map (fn name -> CLI.Option name "" CLI.One)
   ["qos","fprisc","compiler","compiler-kind","sol","daemon","qos-revision","fprisc-revision","output","max-compressed-mib"].
-query argv =
-  ProcessResult status out err = unwrap (Proc.runNow (ProcessSpec argv "" [] "" 0));
-  if status == 0 then Str.trim out else error "command failed: {argv}: {err}".
-required parsed key = value = CLI.valueOr "" key parsed;
-  if value == "" then error "missing --{key}" else value.
 package parsed =
   opt name fallback = CLI.valueOr fallback name parsed;
   arch = query ["uname","-m"];
@@ -35,5 +33,14 @@ package parsed =
   result = Proc.streamNow (ProcessSpec argv "" env "" 0);
   _ = query ["rm","-rf",work];
   case result of Ok 0 -> Unit | failed -> error "SDK build failed: {failed}".
+
+# ---- Helpers ----
+
+query argv =
+  ProcessResult status out err = unwrap (Proc.runNow (ProcessSpec argv "" [] "" 0));
+  if status == 0 then Str.trim out else error "command failed: {argv}: {err}".
+required parsed key = value = CLI.valueOr "" key parsed;
+  if value == "" then error "missing --{key}" else value.
+
 >! parsed = unwrap (CLI.parse options (args Unit));
   if CLI.operands parsed != [] then error "unexpected positional arguments" else package parsed.

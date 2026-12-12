@@ -1,3 +1,6 @@
+# Intent: Verify native process images on QEMU virt for both 64-bit and 32-bit word sizes.
+# Neighbors: tools/build-process-app.sol, tools/native-rt.sol.
+
 # Native process images on QEMU virt, for either word size.
 #
 #   sol tools/native-image-check.sol [rv64|rv32]      (from the QOS root; rv64 default)
@@ -21,10 +24,6 @@ image root work env xlen src id =
   out = "{work}/{id}.qa"; # mkdisk names the app after the file
   _ = B.runWith env (K.solCommand root + ["{root}/tools/build-process-app.sol",src,"tests/{id}.toml",out,"rv{xlen}"]);
   out.
-header key text = pre = "#: {key} ";
-  case List.filter (fn l -> Str.startsWith pre l) (Str.lines text) of
-    l :: _ -> Str.trim (Str.slice l (Str.len pre) (Str.len l))
-  | [] -> "".
 kernel root work env xlen name =
   elf = "{work}/{name}-rv{xlen}.elf";
   cflags = header "cflags" (readPath "{root}/tests/{name}.fpr");
@@ -44,6 +43,14 @@ boot root work xlen name elf apps =
   | Err why -> "{why}".
 report name out = ok = Str.contains "HOLDS" out and not (Str.contains "PANIC" out);
   _ = print (if ok then "PASS {name}" else "FAIL {name}:\n{Str.slice out (Numeric.max 0 (Str.len out - 600)) (Str.len out)}"); ok.
+
+# ---- Helpers ----
+
+header key text = pre = "#: {key} ";
+  case List.filter (fn l -> Str.startsWith pre l) (Str.lines text) of
+    l :: _ -> Str.trim (Str.slice l (Str.len pre) (Str.len l))
+  | [] -> "".
+
 >! root = B.query ["/bin/pwd","-P"];
   _ = (if B.testPath "-f" "{root}/tools/native-image-check.sol" then Unit else error "run from the QOS root");
   xlen = case args Unit of [] -> 64 | ["rv64"] -> 64 | ["rv32"] -> 32 | _ -> error "usage: sol tools/native-image-check.sol [rv64|rv32]";

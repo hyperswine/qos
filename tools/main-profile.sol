@@ -1,19 +1,13 @@
+# Intent: Build Main and all desktop apps, writing each app to the disk image under /apps/<Name>.qa.
+# Owns: end-to-end Main Profile host + desktop app + disk assembly.
+# Neighbors: tools/desktop-apps.sol, tools/desktop-disk.sol, programs/main.fpr.
+
 # Build Main and every desktop app; add each app to the disk as /apps/<Name>.qa.
 # An existing disk keeps its user files; its apps are replaced.
 
 K = use "sdk/sdk".
 J = use "lib/json".
 CLI = use "sol/lib/cli".
-
-options = List.map (fn k -> CLI.Option k "" CLI.One) ["root","fprisc","output","arch","cc"] +
-  List.map (fn k -> CLI.Option k "" CLI.Switch) ["force","run","compiler","no-compiler"].
-
-setting name fallback = case K.need (Env.get name) of EnvText s -> if s == "" then fallback else s | EnvMissing -> fallback.
-execute root env argv = status = K.need (Proc.streamNow (ProcessSpec argv root env "" 0));
-  if status == 0 then Unit else Script.abort status.
-field lines key = case List.filter (fn line -> Str.startsWith "{key} = " line) lines of
-    [line] -> Str.trim (substr line (Str.len key+3) (Str.len line - Str.len key - 3))
-  | _ -> error "profile needs one {key} field".
 
 profileBuild argv =
   parsed = K.need (CLI.parse options argv);
@@ -49,6 +43,18 @@ profileBuild argv =
     _ = List.map (fn job -> Proc.cancel job) compiler;
     Unit
   else Unit.
+
+# ---- Helpers ----
+
+options = List.map (fn k -> CLI.Option k "" CLI.One) ["root","fprisc","output","arch","cc"] +
+  List.map (fn k -> CLI.Option k "" CLI.Switch) ["force","run","compiler","no-compiler"].
+
+setting name fallback = case K.need (Env.get name) of EnvText s -> if s == "" then fallback else s | EnvMissing -> fallback.
+execute root env argv = status = K.need (Proc.streamNow (ProcessSpec argv root env "" 0));
+  if status == 0 then Unit else Script.abort status.
+field lines key = case List.filter (fn line -> Str.startsWith "{key} = " line) lines of
+    [line] -> Str.trim (substr line (Str.len key+3) (Str.len line - Str.len key - 3))
+  | _ -> error "profile needs one {key} field".
 
 # The Editor builds through the compiler daemon (tools/fprd/QosFprd.hs) on the
 # socket qosp's Sys.compile uses; built here once, stopped when qosp exits.

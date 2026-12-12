@@ -1,3 +1,7 @@
+# Intent: Build every Main Profile desktop app (.qa) and assemble them onto a disk image.
+# Owns: desktop app discovery, build dispatch, and disk image seeding.
+# Neighbors: tools/desktop-disk.sol, tools/main-profile.sol, desktop/.
+
 # desktop-apps.sol -- build every Main desktop app, and put them on a disk.
 #
 #   sol tools/desktop-apps.sol build OUTPUT
@@ -11,6 +15,17 @@
 # (docs/2026-11-27-APPS-AS-FILES.md)
 K = use "sdk/sdk".
 J = use "lib/json".
+
+run : List String -> Unit .
+run argv =
+  root = K.trimEnd (K.command ["/usr/bin/git", "rev-parse", "--show-toplevel"]);
+  case argv of
+    ["build", output] -> build root output
+  | ["disk", image, output] -> disk root (K.realpath (K.parent image) + "/" + K.baseName image) (K.realpath output) "32"
+  | ["disk", image, output, size] -> disk root (K.realpath (K.parent image) + "/" + K.baseName image) (K.realpath output) size
+  | _ -> error "usage: desktop-apps.sol build OUTPUT | disk IMAGE OUTPUT [SIZE_MIB]".
+
+# ---- Helpers ----
 
 setting name fallback = case K.need (Env.get name) of EnvText s -> if s == "" then fallback else s | EnvMissing -> fallback.
 execute root env argv = status = K.need (Proc.streamNow (ProcessSpec argv root env "" 0));
@@ -51,12 +66,4 @@ disk root image output size =
   _ = List.map (fn name -> execute root [] (runner + ["{root}/tools/desktop-disk.sol","add",image,"{output}/{name}"])) archives;
   print "desktop-apps: {image} holds {List.len archives} apps under /apps".
 
-run : List String -> Unit .
-run argv =
-  root = K.trimEnd (K.command ["/usr/bin/git", "rev-parse", "--show-toplevel"]);
-  case argv of
-    ["build", output] -> build root output
-  | ["disk", image, output] -> disk root (K.realpath (K.parent image) + "/" + K.baseName image) (K.realpath output) "32"
-  | ["disk", image, output, size] -> disk root (K.realpath (K.parent image) + "/" + K.baseName image) (K.realpath output) size
-  | _ -> error "usage: desktop-apps.sol build OUTPUT | disk IMAGE OUTPUT [SIZE_MIB]".
 >! run (args Unit).

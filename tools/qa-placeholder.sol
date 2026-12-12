@@ -1,3 +1,6 @@
+# Intent: Build placeholder fallback registry entries (TOML manifest + empty image) for the native kernel.
+# Neighbors: tools/qa-registry.sol.
+
 # Native fallback registry entries carry a TOML manifest and an empty image.
 pack manifestPath archive =
   manifest = readPath manifestPath;

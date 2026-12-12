@@ -1,3 +1,7 @@
+# Intent: Package a verified, clean staged QOS Portable SDK into a distributable archive with checksums.
+# Owns: staging verification, archive creation, and release manifest/SHA-256 generation.
+# Neighbors: tools/stage-portable-sdk.sol, tools/sdk/sdk.sol.
+
 # package-portable-sdk.sol -- package a verified, clean staged QOS SDK
 # and generate its Homebrew formula.
 #
@@ -12,6 +16,16 @@
 K = use "sdk/sdk".
 J = use "lib/json".
 CLI = use "sol/lib/cli".
+
+main : Unit .
+main = parsed = K.need (CLI.parse options (args Unit));
+  _ = K.check "--sdk, --version, --compiler-licenses and --output are required"
+        (opt parsed "sdk" != "" and opt parsed "version" != "" and opt parsed "compiler-licenses" != "" and opt parsed "output" != "");
+  root = K.trimEnd (K.command ["/usr/bin/git", "rev-parse", "--show-toplevel"]);
+  _ = K.check "run from inside the QOS checkout" (K.isFile "{root}/tools/package-portable-sdk.sol");
+  package root (K.realpath (opt parsed "sdk")) (opt parsed "version") (opt parsed "output") (K.realpath (opt parsed "compiler-licenses")).
+
+# ---- Helpers ----
 
 options = [CLI.Option "sdk" "" CLI.One, CLI.Option "version" "" CLI.One,
            CLI.Option "compiler-licenses" "" CLI.One, CLI.Option "output" "" CLI.One].
@@ -145,13 +159,5 @@ package root prefix version output licenses =
   _ = if linux then Unit else K.writeText "{output}/qos-portable.rb" formula;
   _ = print archive;
   print "SHA256 {sha}".
-
-main : Unit .
-main = parsed = K.need (CLI.parse options (args Unit));
-  _ = K.check "--sdk, --version, --compiler-licenses and --output are required"
-        (opt parsed "sdk" != "" and opt parsed "version" != "" and opt parsed "compiler-licenses" != "" and opt parsed "output" != "");
-  root = K.trimEnd (K.command ["/usr/bin/git", "rev-parse", "--show-toplevel"]);
-  _ = K.check "run from inside the QOS checkout" (K.isFile "{root}/tools/package-portable-sdk.sol");
-  package root (K.realpath (opt parsed "sdk")) (opt parsed "version") (opt parsed "output") (K.realpath (opt parsed "compiler-licenses")).
 
 >! main.

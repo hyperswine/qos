@@ -1,10 +1,8 @@
+# Intent: Create and seed QLog-formatted QOS disk images with app bundles and key/value records.
+# Neighbors: tools/qlog-preserve.sol, tools/mkdisk.sol, tools/desktop-disk.sol.
+
 P = use "qlog-preserve".
 K = use "sdk/sdk".
-appId path = base = K.baseName path; suffix = K.suffix base;
-  stem = Str.slice base 0 (Str.len base - Str.len suffix);
-  if stem == "" or List.all (fn c -> c == 46) (Str.codes stem) then base else stem.
-summarize (size,hash) chunk = (size + Bytes.len chunk,
-  List.fold (fn h byte -> (h * 31 + byte) % 1000000007) hash (Bytes.toList chunk)).
 writeAt disk pos source = K.command ["dd","if={source}","of={disk}","bs=4096","seek={pos}","conv=notrunc"].
 appendRecord scratch disk limit pos (url,path) =
   # Hash and write the same private copy even if the input changes during the build.
@@ -19,11 +17,6 @@ appendRecord scratch disk limit pos (url,path) =
   _ = K.writeText header "QREC {pages} {size} {url} h{hash}\n";
   _ = writeAt disk pos header; _ = writeAt disk (pos + 1) payload;
   end.
-addKey keys entry =
-  (url,_) = entry;
-  _ = K.check "invalid record URL" (url != "" and Str.len url <= 3996 and List.all (fn c -> c > 32 and c < 127) (Str.codes url));
-  _ = K.check "duplicate seed record URL: {url}" (List.has url keys == False);
-  url :: keys.
 freshDisk : String -> Int -> List String -> List (String,String) -> Bool -> Unit .
 freshDisk image mib apps extra preserve =
   pages = mib * 256; limit = pages - pages / 8;
@@ -41,3 +34,16 @@ freshDisk image mib apps extra preserve =
   _ = K.need (Fs.copyPublishNow disk image 65536 True);
   names = Str.join ", " ids; count = List.len ids;
   print "mkdisk: {image} seeded with {count} apps [{names}] + apps/index (head={head}, data-end={limit}/{pages})".
+
+# ---- Helpers ----
+
+appId path = base = K.baseName path; suffix = K.suffix base;
+  stem = Str.slice base 0 (Str.len base - Str.len suffix);
+  if stem == "" or List.all (fn c -> c == 46) (Str.codes stem) then base else stem.
+summarize (size,hash) chunk = (size + Bytes.len chunk,
+  List.fold (fn h byte -> (h * 31 + byte) % 1000000007) hash (Bytes.toList chunk)).
+addKey keys entry =
+  (url,_) = entry;
+  _ = K.check "invalid record URL" (url != "" and Str.len url <= 3996 and List.all (fn c -> c > 32 and c < 127) (Str.codes url));
+  _ = K.check "duplicate seed record URL: {url}" (List.has url keys == False);
+  url :: keys.

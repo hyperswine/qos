@@ -1,6 +1,25 @@
 #!/usr/bin/env sol
+# Intent: Buildroot post-build hook for Raspberry Pi 4 QOS Portable images.
+# Owns: provisioning permissions, kernel cmdline splash filtering, and Pi4 rootfs setup.
+# Neighbors: tools/buildroot/board/qosp/post-build.sol, tools/buildroot/br.sol.
+
 Unix = use "sol/lib/unix".
 H = use "../post-build".
+configure root =
+  _ = fstab root;
+  _ = List.map (privateMode root "-f" "0600") ["etc/wpa_supplicant.conf","etc/ssh/sshd_config","root/.ssh/authorized_keys"];
+  _ = List.map (privateMode root "-d" "0700") ["root","root/.ssh"];
+  path = H.setting "BR2_CONFIG";
+  config = if path == "" or not (H.testPath "-f" path) then [] else H.rows (H.readText path);
+  table = "{root}/etc/inittab";
+  _ = (if List.has "BR2_PACKAGE_QOSP_AUTOSTART=y" config then
+    retained = List.filter (fn line -> not (Str.startsWith "tty1::" line and Str.endsWith "# HDMI console" line)) (H.rows (H.readText table));
+    H.rewrite table (H.withConsole retained "tty2" "QOSP_RECOVERY_CONSOLE")
+    else Unit);
+  if List.has "BR2_PACKAGE_QOSP_BOOT_SPLASH=y" config then splash root else Unit.
+
+# ---- Helpers ----
+
 privateMode root kind mode name =
   path = "{root}/{name}";
   if not (H.testPath kind path) then Unit else
@@ -34,16 +53,5 @@ fstab root =
   kept = List.filter (fn line -> not (List.has line dataMounts)) (H.rows (H.readText table));
   _ = unwrap (Unix.mkdirParents "{root}/data");
   H.rewrite table (H.linesText (List.append kept dataMounts)).
-configure root =
-  _ = fstab root;
-  _ = List.map (privateMode root "-f" "0600") ["etc/wpa_supplicant.conf","etc/ssh/sshd_config","root/.ssh/authorized_keys"];
-  _ = List.map (privateMode root "-d" "0700") ["root","root/.ssh"];
-  path = H.setting "BR2_CONFIG";
-  config = if path == "" or not (H.testPath "-f" path) then [] else H.rows (H.readText path);
-  table = "{root}/etc/inittab";
-  _ = (if List.has "BR2_PACKAGE_QOSP_AUTOSTART=y" config then
-    retained = List.filter (fn line -> not (Str.startsWith "tty1::" line and Str.endsWith "# HDMI console" line)) (H.rows (H.readText table));
-    H.rewrite table (H.withConsole retained "tty2" "QOSP_RECOVERY_CONSOLE")
-    else Unit);
-  if List.has "BR2_PACKAGE_QOSP_BOOT_SPLASH=y" config then splash root else Unit.
+
 >! case args Unit of target :: _ -> configure target | _ -> error "expected Buildroot target directory".

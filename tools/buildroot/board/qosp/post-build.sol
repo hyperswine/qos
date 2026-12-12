@@ -1,3 +1,7 @@
+# Intent: Shared host-side Buildroot post-build helpers for QOS board hooks.
+# Owns: mode-preserving file rewrites, inittab console helpers, and env/path checks.
+# Neighbors: tools/buildroot/board/qosp/rpi4/post-build.sol, tools/buildroot/board/qosp/star64/post-build.sol.
+
 # Host-side helpers for the board hooks. Keep existing file modes when rewriting
 # Buildroot outputs. Temporary siblings allow rename on the same filesystem.
 Unix = use "sol/lib/unix".
@@ -26,5 +30,8 @@ rewrite path text =
     case result of Ok Unit -> Unit | Err why -> _ = unwrap (Unix.removeIfExists tmp); error "updating {path}: {why}".
 rows text = Str.split 10 text.
 linesText lines = Str.join "" (List.map (fn line -> line + "\n") lines).
-getty tty comment = "{tty}::respawn:/sbin/getty -L {tty} 0 linux # {comment}".
 withConsole lines tty comment = linesText lines + (if List.any (Str.startsWith (tty + "::")) lines then "" else "\n" + getty tty comment + "\n").
+
+# ---- Helpers ----
+
+getty tty comment = "{tty}::respawn:/sbin/getty -L {tty} 0 linux # {comment}".

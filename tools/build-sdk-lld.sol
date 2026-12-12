@@ -1,3 +1,7 @@
+# Intent: Build a minimal target-restricted ld.lld binary for the macOS portable SDK.
+# Owns: sparse LLVM checkout, CMake configuration, Ninja build, and minimal link step.
+# Neighbors: tools/sdk-lld-config.sol, tools/sdk-lld-link.sol, tools/sdk/sdk.sol.
+
 K = use "sdk/sdk".
 Config = use "sdk-lld-config".
 Link = use "sdk-lld-link".
@@ -20,6 +24,7 @@ build directory driver =
   _ = runTool ["cmake","-S","{source}/lld","-B",out,"-G","Ninja","-DLLVM_DIR={cfg}","-DCMAKE_BUILD_TYPE=Release","-DLLVM_INCLUDE_TESTS=OFF","-DCMAKE_C_COMPILER=/usr/bin/clang","-DCMAKE_CXX_COMPILER=/usr/bin/clang++","-DCMAKE_OSX_DEPLOYMENT_TARGET={deployment}","-DLLVM_USE_STATIC_ZSTD=ON","-Dzstd_LIBRARY={zstd}/lib/libzstd.a","-Dzstd_STATIC_LIBRARY={zstd}/lib/libzstd.a"];
   _ = runTool ["ninja","-C",out,"lldELF","lldCommon","lld"];
   Link.link work llvm driver deployment.
+
 >! case args Unit of [directory] -> build directory "tools/sdk/ld-elf.cpp"
   | [driver,directory] -> build directory driver
   | _ -> error "usage: sol tools/build-sdk-lld.sol [DRIVER] WORKDIR".

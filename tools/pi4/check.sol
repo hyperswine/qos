@@ -1,3 +1,7 @@
+# Intent: Physical runtime qualification driver for a Raspberry Pi 4B over SSH.
+# Owns: bundle upload, test/benchmark execution, fault-injection checks, and result reporting.
+# Neighbors: tools/pi4/remote.sol, tools/pi4-build.sol.
+
 # Physical runtime qualification on a Pi 4B: the bundle tools/pi4-build.sol
 # builds, run case by case under runner.c (deadlines, CPU/RSS/thermal samples)
 # in isolated directories over public-key SSH. Durability cases use separate
@@ -12,6 +16,36 @@ J = use "../lib/json".
 CLI = use "sol/lib/cli".
 options = List.map (fn k -> CLI.Option k "" CLI.One) ["host","bundle","output","soak-seconds"] +
   List.map (fn k -> CLI.Option k "" CLI.Switch) ["skip-runtime","skip-bench","skip-soak"].
+qualify parsed =
+  host = CLI.valueOr "" "host" parsed;
+  bundle = CLI.valueOr "" "bundle" parsed;
+  output = CLI.valueOr "" "output" parsed;
+  _ = (if host == "" or bundle == "" or output == "" then error "usage: sol tools/pi4/check.sol --host HOST --bundle DIR --output DIR" else Unit);
+  soakSeconds = parseInt (CLI.valueOr "300" "soak-seconds" parsed);
+  _ = R.local ["mkdir","-p",output];
+  model = R.ssh host 10 "tr -d '\\000' < /proc/device-tree/model";
+  _ = (if Str.contains "Raspberry Pi 4 Model B" model then Unit else error "expected a Pi 4B, got {model}");
+  _ = R.write "{output}/inventory.txt" (model + "\n" + R.ssh host 20 "uname -a; cat /proc/meminfo; df -k / /tmp; cat /sys/class/thermal/thermal_zone0/temp; cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor; cat /var/run/qosp/state");
+  tag = R.stamp Unit;
+  remote = "/tmp/qosp-check-{tag}"; persistent = "/var/lib/qosp/check-{tag}";
+  archive = "{output}/bundle.tar";
+  _ = R.local ["sh","-c","cd \"$0\" && find . -maxdepth 1 -type f -print | sort | tar cf \"$1\" -T -",bundle,archive];
+  _ = R.copyTo host archive "/tmp/qosp-check-{tag}.tar";
+  _ = R.ssh host 120 "mkdir -p {R.q remote} {R.q persistent} && tar xf {R.q remote}.tar -C {R.q remote} && rm {R.q remote}.tar";
+  present = Str.lines (R.local ["sh","-c","cd \"$0\" && find . -maxdepth 1 -type f | sed 's|^./||'",bundle]);
+  ctx = {host = host, remote = remote, persistent = persistent, output = output, bundle = bundle, present = present};
+  skipRuntime = CLI.flag "skip-runtime" parsed;
+  results = List.concat [
+    (if skipRuntime then [] else List.concat [runtime ctx 1, runtime ctx 4, applications ctx 1, applications ctx 4, gpu ctx]),
+    (if CLI.flag "skip-bench" parsed then [] else benchmarks ctx),
+    (if CLI.flag "skip-soak" parsed then [] else soaks ctx soakSeconds)];
+  _ = R.write "{output}/kernel-after.txt" (R.ssh host 20 "dmesg | tail -200; cat /var/run/qosp/state");
+  passed = List.len (List.filter (fn x -> x) results);
+  _ = print "{passed}/{List.len results} cases passed or skipped (skips are listed above as SKIP; remote {remote}, persistent {persistent})";
+  if passed == List.len results then Unit else Script.abort 1.
+
+# ---- Helpers ----
+
 plain = {expected = "", exact = False, contains = [], forbidden = [], exit = 0, env = [], args = [], deadline = 60, stop = 0, disk = ""}.
 # one case: answers True when every check holds
 runCase ctx c name exe harts =
@@ -128,31 +162,5 @@ soaks ctx seconds = List.map (fn harts ->
     name = "main-soak-h{harts}"; dir = "{ctx.remote}/{name}";
     _ = R.ssh ctx.host 30 "mkdir -p {R.q dir}; if [ -e {R.q ctx.remote}/Main.disk ]; then cp {R.q ctx.remote}/Main.disk {R.q dir}/disk; fi";
     runCase ctx {plain | stop = seconds, deadline = seconds + 12, contains = ["Main Profile ready","qosp: shutdown complete"]} name "main.qa" harts) [1,4].
-qualify parsed =
-  host = CLI.valueOr "" "host" parsed;
-  bundle = CLI.valueOr "" "bundle" parsed;
-  output = CLI.valueOr "" "output" parsed;
-  _ = (if host == "" or bundle == "" or output == "" then error "usage: sol tools/pi4/check.sol --host HOST --bundle DIR --output DIR" else Unit);
-  soakSeconds = parseInt (CLI.valueOr "300" "soak-seconds" parsed);
-  _ = R.local ["mkdir","-p",output];
-  model = R.ssh host 10 "tr -d '\\000' < /proc/device-tree/model";
-  _ = (if Str.contains "Raspberry Pi 4 Model B" model then Unit else error "expected a Pi 4B, got {model}");
-  _ = R.write "{output}/inventory.txt" (model + "\n" + R.ssh host 20 "uname -a; cat /proc/meminfo; df -k / /tmp; cat /sys/class/thermal/thermal_zone0/temp; cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor; cat /var/run/qosp/state");
-  tag = R.stamp Unit;
-  remote = "/tmp/qosp-check-{tag}"; persistent = "/var/lib/qosp/check-{tag}";
-  archive = "{output}/bundle.tar";
-  _ = R.local ["sh","-c","cd \"$0\" && find . -maxdepth 1 -type f -print | sort | tar cf \"$1\" -T -",bundle,archive];
-  _ = R.copyTo host archive "/tmp/qosp-check-{tag}.tar";
-  _ = R.ssh host 120 "mkdir -p {R.q remote} {R.q persistent} && tar xf {R.q remote}.tar -C {R.q remote} && rm {R.q remote}.tar";
-  present = Str.lines (R.local ["sh","-c","cd \"$0\" && find . -maxdepth 1 -type f | sed 's|^./||'",bundle]);
-  ctx = {host = host, remote = remote, persistent = persistent, output = output, bundle = bundle, present = present};
-  skipRuntime = CLI.flag "skip-runtime" parsed;
-  results = List.concat [
-    (if skipRuntime then [] else List.concat [runtime ctx 1, runtime ctx 4, applications ctx 1, applications ctx 4, gpu ctx]),
-    (if CLI.flag "skip-bench" parsed then [] else benchmarks ctx),
-    (if CLI.flag "skip-soak" parsed then [] else soaks ctx soakSeconds)];
-  _ = R.write "{output}/kernel-after.txt" (R.ssh host 20 "dmesg | tail -200; cat /var/run/qosp/state");
-  passed = List.len (List.filter (fn x -> x) results);
-  _ = print "{passed}/{List.len results} cases passed or skipped (skips are listed above as SKIP; remote {remote}, persistent {persistent})";
-  if passed == List.len results then Unit else Script.abort 1.
+
 >! qualify (R.need (CLI.parse options (args Unit))).

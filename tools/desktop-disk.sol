@@ -1,3 +1,7 @@
+# Intent: Build a Main Profile disk image storing desktop apps as ordinary files under /apps.
+# Owns: disk sizing, app record packing, and QLog-seeded image assembly.
+# Neighbors: tools/desktop-apps.sol, tools/qlog-seed.sol, tools/mkdisk.sol.
+
 # desktop-disk.sol -- a Main disk whose apps are ordinary files under /apps.
 #
 #   sol tools/desktop-disk.sol create IMAGE SIZE_MIB
@@ -19,6 +23,17 @@ Seed = use "qlog-seed".
 P = use "qlog-preserve".
 K = use "sdk/sdk".
 
+# A v3 slot: Valid generation head fields when its checksum holds.
+Slot = Type (Valid Int Int (List String) | Invalid).
+run : List String -> Unit .
+run argv = case argv of
+    ["create", image, size] -> create image (P.number size)
+  | ["add", image, file] -> add image file (defaultUrl file)
+  | ["add", image, file, url] -> add image file url
+  | _ -> error usage.
+
+# ---- Helpers ----
+
 filesIndex = "sys/files".
 
 create image mib =
@@ -39,9 +54,6 @@ checksum text = h = List.fold (fn acc c -> (acc * 31 + c) % 1000000007) 7 (Str.c
 pagesOf image = case Str.words (K.command ["wc", "-c", image]) of
     n :: _ -> P.number n / 4096
   | _ -> error "{image}: unreadable size".
-
-# A v3 slot: Valid generation head fields when its checksum holds.
-Slot = Type (Valid Int Int (List String) | Invalid).
 slot3 words = case words of
     ["QLOG", head, "v3", w, c, d, s, m, g, j, x] ->
       prefix = "QLOG {head} v3 {w} {c} {d} {s} {m} {g} {j}";
@@ -117,10 +129,5 @@ add image file url =
   print "desktop-disk: {if replacing then "replaced" else "added"} {url} in {image} ({K.baseName file}, head={pos3})".
 
 usage = "usage: desktop-disk.sol create IMAGE SIZE_MIB | add IMAGE APP.qa [URL]".
-run : List String -> Unit .
-run argv = case argv of
-    ["create", image, size] -> create image (P.number size)
-  | ["add", image, file] -> add image file (defaultUrl file)
-  | ["add", image, file, url] -> add image file url
-  | _ -> error usage.
+
 >! run (args Unit).

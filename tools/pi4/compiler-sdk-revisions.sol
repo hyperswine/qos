@@ -1,3 +1,6 @@
+# Intent: Capture QOS and FP-RISC git revisions and dirty flags before staging the Pi4 compiler SDK.
+# Neighbors: tools/pi4/compiler-sdk-build.sol.
+
 # Record both trees before staging. A source export has unknown dirty status.
 J = use "../lib/json".
 git tree args = unwrap (Proc.runNow (ProcessSpec (List.append ["git","-C",tree] args) "" [] "" 0)).
@@ -12,6 +15,7 @@ revision tree explicit =
       ProcessResult code changes why = git tree ["status","--porcelain"];
       if code != 0 then error "cannot determine dirty status of {tree}: {why}" else
         J.JArr [J.JStr actual,J.JBool (changes != "")].
+
 >! case args Unit of [qos,qosRevision,fpr,fprRevision] ->
     print (J.render (J.JArr [revision qos qosRevision,revision fpr fprRevision]))
   | _ -> error "expected QOS QOS_REVISION FPRISC FPRISC_REVISION".

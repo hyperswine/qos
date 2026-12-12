@@ -1,3 +1,7 @@
+# Intent: Build the QOS Native RISC-V kernel (qos-native.elf) directly in Sol.
+# Owns: virt board/HAL/runtime assembly, system.fpr compilation, and native ELF linking.
+# Neighbors: tools/native-rt.sol, tools/board.sol, tools/virt-hal.sol.
+
 # Build the QOS Native RISC-V kernel (qos-native.elf) directly in Sol.
 K = use "sdk/sdk".
 RT = use "native-rt".
@@ -6,31 +10,6 @@ ABI = use "native-abi".
 setting name fallback = case K.need (Env.get name) of
     EnvText value -> if value == "" then fallback else value
   | EnvMissing -> fallback.
-
-resolveRoot =
-  here = K.trimEnd (K.command ["pwd", "-P"]);
-  envHome = setting "FPR_HOME" "";
-  if envHome != "" and K.isFile "{envHome}/tools/build-native.sol" then K.realpath envHome
-  else if K.isFile "{here}/tools/build-native.sol" then K.realpath here
-  else if K.isFile "{here}/../tools/build-native.sol" then K.realpath "{here}/.."
-  else error "run from QOS checkout or set FPR_HOME".
-
-resolveFprisc root =
-  configured = setting "FPRISC_ROOT"
-    (if K.isFile "{root}/.installed" then "{root}/toolchain"
-     else if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path")
-     else "{root}/../fprisc");
-  K.realpath configured.
-
-solCmd fprisc = case K.need (Env.get "SOL") of
-    EnvText value -> if value != "" then [value] else ["{fprisc}/fpr", "sol"]
-  | EnvMissing -> ["{fprisc}/fpr", "sol"].
-
-runSol fprisc env argv =
-  case K.need (Env.get "SOL") of
-    EnvText value -> if value != "" then RT.command env ([value] + argv)
-                     else RT.command env (["{fprisc}/fpr", "sol"] + argv)
-  | EnvMissing -> RT.command env (["{fprisc}/fpr", "sol"] + argv).
 
 buildNative kernelOverride xlen =
   root = resolveRoot;
@@ -71,6 +50,33 @@ buildNative kernelOverride xlen =
   RT.command env (["riscv64-unknown-elf-gcc"] + cflags +
     ["-Wl,--gc-sections", "-T", "{fpr}/machine/virt/link.ld", "-I{fpr}/runtime", "-I{fpr}/machine/virt"] +
     linkInputs + ["-lgcc", "-o", kernel]).
+
+# ---- Helpers ----
+
+resolveRoot =
+  here = K.trimEnd (K.command ["pwd", "-P"]);
+  envHome = setting "FPR_HOME" "";
+  if envHome != "" and K.isFile "{envHome}/tools/build-native.sol" then K.realpath envHome
+  else if K.isFile "{here}/tools/build-native.sol" then K.realpath here
+  else if K.isFile "{here}/../tools/build-native.sol" then K.realpath "{here}/.."
+  else error "run from QOS checkout or set FPR_HOME".
+
+resolveFprisc root =
+  configured = setting "FPRISC_ROOT"
+    (if K.isFile "{root}/.installed" then "{root}/toolchain"
+     else if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path")
+     else "{root}/../fprisc");
+  K.realpath configured.
+
+solCmd fprisc = case K.need (Env.get "SOL") of
+    EnvText value -> if value != "" then [value] else ["{fprisc}/fpr", "sol"]
+  | EnvMissing -> ["{fprisc}/fpr", "sol"].
+
+runSol fprisc env argv =
+  case K.need (Env.get "SOL") of
+    EnvText value -> if value != "" then RT.command env ([value] + argv)
+                     else RT.command env (["{fprisc}/fpr", "sol"] + argv)
+  | EnvMissing -> RT.command env (["{fprisc}/fpr", "sol"] + argv).
 
 >! case args Unit of
     [] -> buildNative "" (parseInt (setting "XLEN" "64"))

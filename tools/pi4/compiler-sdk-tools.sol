@@ -1,11 +1,7 @@
+# Intent: Stage host build tools (make, gcc, as, ld, compiler, sol, optional daemon) into the Pi4 SDK.
+# Neighbors: tools/pi4/compiler-sdk-libs.sol, tools/pi4/compiler-sdk-build.sol.
+
 J = use "../lib/json".
-command argv = case Proc.streamNow (ProcessSpec argv "" [] "" 0) of
-    Ok 0 -> Unit | failed -> error "tool staging failed: {argv}: {failed}".
-copyTool from dest =
-  _ = command ["cp","-pL",from,dest]; dest.
-resolve name =
-  ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec ["which",name] "" [] "" 0));
-  if code == 0 then Str.trim out else error "missing SDK build tool {name}: {err}".
 stage sdk compiler sol daemon =
   bin = "{sdk}/bin";
   _ = command ["mkdir","-p",bin,"{sdk}/lib","{sdk}/qos","{sdk}/fprisc"];
@@ -20,5 +16,16 @@ stage sdk compiler sol daemon =
     else [copyTool sol "{bin}/sol"]);
   served = if daemon == "" then [] else [copyTool daemon "{bin}/qos-fprd"];
   print (J.render (J.JArr (List.map J.JStr (List.concat [roots,[collectPath,fpr],solRoots,served])))).
+
+# ---- Helpers ----
+
+command argv = case Proc.streamNow (ProcessSpec argv "" [] "" 0) of
+    Ok 0 -> Unit | failed -> error "tool staging failed: {argv}: {failed}".
+copyTool from dest =
+  _ = command ["cp","-pL",from,dest]; dest.
+resolve name =
+  ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec ["which",name] "" [] "" 0));
+  if code == 0 then Str.trim out else error "missing SDK build tool {name}: {err}".
+
 >! case args Unit of [sdk,compiler,sol,daemon] -> stage sdk compiler sol daemon
   | _ -> error "expected SDK COMPILER SOL_OR_EMPTY DAEMON_OR_EMPTY".

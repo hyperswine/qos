@@ -1,3 +1,7 @@
+# Intent: Generate a board's C device table (devtable.c) from its TOML board manifest.
+# Owns: board manifest parsing, MMIO/IRQ table emission, and target directory staging.
+# Neighbors: tools/native-rt.sol, tools/build-native.sol, bsp/.
+
 # Generate a board's device table from its manifest.
 #
 #   sol tools/board.sol bsp/BOARD/board.json OUTDIR      (from the QOS root)
@@ -23,37 +27,6 @@ need r = case r of Ok x -> x | Err why -> error why.
 openBrace = Str.fromCode 123.
 
 textOr d key j = case J.get key j of Ok (J.JStr t) -> t | _ -> d.
-listOf key j = case J.get key j of Ok (J.JArr xs) -> List.map (fn x -> need (J.text x)) xs | _ -> [].
-# a class: (FPR_DEV_ id, header or "", ops type or "", class sources)
-classInfo c = case c of
-    "block" -> ("FPR_DEV_BLOCK","hal/classes/block.h","qos_block_ops",["hal/classes/block.c"])
-  | "console" -> ("FPR_DEV_CONSOLE","hal/classes/console.h","qos_console_ops",["hal/classes/console.c"])
-  | "input" -> ("FPR_DEV_INPUT","hal/classes/input.h","qos_input_ops",["hal/classes/devices.c"])
-  | "clock" -> ("FPR_DEV_CLOCK","hal/classes/clock.h","qos_clock_ops",["hal/classes/devices.c"])
-  | "hostfs" -> ("FPR_DEV_HOSTFS","hal/classes/hostfs.h","qos_hostfs_ops",["hal/classes/devices.c"])
-  | "audio" -> ("FPR_DEV_AUDIO","hal/classes/audio.h","qos_audio_ops",["hal/classes/devices.c"])
-  | "net" -> ("FPR_DEV_NET","","",[])
-  | "transport" -> ("FPR_DEV_TRANSPORT","","",[])
-  | other -> error "unknown device class {other} (block, console, input, clock, hostfs, audio, net, transport)".
-value v = case v of
-    J.JNum n -> "{n}"
-  | J.JReal t -> t
-  | J.JStr s -> s
-  | J.JBool b -> if b then "1" else "0"
-  | other -> error "a parameter must be a number, string or boolean".
-ident name = if List.all (fn c -> (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95) (Str.codes name) and name != ""
-  then name else error "device name {name} must be letters, digits or _".
-# a driver whose state owns a byte array sized by a parameter (memblk's pages)
-storageOf name driverName params drv = case J.get "storage" drv of
-    Err _ -> ([], [])
-  | Ok spec ->
-      field = need (J.text (need (J.get "field" spec)));
-      count = need (J.text (need (J.get "count" spec)));
-      unit = need (J.num (need (J.get "unit" spec)));
-      n = case List.filter (fn kv -> (k,_) = kv; k == count) params of
-          (_, v) :: _ -> value v
-        | [] -> error "{name}: {driverName} needs parameter {count}";
-      (["static uint8_t st_{name}_bytes[{n} * {unit}];"], [".{field} = st_{name}_bytes"]).
 # one device: (C declarations, table entry, `when`, sources)
 deviceEntry root d =
   name = ident (need (J.text (need (J.get "name" d))));
@@ -87,6 +60,40 @@ deviceEntry root d =
   (List.concat [opsDecl, stateDecl, setupDecl], entry, textOr "" "when" d, List.append clsSources (listOf "sources" drv), headers).
 guard when lines = if when == "" then lines else List.concat [["#ifdef {when}"], lines, ["#endif"]].
 nub xs = List.fold (fn acc x -> if List.has x acc then acc else List.append acc [x]) [] xs.
+
+# ---- Helpers ----
+
+listOf key j = case J.get key j of Ok (J.JArr xs) -> List.map (fn x -> need (J.text x)) xs | _ -> [].
+# a class: (FPR_DEV_ id, header or "", ops type or "", class sources)
+classInfo c = case c of
+    "block" -> ("FPR_DEV_BLOCK","hal/classes/block.h","qos_block_ops",["hal/classes/block.c"])
+  | "console" -> ("FPR_DEV_CONSOLE","hal/classes/console.h","qos_console_ops",["hal/classes/console.c"])
+  | "input" -> ("FPR_DEV_INPUT","hal/classes/input.h","qos_input_ops",["hal/classes/devices.c"])
+  | "clock" -> ("FPR_DEV_CLOCK","hal/classes/clock.h","qos_clock_ops",["hal/classes/devices.c"])
+  | "hostfs" -> ("FPR_DEV_HOSTFS","hal/classes/hostfs.h","qos_hostfs_ops",["hal/classes/devices.c"])
+  | "audio" -> ("FPR_DEV_AUDIO","hal/classes/audio.h","qos_audio_ops",["hal/classes/devices.c"])
+  | "net" -> ("FPR_DEV_NET","","",[])
+  | "transport" -> ("FPR_DEV_TRANSPORT","","",[])
+  | other -> error "unknown device class {other} (block, console, input, clock, hostfs, audio, net, transport)".
+value v = case v of
+    J.JNum n -> "{n}"
+  | J.JReal t -> t
+  | J.JStr s -> s
+  | J.JBool b -> if b then "1" else "0"
+  | other -> error "a parameter must be a number, string or boolean".
+ident name = if List.all (fn c -> (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95) (Str.codes name) and name != ""
+  then name else error "device name {name} must be letters, digits or _".
+# a driver whose state owns a byte array sized by a parameter (memblk's pages)
+storageOf name driverName params drv = case J.get "storage" drv of
+    Err _ -> ([], [])
+  | Ok spec ->
+      field = need (J.text (need (J.get "field" spec)));
+      count = need (J.text (need (J.get "count" spec)));
+      unit = need (J.num (need (J.get "unit" spec)));
+      n = case List.filter (fn kv -> (k,_) = kv; k == count) params of
+          (_, v) :: _ -> value v
+        | [] -> error "{name}: {driverName} needs parameter {count}";
+      (["static uint8_t st_{name}_bytes[{n} * {unit}];"], [".{field} = st_{name}_bytes"]).
 
 >! case args Unit of
     [manifest, out] ->
