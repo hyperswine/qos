@@ -56,6 +56,7 @@
 # (docs/2026-10-02-QOS-AUDIT.md), and the contract says so.
 
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+Core = use "coreutil#b3:db49324901638887ce3e2b20aa8b8d58".
 
 Sys.pidOf : Int -> Int .
 
@@ -160,10 +161,14 @@ noWrite me client url v = Err "{url} is read-only".
 
 # ---- Shared Path, Registry & Handle Utilities ----
 
+# strEq, startsWith and parseNum keep their names because sysabi and panejobs
+# call them through ep, but their bodies now delegate to coreutil (the shared
+# copies) instead of repeating the loops. std/string.startsWith was not used:
+# see the note on coreutil.startsWith. parseNum only ever sees digit strings
+# (panejobs checks `digits` first), so coreutil.parseDigits, which stops at the
+# first non-digit, gives the same result as the old loop over every byte.
 strEq : String -> String -> Bool .
-strEq a b = case strlen a == strlen b of
-    False -> False
-  | True -> seGo a b 0 (strlen a).
+strEq a b = Core.strEq a b.
 
 # '/'-boundary prefix: p covers u iff u == p, or u starts with p and the
 # next byte is '/'. "/pins" covers "/pins/5/mode", not "/pinstripe".
@@ -181,9 +186,7 @@ prefixOf p u =
 
 # plain string prefix (a listing prefix ends in '/')
 startsWith : String -> String -> Bool .
-startsWith p u = case strlen p > strlen u of
-    True -> False
-  | False -> peGo p u 0 (strlen p).
+startsWith p u = Core.startsWith p u.
 
 endsSlash u = case strlen u == 0 of
     True -> False
@@ -195,7 +198,7 @@ segAfter url start =
   case start >= strlen url of True -> "" | False -> segTake url start (strlen url).
 
 parseNum : String -> Int .
-parseNum s = pnGo s 0 (strlen s) 0.
+parseNum s = Core.parseDigits s.
 
 # mode "rw" covers both verbs
 modeOk : String -> String -> Bool .
@@ -290,11 +293,6 @@ hRemove hs h = case hs of
 and2 a b = case a of True -> b | False -> False.
 or2 a b = case a of True -> True | False -> b.
 
-seGo : String -> String -> Int -> (rem : Int | measure rem) -> Bool .
-seGo a b i rem = if rem <= 0 then True
-  else if charAt a i == charAt b i then seGo a b (i + 1) (rem - 1)
-  else False.
-
 peGo : String -> String -> Int -> (rem : Int | measure rem) -> Bool .
 peGo p u i rem = if rem <= 0 then True
   else if charAt p i == charAt u i then peGo p u (i + 1) (rem - 1)
@@ -309,10 +307,6 @@ segSlash : String -> Int -> (rem : Int | measure rem) -> Int .
 segSlash url i rem = if rem <= 0 then 0 - 1
   else if charAt url i == 47 then i
   else segSlash url (i + 1) (rem - 1).
-
-pnGo : String -> Int -> (rem : Int | measure rem) -> Int -> Int .
-pnGo s i rem acc = if rem <= 0 then acc
-  else pnGo s (i + 1) (rem - 1) (acc * 10 + (charAt s i - 48)).
 
 nsStep : Int -> NsSt -> (Bool, NsSt) .
 nsStep me st =

@@ -26,6 +26,20 @@ strEq a b = case strlen a == strlen b of
     True -> strEqGo a b 0 (strlen a)
   | False -> False.
 
+# Plain prefix test, the same answer as std/string.startsWith (an empty prefix
+# matches). It lives here rather than delegating to std/string because a
+# committed release module must be closed under its pins, and the compiler's
+# std/string.fpr imports option/order unpinned, so pinning it pulls in copies
+# that `fpr commit` then refuses.
+startsWith : String -> String -> Bool .
+startsWith p s = case strlen p > strlen s of
+    True -> False
+  | False -> startsWithGo p s 0 (strlen p).
+startsWithGo : String -> String -> Int -> (rem : Int | measure rem) -> Bool .
+startsWithGo p s i rem = if rem <= 0 then True
+  else if charAt p i == charAt s i then startsWithGo p s (i + 1) (rem - 1)
+  else False.
+
 # Split on newlines, omitting empty lines.
 lines : String -> List String .
 lines s = linesGo s 0 (strlen s) "".

@@ -5,11 +5,11 @@
 #: expect gfxapps: HOLDS
 unsafe extbase.
 Services = use "../programs/mods/services".
-EP = use "../programs/mods/ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
+EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
 DG = use "../programs/dungeon".
 MV = use "std/mvu".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-FS = use "std/fs#b3:e0bb2591baa73f9f134d4aaec603a080".
+FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
 
 Note = Type (Ready String Int | Viewed String | Ended String | Pressed String Int).
 and2 a b = case a of True -> b | False -> False.

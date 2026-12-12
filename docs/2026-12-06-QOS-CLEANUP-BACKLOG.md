@@ -222,6 +222,21 @@ Pinned versions in use outside `.fpr/` and `docs/`, against the latest entry in
   `36e69a22` blob stays because files v6.0 to v8.0 in the store pin it. The helper
   dedupe (`strEq`, `startsWith`, `parseNum`, `pad2`) is **open**.
 
+- Update (12 December): #57 already moved the other copies onto `coreutil` and
+  `std/string`; `ep` was the last module with its own `strEq`, `startsWith` and
+  `parseNum` loops. Its bodies now delegate: `strEq` and `parseNum` to
+  `coreutil`, and `startsWith` to a new `coreutil.startsWith`. They were not
+  removed, because `sysabi` and `panejobs` call them through `ep`.
+  `std/string.startsWith` was not used because a committed module must be
+  closed under its pins, and the compiler's `std/string.fpr` imports
+  `option`/`order` without pins, so `fpr commit` refuses it. `timefmt.pad2`
+  keeps its own copy because `timefmt` is the runtime module that System
+  resolves by URL and it imports nothing today. `ep` is now v8.0 (major,
+  because the `seGo` and `pnGo` exports went away), and `epclient`,
+  `epservice`, `leaseslots`, `blockep`, `files`, `std/fs`, `std/lifecycle`, the
+  tests and `external/qos-guishell` are re-pinned to it. The helper dedupe is
+  **done**; the version consolidation in this section stays with the repin (E).
+
 ## 4. Stale docs and dangling references
 
 - Mentions of retired `.py`/`.sh` tools, `docsdata.fpr`, the moved `devices.c`
