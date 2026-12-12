@@ -1,3 +1,8 @@
+# Intent: Explicit history-retention policy for live preference updates.
+# Owns: Retention ADT (Preserve, KeepNewest) and capacity check helpers.
+# Contract: exports Retention, Preserve, KeepNewest, name, parse, and fits.
+# Invariant: never silently drops history; callers must choose retention explicitly.
+
 # Explicit retention at a live preference update. No silent history loss.
 Retention = Type (Preserve | KeepNewest).
 name Preserve = "preserve".

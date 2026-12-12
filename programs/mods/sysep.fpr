@@ -1,3 +1,8 @@
+# Intent: System.qa's kernel/system services exposed as URL endpoint owners over mods/ep.
+# Owns: system service boot, UART/timer/store/console endpoint claiming, and pin/store RPC routing.
+# Contract: exports boot, claim, claimUarts, consoleWrite, pinNumber, and storeCall.
+# Neighbors: programs/mods/ep.fpr, programs/mods/uart.fpr, programs/mods/timer.fpr, programs/system.fpr.
+
 # ============================================================================
 # sysep.fpr -- System.qa's services as URL OWNERS (mods/ep.fpr).
 #
@@ -59,7 +64,6 @@ boot me ns usvc tsvc clk st =
   _ = claim me ns "/services/timer" (spawnD (Endpoint.simple EP.noRead (timerW tsvc)));
   _ = claim me ns "/pins" (spawnD (Endpoint.simple pinR pinW));
   Unit.
-spawnD f = AC.spawnWith (AC.Dynamic 64) f.
 
 # the UART factory: one actor per device the board has, each claiming
 # /services/uart/<n> (device 0 is also /services/uart, the console's).
@@ -94,6 +98,35 @@ consoleWrite me u s = if u == 0
             else (True, i + a)
         | o -> (False, i));
       Unit.
+# A storage call for the String-valued system paths (kv, boot records). The
+# reply is typed (std/storageprotocol); these callers keep its text.
+storeCall : Int -> _ -> Int -> String -> String -> Result String String .
+storeCall me st tag url pay =
+  if st.has then SP.messageResult (SP.call Wire.defaultMs me (st.act) Wire.TimedRpc tag url pay) else Err "no disk".
+
+# ---- pins: "/pins/<n>" and "/pins/<n>/mode" ----------------------------------------
+# The HAL panics the kernel for a pin it does not have and for a write to an
+# input pin, so nothing a client names reaches it unchecked.  This actor is
+# the only one that sets a pin's direction: what Pin.modeOf answers still
+# holds at the write.
+# A pin is a whole decimal number below the HAL's count.
+pinNumber : Int -> String -> Result Int String .
+pinNumber count s =
+  n = strlen s;
+  if n == 0 then pnBad count s else
+  (_, res) = Sys.loop (0, Ok 0) (fn (i, cur) ->
+    case cur of
+      Err e -> (False, (i, Err e))
+    | Ok acc -> if i >= n then (False, (i, Ok acc)) else
+        c = charAt s i;
+        if c < 48 or c > 57 then (False, (i, pnBad count s)) else
+        v = acc * 10 + (c - 48);
+        if v >= count then (False, (i, pnBad count s)) else (True, (i + 1, Ok v)));
+  res.
+
+# ---- Helpers ----
+
+spawnD f = AC.spawnWith (AC.Dynamic 64) f.
 
 dispW : Int -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
 dispW usvc me client url v = case v of
@@ -140,11 +173,6 @@ kvOn st me url pay tag =
   if strlen id == 0
     then Err "no storage route: {url}"
     else kvRes (storeCall me st tag "apps/{id}/{id}.kv" pay).
-# A storage call for the String-valued system paths (kv, boot records). The
-# reply is typed (std/storageprotocol); these callers keep its text.
-storeCall : Int -> _ -> Int -> String -> String -> Result String String .
-storeCall me st tag url pay =
-  if st.has then SP.messageResult (SP.call Wire.defaultMs me (st.act) Wire.TimedRpc tag url pay) else Err "no disk".
 kvRes r = case r of Ok s -> Ok (IStr s) | Err e -> Err e.
 
 # ---- uart: the service actor behind the url -----------------------------------
@@ -185,26 +213,6 @@ timerArm tsvc client ms = if tsvc == 0
     else (case send tsvc (client, TM.TAfter ms) of
       Ok u -> Ok IUnit
     | Err e -> Err "the timer service refused the request ({e})").
-
-# ---- pins: "/pins/<n>" and "/pins/<n>/mode" ----------------------------------------
-# The HAL panics the kernel for a pin it does not have and for a write to an
-# input pin, so nothing a client names reaches it unchecked.  This actor is
-# the only one that sets a pin's direction: what Pin.modeOf answers still
-# holds at the write.
-# A pin is a whole decimal number below the HAL's count.
-pinNumber : Int -> String -> Result Int String .
-pinNumber count s =
-  n = strlen s;
-  if n == 0 then pnBad count s else
-  (_, res) = Sys.loop (0, Ok 0) (fn (i, cur) ->
-    case cur of
-      Err e -> (False, (i, Err e))
-    | Ok acc -> if i >= n then (False, (i, Ok acc)) else
-        c = charAt s i;
-        if c < 48 or c > 57 then (False, (i, pnBad count s)) else
-        v = acc * 10 + (c - 48);
-        if v >= count then (False, (i, pnBad count s)) else (True, (i + 1, Ok v)));
-  res.
 pnBad : Int -> String -> Result Int String .
 pnBad count s = Err "'{s}' is not a pin of this board ({count} pins)".
 pinR : Int -> Int -> String -> Result EP.IoV String .

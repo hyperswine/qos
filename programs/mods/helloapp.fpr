@@ -1,3 +1,8 @@
+# Intent: HelloProc port and multi-actor hosted app proof for pshell.
+# Owns: appMeta plus child actor spawning that communicates solely through Ak.
+# Contract: exports appMeta.
+# Neighbors: programs/mods/appkit.fpr, apps/hello.fpr.
+
 # helloapp.fpr -- the HelloProc port, and the MULTI-ACTOR proof: its
 # init SPAWNS a child actor which talks to the world only through the
 # capabilities it was handed -- five lines into the /services/log
@@ -11,6 +16,8 @@ W = S2.W. H = S2.H. Grow = S2.Grow. Sc = S2.Sc.
 Bg = S2.Bg. Fg = S2.Fg. Bord = S2.Bord.
 
 appMeta u = ("HELLO", "SPAWNS ACTOR").
+
+# ---- Helpers ----
 
 appInit self env =
   _ = spawn (helloChild env);

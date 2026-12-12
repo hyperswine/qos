@@ -1,3 +1,8 @@
+# Intent: CLI.qa — hosted command-line app whose entire world is its Ak environment.
+# Owns: command buffer, prompt history, VFS/log commands, and scene2d view.
+# Contract: exports appMeta for the pshell/apps host.
+# Neighbors: programs/mods/appkit.fpr, programs/mods/scene2d.fpr, apps/cli.fpr.
+
 # ============================================================================
 # cliapp.fpr -- CLI.qa.  A command line whose entire world is the URL
 # namespace: `ls` is a read of "/", `cat` is open/read/close, `write` is
@@ -21,6 +26,8 @@ W = S2.W. H = S2.H. Grow = S2.Grow. Sc = S2.Sc.
 Bg = S2.Bg. Fg = S2.Fg. Bord = S2.Bord.
 
 appMeta u = ("CLI", "COMMAND LINE").
+
+# ---- Helpers ----
 
 # state = (input, output lines newest-first)
 appInit self env = ("", banner 0 :: Nil).

@@ -1,3 +1,8 @@
+# Intent: GPU backend adapter for Graphics.qa and standalone single-app display server.
+# Owns: OpenGL ES render/poll bridge implementing Graphics.qa's backend contract.
+# Contract: exports glBackend and serve.
+# Neighbors: programs/mods/graphics.fpr, programs/mods/services.fpr.
+
 # glsvc.fpr -- the GPU tier as Graphics.qa's backend, and `serve`: one
 # program alone with the display, as before.
 #
@@ -35,15 +40,18 @@ GX = use "graphics".
 
 # the backend: the walker's primitives, in the shape graphics.fpr draws with
 glBackend = { init = glInit, mesh = glMesh, render = glRenderWith, poll = glPoll, snap = glSavePpm }.
-glRenderWith : _ -> _ -> Int -> (Int, Int) .
-glRenderWith scene ents dist = if dist == 0
-    then glRender scene
-    else glRenderUi scene ents dist.
-glPoll u = inputPoll 0.
 
 # serve w h tag meshes: a private service, this program its one session
 # (tagged for its snapshots).  serveWith is the same without meshes.
 serve : unsafe Int -> Int -> String -> List (String, String) -> Int -> Unit .
 serve w h tag meshes me = GX.serviceAs w h glBackend meshes tag me.
+
+# ---- Helpers ----
+
+glRenderWith : _ -> _ -> Int -> (Int, Int) .
+glRenderWith scene ents dist = if dist == 0
+    then glRender scene
+    else glRenderUi scene ents dist.
+glPoll u = inputPoll 0.
 serveWith : unsafe Int -> Int -> String -> Int -> Unit .
 serveWith w h tag me = GX.serviceAs w h glBackend Nil tag me.

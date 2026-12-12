@@ -1,3 +1,8 @@
+# Intent: Monitor.qa — live system monitor app for pshell.
+# Owns: actor/app tree gathering, formatting, and periodic status rendering over Ak.
+# Contract: exports appMeta.
+# Neighbors: programs/mods/appkit.fpr, programs/mods/scene2d.fpr, apps/monitor.fpr.
+
 # ============================================================================
 # monitorapp.fpr -- Monitor.qa: the system monitor.  A live tree of
 # what is RUNNING: the shell process and every loaded app, each with
@@ -15,6 +20,9 @@ W = S2.W. H = S2.H. Grow = S2.Grow. Sc = S2.Sc.
 Bg = S2.Bg. Fg = S2.Fg. Bord = S2.Bord.
 
 appMeta u = ("MONITOR", "ACTOR TREE").
+
+# ---- Helpers ----
+
 appInit self env = 0.
 appUpdate self env k st = st.
 

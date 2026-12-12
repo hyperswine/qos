@@ -1,3 +1,8 @@
+# Intent: Application-side plugin archive loader and verifier.
+# Owns: QAR2 archive inspection, manifest validation, image/relocation/import checks, and plugin attachment.
+# Contract: exports attach.
+# Neighbors: programs/mods/qar.fpr, programs/mods/manifest.fpr, programs/mods/qaimg.fpr.
+
 # plug.fpr -- attach a plugin: the archive is interpreted HERE, in the app.
 #
 #   Plug.attach qa  ->  Ok "" | Err reason        (qa = the .qa BYTES, read
@@ -16,6 +21,13 @@ QAR = use "qar".
 M   = use "manifest".
 QI  = use "qaimg".
 
+attach : String -> Result String String .
+attach qa = case M.parseQa qa of
+    Err e -> Err e
+  | Ok man -> attachLoad qa man (QAR.sectionBytes qa "LOAD").
+
+# ---- Helpers ----
+
 # this module's one foreign primitive (qos/appside/entry.c): id, abi stamp,
 # the sha LOAD claims for IMAGE, LOAD's numbers [base, entry, execsz, rwoff,
 # memsz] as mods/qaimg.fpr read them, and the sections [IMAGE, RELOC,
@@ -23,11 +35,6 @@ QI  = use "qaimg".
 # completes its imports by name (docs/2026-10-01-IMPORT-TABLE.md); the host
 # only makes its code executable.
 Sys.attachImage : String -> String -> String -> String -> List Int -> List String -> Result String String .
-
-attach : String -> Result String String .
-attach qa = case M.parseQa qa of
-    Err e -> Err e
-  | Ok man -> attachLoad qa man (QAR.sectionBytes qa "LOAD").
 
 attachLoad qa man r = case r of
     Err e -> Err e

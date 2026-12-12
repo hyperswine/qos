@@ -1,3 +1,8 @@
+# Intent: Hosted Logs viewer MVU app for the Main Profile.
+# Owns: severity-filtered log snapshot fetching and scrollable view over appsession.
+# Contract: exports init, update, and run.
+# Neighbors: programs/mods/appsession.fpr, programs/mods/appview.fpr, desktop/Logs/logs.fpr.
+
 # Recursive MVU: viewport, focus and pointer capture are model values.
 AW = use "appwire".
 AS = use "appsession".
@@ -7,8 +12,6 @@ ST = use "scrolltext".
 AK = use "appkit".
 
 init = ({sev = 0, wanted = 0, rows = Nil, total = "", paused = False, token = 1, busy = True, ticks = 0, phase = AW.Loading, w = 960, h = 530, focused = True, down = False, capture = 0 - 1, wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False}, [AW.Fetch 1 (AW.Logs 0)]).
-fetch m = if m.busy then (m, Nil) else
-  ({m | rows = (if m.sev == m.wanted then m.rows else Nil), scroll = (if m.sev == m.wanted then m.scroll else 0), total = (if m.sev == m.wanted then m.total else ""), sev = m.wanted, token = m.token + 1, busy = True, ticks = 0, phase = AW.Loading}, [AW.Fetch (m.token + 1) (AW.Logs m.wanted)]).
 update (AW.Resize w h) m = fresh = AV.resize w h m; (AV.seek (rows fresh) fresh.scroll fresh, Nil).
 update (AW.Focus active) m = (AV.focus active m, Nil).
 update AW.Cancel m = (AV.focus m.focused m, Nil).
@@ -29,11 +32,16 @@ update (AW.Arrived token result) m = if token != m.token or not m.busy then (m, 
   | Err why -> ({m | busy = False, phase = AW.Failed why}, Nil)
   | other -> ({m | busy = False, phase = AW.Failed "invalid logs result"}, Nil).
 update other m = (m, Nil).
+view vp m = (AV.frame vp "Logs" "{sevPath m.sev}   {m.total}   {ST.count m.rows} lines, newest first   {if m.paused then "PAUSED (P resumes)" else "N W E H severity   P pause"}" (rows m) m.scroll, Nil, AW.status m.phase).
+
+run me = AS.run me init update view.
+
+# ---- Helpers ----
+
+fetch m = if m.busy then (m, Nil) else
+  ({m | rows = (if m.sev == m.wanted then m.rows else Nil), scroll = (if m.sev == m.wanted then m.scroll else 0), total = (if m.sev == m.wanted then m.total else ""), sev = m.wanted, token = m.token + 1, busy = True, ticks = 0, phase = AW.Loading}, [AW.Fetch (m.token + 1) (AW.Logs m.wanted)]).
 rows m = ST.wrapLinesWith (AV.metrics m) m.rows.
 sevPath 0 = "/logs/normal".
 sevPath 1 = "/logs/warns".
 sevPath 2 = "/logs/errors".
 sevPath other = "/logs/host".
-view vp m = (AV.frame vp "Logs" "{sevPath m.sev}   {m.total}   {ST.count m.rows} lines, newest first   {if m.paused then "PAUSED (P resumes)" else "N W E H severity   P pause"}" (rows m) m.scroll, Nil, AW.status m.phase).
-
-run me = AS.run me init update view.

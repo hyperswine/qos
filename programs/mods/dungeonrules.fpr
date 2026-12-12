@@ -1,3 +1,8 @@
+# Intent: Pure game rules, entities, levels, and combat/puzzle transitions for Dungeon.
+# Owns: tile/object/enemy/stance/goal ADTs, level maps, movement/action resolution, and win/loss rules.
+# Contract: exports core domain ADTs and rule step functions consumed by programs/dungeon.fpr.
+# Invariant: pure deterministic state transitions with zero I/O or actor side effects.
+
 # ============================================================================
 # mods/dungeonrules.fpr -- the dungeon's RULES: the whole game as pure
 # functions over one immutable model, with no renderer, no actors and no
@@ -49,92 +54,16 @@ Stance = Type (Bare | Armed | Untouchable | Aura).
 # an enemy: (id, x, y, hp)
 En = Type (En id x y hp).
 
-dirUp = 0.
-dirDown = 1.
-dirLeft = 2.
-dirRight = 3.
-
 scTitle = 0.
 scPlay = 1.
 scWon = 2.
 scLost = 3.
 scHelp = 4.
 
-# ---- the level --------------------------------------------------------------------------
-# Built in code rather than parsed from the Java project's JSON: the same
-# room shapes, one screen wide, with every mechanic on the board at once.
-# `#` wall, `.` floor, `B` boulder, `S` switch, `D`/`d` doors 1/2,
-# `K`/`k` keys 1/2, `P`/`p` portal pair 1, `T` treasure, `W` sword,
-# `I` potion, `N` nuke, `U` taunt, `E` exit, `@` player, `M` enemy.
-levelW = 19.
-levelH = 13.
-level0 =
-  "###################" ::
-  "#@..T....#....M...#" ::
-  "#....#...#...####.#" ::
-  "#.W..#.K.D....#...#" ::
-  "#....#...#....#.T.#" ::
-  "####.#####....#...#" ::
-  "#..S.....#..I.#####" ::
-  "#..B.....#........#" ::
-  "#........#.M..N.P.#" ::
-  "#..S.B...d........#" ::
-  "#........#####.####" ::
-  "#.k..M.U.#..T.p..E#" ::
-  "###################" :: Nil.
-
 # the goal: collect every treasure AND put a boulder on every switch,
 # OR simply neutralise every enemy -- then reach the exit either way.
 goal0 = GAll (GAny (GAll (GTreasure :: GBoulders :: Nil) :: GEnemies :: Nil)
               :: GExit :: Nil).
-
-# ---- reading the level into the model ---------------------------------------------------
-charAtOf s i = charAt s i.
-
-rowsOf : (rs : List String | measure rs) -> Int -> (List Ob, List En, Int, Int, Int) -> (List Ob, List En, Int, Int, Int) .
-rowsOf rs y acc = case rs of
-    Nil -> acc
-  | r :: rest -> rowsOf rest (y + 1) (cellsOf r 0 y acc).
-
-cellsOf r i0 y acc0 =
-  n = strlen r;
-  (_, res) = Sys.loop (i0, acc0) (fn (i, acc) ->
-    if i >= n then (False, (i, acc))
-    else (True, (i + 1, cellOf (charAt r i) i y acc)));
-  res.
-
-# acc = (obs, enemies, px, py, nextEnemyId)
-cellOf c x y acc =
-  (obs, ens, px, py, nid) = acc;
-  if c == 35                                  # '#'
-    then (Ob Wall x y :: obs, ens, px, py, nid)
-    else cellOf2 c x y acc.
-cellOf2 c x y acc =
-  (obs, ens, px, py, nid) = acc;
-  if c == 64                                  # '@'
-    then (obs, ens, x, y, nid)
-    else (if c == 77                      # 'M'
-        then (obs, En nid x y 4 :: ens, px, py, nid + 1)
-        else (thingOf c x y obs, ens, px, py, nid)).
-thingOf c x y obs = case kindOf c of
-    Nil -> obs
-  | k :: _ -> Ob k x y :: obs.
-# the character table: one place where the level's alphabet is defined
-kindOf c | c == 66 = Boulder :: Nil.                # B
-kindOf c | c == 83 = Switch :: Nil.                 # S
-kindOf c | c == 68 = Door 1 :: Nil.                 # D
-kindOf c | c == 100 = Door 2 :: Nil.                # d
-kindOf c | c == 75 = Key 1 :: Nil.                  # K
-kindOf c | c == 107 = Key 2 :: Nil.                 # k
-kindOf c | c == 80 = Portal 1 :: Nil.               # P
-kindOf c | c == 112 = Portal 1 :: Nil.              # p
-kindOf c | c == 84 = Treasure :: Nil.               # T
-kindOf c | c == 87 = Sword :: Nil.                  # W
-kindOf c | c == 73 = Potion :: Nil.                 # I
-kindOf c | c == 78 = Nuke :: Nil.                   # N
-kindOf c | c == 85 = Taunt :: Nil.                  # U
-kindOf c | c == 69 = Exit :: Nil.                   # E
-kindOf c = Nil.
 
 initModel =
   (obs, ens, px, py, nid) = rowsOf level0 0 (Nil, Nil, 1, 1, 1);
@@ -163,37 +92,9 @@ hasKind xs k = case xs of
     Nil -> False
   | a :: r -> if sameKind a k then True else hasKind r k.
 
-# structural equality on the parts we branch on (ids included)
-sameKind Wall Wall = True.
-sameKind Boulder Boulder = True.
-sameKind Switch Switch = True.
-sameKind Exit Exit = True.
-sameKind Treasure Treasure = True.
-sameKind Sword Sword = True.
-sameKind Potion Potion = True.
-sameKind Nuke Nuke = True.
-sameKind Taunt Taunt = True.
-sameKind (Door a) (Door b) = a == b.
-sameKind (Portal a) (Portal b) = a == b.
-sameKind (Key a) (Key b) = a == b.
-sameKind a b = False.
-
 # a tile the player or an enemy may stand on
 blocked m x y | x < 0 or y < 0 or x >= m.w or y >= m.h = True.
 blocked m x y = blockedBy (atOf m.obs x y).
-blockedBy : (xs : List Th | measure xs) -> Bool .
-blockedBy xs = case xs of
-    Nil -> False
-  | k :: r -> (case k of
-      Wall -> True
-    | Boulder -> True
-    | Door i -> True
-    | _ -> blockedBy r).
-
-enemyAt : (xs : List En | measure xs) -> Int -> Int -> List En .
-enemyAt xs x y = case xs of
-    Nil -> Nil
-  | En i ex ey hp :: r -> if ex == x and ey == y then En i ex ey hp :: Nil else enemyAt r x y.
 
 # ---- the strategy and decorator patterns, as functions ----------------------------------
 # The Java code chose a CombatStrategy object and wrapped it in
@@ -244,14 +145,6 @@ goalMet m g0 =
           else (True, (GEval (GAny xs), rest))));
   case step of GRet b -> b | _ -> False.
 
-# every switch carries a boulder
-allSwitchesOn : _ -> (xs : List Ob | measure xs) -> Bool .
-allSwitchesOn m xs = case xs of
-    Nil -> True
-  | Ob k x y :: r -> (case k of
-      Switch -> if hasKind (atOf m.obs x y) Boulder then allSwitchesOn m r else False
-    | _ -> allSwitchesOn m r).
-
 countKind : (xs : List Ob | measure xs) -> Th -> Int .
 countKind xs k = case xs of
     Nil -> 0
@@ -259,12 +152,6 @@ countKind xs k = case xs of
 
 lenOf : (xs : List a | measure xs) -> Int .
 lenOf xs = case xs of Nil -> 0 | _ :: r -> 1 + lenOf r.
-
-# the goal tree rendered as the Java version's checklist, one line a leaf
-tagDepth : Int -> (xs : List Goal | measure xs) -> List (Int, Goal) -> List (Int, Goal) .
-tagDepth d xs tail = case xs of
-    Nil -> tail
-  | g :: r -> (d, g) :: tagDepth d r tail.
 
 goalLines m g0 =
   (_, acc) = Sys.loop ((0, g0) :: Nil, Nil) (fn (work, lines) ->
@@ -278,6 +165,171 @@ goalLines m g0 =
       | GBoulders -> (True, (rest, line d (mark m g) "boulders on switches" :: lines))
       | GTreasure -> (True, (rest, line d (mark m g) "all treasure ({m.took}/{m.took + countKind m.obs Treasure})" :: lines))));
   revEn acc Nil.
+dxOf d | d == dirUp = (0, 0 - 1).
+dxOf d | d == dirDown = (0, 1).
+dxOf d | d == dirLeft = (0 - 1, 0).
+dxOf d = (1, 0).
+
+# one tile in world units: the rules own it because the camera follow
+# below is expressed in the same space
+cell = 1000.
+
+# ---- the clock and the key map -----------------------------------------------------------
+tickMs = 40.
+# A turn is taken on a TICK, never straight off the key event.  The
+# shell only buffers what the player pressed; one key comes off the
+# queue per tick, which is what gives `follow` frames to ease over and
+# what makes a replayed key file play back as a game rather than as a
+# single blur of state.
+tick m =
+  m1 = { m | ms = m.ms + tickMs };
+  take (follow m1).
+# the live window also sends kind-1 characters (negative codes)
+enqueue m k | k < 0 = m.
+enqueue m k = { m | keys = m.keys + (k :: Nil) }.
+
+key m k | k == 16 = { m | quit = 1 }.                         # q
+key m k | k == 25 = { m | snap = m.snap + 1 }.                # p: any screen
+key m k | m.screen == scTitle = start m.
+key m k | m.screen == scHelp = { m | screen = scPlay }.
+key m k | m.screen != scPlay = restartKey m k.
+key m 105 = walk m dirLeft.
+key m 106 = walk m dirRight.
+key m 103 = walk m dirUp.
+key m 108 = walk m dirDown.
+key m 30 = walk m dirLeft.                                    # a
+key m 32 = walk m dirRight.                                   # d
+key m 17 = walk m dirUp.                                      # w
+key m 31 = walk m dirDown.                                    # s
+key m 57 = interact m.                                        # space
+key m 2 = useSlot m 0.
+key m 3 = useSlot m 1.
+key m 4 = useSlot m 2.
+key m 5 = useSlot m 3.
+key m 19 = start m.                                           # r
+key m 35 = { m | screen = scHelp }.                           # h
+key m k = m.
+start m = { initModel | screen = scPlay, snap = m.snap, ms = m.ms, keys = m.keys }.
+
+# ---- Helpers ----
+
+dirUp = 0.
+dirDown = 1.
+dirLeft = 2.
+dirRight = 3.
+
+# ---- the level --------------------------------------------------------------------------
+# Built in code rather than parsed from the Java project's JSON: the same
+# room shapes, one screen wide, with every mechanic on the board at once.
+# `#` wall, `.` floor, `B` boulder, `S` switch, `D`/`d` doors 1/2,
+# `K`/`k` keys 1/2, `P`/`p` portal pair 1, `T` treasure, `W` sword,
+# `I` potion, `N` nuke, `U` taunt, `E` exit, `@` player, `M` enemy.
+levelW = 19.
+levelH = 13.
+level0 =
+  "###################" ::
+  "#@..T....#....M...#" ::
+  "#....#...#...####.#" ::
+  "#.W..#.K.D....#...#" ::
+  "#....#...#....#.T.#" ::
+  "####.#####....#...#" ::
+  "#..S.....#..I.#####" ::
+  "#..B.....#........#" ::
+  "#........#.M..N.P.#" ::
+  "#..S.B...d........#" ::
+  "#........#####.####" ::
+  "#.k..M.U.#..T.p..E#" ::
+  "###################" :: Nil.
+
+# ---- reading the level into the model ---------------------------------------------------
+charAtOf s i = charAt s i.
+
+rowsOf : (rs : List String | measure rs) -> Int -> (List Ob, List En, Int, Int, Int) -> (List Ob, List En, Int, Int, Int) .
+rowsOf rs y acc = case rs of
+    Nil -> acc
+  | r :: rest -> rowsOf rest (y + 1) (cellsOf r 0 y acc).
+
+cellsOf r i0 y acc0 =
+  n = strlen r;
+  (_, res) = Sys.loop (i0, acc0) (fn (i, acc) ->
+    if i >= n then (False, (i, acc))
+    else (True, (i + 1, cellOf (charAt r i) i y acc)));
+  res.
+
+# acc = (obs, enemies, px, py, nextEnemyId)
+cellOf c x y acc =
+  (obs, ens, px, py, nid) = acc;
+  if c == 35                                  # '#'
+    then (Ob Wall x y :: obs, ens, px, py, nid)
+    else cellOf2 c x y acc.
+cellOf2 c x y acc =
+  (obs, ens, px, py, nid) = acc;
+  if c == 64                                  # '@'
+    then (obs, ens, x, y, nid)
+    else (if c == 77                      # 'M'
+        then (obs, En nid x y 4 :: ens, px, py, nid + 1)
+        else (thingOf c x y obs, ens, px, py, nid)).
+thingOf c x y obs = case kindOf c of
+    Nil -> obs
+  | k :: _ -> Ob k x y :: obs.
+# the character table: one place where the level's alphabet is defined
+kindOf c | c == 66 = Boulder :: Nil.                # B
+kindOf c | c == 83 = Switch :: Nil.                 # S
+kindOf c | c == 68 = Door 1 :: Nil.                 # D
+kindOf c | c == 100 = Door 2 :: Nil.                # d
+kindOf c | c == 75 = Key 1 :: Nil.                  # K
+kindOf c | c == 107 = Key 2 :: Nil.                 # k
+kindOf c | c == 80 = Portal 1 :: Nil.               # P
+kindOf c | c == 112 = Portal 1 :: Nil.              # p
+kindOf c | c == 84 = Treasure :: Nil.               # T
+kindOf c | c == 87 = Sword :: Nil.                  # W
+kindOf c | c == 73 = Potion :: Nil.                 # I
+kindOf c | c == 78 = Nuke :: Nil.                   # N
+kindOf c | c == 85 = Taunt :: Nil.                  # U
+kindOf c | c == 69 = Exit :: Nil.                   # E
+kindOf c = Nil.
+
+# structural equality on the parts we branch on (ids included)
+sameKind Wall Wall = True.
+sameKind Boulder Boulder = True.
+sameKind Switch Switch = True.
+sameKind Exit Exit = True.
+sameKind Treasure Treasure = True.
+sameKind Sword Sword = True.
+sameKind Potion Potion = True.
+sameKind Nuke Nuke = True.
+sameKind Taunt Taunt = True.
+sameKind (Door a) (Door b) = a == b.
+sameKind (Portal a) (Portal b) = a == b.
+sameKind (Key a) (Key b) = a == b.
+sameKind a b = False.
+blockedBy : (xs : List Th | measure xs) -> Bool .
+blockedBy xs = case xs of
+    Nil -> False
+  | k :: r -> (case k of
+      Wall -> True
+    | Boulder -> True
+    | Door i -> True
+    | _ -> blockedBy r).
+
+enemyAt : (xs : List En | measure xs) -> Int -> Int -> List En .
+enemyAt xs x y = case xs of
+    Nil -> Nil
+  | En i ex ey hp :: r -> if ex == x and ey == y then En i ex ey hp :: Nil else enemyAt r x y.
+
+# every switch carries a boulder
+allSwitchesOn : _ -> (xs : List Ob | measure xs) -> Bool .
+allSwitchesOn m xs = case xs of
+    Nil -> True
+  | Ob k x y :: r -> (case k of
+      Switch -> if hasKind (atOf m.obs x y) Boulder then allSwitchesOn m r else False
+    | _ -> allSwitchesOn m r).
+
+# the goal tree rendered as the Java version's checklist, one line a leaf
+tagDepth : Int -> (xs : List Goal | measure xs) -> List (Int, Goal) -> List (Int, Goal) .
+tagDepth d xs tail = case xs of
+    Nil -> tail
+  | g :: r -> (d, g) :: tagDepth d r tail.
 mark m g = if goalMet m g then "[x]" else "[ ]".
 line d s t = (d, s, t).
 
@@ -285,10 +337,6 @@ line d s t = (d, s, t).
 # One player action = one turn.  Enemies act on every second turn, which
 # is the Java `playerMoveTally % 2` rule kept verbatim.
 stepDir dirUp0 = (0, 0 - 1).
-dxOf d | d == dirUp = (0, 0 - 1).
-dxOf d | d == dirDown = (0, 1).
-dxOf d | d == dirLeft = (0 - 1, 0).
-dxOf d = (1, 0).
 
 # walk: face that way, then move if the tile allows it; walking into an
 # enemy is an attack, which is how the original played too
@@ -564,27 +612,9 @@ firstN : (xs : List a | measure xs) -> Int -> List a .
 firstN xs n = case xs of
     Nil -> Nil
   | x :: r -> if n <= 0 then Nil else x :: firstN r (n - 1).
-
-# one tile in world units: the rules own it because the camera follow
-# below is expressed in the same space
-cell = 1000.
-
-# ---- the clock and the key map -----------------------------------------------------------
-tickMs = 40.
-# A turn is taken on a TICK, never straight off the key event.  The
-# shell only buffers what the player pressed; one key comes off the
-# queue per tick, which is what gives `follow` frames to ease over and
-# what makes a replayed key file play back as a game rather than as a
-# single blur of state.
-tick m =
-  m1 = { m | ms = m.ms + tickMs };
-  take (follow m1).
 take m = case m.keys of
     Nil -> m
   | k :: r -> key { m | keys = r } k.
-# the live window also sends kind-1 characters (negative codes)
-enqueue m k | k < 0 = m.
-enqueue m k = { m | keys = m.keys + (k :: Nil) }.
 # the camera eases toward the player rather than snapping: one sixth of
 # the remaining distance each tick is the usual critically-damped feel
 # ...and it is clamped to the board, so standing in a corner does not
@@ -600,28 +630,5 @@ follow m =
   tx = clampI (m.px * cell) (camMx * cell) ((m.w - 1 - camMx) * cell);
   tz = clampI (m.py * cell) (camMzN * cell) ((m.h - 1 - camMzS) * cell);
   { m | camx = m.camx + (tx - m.camx) / 6, camz = m.camz + (tz - m.camz) / 6 }.
-
-key m k | k == 16 = { m | quit = 1 }.                         # q
-key m k | k == 25 = { m | snap = m.snap + 1 }.                # p: any screen
-key m k | m.screen == scTitle = start m.
-key m k | m.screen == scHelp = { m | screen = scPlay }.
-key m k | m.screen != scPlay = restartKey m k.
-key m 105 = walk m dirLeft.
-key m 106 = walk m dirRight.
-key m 103 = walk m dirUp.
-key m 108 = walk m dirDown.
-key m 30 = walk m dirLeft.                                    # a
-key m 32 = walk m dirRight.                                   # d
-key m 17 = walk m dirUp.                                      # w
-key m 31 = walk m dirDown.                                    # s
-key m 57 = interact m.                                        # space
-key m 2 = useSlot m 0.
-key m 3 = useSlot m 1.
-key m 4 = useSlot m 2.
-key m 5 = useSlot m 3.
-key m 19 = start m.                                           # r
-key m 35 = { m | screen = scHelp }.                           # h
-key m k = m.
 restartKey m k | k == 19 = start m.
 restartKey m k = m.
-start m = { initModel | screen = scPlay, snap = m.snap, ms = m.ms, keys = m.keys }.

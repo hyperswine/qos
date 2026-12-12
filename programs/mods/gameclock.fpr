@@ -1,3 +1,8 @@
+# Intent: Pure frame-clock and silent-audio helpers shared by QOS and native game runners.
+# Owns: fixed-step clock tick agreement and silent audio stub.
+# Contract: exports clock and silent.
+# Neighbors: programs/mods/gamerun.fpr, native/mods/gamerun.fpr.
+
 # gameclock.fpr -- the pure parts of Game.run that both runners share:
 # programs/mods/gamerun.fpr (QOS) and native/mods/gamerun.fpr (the host build,
 # which shadows it on FPR_PATH; tools/native-game.sol).
@@ -9,6 +14,9 @@ silent name variation = 0.
 clock ps = case ps of
     Nil -> 0
   | p :: more -> agree p more.
+
+# ---- Helpers ----
+
 agree : Int -> (ps : List Int | measure ps) -> Int .
 agree p ps = case ps of
     Nil -> p

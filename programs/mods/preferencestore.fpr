@@ -1,3 +1,8 @@
+# Intent: Single serialized preference store owner per QOS namespace.
+# Owns: whole-snapshot disk persistence, Editor/Terminal namespace routing, and live endpoint serving.
+# Contract: exports url, Editor, Terminal, key, mode, current, save, and serve.
+# Invariant: disk records are written as whole snapshots, never delete-then-append.
+
 # One serialized endpoint owner per QOS namespace. Disk records are whole
 # snapshots, never delete-then-append. Live app sessions own their own models.
 E = use "editorpreferences".
@@ -13,6 +18,23 @@ PC = use "preferencecontrol".
 Snapshot = Type (Editor E.Snapshot | Terminal T.Snapshot).
 url app = "/services/preferences/{app}".
 key app = "sys/preferences/v1/{app}".
+serve ns storage me = Endpoint.simpleUntil (readSaved storage) (writeSaved ns storage) me.
+current until me ns storage app = if storage == 0 then defaults app else
+  case ED.readOnceUntil until me ns (url app) of
+    Err why -> Err "load {app} preferences: {why}"
+  | Ok (EP.IStr text) -> parse app text
+  | Ok other -> Err "invalid preference store response".
+save deadline me ns storage app text recovery = if storage == 0 then Ok Unit else
+  bound = AC.nowMs Unit + PC.controlMs;
+  until = if deadline < bound then deadline else bound;
+  case ED.writeOnceUntil until me ns (url app) (EP.IStr "{text}\n{recovery}") of
+    Err why -> Err why
+  | Ok (EP.IStr saved) -> if saved == text then Ok Unit else Err "preference store returned a different snapshot"
+  | Ok other -> Err "invalid preference store response".
+mode storage = if storage == 0 then "session-only (no disk)" else "disk; shared defaults; existing sessions retain their admitted snapshot".
+
+# ---- Helpers ----
+
 magic = "qos-preferences-1\n".
 parse : String -> String -> Result Snapshot String .
 parse "editor" text = case E.parse text of Ok p -> Ok (Editor p) | Err why -> Err why.
@@ -30,7 +52,6 @@ load until me storage app = case Storage.requestUntil until me (Storage.Owner st
     Err why -> if SP.missing why then defaults app else Err (SP.message why)
   | Ok bytes -> if not (SP.prefix magic bytes) then Err "invalid persisted preference format; record preserved" else
       parse app (substr bytes (strlen magic) (strlen bytes - strlen magic)).
-serve ns storage me = Endpoint.simpleUntil (readSaved storage) (writeSaved ns storage) me.
 readSaved storage until me client path = if path == "/services/preferences/schema" then Ok (EP.IStr schema) else
   case defaults (appAt path) of Err why -> Err why
   | Ok unused -> case load until me storage (appAt path) of Err why -> Err why | Ok p -> Ok (EP.IStr (render p)).
@@ -72,19 +93,6 @@ copyRecovery until owner id ns path recovery me =
         Err why -> Err "recovery migration: {why}"
       | Ok u -> Ok Unit;
   _ = AC.reply (owner, id) result; Unit.
-current until me ns storage app = if storage == 0 then defaults app else
-  case ED.readOnceUntil until me ns (url app) of
-    Err why -> Err "load {app} preferences: {why}"
-  | Ok (EP.IStr text) -> parse app text
-  | Ok other -> Err "invalid preference store response".
-save deadline me ns storage app text recovery = if storage == 0 then Ok Unit else
-  bound = AC.nowMs Unit + PC.controlMs;
-  until = if deadline < bound then deadline else bound;
-  case ED.writeOnceUntil until me ns (url app) (EP.IStr "{text}\n{recovery}") of
-    Err why -> Err why
-  | Ok (EP.IStr saved) -> if saved == text then Ok Unit else Err "preference store returned a different snapshot"
-  | Ok other -> Err "invalid preference store response".
-mode storage = if storage == 0 then "session-only (no disk)" else "disk; shared defaults; existing sessions retain their admitted snapshot".
 schema = "type=PersistentPreferences version=1\nrecords=sys/preferences/v1/editor,sys/preferences/v1/terminal\nformat=qos-preferences-1 newline canonical typed snapshot\nread=current durable snapshot; missing record alone selects defaults\nwrite=system-only; next durable revision; optional newline and current qed2 recovery snapshot for Editor path migration\ncommit=one whole append-only settings record; never delete the previous snapshot\nconcurrency=serialized compare-and-write; stale sessions must restart to load newer defaults\nrecovery=write destination before selecting it; retain old path; failed updates may leave a destination copy\nerrors=malformed/unavailable records refuse startup and updates; timeout may have committed, inspect before retry\ncontrolMs={PC.controlMs}; each load or save transport bound\ndurability=storage acknowledgement; clean shutdown flush where supported; no power-loss guarantee\n".
 # The last revision: 2^62 - 1, the value of the `intMax` builtin fprisc v1.0
 # removed (Int is exact; this keeps revisions one word).

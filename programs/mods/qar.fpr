@@ -1,3 +1,8 @@
+# Intent: QAR2 archive container parser and writer shared by system and qsys.
+# Owns: table-of-contents parsing, section extent lookup, slice extraction, and archive serialization.
+# Contract: exports extent, optionalExtent, sectionSlice, sectionBytes, manifestOf, write, and strEq.
+# Invariant: container framing only; manifest semantics and loading policy stay with callers.
+
 # qar.fpr -- QAR2 container parsing shared by system and qsys.
 # Manifest interpretation and loading policy stay with their callers.
 
@@ -5,6 +10,29 @@ Core = use "coreutil".
 
 strEq : String -> String -> Bool .
 strEq a b = Core.strEq a b.
+
+# Absolute 0-based payload offset and byte length.
+extent : String -> String -> Result (Int, Int) String .
+extent qa name | strlen qa < 7 = Err "not a QAR2 archive".
+extent qa name | strEq (substr qa 0 5) "QAR2\n" = extentTable qa name (tableEnd qa 4).
+extent qa name = Err "not a QAR2 archive".
+
+sectionBytes : String -> String -> Result String String .
+sectionBytes qa name = case extent qa name of
+    Err e -> Err e
+  | Ok r -> sectionSlice qa r.
+sectionSlice qa r = case r of (pos, len) -> sectionSliceAt qa pos len.
+
+manifestOf : String -> Result String String .
+manifestOf qa = sectionBytes qa "MANIFEST".
+
+# Optional section absence is empty; malformed tables/extents remain errors.
+optionalExtent : String -> String -> Result (Int, Int) String .
+optionalExtent qa name = case extent qa name of
+    Ok r -> Ok r
+  | Err e -> if e == "no such section" then Ok (0, 0) else Err e.
+
+# ---- Helpers ----
 
 tableEnd : String -> Int -> Int .
 tableEnd qa i = tableEndGo qa i (strlen qa - 1 - i).
@@ -48,12 +76,6 @@ natGo s i n rem acc =
     c = charAt s i;
     if c < 48 or c > 57 then Err "invalid section number"
     else natGo s (i + 1) n (rem - 1) (acc * 10 + (c - 48)).
-
-# Absolute 0-based payload offset and byte length.
-extent : String -> String -> Result (Int, Int) String .
-extent qa name | strlen qa < 7 = Err "not a QAR2 archive".
-extent qa name | strEq (substr qa 0 5) "QAR2\n" = extentTable qa name (tableEnd qa 4).
-extent qa name = Err "not a QAR2 archive".
 extentTable qa name blank | blank < 0 = Err "unterminated QAR2 table".
 extentTable qa name blank = findSection qa name 5 blank (blank + 2).
 
@@ -82,20 +104,5 @@ sectionBounds qa pos len | pos + len <= strlen qa = Ok (pos, len).
 sectionBounds qa pos len = Err "section outside archive".
 emptyBounds qa pos len | pos <= strlen qa = Ok (pos, len).
 emptyBounds qa pos len = Err "section outside archive".
-
-sectionBytes : String -> String -> Result String String .
-sectionBytes qa name = case extent qa name of
-    Err e -> Err e
-  | Ok r -> sectionSlice qa r.
-sectionSlice qa r = case r of (pos, len) -> sectionSliceAt qa pos len.
 sectionSliceAt qa pos len | len == 0 = Ok "".
 sectionSliceAt qa pos len = Ok (substr qa pos len).
-
-manifestOf : String -> Result String String .
-manifestOf qa = sectionBytes qa "MANIFEST".
-
-# Optional section absence is empty; malformed tables/extents remain errors.
-optionalExtent : String -> String -> Result (Int, Int) String .
-optionalExtent qa name = case extent qa name of
-    Ok r -> Ok r
-  | Err e -> if e == "no such section" then Ok (0, 0) else Err e.

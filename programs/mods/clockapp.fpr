@@ -1,3 +1,8 @@
+# Intent: Hosted Clock MVU app for the Main Profile.
+# Owns: tick-driven uptime/clock display over the shared appsession loop.
+# Contract: exports init, update, and run.
+# Neighbors: programs/mods/appsession.fpr, programs/mods/appview.fpr, desktop/Clock/clock.fpr.
+
 # Recursive MVU: viewport, focus and pointer capture are model values.
 AW = use "appwire".
 AS = use "appsession".
@@ -9,8 +14,6 @@ AK = use "appkit".
 # the stopwatch runs on the same runtime seconds: SPACE starts and stops,
 # L takes a lap, BACKSPACE resets
 init = ({keys = 0, time = 0, swOn = False, swStart = 0, swAcc = 0, laps = Nil, token = 1, busy = True, phase = AW.Loading, w = 960, h = 530, focused = True, down = False, capture = 0 - 1, wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False}, [AW.Fetch 1 AW.Clock]).
-fetch m = if m.busy then (m, Nil) else
-  ({m | token = m.token + 1, busy = True, phase = AW.Loading}, [AW.Fetch (m.token + 1) AW.Clock]).
 update (AW.Resize w h) m = (AV.resize w h m, Nil).
 update (AW.Focus active) m = (AV.focus active m, Nil).
 update AW.Cancel m = (AV.focus m.focused m, Nil).
@@ -22,12 +25,6 @@ update (AW.Key k) m | k == AW.keySpace = ({m | swOn = not m.swOn, swStart = m.ti
 update (AW.Key k) m | k == AW.keyBackspace = ({m | swOn = False, swAcc = 0, laps = Nil}, Nil).
 update (AW.Key k) m | k == AW.keyL = if m.swOn or m.swAcc > 0 then ({m | laps = take 6 ("lap {1 + count m.laps}   {hms (elapsed m)}" :: m.laps)}, Nil) else (m, Nil).
 update (AW.Key k) m = ({m | keys = m.keys + 1}, Nil).
-elapsed m = if m.swOn then m.swAcc + m.time - m.swStart else m.swAcc.
-count : (xs : List a | measure xs) -> Int .
-count xs = case xs of Nil -> 0 | _ :: r -> 1 + count r.
-take : (n : Int | measure n) -> List a -> List a .
-take n xs = if n <= 0 then Nil else (case xs of Nil -> Nil | x :: r -> x :: take (n - 1) r).
-hms t = "{t / 3600}:{AK.pad2 (t / 60 % 60)}:{AK.pad2 (t % 60)}".
 update (AW.Arrived token result) m = if token != m.token or not m.busy then (m, Nil) else
   case result of
     Ok (AW.Time seconds) -> ({m | time = seconds, busy = False, phase = AW.Ready}, Nil)
@@ -38,3 +35,14 @@ view vp m = (AV.clockWith vp (hms m.time) "{if m.swOn then "stopwatch " else "st
   "SPACE START/STOP   L LAP   BKSP RESET   {m.keys} KEYS", Nil, AW.status m.phase).
 
 run me = AS.run me init update view.
+
+# ---- Helpers ----
+
+fetch m = if m.busy then (m, Nil) else
+  ({m | token = m.token + 1, busy = True, phase = AW.Loading}, [AW.Fetch (m.token + 1) AW.Clock]).
+elapsed m = if m.swOn then m.swAcc + m.time - m.swStart else m.swAcc.
+count : (xs : List a | measure xs) -> Int .
+count xs = case xs of Nil -> 0 | _ :: r -> 1 + count r.
+take : (n : Int | measure n) -> List a -> List a .
+take n xs = if n <= 0 then Nil else (case xs of Nil -> Nil | x :: r -> x :: take (n - 1) r).
+hms t = "{t / 3600}:{AK.pad2 (t / 60 % 60)}:{AK.pad2 (t % 60)}".

@@ -1,3 +1,8 @@
+# Intent: Pure half-open logical-pixel geometry shared by Main rendering, hit-testing, and keyboard navigation.
+# Owns: Target ADT, panel/pane/bar/tile/scrollbar rectangles, clamping, and hit-test predicates.
+# Contract: exports Target constructors, layout, pane, panel, bar, pages, px, clamp, inside, hitApp, hitHome, hitPane.
+# Neighbors: programs/mods/shellinput.fpr, programs/mods/scrolltext.fpr.
+
 profile base, effects.
 # Pure geometry shared by rendering, hit testing and keyboard navigation.
 # All rectangles use half-open edges in the surface's logical pixels.
@@ -19,15 +24,11 @@ layout w h =
   {w = w, h = h, scale = scale, margin = margin, content = content, gap = gap, rowGap = rowGap,
    header = header, top = top, footer = footer, cols = cols, rows = rows, capacity = cols * rows,
    tileW = max 1 ((content - (cols - 1) * gap) / cols), tileH = tileH}.
-min a b = if a < b then a else b.
 max a b = if a > b then a else b.
 px l n = max 1 (n * l.scale / 1000).
 pages l count = max 1 ((count + l.capacity - 1) / l.capacity).
 tile l slot = rect (l.margin + slot % l.cols * (l.tileW + l.gap))
   (l.top + slot / l.cols * (l.tileH + l.rowGap)) l.tileW l.tileH.
-left l = rect l.margin l.footer (l.content / 2) (px l 44).
-right l = rect (l.margin + l.content / 2) l.footer (l.content - l.content / 2) (px l 44).
-content l = rect 0 0 l.w l.footer.
 panel l = rect l.margin l.top l.content (max 1 (l.footer - l.top - px l 12)).
 pane l =
   p = panel l;
@@ -38,6 +39,17 @@ hitHome : {margin : Int, footer : Int, content : Int, scale : Int, capacity : In
 hitHome l page count x y =
   if inside (left l) x y then Previous else if inside (right l) x y then Next
   else hitTiles l page count x y 0.
+hitPane l x y = if inside (left l) x y then Refresh else if inside (right l) x y then Home
+  else if inside (bar l) x y then Scrollbar else if inside (pane l) x y then Content else None.
+hitApp l x y = if inside (left l) x y then Refresh else if inside (right l) x y then Home
+  else if inside (content l) x y then Content else None.
+
+# ---- Helpers ----
+
+min a b = if a < b then a else b.
+left l = rect l.margin l.footer (l.content / 2) (px l 44).
+right l = rect (l.margin + l.content / 2) l.footer (l.content - l.content / 2) (px l 44).
+content l = rect 0 0 l.w l.footer.
 hitTiles : {capacity : Int, margin : Int, cols : Int, tileW : Int, gap : Int, top : Int, tileH : Int, rowGap : Int | w163} -> Int -> Int -> Int -> Int -> Int -> Target .
 hitTiles l page count x y slot =
   (_, target) = Sys.loop (slot, None) (fn st ->
@@ -47,7 +59,3 @@ hitTiles l page count x y slot =
       if index < count and inside (tile l curSlot) x y then (False, (curSlot, Tile index))
       else (True, (curSlot + 1, None)));
   target.
-hitPane l x y = if inside (left l) x y then Refresh else if inside (right l) x y then Home
-  else if inside (bar l) x y then Scrollbar else if inside (pane l) x y then Content else None.
-hitApp l x y = if inside (left l) x y then Refresh else if inside (right l) x y then Home
-  else if inside (content l) x y then Content else None.

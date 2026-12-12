@@ -1,3 +1,8 @@
+# Intent: System.qa's capability token and Svc.read/Svc.write authorization gate.
+# Owns: Caps capability record and gated console/clock/store/service accessors.
+# Contract: exports Caps and Svc.
+# Neighbors: programs/mods/sysep.fpr, programs/system.fpr.
+
 # sysabi.fpr -- System.qa's capability value and the Svc.read / Svc.write
 # gate. This is the home of Caps (item (b) of the svc split).
 #
@@ -16,9 +21,16 @@ EP = use "ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
 IoV = EP.IoV.
 IUnit = EP.IUnit. IInt = EP.IInt. IStr = EP.IStr. IFn = EP.IFn. IErr = EP.IErr.
 
-strEq a b = EP.strEq a b.
-
 Caps = Type (Caps con me clk granted aid st).
+
+Svc = Struct {
+  read  = fn caps url -> route caps url "read" IUnit,
+  write = fn caps url v -> route caps url "write" v
+}.
+
+# ---- Helpers ----
+
+strEq a b = EP.strEq a b.
 
 capCon (Caps c _ _ _ _ _) = c.
 capMe  (Caps _ m _ _ _ _) = m.
@@ -67,8 +79,3 @@ viaOp me ep want v =
   case r of
     Ok out -> out
   | Err e -> IErr e.
-
-Svc = Struct {
-  read  = fn caps url -> route caps url "read" IUnit,
-  write = fn caps url v -> route caps url "write" v
-}.

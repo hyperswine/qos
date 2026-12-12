@@ -1,3 +1,8 @@
+# Intent: Persistent per-app I/O worker owned by one app model actor.
+# Owns: bounded endpoint open/read/write/remove/compile jobs and endpoint cleanup budgets.
+# Contract: exports run, runScoped, runWithPolicies, execute, executeWith, and store* helpers.
+# Invariant: uncertain opens block further endpoint reuse until cleanup resolves them.
+
 # One persistent I/O worker owned by one app model actor. Endpoint
 # cleanup has its own budget; uncertain opens block further endpoint reads.
 CP = use "apppolicy".
@@ -12,41 +17,11 @@ Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
 Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
 AK = use "appkit".
-Worker 1 = Type (Worker CP.Snapshot ES.State).
 run owner ns storage me = runWithPolicies 0 owner ns storage me.
 runWithPolicies policies owner ns storage me = runScoped policies "" owner ns storage me.
 runScoped policies appId owner ns storage me =
   Worker last state = Sys.loop (Worker (CP.Snapshot 0 CP.defaults) ES.Vacant) (step policies appId owner ns storage me);
   ES.ended state.
-step policies appId owner ns storage me context =
-  Worker admitted state = context;
-  io = CP.io (CP.policy admitted);
-  case receiveFromRes me owner of
-    Err why -> (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state; (False, Worker admitted next)
-  | Ok borrowed ->
-      request = keep borrowed;
-      _ = drop borrowed;
-      (from, token, command) = request;
-      case command of
-        AW.Inspect -> (snapshot, next) = ES.inspect state; _ = AC.reply (from, token) snapshot; (True, Worker admitted next)
-      | AW.InspectPolicy -> _ = AC.reply (from, token) admitted; (True, Worker admitted state)
-      | AW.Stop -> (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state;
-          _ = AC.reply (from, token) (AW.Stopped closed); (False, Worker admitted next)
-      | AW.Read tag job ->
-          case CP.current me policies of
-            Err why -> _ = AC.reply (from, token) (AW.Completed tag (Err why)); (True, Worker admitted state)
-          | Ok snapshot ->
-              selected = CP.io (CP.policy snapshot);
-              (result, next) = executeScoped selected appId me ns storage job state;
-              _ = AC.reply (from, token) (AW.Completed tag result);
-              (True, Worker snapshot next).
-executeScoped io appId me ns storage (AW.StoreRead key) state =
-  (storeRead (CP.readMs io) me storage appId key, state).
-executeScoped io appId me ns storage (AW.StoreWrite key text) state =
-  (storeWrite (CP.writeMs io) me storage appId key text, state).
-executeScoped io appId me ns storage (AW.StoreRemove key) state =
-  (storeRemove (CP.deleteMs io) me storage appId key, state).
-executeScoped io appId me ns storage job state = executeWith io me ns storage job state.
 execute me ns storage job state = executeWith CP.defaultIo me ns storage job state.
 executeWith : CP.IoPolicy -> Int -> Int -> Int -> AW.Job -> ES.State -> (Result AW.Snapshot String, ES.State) .
 executeWith io me ns storage (AW.StoreRead key) state = (Err "app store requires a bound session identity", state).
@@ -78,6 +53,63 @@ executeWith io me ns storage (AW.DeletePath path) state =
     (Err why, next) -> (Err why, next)
   | (Ok u, next) -> (Ok (AW.Done "deleted {path}"), next).
 executeWith io me ns storage (AW.ReadPath path) state = readPathWith io me ns path state.
+
+# Session-bound persistent strings (formerly appstore.fpr).
+storeAddress appId key = case M.validId appId of
+    Err why -> Err "app store: no valid session identity ({why})"
+  | Ok id -> if strlen key == 0 then Err "app store: key must not be empty" else
+      prefix = "app-data/{id}/";
+      if strlen key > (Wire.maxKeyBytes - strlen prefix) / 2 then Err "storage: key too large" else
+        url = "{prefix}{E.hex key}";
+        case Wire.validate url "" of Err why -> Err why | Ok u -> Ok url.
+storeRead ms me storage appId key = case storeAddress appId key of
+    Err why -> Err why
+  | Ok url -> case Storage.within ms me (Storage.Owner storage) (SP.ReadLatest url) of
+      Ok text -> Ok (AW.StoreValue text)
+    | Err why -> if SP.missing why then Ok AW.StoreMissing else Err (SP.message why).
+storeWrite ms me storage appId key text = case storeAddress appId key of
+    Err why -> Err why
+  | Ok url -> case Storage.within ms me (Storage.Owner storage) (SP.Append url text) of
+      Ok head -> Ok AW.StoreSaved
+    | Err why -> Err (SP.message why).
+storeRemove ms me storage appId key = case storeAddress appId key of
+    Err why -> Err why
+  | Ok url -> case Storage.within ms me (Storage.Owner storage) (SP.Delete url) of
+      Ok head -> Ok AW.StoreRemoved
+    | Err why -> Err (SP.message why).
+
+# ---- Helpers ----
+
+Worker 1 = Type (Worker CP.Snapshot ES.State).
+step policies appId owner ns storage me context =
+  Worker admitted state = context;
+  io = CP.io (CP.policy admitted);
+  case receiveFromRes me owner of
+    Err why -> (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state; (False, Worker admitted next)
+  | Ok borrowed ->
+      request = keep borrowed;
+      _ = drop borrowed;
+      (from, token, command) = request;
+      case command of
+        AW.Inspect -> (snapshot, next) = ES.inspect state; _ = AC.reply (from, token) snapshot; (True, Worker admitted next)
+      | AW.InspectPolicy -> _ = AC.reply (from, token) admitted; (True, Worker admitted state)
+      | AW.Stop -> (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state;
+          _ = AC.reply (from, token) (AW.Stopped closed); (False, Worker admitted next)
+      | AW.Read tag job ->
+          case CP.current me policies of
+            Err why -> _ = AC.reply (from, token) (AW.Completed tag (Err why)); (True, Worker admitted state)
+          | Ok snapshot ->
+              selected = CP.io (CP.policy snapshot);
+              (result, next) = executeScoped selected appId me ns storage job state;
+              _ = AC.reply (from, token) (AW.Completed tag result);
+              (True, Worker snapshot next).
+executeScoped io appId me ns storage (AW.StoreRead key) state =
+  (storeRead (CP.readMs io) me storage appId key, state).
+executeScoped io appId me ns storage (AW.StoreWrite key text) state =
+  (storeWrite (CP.writeMs io) me storage appId key text, state).
+executeScoped io appId me ns storage (AW.StoreRemove key) state =
+  (storeRemove (CP.deleteMs io) me storage appId key, state).
+executeScoped io appId me ns storage job state = executeWith io me ns storage job state.
 
 readPathWith io me ns path state =
   (cleaned, ready) = ES.cleanupWithin (CP.cleanupMs io) me state;
@@ -191,30 +223,6 @@ awaitTracked deadline me owner0 id =
     | Ok (EP.Opened handle) -> (False, (owner, Ok (owner, handle)))
     | Ok (EP.Redirect other) -> (True, (other, Err (ES.Unconfirmed "redirect"))));
   res.
-
-# Session-bound persistent strings (formerly appstore.fpr).
-storeAddress appId key = case M.validId appId of
-    Err why -> Err "app store: no valid session identity ({why})"
-  | Ok id -> if strlen key == 0 then Err "app store: key must not be empty" else
-      prefix = "app-data/{id}/";
-      if strlen key > (Wire.maxKeyBytes - strlen prefix) / 2 then Err "storage: key too large" else
-        url = "{prefix}{E.hex key}";
-        case Wire.validate url "" of Err why -> Err why | Ok u -> Ok url.
-storeRead ms me storage appId key = case storeAddress appId key of
-    Err why -> Err why
-  | Ok url -> case Storage.within ms me (Storage.Owner storage) (SP.ReadLatest url) of
-      Ok text -> Ok (AW.StoreValue text)
-    | Err why -> if SP.missing why then Ok AW.StoreMissing else Err (SP.message why).
-storeWrite ms me storage appId key text = case storeAddress appId key of
-    Err why -> Err why
-  | Ok url -> case Storage.within ms me (Storage.Owner storage) (SP.Append url text) of
-      Ok head -> Ok AW.StoreSaved
-    | Err why -> Err (SP.message why).
-storeRemove ms me storage appId key = case storeAddress appId key of
-    Err why -> Err why
-  | Ok url -> case Storage.within ms me (Storage.Owner storage) (SP.Delete url) of
-      Ok head -> Ok AW.StoreRemoved
-    | Err why -> Err (SP.message why).
 
 # cleanup hands back a Vacant endpoint state; anything else is a bug here
 vacant ready = case ready of

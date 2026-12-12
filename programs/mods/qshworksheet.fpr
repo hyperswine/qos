@@ -1,9 +1,18 @@
+# Intent: Static worksheet annotator for Terminal's qsh pipelines.
+# Owns: pure abstract evaluation of session words, variables, and pipeline stages.
+# Contract: exports annotations.
+# Invariant: never dispatches Terminal jobs; unknown values propagate conservatively.
+
 # Worksheet analysis never dispatches Terminal jobs. Unknown values propagate
 # through pipelines and variable substitutions without becoming empty strings.
 Q = use "qshsyntax".
 L = use "std/list".
 S = use "std/string".
 Value = Type (Known (List String) | Runtime | Invalid String).
+annotations lines = rows Nil lines.
+
+# ---- Helpers ----
+
 sessionWord w = L.any (fn x -> x == w)
   ["ls","cat","write","append","touch","mkdir","rm","help","pwd","cd","history","vars","ps","logs","uptime","clear"].
 stage input words = case words of
@@ -42,4 +51,3 @@ rows vars zs = case zs of
   | line :: rest ->
       (next,notes) = L.fold command (vars,Nil) (Q.commands line);
       strJoin " ; " (L.reverse notes) :: rows next rest.
-annotations lines = rows Nil lines.

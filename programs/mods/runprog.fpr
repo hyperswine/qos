@@ -1,3 +1,8 @@
+# Intent: Process runner for Editor's Run action (programs as isolated processes).
+# Owns: source wrapping (entry/app), process spawn/poll/tell/stop lifecycle, and actor adapters.
+# Contract: exports Proc, Step (Running, Ended), Tell, wrap/wrapApp, hasMain/hasApp, open, start, poll*, tell*, stop*, pidOf.
+# Neighbors: programs/mods/editapp.fpr, programs/mods/plug.fpr.
+
 # runprog.fpr -- a program as a process of its own: the Editor's Run
 # (docs/2026-10-16-EDITOR.md; tests/runprog.fpr checks it in QOS).
 #
@@ -42,19 +47,16 @@ Plug = use "plug".
 PG = use "std/hosted".
 S = use "std/string".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+Cmd = Type (Poll | Tell (PG.ToProgram Int) | Stop).
+Step = Type (Step String (List PG.ToHost) Bool String).
 
-Sys.pidOf : Int -> Int .
-Sys.alive : Int -> Bool .
-# the runtime's confinement (fprisc runtime/actors.c): pid 0 is the system,
-# never a program -- the refinement makes a caller show it
-Sys.confine : (pid : Int | pid > 0) -> (budget : Int | budget > 0) -> Result String String .
-Sys.killPid : (pid : Int | pid > 0) -> String -> Int .
+# The actor's receive loop: Sys.loop is the bounded loop primitive, so the
+# serving actor is not an unsafe recursion. Done carries no Proc: every
+# branch that ends the loop has already stopped (consumed) it.
+Serving = Type (Live Proc | Done).
 
 # a running program: its root actor and its pid
 Proc 1 = Type (Proc Int Int).
-Run 1 = Type (Running Proc | Ended String).
-Cmd = Type (Poll | Tell (PG.ToProgram Int) | Stop).
-Step = Type (Step String (List PG.ToHost) Bool String).
 
 # The entry goes in after the header line (`unsafe program.`, `profile
 # base.`), or first when there is none -- never after the program, where an
@@ -63,45 +65,12 @@ Step = Type (Step String (List PG.ToHost) Bool String).
 # (userLine).  No signature: the safety analysis decides what it is, from
 # main's.
 entry = "qedRun me = go = receive me; _ = drop go; v = main; _ = print v; Unit.".
-# an app's: std/hosted's loop over its four functions, under a name of its
-# own (the program's alias for the module may be anything)
-appEntry = "QedP = use \"std/hosted\". qedRun me = b = receive me; go = keep b; _ = drop b; QedP.host me go app.".
 wrap src = wrapWith entry src.
 wrapApp src = wrapWith appEntry src.
-wrapWith line src = (off, k) = place src;
-  strcat (strcat (substr src 0 off) (if off > 0 and charAt src (off - 1) != 10 then "\n" else ""))
-    (strcat (strcat line "\n") (substr src off (strlen src - off))).
 # a line of `wrap src`, as a line of src (the entry's own line is where it went)
 userLine src n = (off, k) = place src; if n > k + 1 then n - 1 else n.
 # the line of `wrap src` that is the entry
 entryLine src = (off, k) = place src; k + 1.
-# where the entry goes: (the byte after the header line, the lines up to it),
-# or (0, 0) when the first code line is not a header
-place src = placeGo src 0 0 (strlen src).
-placeGo src i0 line0 n =
-  (_, _, res) = Sys.loop (i0, line0, (0, 0)) (fn (i, line, acc) ->
-    if i >= n then (False, (i, line, (0, 0)))
-    else
-      e = lineEnd src i n;
-      l = trim (substr src i (e - i));
-      if strlen l == 0 or charAt l 0 == 35 then (True, (e + 1, line + 1, acc))
-      else if header l then (False, (i, line, ((if e < n then e + 1 else n), line + 1)))
-      else (False, (i, line, (0, 0))));
-  res.
-lineEnd src i0 n =
-  Sys.loop i0 (fn i ->
-    if i >= n or charAt src i == 10 then (False, i) else (True, i + 1)).
-header l = (S.startsWith "unsafe " l or S.startsWith "profile " l) and S.endsWith "." l
-  and strIndexOf "=" l < 0 and strIndexOf ":" l < 0.
-trim s = trimEnd (trimStart s).
-trimStart s =
-  n = strlen s;
-  i = Sys.loop 0 (fn j -> if j < n and blank (charAt s j) then (True, j + 1) else (False, j));
-  substr s i (n - i).
-trimEnd s =
-  n = Sys.loop (strlen s) (fn j -> if j > 0 and blank (charAt s (j - 1)) then (True, j - 1) else (False, j));
-  substr s 0 n.
-blank c = c == 32 or c == 9 or c == 13.
 
 # a file with a main to run, or an app: a TOP-LEVEL definition of that
 # name. The name is the first token of a non-comment line at column 0,
@@ -113,20 +82,6 @@ blank c = c == 32 or c == 9 or c == 13.
 # follow-up -- but it accepts what the compiler's front end accepts.
 hasMain lines = hasDef lines "main".
 hasApp lines = hasDef lines "app".
-hasDef : (xs : List String | measure xs) -> String -> Bool .
-hasDef xs name = case xs of Nil -> False | l :: rest -> defAt l rest name or hasDef rest name.
-defAt l rest name = S.startsWith name l and defTail (substr l (strlen name) (strlen l - strlen name)) rest.
-defTail tail rest = if strlen tail == 0 then contDef rest
-  else c = charAt tail 0; c == 61 or c == 58 or blank c.
-# `name` alone on its line: a definition iff the next code line opens
-# with `=` or `:` (a signature or a split binding); a bare use is not
-contDef : (xs : List String | measure xs) -> Bool .
-contDef xs = case xs of
-    Nil -> False
-  | l :: rest ->
-      t = trimStart l;
-      if strlen t == 0 or charAt t 0 == 35 then contDef rest
-      else charAt t 0 == 61 or charAt t 0 == 58.
 
 start : String -> (budget : Int | budget > 0) -> a -> Result Proc String .
 start qa budget go = case Plug.attach qa of
@@ -137,21 +92,6 @@ start qa budget go = case Plug.attach qa of
       found = Mod.findAt (Mod.plugs 0 - 1) "qedRun";
       _ = Mod.detachLast Unit;
       spawned found budget go.
-spawned : (Int, Int -> Unit) -> (budget : Int | budget > 0) -> a -> Result Proc String .
-spawned found budget go = case found of
-    (ok, f) -> if ok != 1 then Err "the package has no entry" else
-      h = Sys.spawnApp f;
-      pid = Sys.pidOf h;
-      if pid > 0 then confined h pid budget go else _ = kill h; Err "it did not start as a process of its own".
-# the program is still waiting for its go: confined and captured first
-confined : Int -> (pid : Int | pid > 0) -> (budget : Int | budget > 0) -> a -> Result Proc String .
-confined h pid budget go = case Sys.confine pid budget of
-    Err why -> _ = Sys.killPid pid "it could not be confined"; Err "could not confine it: {why}"
-  | Ok u -> case Sys.captureConsole pid of
-      Err why -> _ = Sys.killPid pid "its console could not be captured"; Err why
-    | Ok u2 -> case send h go of
-        Err why -> _ = Sys.killPid pid "it could not be started"; _ = Sys.releaseConsole pid; Err why
-      | Ok u3 -> Ok (Proc h pid).
 
 poll : Int -> Proc -> (String, List PG.ToHost, Run) .
 poll me proc =
@@ -165,20 +105,6 @@ poll me proc =
     rest = taken pid;
     _ = Sys.releaseConsole pid;
     (strcat text rest, said, Ended how).
-# what the root has sent (the runtime's selective receive: no other actor can
-# speak for it), oldest first, and why it is gone ("" while it runs)
-heard : Int -> Int -> List PG.ToHost -> (List PG.ToHost, String) .
-heard me root acc0 =
-  (acc, gone) = Sys.loop (acc0, "") (fn (cur, _) ->
-    case receiveFromNow me root of
-      Ok borrowed -> x = keep borrowed; _ = drop borrowed; (True, (x :: cur, ""))
-    | Err why -> (False, (cur, (if why == "empty" then "" else why))));
-  (revH acc Nil, gone).
-revH : (xs : List PG.ToHost | measure xs) -> List PG.ToHost -> List PG.ToHost .
-revH xs acc = case xs of Nil -> acc | x :: r -> revH r (x :: acc).
-
-tell : Proc -> a -> (Result Unit String, Proc) .
-tell proc x = Proc root pid = proc; (send root x, Proc root pid).
 
 # its pid, handed back with it (for the reader)
 pidOf : Proc -> (Int, Proc) .
@@ -210,11 +136,6 @@ boot self owner qa budget cols rows =
       case send owner (Ok (self, pid)) of
         Err why -> _ = stop held; Unit
       | Ok u -> serve self owner held.
-
-# The actor's receive loop: Sys.loop is the bounded loop primitive, so the
-# serving actor is not an unsafe recursion. Done carries no Proc: every
-# branch that ends the loop has already stopped (consumed) it.
-Serving = Type (Live Proc | Done).
 serve : Int -> Int -> Proc -> Unit .
 serve self owner proc =
   _ = Sys.loop (Live proc) (fn st -> case st of
@@ -251,6 +172,92 @@ stopActor : Int -> Int -> String .
 stopActor me actor = if actor == 0 then "" else case AC.call me actor Stop of
     Ok (Step text said running how) -> text
   | Err why -> "".
+
+# ---- Helpers ----
+
+Sys.pidOf : Int -> Int .
+Sys.alive : Int -> Bool .
+# the runtime's confinement (fprisc runtime/actors.c): pid 0 is the system,
+# never a program -- the refinement makes a caller show it
+Sys.confine : (pid : Int | pid > 0) -> (budget : Int | budget > 0) -> Result String String .
+Sys.killPid : (pid : Int | pid > 0) -> String -> Int .
+Run 1 = Type (Running Proc | Ended String).
+# an app's: std/hosted's loop over its four functions, under a name of its
+# own (the program's alias for the module may be anything)
+appEntry = "QedP = use \"std/hosted\". qedRun me = b = receive me; go = keep b; _ = drop b; QedP.host me go app.".
+wrapWith line src = (off, k) = place src;
+  strcat (strcat (substr src 0 off) (if off > 0 and charAt src (off - 1) != 10 then "\n" else ""))
+    (strcat (strcat line "\n") (substr src off (strlen src - off))).
+# where the entry goes: (the byte after the header line, the lines up to it),
+# or (0, 0) when the first code line is not a header
+place src = placeGo src 0 0 (strlen src).
+placeGo src i0 line0 n =
+  (_, _, res) = Sys.loop (i0, line0, (0, 0)) (fn (i, line, acc) ->
+    if i >= n then (False, (i, line, (0, 0)))
+    else
+      e = lineEnd src i n;
+      l = trim (substr src i (e - i));
+      if strlen l == 0 or charAt l 0 == 35 then (True, (e + 1, line + 1, acc))
+      else if header l then (False, (i, line, ((if e < n then e + 1 else n), line + 1)))
+      else (False, (i, line, (0, 0))));
+  res.
+lineEnd src i0 n =
+  Sys.loop i0 (fn i ->
+    if i >= n or charAt src i == 10 then (False, i) else (True, i + 1)).
+header l = (S.startsWith "unsafe " l or S.startsWith "profile " l) and S.endsWith "." l
+  and strIndexOf "=" l < 0 and strIndexOf ":" l < 0.
+trim s = trimEnd (trimStart s).
+trimStart s =
+  n = strlen s;
+  i = Sys.loop 0 (fn j -> if j < n and blank (charAt s j) then (True, j + 1) else (False, j));
+  substr s i (n - i).
+trimEnd s =
+  n = Sys.loop (strlen s) (fn j -> if j > 0 and blank (charAt s (j - 1)) then (True, j - 1) else (False, j));
+  substr s 0 n.
+blank c = c == 32 or c == 9 or c == 13.
+hasDef : (xs : List String | measure xs) -> String -> Bool .
+hasDef xs name = case xs of Nil -> False | l :: rest -> defAt l rest name or hasDef rest name.
+defAt l rest name = S.startsWith name l and defTail (substr l (strlen name) (strlen l - strlen name)) rest.
+defTail tail rest = if strlen tail == 0 then contDef rest
+  else c = charAt tail 0; c == 61 or c == 58 or blank c.
+# `name` alone on its line: a definition iff the next code line opens
+# with `=` or `:` (a signature or a split binding); a bare use is not
+contDef : (xs : List String | measure xs) -> Bool .
+contDef xs = case xs of
+    Nil -> False
+  | l :: rest ->
+      t = trimStart l;
+      if strlen t == 0 or charAt t 0 == 35 then contDef rest
+      else charAt t 0 == 61 or charAt t 0 == 58.
+spawned : (Int, Int -> Unit) -> (budget : Int | budget > 0) -> a -> Result Proc String .
+spawned found budget go = case found of
+    (ok, f) -> if ok != 1 then Err "the package has no entry" else
+      h = Sys.spawnApp f;
+      pid = Sys.pidOf h;
+      if pid > 0 then confined h pid budget go else _ = kill h; Err "it did not start as a process of its own".
+# the program is still waiting for its go: confined and captured first
+confined : Int -> (pid : Int | pid > 0) -> (budget : Int | budget > 0) -> a -> Result Proc String .
+confined h pid budget go = case Sys.confine pid budget of
+    Err why -> _ = Sys.killPid pid "it could not be confined"; Err "could not confine it: {why}"
+  | Ok u -> case Sys.captureConsole pid of
+      Err why -> _ = Sys.killPid pid "its console could not be captured"; Err why
+    | Ok u2 -> case send h go of
+        Err why -> _ = Sys.killPid pid "it could not be started"; _ = Sys.releaseConsole pid; Err why
+      | Ok u3 -> Ok (Proc h pid).
+# what the root has sent (the runtime's selective receive: no other actor can
+# speak for it), oldest first, and why it is gone ("" while it runs)
+heard : Int -> Int -> List PG.ToHost -> (List PG.ToHost, String) .
+heard me root acc0 =
+  (acc, gone) = Sys.loop (acc0, "") (fn (cur, _) ->
+    case receiveFromNow me root of
+      Ok borrowed -> x = keep borrowed; _ = drop borrowed; (True, (x :: cur, ""))
+    | Err why -> (False, (cur, (if why == "empty" then "" else why))));
+  (revH acc Nil, gone).
+revH : (xs : List PG.ToHost | measure xs) -> List PG.ToHost -> List PG.ToHost .
+revH xs acc = case xs of Nil -> acc | x :: r -> revH r (x :: acc).
+
+tell : Proc -> a -> (Result Unit String, Proc) .
+tell proc x = Proc root pid = proc; (send root x, Proc root pid).
 
 taken pid = case Sys.takeConsole pid of Ok text -> text | Err why -> "".
 # the end, from the root actor's death: a return, a trap, a kill

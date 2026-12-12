@@ -1,3 +1,8 @@
+# Intent: Pure syntax parser and pipeline text stages for Terminal's qsh language.
+# Owns: space-delimited word splitting, variable expansion, let-form parsing, and sort/uniq stages.
+# Contract: exports commands, words, letForm, parse, textStage, sort, and uniq.
+# Invariant: expands variables before dropping empty pipeline stages.
+
 # Terminal splits words on ASCII space. Expand variables before dropping empty stages.
 L = use "std/list".
 S = use "std/string".
@@ -7,26 +12,8 @@ words line = L.filter (fn w -> strlen w > 0) (S.split " " line).
 letForm cmd = case words cmd of
     "let" :: name :: "=" :: rest -> (name, strJoin " " rest)
   | _ -> ("", cmd).
-lookup : String -> (vars : List (String, List String) | measure vars) -> List String .
-lookup key vars = case vars of
-    Nil -> Nil
-  | (name, value) :: rest -> if key == name then value else lookup key rest.
-expand vars w = if strlen w > 1 and charAt w 0 == 36 then lookup (substr w 1 (strlen w - 1)) vars else [w].
 parse body vars = L.filter (fn stage -> not (L.isEmpty stage))
   (L.map (fn stage -> L.concatMap (expand vars) (words stage)) (S.split "|" body)).
-
-# The decimal digits at the start of s, as a number (none: 0). The prelude's
-# parseInt reads a whole integer and stops the program on any other text
-# (fprisc docs/2026-12-02-INT-EXACT-SURFACE.md); these callers read a number
-# that more text may follow, or text that may not be a number at all.
-leadInt : String -> Int .
-leadInt s = d = leadDigits s 0 (strlen s); if d == 0 then 0 else parseInt (substr s 0 d).
-leadDigits : String -> Int -> (k : Int | measure k) -> Int .
-leadDigits s i k | k <= 0 = i.
-leadDigits s i k | charAt s i >= 48 and charAt s i <= 57 = leadDigits s (i + 1) (k - 1).
-leadDigits s i k = i.
-numOr d Nil = d.
-numOr d (s :: _) = n = leadInt s; if n <= 0 then d else n.
 sort lines = L.sortWith Ord.string lines.
 uniq lines = case lines of
     Nil -> Nil
@@ -45,3 +32,24 @@ textStage word args input = case word of
   | "nl" -> Ok (L.indexedMap (fn i line -> "{i + 1}  {line}") input)
   | "uniq" -> Ok (uniq input)
   | _ -> Err "{word}: no such word (help)".
+
+# ---- Helpers ----
+
+lookup : String -> (vars : List (String, List String) | measure vars) -> List String .
+lookup key vars = case vars of
+    Nil -> Nil
+  | (name, value) :: rest -> if key == name then value else lookup key rest.
+expand vars w = if strlen w > 1 and charAt w 0 == 36 then lookup (substr w 1 (strlen w - 1)) vars else [w].
+
+# The decimal digits at the start of s, as a number (none: 0). The prelude's
+# parseInt reads a whole integer and stops the program on any other text
+# (fprisc docs/2026-12-02-INT-EXACT-SURFACE.md); these callers read a number
+# that more text may follow, or text that may not be a number at all.
+leadInt : String -> Int .
+leadInt s = d = leadDigits s 0 (strlen s); if d == 0 then 0 else parseInt (substr s 0 d).
+leadDigits : String -> Int -> (k : Int | measure k) -> Int .
+leadDigits s i k | k <= 0 = i.
+leadDigits s i k | charAt s i >= 48 and charAt s i <= 57 = leadDigits s (i + 1) (k - 1).
+leadDigits s i k = i.
+numOr d Nil = d.
+numOr d (s :: _) = n = leadInt s; if n <= 0 then d else n.

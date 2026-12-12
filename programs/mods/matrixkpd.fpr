@@ -1,12 +1,7 @@
-# matrixkpd.fpr -- a 4x4 matrix keypad scan over ANY pin surface.
-# The pin functions arrive as VALUES (pinW n v / pinR n), so the same
-# module drives raw Pin.* in a test, System.qa's capability-gated
-# svcPin* in a service, or a remote pin fabric later.  The pin MAP
-# (rows, cols) is data too: reconfiguring which pad does what while
-# running is just calling scan with a different map.
-# keys: rows x cols = "123A / 456B / 789C / *0#D"
-# rows and columns are numbered from 0
-keyAt r c = charAt "123A456B789C*0#D" (r * 4 + c).
+# Intent: Hardware-agnostic 4x4 matrix keypad scanner parameterized over GPIO pin functions.
+# Owns: keypad wiring parser, row/column scan loop, and debounced key lookup.
+# Contract: exports wiring, wiringOf, init, and scan.
+# Invariant: pin read/write callbacks are passed as values so the scanner works on any board or mock.
 
 # the pin map as stored, 4 row pins then 4 column pins, split in two;
 # a map that names fewer pins wires no keypad, and scans nothing
@@ -19,6 +14,28 @@ wiring ps = case ps of
 # must be a pin (num: String -> Result Int String).
 wiringOf : (String -> Result Int String) -> String -> Result (List Int, List Int) String .
 wiringOf num text = wmWords num text 0 0 (strlen text) Nil.
+
+# drive one row high, look for a high column; -> key ASCII | 0.  The
+# scan walks the pins it was given (at most 4 x 4), so it touches no
+# pin that is not in the map.
+scan pinW pinR rows cols = scGo pinW pinR rows cols 0.
+
+# set up directions once for a map
+init pinM rows cols =
+  _ = eachM pinM rows 1;
+  eachM0 pinM cols.
+
+# ---- Helpers ----
+
+# matrixkpd.fpr -- a 4x4 matrix keypad scan over ANY pin surface.
+# The pin functions arrive as VALUES (pinW n v / pinR n), so the same
+# module drives raw Pin.* in a test, System.qa's capability-gated
+# svcPin* in a service, or a remote pin fabric later.  The pin MAP
+# (rows, cols) is data too: reconfiguring which pad does what while
+# running is just calling scan with a different map.
+# keys: rows x cols = "123A / 456B / 789C / *0#D"
+# rows and columns are numbered from 0
+keyAt r c = charAt "123A456B789C*0#D" (r * 4 + c).
 # a word runs from `from` up to i
 wmWords : (String -> Result Int String) -> String -> Int -> Int -> Int -> List Int -> Result (List Int, List Int) String .
 wmWords num s from i n acc =
@@ -39,11 +56,6 @@ wmRev : (xs : List Int | measure xs) -> List Int -> List Int .
 wmRev xs acc = case xs of Nil -> acc | x :: r -> wmRev r (x :: acc).
 wmSpace : Int -> Bool .
 wmSpace c = c == 32 or c == 10 or c == 13 or c == 9.
-
-# drive one row high, look for a high column; -> key ASCII | 0.  The
-# scan walks the pins it was given (at most 4 x 4), so it touches no
-# pin that is not in the map.
-scan pinW pinR rows cols = scGo pinW pinR rows cols 0.
 scGo : (Int -> Int -> v285) -> (Int -> Int) -> (rows : List Int | measure rows) -> List Int -> Int -> Int .
 scGo pinW pinR rows cols r = case rows of
     Nil -> 0
@@ -70,11 +82,6 @@ scCol pinR p rest r c =
   if pinR p == 1
     then keyAt r c
     else scCols pinR rest r (c + 1).
-
-# set up directions once for a map
-init pinM rows cols =
-  _ = eachM pinM rows 1;
-  eachM0 pinM cols.
 eachM : (a286 -> z285 -> b286) -> (ps : List a286 | measure ps) -> z285 -> Unit .
 eachM pinM ps m = case ps of Nil -> Unit | p :: r -> pinM p m >> eachM pinM r m.
 eachM0 : (c286 -> Int -> d286) -> (ps : List c286 | measure ps) -> Unit .

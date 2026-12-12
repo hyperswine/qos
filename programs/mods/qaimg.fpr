@@ -1,3 +1,67 @@
+# Intent: Single parser and validator for .qa LOAD image sections.
+# Owns: Img ADT, native/plane ABI version constants, section header parsing, and SHA/bounds checks.
+# Contract: exports Img, parse, check, load, sha, relsha, nums, nativeNums/nativeNumsWith, and *Abi constants.
+# Neighbors: programs/mods/qar.fpr, programs/mods/plug.fpr, loader/qaimg.c.
+
+# -1 = not seen; sha "" / relsha "" = none claimed
+Img = Type (Img base entry execsz rwoff imagesz memsz sha relsha).
+sha (Img _ _ _ _ _ _ a _) = a.
+relsha (Img _ _ _ _ _ _ _ a) = a.
+
+# what fpr_qaimg_place takes, in its order
+nums : Img -> List Int .
+nums m = base m :: entry m :: execsz m :: rwoff m :: memsz m :: Nil.
+
+# the LOAD section's text -> Img, or why not
+parse : String -> Result Img String .
+parse load =
+  m = go load 0 (strlen load) (Img (0 - 1) (0 - 1) (0 - 1) (0 - 1) (0 - 1) (0 - 1) "" "");
+  if complete m
+    then Ok m
+    else Err "LOAD section missing a required field".
+
+# is this LOAD consistent with an IMAGE of `imgLen` bytes?  (Whether the image
+# lies inside the window it is being placed in is the placer's own check: that
+# one guards a copy.)
+check : Img -> Int -> Result Img String .
+check m imgLen = if memsz m == 0
+    then Err "placeholder .qa (memsz 0): nothing to load"
+    else (if imgLen != imagesz m
+    then Err "IMAGE length disagrees with LOAD imagesz"
+    else (if or2 (imagesz m > memsz m) (execsz m > imagesz m)
+    then Err "LOAD spans inconsistent (need execsz <= imagesz <= memsz)"
+    else (if entry m >= execsz m
+    then Err "entry offset outside the r-x prefix"
+    else Ok m))).
+
+# parse, then check against the IMAGE that came with it
+load : String -> String -> Result Img String .
+load loadText img = case parse loadText of
+    Err e -> Err e
+  | Ok m -> check m (strlen img).
+
+# Native process images share runtime structs with the kernel. Portable images
+# still use nums; nativeNums adds the checked compatibility declarations, read
+# from the LOAD text: the native runtime ABI (struct layouts and the boot
+# block) and the two plane contract versions the image was compiled against
+# (fprisc docs/2026-10-08-PLANE-TABLES.md). -1 = not declared, or declared
+# badly; the loader refuses each by name.
+nativeNums : Img -> String -> List Int .
+nativeNums m load =
+  (abi, actors, memory) = declarations load 0 (strlen load) (0 - 1, 0 - 1, 0 - 1);
+  nativeNumsWith m (version abi) (version actors) (version memory).
+nativeNumsWith : Img -> Int -> Int -> Int -> List Int .
+nativeNumsWith m abi actors memory = base m :: entry m :: execsz m :: rwoff m :: memsz m :: abi :: actors :: memory :: Nil.
+
+nativeAbi : String -> Int .
+nativeAbi s = declared s "nativeabi ".
+planeActorsAbi : String -> Int .
+planeActorsAbi s = declared s "planeactors ".
+planeMemoryAbi : String -> Int .
+planeMemoryAbi s = declared s "planememory ".
+
+# ---- Helpers ----
+
 # qaimg.fpr -- the LOAD section, interpreted in ONE place.
 #
 # A .qa's LOAD section is text: six `key <decimal>` lines (base, entry,
@@ -21,21 +85,12 @@
 and2 a b = if a then b else False.
 or2 a b = if a then True else b.
 
-# -1 = not seen; sha "" / relsha "" = none claimed
-Img = Type (Img base entry execsz rwoff imagesz memsz sha relsha).
-
 base (Img a _ _ _ _ _ _ _) = a.
 entry (Img _ a _ _ _ _ _ _) = a.
 execsz (Img _ _ a _ _ _ _ _) = a.
 rwoff (Img _ _ _ a _ _ _ _) = a.
 imagesz (Img _ _ _ _ a _ _ _) = a.
 memsz (Img _ _ _ _ _ a _ _) = a.
-sha (Img _ _ _ _ _ _ a _) = a.
-relsha (Img _ _ _ _ _ _ _ a) = a.
-
-# what fpr_qaimg_place takes, in its order
-nums : Img -> List Int .
-nums m = base m :: entry m :: execsz m :: rwoff m :: memsz m :: Nil.
 
 # ---- one line ---------------------------------------------------------------
 # the index of the newline ending the line at i, or n (0-based)
@@ -123,45 +178,6 @@ setNum key x m =
     else m))))).
 
 complete m = and2 (base m >= 0) (and2 (entry m >= 0) (and2 (execsz m >= 0) (and2 (rwoff m >= 0) (and2 (imagesz m >= 0) (memsz m >= 0))))).
-
-# the LOAD section's text -> Img, or why not
-parse : String -> Result Img String .
-parse load =
-  m = go load 0 (strlen load) (Img (0 - 1) (0 - 1) (0 - 1) (0 - 1) (0 - 1) (0 - 1) "" "");
-  if complete m
-    then Ok m
-    else Err "LOAD section missing a required field".
-
-# is this LOAD consistent with an IMAGE of `imgLen` bytes?  (Whether the image
-# lies inside the window it is being placed in is the placer's own check: that
-# one guards a copy.)
-check : Img -> Int -> Result Img String .
-check m imgLen = if memsz m == 0
-    then Err "placeholder .qa (memsz 0): nothing to load"
-    else (if imgLen != imagesz m
-    then Err "IMAGE length disagrees with LOAD imagesz"
-    else (if or2 (imagesz m > memsz m) (execsz m > imagesz m)
-    then Err "LOAD spans inconsistent (need execsz <= imagesz <= memsz)"
-    else (if entry m >= execsz m
-    then Err "entry offset outside the r-x prefix"
-    else Ok m))).
-
-# parse, then check against the IMAGE that came with it
-load : String -> String -> Result Img String .
-load loadText img = case parse loadText of
-    Err e -> Err e
-  | Ok m -> check m (strlen img).
-
-# Native process images share runtime structs with the kernel. Portable images
-# still use nums; nativeNums adds the checked compatibility declarations, read
-# from the LOAD text: the native runtime ABI (struct layouts and the boot
-# block) and the two plane contract versions the image was compiled against
-# (fprisc docs/2026-10-08-PLANE-TABLES.md). -1 = not declared, or declared
-# badly; the loader refuses each by name.
-nativeNums : Img -> String -> List Int .
-nativeNums m load =
-  (abi, actors, memory) = declarations load 0 (strlen load) (0 - 1, 0 - 1, 0 - 1);
-  nativeNumsWith m (version abi) (version actors) (version memory).
 # Preserve invalid declarations across later lines; the public ABI uses -1
 # for both absent and invalid fields.
 version v = if v < 0 then 0 - 1 else v.
@@ -185,15 +201,6 @@ declGo s i n rem state =
       | "planememory" -> (abi, actors, recordVersion s (space + 1) end memory)
       | other -> state;
     declGo s (end + 1) n (rem - 1) next.
-nativeNumsWith : Img -> Int -> Int -> Int -> List Int .
-nativeNumsWith m abi actors memory = base m :: entry m :: execsz m :: rwoff m :: memsz m :: abi :: actors :: memory :: Nil.
-
-nativeAbi : String -> Int .
-nativeAbi s = declared s "nativeabi ".
-planeActorsAbi : String -> Int .
-planeActorsAbi s = declared s "planeactors ".
-planeMemoryAbi : String -> Int .
-planeMemoryAbi s = declared s "planememory ".
 
 # `key <decimal>` declared exactly once, 1..9 digits; -1 otherwise
 declared : String -> String -> Int .

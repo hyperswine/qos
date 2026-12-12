@@ -1,27 +1,15 @@
+# Intent: Strict ASCII text tokenizer and field parser shared by live policy services.
+# Owns: bounded unsigned integer parsing, whitespace tokenization, and key=value field extraction.
+# Contract: exports number, tokens, field, and fields.
+# Neighbors: programs/mods/apppolicy.fpr, programs/mods/filepolicy.fpr, programs/mods/fileaccesspolicy.fpr.
+
 # Strict text boundary shared by live policy services.
 number : String -> Result Int String .
 number s = if strlen s == 0 then Err "empty number" else digits s 0 0.
-digits : String -> Int -> Int -> Result Int String .
-digits s i n =
-  len = strlen s;
-  (_, res) = Sys.loop (i, Ok n) (fn st ->
-    (curI, curRes) = st;
-    case curRes of
-        Err why -> (False, st)
-      | Ok curN ->
-          if curI >= len then (False, st) else
-            c = charAt s curI - 48;
-            if c < 0 or c > 9 then (False, (curI, Err "expected unsigned decimal integer"))
-            else if curN > (numberMax - c) / 10 then (False, (curI, Err "integer overflow"))
-            else (True, (curI + 1, Ok (curN * 10 + c))));
-  res.
 field : String -> String -> Result Int String .
 field key text = n = strlen key;
   if strlen text <= n or substr text 0 n != key then Err "expected {key}"
   else number (substr text n (strlen text - n)).
-space c = c == 32 or c == 9 or c == 10 or c == 13.
-revToks : (xs : List String | measure xs) -> List String -> List String .
-revToks xs acc = case xs of Nil -> acc | x :: rest -> revToks rest (x :: acc).
 tokens : String -> Int -> List String .
 tokens s i =
   len = strlen s;
@@ -38,14 +26,6 @@ tokens s i =
         else (True, j + 1));
       (True, (end, substr s start (end - start) :: acc)));
   revToks rev Nil.
-token : String -> Int -> Int -> List String .
-token s start i =
-  len = strlen s;
-  end = Sys.loop i (fn j ->
-    if j >= len then (False, j)
-    else if space (charAt s j) then (False, j)
-    else (True, j + 1));
-  substr s start (end - start) :: tokens s (end + 1).
 fields : (keys : List String | measure keys) -> List String -> Result (List Int) String .
 fields keys words = case keys of
     Nil -> (case words of Nil -> Ok Nil | _ -> Err "wrong number of fields")
@@ -54,6 +34,34 @@ fields keys words = case keys of
     | word :: restWords -> (case field key word of
         Err why -> Err why
       | Ok value -> (case fields restKeys restWords of Err why -> Err why | Ok rest -> Ok (value :: rest)))).
+
+# ---- Helpers ----
+
+digits : String -> Int -> Int -> Result Int String .
+digits s i n =
+  len = strlen s;
+  (_, res) = Sys.loop (i, Ok n) (fn st ->
+    (curI, curRes) = st;
+    case curRes of
+        Err why -> (False, st)
+      | Ok curN ->
+          if curI >= len then (False, st) else
+            c = charAt s curI - 48;
+            if c < 0 or c > 9 then (False, (curI, Err "expected unsigned decimal integer"))
+            else if curN > (numberMax - c) / 10 then (False, (curI, Err "integer overflow"))
+            else (True, (curI + 1, Ok (curN * 10 + c))));
+  res.
+space c = c == 32 or c == 9 or c == 10 or c == 13.
+revToks : (xs : List String | measure xs) -> List String -> List String .
+revToks xs acc = case xs of Nil -> acc | x :: rest -> revToks rest (x :: acc).
+token : String -> Int -> Int -> List String .
+token s start i =
+  len = strlen s;
+  end = Sys.loop i (fn j ->
+    if j >= len then (False, j)
+    else if space (charAt s j) then (False, j)
+    else (True, j + 1));
+  substr s start (end - start) :: tokens s (end + 1).
 # The largest accepted number: 2^62 - 1, the value of the `intMax` builtin
 # fprisc v1.0 removed (Int is exact; the bound is this format's rule).
 numberMax = 4611686018427387903.

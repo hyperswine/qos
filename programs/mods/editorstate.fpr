@@ -1,3 +1,8 @@
+# Intent: Pure Editor control state, job kinds, prompt modes, and confirmation ADTs.
+# Owns: JobKind, PromptMode, Confirmation, EditKind, Action, PendingJob, Snapshot, and text/wire codecs.
+# Invariant: job kinds describe in-flight work and cannot be silently overwritten while a reply is pending.
+# Neighbors: programs/mods/editapp.fpr, programs/mods/editorcontrol.fpr.
+
 # Editor control state. Job kinds describe outstanding work, not settings that
 # may be overwritten while a reply is in flight.
 Run = use "runpolicy".
@@ -9,6 +14,20 @@ EditKind = Type (NoEdit | Typing | LineBreak | Clipboard | Structural | Deleting
 Action = Type (ShowOpen | ShowSaveAs String | ShowFind String | ShowGoto String | CancelPrompt).
 PendingJob = Type (PendingJob Int JobKind Int).
 Snapshot = Type (Snapshot Int PromptMode String Confirmation EditKind Bool Run.Admission (List PendingJob)).
+coalesces Typing = True.
+coalesces Deleting = True.
+coalesces other = False.
+render (Snapshot revision mode query confirmation edit dirty admission jobs) =
+  "revision={revision}\nprompt={promptName mode}\nquery={query}\nconfirmation={confirmationName confirmation}\neditKind={editName edit}\ndirty={dirty}\nrunPolicyRevision={Run.admittedRevision admission}\nrunBudgetBytes={Run.bytes admission}\n{renderJobs jobs}".
+schema = "type=EditorState version=1\nprompts=editing,open,save-as,find,goto\njobs=open-document,list-documents,save-document,keep-session,build-source,run-source,restore-session,check-source,program-request\nedits=none,typing,line-break,clipboard,structural,deleting\nwrite=revision=N open | revision=N save-as QUERY | revision=N find QUERY | revision=N goto QUERY | revision=N cancel\ncommand=at most 2048 bytes; optional LF or CRLF terminator; single line; query spaces preserved\ntransitions=show or cancel a prompt through the normal Editor transition; never submit, save, discard or rewrite pending jobs\nrevision=app-state revision; includes events and completed jobs; stale writes refused\nconfirmation=none,discard-for-open PATH,discard-for-new; changes of target require fresh confirmation\nauthorization=system-process-only, cooperative caller identity\nlifetime=one Editor session; endpoints removed on normal exit or owner death\n".
+# Preserve the query verbatim after the command's first separator.
+parse : String -> Result (Int, Action) String .
+parse raw = if strlen raw > 2048 then Err "command exceeds 2048 bytes" else
+  s = line raw;
+  if strIndexOf "\n" s >= 0 or strIndexOf "\r" s >= 0 then Err "expected a single-line command" else parseLine s.
+
+# ---- Helpers ----
+
 jobName OpenDocument = "open-document".
 jobName ListDocuments = "list-documents".
 jobName SaveDocument = "save-document".
@@ -32,21 +51,10 @@ editName LineBreak = "line-break".
 editName Clipboard = "clipboard".
 editName Structural = "structural".
 editName Deleting = "deleting".
-coalesces Typing = True.
-coalesces Deleting = True.
-coalesces other = False.
-render (Snapshot revision mode query confirmation edit dirty admission jobs) =
-  "revision={revision}\nprompt={promptName mode}\nquery={query}\nconfirmation={confirmationName confirmation}\neditKind={editName edit}\ndirty={dirty}\nrunPolicyRevision={Run.admittedRevision admission}\nrunBudgetBytes={Run.bytes admission}\n{renderJobs jobs}".
 renderJobs : (jobs : List PendingJob | measure jobs) -> String .
 renderJobs jobs = case jobs of
     Nil -> ""
   | PendingJob token kind version :: rest -> "job token={token} kind={jobName kind} version={version}\n{renderJobs rest}".
-schema = "type=EditorState version=1\nprompts=editing,open,save-as,find,goto\njobs=open-document,list-documents,save-document,keep-session,build-source,run-source,restore-session,check-source,program-request\nedits=none,typing,line-break,clipboard,structural,deleting\nwrite=revision=N open | revision=N save-as QUERY | revision=N find QUERY | revision=N goto QUERY | revision=N cancel\ncommand=at most 2048 bytes; optional LF or CRLF terminator; single line; query spaces preserved\ntransitions=show or cancel a prompt through the normal Editor transition; never submit, save, discard or rewrite pending jobs\nrevision=app-state revision; includes events and completed jobs; stale writes refused\nconfirmation=none,discard-for-open PATH,discard-for-new; changes of target require fresh confirmation\nauthorization=system-process-only, cooperative caller identity\nlifetime=one Editor session; endpoints removed on normal exit or owner death\n".
-# Preserve the query verbatim after the command's first separator.
-parse : String -> Result (Int, Action) String .
-parse raw = if strlen raw > 2048 then Err "command exceeds 2048 bytes" else
-  s = line raw;
-  if strIndexOf "\n" s >= 0 or strIndexOf "\r" s >= 0 then Err "expected a single-line command" else parseLine s.
 # Terminal writes append a line terminator. Remove exactly one LF or CRLF,
 # without trimming meaningful leading/trailing spaces from the query.
 line s = n = strlen s;

@@ -1,3 +1,8 @@
+# Intent: Editor.qa — minimalist text editor MVU app for the Main Profile.
+# Owns: editor session model, prompt/confirmation flows, file open/save/check/run jobs, and scene2d view.
+# Contract: exports init, update, run, launch, inspect, controlled, preference/policy hooks, and test helpers.
+# Neighbors: programs/mods/editbuf.fpr, programs/mods/editorstate.fpr, programs/mods/editorcontrol.fpr, programs/mods/editorpolicy.fpr.
+
 # editapp.fpr -- Editor.qa: a minimalist text editor for the Main Profile
 # (docs/2026-10-16-EDITOR.md).  The buffer and its edits are
 # mods/editbuf.fpr; this module is the app around them: keys and the
@@ -53,23 +58,8 @@ RunPolicy = use "runpolicy".
 FA = use "fileaccesspolicy".
 Policies = use "editorpolicy".
 PG = use "std/hosted".
-
-sessionPath = Prefs.recoveryPath Prefs.defaults.
 # Pending jobs retain their typed kind until the matching reply arrives.
 init = initWith 0 Prefs.defaults.
-persistedInit (PS.Editor (Prefs.Snapshot rev p)) = initWith rev p.
-persistedInit other = error "wrong Editor preference type".
-initWith rev p =
-  sessionPath = Prefs.recoveryPath p;
-  (terminal, _) = Terminal.init;
-  ({terminal = terminal, notes = Nil, notesVersion = 0 - 1, preferences = p, preferenceRevision = rev, preferenceAdapter = 0, preferencePersistence = PS.mode 0, policyNamespace = 0, runAdmission = RunPolicy.Unadmitted, buf = E.empty, baseline = Nil, document = 0, path = "", version = 0, savedVersion = 0, nextStamp = 1, recorded = "", idle = 0,
-         top = 0, left = 0, undo = Nil, redo = Nil, lastKind = State.NoEdit, clip = "",
-         mode = State.Editing, query = "", files = Nil, listed = False, pick = 0, findText = "", msg = "", warn = False,
-         out = Nil, outOpen = False, confirm = State.NoConfirmation, pending = [{token = 1, kind = State.RestoreSession, document = 0, submitted = "", version = 0, path = sessionPath, wrapped = False, grant = FA.NoGrant}],
-         diags = Nil, checking = False, checker = True, checkedVersion = 0 - 1,
-         outBack = 0, token = 1, building = False, running = False, proc = 0, partial = "", appRun = False, progView = Nil, progFocus = False, busy = False, phase = AW.Ready, w = 960, h = 530, focused = True,
-         down = False, capture = 0 - 1, wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False},
-        [AW.Fetch 1 (AW.ReadPath sessionPath)]).
 
 # ---- the session --------------------------------------------------------------
 update (AW.Resize w h) m = sized = follow (AV.resize w h m);
@@ -84,6 +74,233 @@ update (AW.Key k) m = if appKeys m and k != AW.ctrl AW.keyR and k != AW.ctrl AW.
 update (AW.Arrived token result) m | token < 0 = sheetResult (Terminal.update (AW.Arrived (0 - token) result) m.terminal) m.
 update (AW.Arrived token result) m = arrived token result m.
 update other m = (m, Nil).
+
+# ---- keys ---------------------------------------------------------------------
+editKey k m | k == AW.ctrl AW.keyS = save m.
+editKey k m | k == AW.ctrlShift AW.keyS = (prompt State.SaveAsPrompt (if m.path == "" then "/home/" else m.path) m, Nil).
+editKey k m | k == AW.ctrl AW.keyO = openPicker m.
+editKey k m | k == AW.ctrl AW.keyN = (newFile m, Nil).
+editKey k m | k == AW.ctrl AW.keyF = (prompt State.FindPrompt (findSeed m) m, Nil).
+editKey k m | k == AW.ctrl AW.keyG = (prompt State.GotoPrompt "" m, Nil).
+editKey k m | k == AW.ctrl AW.keyJ = if m.running and m.appRun then ({m | progFocus = not m.progFocus}, Nil) else ({m | outOpen = not m.outOpen}, Nil).
+editKey k m | k == AW.ctrl AW.keyB and worksheet m = (refreshSheet m, Nil).
+editKey k m | k == AW.ctrl AW.keyR and m.terminal.running = ({m | msg = "Worksheet is running"}, Nil).
+editKey k m | k == AW.ctrl AW.keyR and worksheet m and not m.running = runSheet m.
+editKey k m | k == AW.ctrl AW.keyB = build m.
+editKey k m | k == AW.ctrl AW.keyR = if m.running then halt m else runIt m.
+editKey k m | k == AW.ctrl AW.keyZ = (undo m, Nil).
+editKey k m | k == AW.ctrl AW.keyY = (redo m, Nil).
+editKey k m | k == AW.ctrlShift AW.keyZ = (redo m, Nil).
+editKey k m | k == AW.ctrl AW.keyA = (moved (E.selectAll m.buf) m, Nil).
+editKey k m | k == AW.ctrl AW.keyC = (copy m, Nil).
+editKey k m | k == AW.ctrl AW.keyX = (cut m, Nil).
+editKey k m | k == AW.ctrl AW.keyV = (paste m, Nil).
+editKey k m | k == AW.ctrl AW.keyD = (edit State.Structural (E.duplicateLine m.buf) m, Nil).
+editKey k m | k == AW.ctrl AW.keyK = (edit State.Structural (E.deleteLines m.buf) m, Nil).
+editKey k m | k == AW.ctrl AW.keyRBracket = (edit State.Structural (E.indent m.buf) m, Nil).
+editKey k m | k == AW.ctrl AW.keyLBracket = (edit State.Structural (E.outdent m.buf) m, Nil).
+editKey k m | k == AW.alt AW.keyUp = (edit State.Structural (E.moveLines (0 - 1) m.buf) m, Nil).
+editKey k m | k == AW.alt AW.keyDown = (edit State.Structural (E.moveLines 1 m.buf) m, Nil).
+editKey k m | k == AW.keyTab = (edit State.Structural (tab m.buf) m, Nil).
+editKey k m | k == AW.keyEnter = (edit State.LineBreak (E.newline m.buf) m, Nil).
+editKey k m | k == AW.keyBackspace = (edit State.Deleting (E.backspace m.buf) m, Nil).
+editKey k m | k == AW.keyDelete = (edit State.Deleting (E.deleteForward m.buf) m, Nil).
+editKey k m = case navigate k m of
+    (True, b) -> (moved b m, Nil)
+  | (False, b) -> c = AK.keyChar k;
+      if strlen c == 0 then (m, Nil) else (edit State.Typing (E.insert c m.buf) m, Nil).
+
+# an edit: one undo step per run of typing (or of deleting), one per other edit
+edit kind b m =
+  coalesce = kind == m.lastKind and State.coalesces kind and m.undo != Nil;
+  undos = (if coalesce then m.undo else E.take (Prefs.undoDepth m.preferences) ((m.buf, m.version) :: m.undo));
+  follow {m | buf = b, version = m.nextStamp, nextStamp = m.nextStamp + 1, undo = undos, redo = Nil,
+              lastKind = kind, idle = 0, confirm = State.NoConfirmation, warn = False}.
+moved b m = follow {m | buf = b, lastKind = State.NoEdit, confirm = State.NoConfirmation}.
+undo m = case m.undo of
+    Nil -> {m | msg = "Nothing to undo", warn = False}
+  | (b, v) :: rest -> follow {m | buf = b, version = v, undo = rest, redo = E.take (Prefs.undoDepth m.preferences) ((m.buf, m.version) :: m.redo), lastKind = State.NoEdit, idle = 0}.
+redo m = case m.redo of
+    Nil -> {m | msg = "Nothing to redo", warn = False}
+  | (b, v) :: rest -> follow {m | buf = b, version = v, redo = rest, undo = E.take (Prefs.undoDepth m.preferences) ((m.buf, m.version) :: m.undo), lastKind = State.NoEdit, idle = 0}.
+dirty m = m.version != m.savedVersion.
+
+# ---- the prompt: open, save as, find, go to line ------------------------------
+cancelPrompt m = {m | mode = State.Editing, confirm = State.NoConfirmation}.
+prompt mode seed m = {m | mode = mode, query = seed, pick = 0, confirm = State.NoConfirmation}.
+# unsaved work is not thrown away by a second open without being asked
+openPath path m = if dirty m and m.confirm != State.DiscardForOpen path then
+    ({m | confirm = State.DiscardForOpen path, msg = "Unsaved changes in {name m}: Enter again to discard them, ^S to save", warn = True}, Nil)
+  else issue State.OpenDocument 0 path (AW.ReadPath path) {m | mode = State.Editing, confirm = State.NoConfirmation, msg = "Opening {path}", warn = False}.
+newFile m = if dirty m and m.confirm != State.DiscardForNew then {m | confirm = State.DiscardForNew, msg = "Unsaved changes in {name m}: ^N again to discard them, ^S to save", warn = True}
+  else fresh "" E.empty {m | msg = "New file -- ^S saves it", warn = False}.
+fresh path b m = follow {m | buf = b, baseline = Nil, document = m.nextStamp, path = path, version = m.nextStamp, savedVersion = m.nextStamp, nextStamp = m.nextStamp + 1,
+  undo = Nil, redo = Nil, top = 0, left = 0, lastKind = State.NoEdit, confirm = State.NoConfirmation, mode = State.Editing, diags = Nil}.
+save m = if m.path == "" then (prompt State.SaveAsPrompt "/home/" m, Nil) else
+  text = E.toText m.buf;
+  job = case m.baseline of Nil -> AW.SaveFile m.path text | previous :: _ -> AW.SaveFileIfUnchanged m.path previous text;
+  issue State.SaveDocument m.version m.path job {m | msg = "Saving {m.path}", warn = False}.
+sayWith preferences out lines = kept = E.append out lines; trimOutput (Prefs.outputLines preferences) kept.
+excerpt at l = u = trimStartS l; lead = strlen l - strlen u; d = digitsAt u 0;
+  if d == 0 or not (E.startsWith " |" (substr u d (strlen u - d))) then l else
+    shown = "{at (parseInt (substr u 0 d))}";
+    strcat (strcat (spacesS (lead + d - strlen shown)) shown) (substr u d (strlen u - d)).
+
+# ---- what the worker answers ----------------------------------------------------
+arrived token result m = case findJob token m.pending of
+    Nil -> (m, Nil)
+  | p :: rest -> settle p result {m | pending = withoutJob token m.pending}.
+# The session record. "qed2" is unsaved work with the file's original bytes
+# (restoreGuarded); "qed3" is everything else: "qed3\n<path bytes> <flag>\n"
+# then the path, and when flag is 1 the unsaved text of a buffer with no
+# original (a new file). Flag 0 is a clean session: reopen the path.
+restore result m = case result of
+    Ok (AW.Text t) -> if E.startsWith "qed2\n" t then restoreGuarded (substr t 5 (strlen t - 5)) m
+      else if E.startsWith "qed3\n" t then restoreSession (substr t 5 (strlen t - 5)) m
+      else (welcome m, Nil)
+  | other -> (welcome m, Nil).
+
+# ---- a program of its own ---------------------------------------------------------
+# Run's package is started by mods/runprog.fpr in a process actor of its own
+# (RP.open), which holds the linear RP.Proc and the program's console capture;
+# ticks ask it what the program printed and whether it has ended, ^R stops it,
+# and closing the Editor does too.
+launch qa m = case Policies.currentRun (myself 0) m.policyNamespace of
+    Err why -> failRun why m
+  | Ok snapshot -> case RunPolicy.admit snapshot (Sys.memTotal Unit) of
+      Err why -> failRun why m
+    | Ok admission -> launchAdmitted qa admission m.
+# a tick: what it printed since, what an app sent (its frames, its asks),
+# and whether it has ended
+poll m = if not m.running then (m, Nil) else
+  case RP.pollActor (myself 0) m.proc of
+    RP.Step text said True how -> heard said (printed text m) Nil
+  | RP.Step text said False how -> (ended text how m, Nil).
+heard : (zs : List _ | measure zs) -> _ -> _ -> _ .
+heard zs m cmds = case zs of
+    Nil -> (m, cmds)
+  | x :: rest -> ( case x of
+    PG.Frame lines -> heard rest {m | progView = lines} cmds
+  | PG.Ask token req -> (m2, c) = asked token req m; heard rest m2 (E.append cmds c)).
+# Every hosted-program request is admitted under the current policy. The
+# program owns no file capability. Retain its grant with the pending job so
+# later listing replies use the same scope even after a policy update.
+asked token req m = case Policies.currentAccess (myself 0) m.policyNamespace of
+    Err why -> refuseAsk token why m
+  | Ok snapshot -> askedWith snapshot token req m.
+# Pure default-policy probes used by standalone clients and existing tests.
+allowedPath p = case FA.admit (FA.Snapshot 0 FA.defaults) FA.Read p of Ok g -> True | Err why -> False.
+allowedPrefix p = case FA.admit (FA.Snapshot 0 FA.defaults) FA.List p of Ok g -> True | Err why -> False.
+appShown m = m.appRun and (m.running or m.building).
+stopProgram m = if not m.running then "" else RP.stopActor (myself 0) m.proc.
+ended text how m =
+  _ = print "editor: run {name m}: {how}";
+  lines = E.splitLines (strcat m.partial text);
+  tail = lastOf lines;
+  whole = E.take (E.count lines - 1) lines;
+  shown = (if strlen tail > 0 then E.append whole [tail] else whole);
+  kept = (if how == "finished" then dropUnit shown else shown);
+  # its asks still with the worker are forgotten: an answer for this program
+  # must never reach the next one
+  {m | running = False, proc = 0, partial = "", outOpen = True, outBack = 0, appRun = False, progView = Nil, progFocus = False,
+    pending = filterS (fn p -> p.kind != State.ProgramRequest) m.pending,
+    out = sayWith m.preferences m.out (E.append kept ["run {name m}: {how}"]),
+    msg = (if how == "finished" or how == "stopped" then "{name m}: {how}" else "{name m} failed: {how}"),
+    warn = not (how == "finished" or how == "stopped")}.
+
+# ---- live checks: the compiler's front end while the user pauses ----------------
+# Three quiet ticks after a change, the buffer -- as Run would package it --
+# goes to fprd's check op.  An answer for an older version of the buffer is
+# dropped (the next pause checks again); with no compiler server the checks
+# stop and say so once.
+liveCheck m | worksheet m = (if m.idle >= 3 and m.notesVersion != m.version then refreshSheet m else m, Nil).
+liveCheck m = if not m.checker or m.checking or m.idle < 3 or m.version == m.checkedVersion or not (colored m) then (m, Nil) else
+  (wrapped, src) = package m;
+  issueAs wrapped State.CheckSource m.version m.path (AW.Compile "check" src) {m | checking = True, checkedVersion = m.version}.
+# the problem on the caret's line, if any
+problemAt m = row = m.buf.row + 1; problemGo row m.diags.
+# half a second after the last change -- or now, as the Editor closes: the
+# worker serves it before the stop that follows (appsession's finish)
+keepSession now m =
+  key = "{m.path}|{m.version}|{m.savedVersion}";
+  if (now or m.idle >= 5) and key != m.recorded and (now or not (pendingKind State.KeepSession m.pending)) then
+    record = recoveryRecord m;
+    path = Prefs.recoveryPath m.preferences;
+    issue State.KeepSession m.version path (AW.SaveRecovery path record) {m | recorded = key}
+  else (m, Nil).
+pendingKind : _ -> (zs : List _ | measure zs) -> _ .
+pendingKind k zs = case zs of
+    Nil -> False
+  | p :: rest -> ( p.kind == k or pendingKind k rest).
+
+view vp m =
+  (w, h) = vp;
+  g = geo m;
+  (S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad g.margin, S2.Bg bg, S2.Clip]
+    (E.append [header m g, gapBox g.gap, S2.Box [S2.Col, S2.W g.contentW, S2.H g.textH] (textRows m g)]
+      (E.append (panel m g) [gapBox g.gap, bottom m g])), Nil).
+memberS : String -> (zs : List String | measure zs) -> Bool .
+memberS x zs = case zs of
+    Nil -> False
+  | y :: r -> ( x == y or memberS x r).
+
+# Typed snapshots do not retain editable job payloads or the document buffer.
+inspect revision m = State.Snapshot revision m.mode m.query m.confirm m.lastKind (dirty m) m.runAdmission (inspectJobs m.pending).
+transition State.ShowOpen m = openPicker m.
+transition (State.ShowSaveAs query) m = (prompt State.SaveAsPrompt query m, Nil).
+transition (State.ShowFind query) m = (prompt State.FindPrompt query m, Nil).
+transition (State.ShowGoto query) m = (prompt State.GotoPrompt query m, Nil).
+transition State.CancelPrompt m = (cancelPrompt m, Nil).
+# Changes are model transitions, never raw writes to job routing or ownership.
+controlled until client expected action revision m =
+  if Sys.pidOf client != 0 then Err "Editor control is system-only"
+  else if expected != revision then Err "stale Editor revision; current revision={revision}"
+  else if revision == revisionMax then Err "Editor revision exhausted"
+  else if AC.nowMs Unit >= until then Err "Editor command expired"
+  else Ok (transition action m).
+
+# This actor owns the child model. Transport and effects exchange data only.
+run me = case AS.start me of
+    Err why -> Unit
+  | Ok ctx ->
+      case PS.current (AC.nowMs Unit + PC.controlMs) me ctx.ns ctx.storage "editor" of
+        Err why -> _ = AS.abandon me ctx; _ = Sys.logAt 2 why; Unit
+      | Ok snapshot -> runLoaded me ctx snapshot.
+applyPreferences p m = case Prefs.validate p of Err why -> Err why
+  | Ok valid ->
+      changedPath = Prefs.recoveryPath p != Prefs.recoveryPath m.preferences;
+      if changedPath and recoveryBusy m then Err "finish pending restore/save/recovery work before changing recoveryPath"
+      else if Prefs.recoveryPath p == m.path then Err "recoveryPath cannot overwrite the open document"
+      else if not (History.fits (Prefs.retention p) (Prefs.undoDepth p) (E.count m.undo) and History.fits (Prefs.retention p) (Prefs.undoDepth p) (E.count m.redo) and History.fits (Prefs.retention p) (Prefs.outputLines p) (E.count m.out)) then Err "history=preserve refuses a limit below retained history"
+      else output = trimOutput (Prefs.outputLines p) m.out;
+        Ok {m | preferences = valid, undo = E.take (Prefs.undoDepth p) m.undo, redo = E.take (Prefs.undoDepth p) m.redo,
+          out = output, outBack = E.imin m.outBack (E.imax 0 (E.count output - 1)), lastKind = State.NoEdit,
+          recorded = (if changedPath then "" else m.recorded), idle = (if changedPath then 5 else m.idle)}.
+configurePreferences until client text m = case Prefs.parse text of Err why -> Err why
+  | Ok (Prefs.Snapshot expected p) -> case PC.check until client expected m.preferenceRevision of Err why -> Err why
+    | Ok u -> case applyPreferences p m of Err why -> Err why
+      | Ok fresh -> if AC.nowMs Unit >= until then Err "preference update expired" else Ok {fresh | preferenceRevision = expected + 1}.
+
+recoveryRecord m = case m.baseline of
+    original :: _ -> if dirty m then "qed2\n{strlen m.path} {strlen original}\n{m.path}{original}{E.toText m.buf}" else sessionRecord m
+  | Nil -> sessionRecord m.
+
+# ---- Helpers ----
+
+sessionPath = Prefs.recoveryPath Prefs.defaults.
+persistedInit (PS.Editor (Prefs.Snapshot rev p)) = initWith rev p.
+persistedInit other = error "wrong Editor preference type".
+initWith rev p =
+  sessionPath = Prefs.recoveryPath p;
+  (terminal, _) = Terminal.init;
+  ({terminal = terminal, notes = Nil, notesVersion = 0 - 1, preferences = p, preferenceRevision = rev, preferenceAdapter = 0, preferencePersistence = PS.mode 0, policyNamespace = 0, runAdmission = RunPolicy.Unadmitted, buf = E.empty, baseline = Nil, document = 0, path = "", version = 0, savedVersion = 0, nextStamp = 1, recorded = "", idle = 0,
+         top = 0, left = 0, undo = Nil, redo = Nil, lastKind = State.NoEdit, clip = "",
+         mode = State.Editing, query = "", files = Nil, listed = False, pick = 0, findText = "", msg = "", warn = False,
+         out = Nil, outOpen = False, confirm = State.NoConfirmation, pending = [{token = 1, kind = State.RestoreSession, document = 0, submitted = "", version = 0, path = sessionPath, wrapped = False, grant = FA.NoGrant}],
+         diags = Nil, checking = False, checker = True, checkedVersion = 0 - 1,
+         outBack = 0, token = 1, building = False, running = False, proc = 0, partial = "", appRun = False, progView = Nil, progFocus = False, busy = False, phase = AW.Ready, w = 960, h = 530, focused = True,
+         down = False, capture = 0 - 1, wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False},
+        [AW.Fetch 1 (AW.ReadPath sessionPath)]).
 
 # ---- geometry, shared by the view, the pointer and scrolling -------------------
 geo m =
@@ -121,41 +338,6 @@ follow m =
   left = (if x < m.left + edge then E.imax 0 (x - g.textW / 3)
           else if x > m.left + g.textW - edge then x - g.textW + g.textW / 3 else m.left);
   {m | top = top3, left = E.imax 0 left}.
-
-# ---- keys ---------------------------------------------------------------------
-editKey k m | k == AW.ctrl AW.keyS = save m.
-editKey k m | k == AW.ctrlShift AW.keyS = (prompt State.SaveAsPrompt (if m.path == "" then "/home/" else m.path) m, Nil).
-editKey k m | k == AW.ctrl AW.keyO = openPicker m.
-editKey k m | k == AW.ctrl AW.keyN = (newFile m, Nil).
-editKey k m | k == AW.ctrl AW.keyF = (prompt State.FindPrompt (findSeed m) m, Nil).
-editKey k m | k == AW.ctrl AW.keyG = (prompt State.GotoPrompt "" m, Nil).
-editKey k m | k == AW.ctrl AW.keyJ = if m.running and m.appRun then ({m | progFocus = not m.progFocus}, Nil) else ({m | outOpen = not m.outOpen}, Nil).
-editKey k m | k == AW.ctrl AW.keyB and worksheet m = (refreshSheet m, Nil).
-editKey k m | k == AW.ctrl AW.keyR and m.terminal.running = ({m | msg = "Worksheet is running"}, Nil).
-editKey k m | k == AW.ctrl AW.keyR and worksheet m and not m.running = runSheet m.
-editKey k m | k == AW.ctrl AW.keyB = build m.
-editKey k m | k == AW.ctrl AW.keyR = if m.running then halt m else runIt m.
-editKey k m | k == AW.ctrl AW.keyZ = (undo m, Nil).
-editKey k m | k == AW.ctrl AW.keyY = (redo m, Nil).
-editKey k m | k == AW.ctrlShift AW.keyZ = (redo m, Nil).
-editKey k m | k == AW.ctrl AW.keyA = (moved (E.selectAll m.buf) m, Nil).
-editKey k m | k == AW.ctrl AW.keyC = (copy m, Nil).
-editKey k m | k == AW.ctrl AW.keyX = (cut m, Nil).
-editKey k m | k == AW.ctrl AW.keyV = (paste m, Nil).
-editKey k m | k == AW.ctrl AW.keyD = (edit State.Structural (E.duplicateLine m.buf) m, Nil).
-editKey k m | k == AW.ctrl AW.keyK = (edit State.Structural (E.deleteLines m.buf) m, Nil).
-editKey k m | k == AW.ctrl AW.keyRBracket = (edit State.Structural (E.indent m.buf) m, Nil).
-editKey k m | k == AW.ctrl AW.keyLBracket = (edit State.Structural (E.outdent m.buf) m, Nil).
-editKey k m | k == AW.alt AW.keyUp = (edit State.Structural (E.moveLines (0 - 1) m.buf) m, Nil).
-editKey k m | k == AW.alt AW.keyDown = (edit State.Structural (E.moveLines 1 m.buf) m, Nil).
-editKey k m | k == AW.keyTab = (edit State.Structural (tab m.buf) m, Nil).
-editKey k m | k == AW.keyEnter = (edit State.LineBreak (E.newline m.buf) m, Nil).
-editKey k m | k == AW.keyBackspace = (edit State.Deleting (E.backspace m.buf) m, Nil).
-editKey k m | k == AW.keyDelete = (edit State.Deleting (E.deleteForward m.buf) m, Nil).
-editKey k m = case navigate k m of
-    (True, b) -> (moved b m, Nil)
-  | (False, b) -> c = AK.keyChar k;
-      if strlen c == 0 then (m, Nil) else (edit State.Typing (E.insert c m.buf) m, Nil).
 # a navigation key: (True, the buffer with the caret moved); others (False, _)
 navigate k m = g = geo m; b = m.buf;
   if k == AW.keyLeft then (True, E.left False b)
@@ -185,20 +367,6 @@ navigate k m = g = geo m; b = m.buf;
   else (False, b).
 # Tab: a selection is indented, otherwise spaces to the next two-column stop
 tab b = if E.hasSelection b then E.indent b else E.insert (E.spaces (2 - b.col % 2)) b.
-
-# an edit: one undo step per run of typing (or of deleting), one per other edit
-edit kind b m =
-  coalesce = kind == m.lastKind and State.coalesces kind and m.undo != Nil;
-  undos = (if coalesce then m.undo else E.take (Prefs.undoDepth m.preferences) ((m.buf, m.version) :: m.undo));
-  follow {m | buf = b, version = m.nextStamp, nextStamp = m.nextStamp + 1, undo = undos, redo = Nil,
-              lastKind = kind, idle = 0, confirm = State.NoConfirmation, warn = False}.
-moved b m = follow {m | buf = b, lastKind = State.NoEdit, confirm = State.NoConfirmation}.
-undo m = case m.undo of
-    Nil -> {m | msg = "Nothing to undo", warn = False}
-  | (b, v) :: rest -> follow {m | buf = b, version = v, undo = rest, redo = E.take (Prefs.undoDepth m.preferences) ((m.buf, m.version) :: m.redo), lastKind = State.NoEdit, idle = 0}.
-redo m = case m.redo of
-    Nil -> {m | msg = "Nothing to redo", warn = False}
-  | (b, v) :: rest -> follow {m | buf = b, version = v, redo = rest, undo = E.take (Prefs.undoDepth m.preferences) ((m.buf, m.version) :: m.undo), lastKind = State.NoEdit, idle = 0}.
 copy m = if E.hasSelection m.buf then {m | clip = E.selected m.buf, msg = "Copied", warn = False}
   else {m | clip = E.lineText m.buf, msg = "Copied the line", warn = False}.
 cut m = if E.hasSelection m.buf then edit State.Clipboard (E.deleteSelection m.buf) {m | clip = E.selected m.buf, msg = "Cut", warn = False}
@@ -208,7 +376,6 @@ paste m = if strlen m.clip == 0 then {m | msg = "Nothing to paste", warn = False
   else if E.endsWith "\n" m.clip and not (E.hasSelection m.buf) then
     b = m.buf; edit State.Clipboard (E.at (b.row + E.count (E.splitLines m.clip) - 1) b.col (E.insert m.clip (E.at b.row 0 b))) m
   else edit State.Clipboard (E.insert m.clip m.buf) m.
-dirty m = m.version != m.savedVersion.
 
 worksheet m = m.path == "" or E.endsWith ".qsh" m.path.
 refreshSheet m = {m | notes = Sheet.annotations m.buf.lines, notesVersion = m.version}.
@@ -223,10 +390,6 @@ sheetJobs : (zs : List _ | measure zs) -> _ .
 sheetJobs zs = case zs of
     Nil -> Nil
   | (AW.Fetch t job) :: rest -> AW.Fetch (0 - t) job :: sheetJobs rest.
-
-# ---- the prompt: open, save as, find, go to line ------------------------------
-cancelPrompt m = {m | mode = State.Editing, confirm = State.NoConfirmation}.
-prompt mode seed m = {m | mode = mode, query = seed, pick = 0, confirm = State.NoConfirmation}.
 findSeed m = s = E.selected m.buf; if strlen s > 0 and strIndexOf "\n" s < 0 then s else m.findText.
 promptKey k m | k == AW.keyEnter = submit m.
 promptKey k m | k == AW.keyBackspace = if strlen m.query == 0 then (cancelPrompt m, Nil) else ({m | query = E.before m.query (E.prevB m.query (strlen m.query)), pick = 0, confirm = State.NoConfirmation}, Nil).
@@ -267,18 +430,6 @@ pickOpen m =
   path = (case items of Nil -> m.query | other -> E.nth items m.pick);
   if strlen path == 0 or charAt path 0 != 47 then ({m | msg = "Type a path (/home/name.fpr) or pick a file", warn = True}, Nil)
   else openPath path m.
-# unsaved work is not thrown away by a second open without being asked
-openPath path m = if dirty m and m.confirm != State.DiscardForOpen path then
-    ({m | confirm = State.DiscardForOpen path, msg = "Unsaved changes in {name m}: Enter again to discard them, ^S to save", warn = True}, Nil)
-  else issue State.OpenDocument 0 path (AW.ReadPath path) {m | mode = State.Editing, confirm = State.NoConfirmation, msg = "Opening {path}", warn = False}.
-newFile m = if dirty m and m.confirm != State.DiscardForNew then {m | confirm = State.DiscardForNew, msg = "Unsaved changes in {name m}: ^N again to discard them, ^S to save", warn = True}
-  else fresh "" E.empty {m | msg = "New file -- ^S saves it", warn = False}.
-fresh path b m = follow {m | buf = b, baseline = Nil, document = m.nextStamp, path = path, version = m.nextStamp, savedVersion = m.nextStamp, nextStamp = m.nextStamp + 1,
-  undo = Nil, redo = Nil, top = 0, left = 0, lastKind = State.NoEdit, confirm = State.NoConfirmation, mode = State.Editing, diags = Nil}.
-save m = if m.path == "" then (prompt State.SaveAsPrompt "/home/" m, Nil) else
-  text = E.toText m.buf;
-  job = case m.baseline of Nil -> AW.SaveFile m.path text | previous :: _ -> AW.SaveFileIfUnchanged m.path previous text;
-  issue State.SaveDocument m.version m.path job {m | msg = "Saving {m.path}", warn = False}.
 saveAs path m =
   if not (E.startsWith "/home/" path or E.startsWith "/tmp/" path) or E.endsWith "/" path then ({m | msg = "Files live under /home/ and /tmp/", warn = True}, Nil)
   else save {m | path = path, baseline = (if path == m.path then m.baseline else Nil), mode = State.Editing}.
@@ -309,7 +460,6 @@ runIt m = if m.building then ({m | msg = "Already building", warn = False}, Nil)
 halt m = (ended (stopProgram m) "stopped" m, Nil).
 
 say out lines = sayWith Prefs.defaults out lines.
-sayWith preferences out lines = kept = E.append out lines; trimOutput (Prefs.outputLines preferences) kept.
 trimOutput limit lines = n = E.count lines; if n > limit then E.dropN (n - limit) lines else lines.
 # the compiler names the daemon's copy of the source: show the buffer's name
 # and, for a run, the line as the buffer numbers it (the Run entry is one
@@ -333,10 +483,6 @@ tidyLines nm at mine zs = case zs of
   if i >= 0 then tidy nm at l :: tidyLines nm at (ours (substr l (lastSpace l i) (i + 4 - lastSpace l i))) rest
   else if mine then excerpt at l :: tidyLines nm at mine rest
   else l :: tidyLines nm at mine rest).
-excerpt at l = u = trimStartS l; lead = strlen l - strlen u; d = digitsAt u 0;
-  if d == 0 or not (E.startsWith " |" (substr u d (strlen u - d))) then l else
-    shown = "{at (parseInt (substr u 0 d))}";
-    strcat (strcat (spacesS (lead + d - strlen shown)) shown) (substr u d (strlen u - d)).
 spacesS : (k : Int | measure k) -> String .
 spacesS k = if k <= 0 then "" else strcat " " (spacesS (k - 1)).
 ours path = E.endsWith "/in.fpr" path or E.endsWith "/qedbuild.fpr" path or E.endsWith "/qedrun.fpr" path or E.endsWith "/qedcheck.fpr" path.
@@ -353,11 +499,6 @@ errorAt zs = case zs of
     j = strIndexOf ":" after;
     (leadInt after, (if j >= 0 then leadInt (substr after (j + 1) (strlen after - j - 1)) else 0))
   else errorAt rest).
-
-# ---- what the worker answers ----------------------------------------------------
-arrived token result m = case findJob token m.pending of
-    Nil -> (m, Nil)
-  | p :: rest -> settle p result {m | pending = withoutJob token m.pending}.
 findJob : _ -> (zs : List _ | measure zs) -> _ .
 findJob token zs = case zs of
     Nil -> Nil
@@ -376,15 +517,6 @@ settle p result m = case p.kind of
   | State.RunSource -> started p result m
   | State.CheckSource -> (checked p result m, Nil)
   | State.ProgramRequest -> (answered p result m, Nil).
-# The session record. "qed2" is unsaved work with the file's original bytes
-# (restoreGuarded); "qed3" is everything else: "qed3\n<path bytes> <flag>\n"
-# then the path, and when flag is 1 the unsaved text of a buffer with no
-# original (a new file). Flag 0 is a clean session: reopen the path.
-restore result m = case result of
-    Ok (AW.Text t) -> if E.startsWith "qed2\n" t then restoreGuarded (substr t 5 (strlen t - 5)) m
-      else if E.startsWith "qed3\n" t then restoreSession (substr t 5 (strlen t - 5)) m
-      else (welcome m, Nil)
-  | other -> (welcome m, Nil).
 restoreSession frame m =
   stop = strIndexOf "\n" frame;
   header = substr frame 0 stop;
@@ -459,17 +591,6 @@ started p result m = case result of
     Ok (AW.Text qa) -> (launch qa m, Nil)
   | Err why -> failedBuild "run" p why m
   | other -> ({m | building = False, msg = "Run answered oddly", warn = True}, Nil).
-
-# ---- a program of its own ---------------------------------------------------------
-# Run's package is started by mods/runprog.fpr in a process actor of its own
-# (RP.open), which holds the linear RP.Proc and the program's console capture;
-# ticks ask it what the program printed and whether it has ended, ^R stops it,
-# and closing the Editor does too.
-launch qa m = case Policies.currentRun (myself 0) m.policyNamespace of
-    Err why -> failRun why m
-  | Ok snapshot -> case RunPolicy.admit snapshot (Sys.memTotal Unit) of
-      Err why -> failRun why m
-    | Ok admission -> launchAdmitted qa admission m.
 launchAdmitted qa admission m = budget = RunPolicy.bytes admission;
   started = (if budget <= 0 then Err "no memory to give it"
     else RP.open (myself 0) qa budget (progCols m) (progRows m));
@@ -485,24 +606,6 @@ launchAdmitted qa admission m = budget = RunPolicy.bytes admission;
 runBudget total = RunPolicy.budget RunPolicy.defaults total.
 failRun why m = _ = print "editor: run {name m}: {why}";
   {m | building = False, appRun = False, outBack = 0, out = sayWith m.preferences m.out ["run {name m}: {why}"], outOpen = True, msg = "Run failed: {why}", warn = True}.
-# a tick: what it printed since, what an app sent (its frames, its asks),
-# and whether it has ended
-poll m = if not m.running then (m, Nil) else
-  case RP.pollActor (myself 0) m.proc of
-    RP.Step text said True how -> heard said (printed text m) Nil
-  | RP.Step text said False how -> (ended text how m, Nil).
-heard : (zs : List _ | measure zs) -> _ -> _ -> _ .
-heard zs m cmds = case zs of
-    Nil -> (m, cmds)
-  | x :: rest -> ( case x of
-    PG.Frame lines -> heard rest {m | progView = lines} cmds
-  | PG.Ask token req -> (m2, c) = asked token req m; heard rest m2 (E.append cmds c)).
-# Every hosted-program request is admitted under the current policy. The
-# program owns no file capability. Retain its grant with the pending job so
-# later listing replies use the same scope even after a policy update.
-asked token req m = case Policies.currentAccess (myself 0) m.policyNamespace of
-    Err why -> refuseAsk token why m
-  | Ok snapshot -> askedWith snapshot token req m.
 askedWith snapshot token req m = case req of
     PG.ReadReq path -> forProgramWith snapshot FA.Read token path (AW.ReadPath path) m
   | PG.WriteReq path text -> forProgramWith snapshot FA.Write token path (AW.WritePath path text) m
@@ -513,9 +616,6 @@ forProgramWith snapshot operation token path job m = case FA.admit snapshot oper
     Err why -> refuseAsk token why m
   | Ok grant -> issueGranted grant False State.ProgramRequest token path job m.
 refuseAsk token why m = (tellProg (PG.Answer token (PG.Failed why)) m, Nil).
-# Pure default-policy probes used by standalone clients and existing tests.
-allowedPath p = case FA.admit (FA.Snapshot 0 FA.defaults) FA.Read p of Ok g -> True | Err why -> False.
-allowedPrefix p = case FA.admit (FA.Snapshot 0 FA.defaults) FA.List p of Ok g -> True | Err why -> False.
 # the worker's answer, as the program's: Arrived for a State.ProgramRequest
 answered p result m = if not m.running then m else
   reply = (case result of
@@ -527,43 +627,17 @@ answered p result m = if not m.running then m else
   tellProg (PG.Answer p.version reply) m.
 tellProg x m = if not m.running then m else _ = RP.tellActor m.proc x; m.
 appKeys m = m.running and m.appRun and m.progFocus and m.mode == State.Editing.
-appShown m = m.appRun and (m.running or m.building).
 # the panel an app draws in, in characters (the font's average width)
 progCols m = g = geo m; E.imax 10 ((g.contentW - 2 * g.gap) * 10 / (E.imax 1 (g.em * 6))).
 progRows m = 11.
-stopProgram m = if not m.running then "" else RP.stopActor (myself 0) m.proc.
 # whole lines into the panel; a line still being written waits for its end
 printed text m = if strlen text == 0 then m else
   lines = E.splitLines (strcat m.partial text);
   {m | out = sayWith m.preferences m.out (E.take (E.count lines - 1) lines), partial = lastOf lines, outBack = 0}.
-ended text how m =
-  _ = print "editor: run {name m}: {how}";
-  lines = E.splitLines (strcat m.partial text);
-  tail = lastOf lines;
-  whole = E.take (E.count lines - 1) lines;
-  shown = (if strlen tail > 0 then E.append whole [tail] else whole);
-  kept = (if how == "finished" then dropUnit shown else shown);
-  # its asks still with the worker are forgotten: an answer for this program
-  # must never reach the next one
-  {m | running = False, proc = 0, partial = "", outOpen = True, outBack = 0, appRun = False, progView = Nil, progFocus = False,
-    pending = filterS (fn p -> p.kind != State.ProgramRequest) m.pending,
-    out = sayWith m.preferences m.out (E.append kept ["run {name m}: {how}"]),
-    msg = (if how == "finished" or how == "stopped" then "{name m}: {how}" else "{name m} failed: {how}"),
-    warn = not (how == "finished" or how == "stopped")}.
 # a main of type Unit prints as "()": not output anyone wrote
 dropUnit lines = case E.reverse lines of
     "()" :: rest -> E.reverse rest
   | other -> lines.
-
-# ---- live checks: the compiler's front end while the user pauses ----------------
-# Three quiet ticks after a change, the buffer -- as Run would package it --
-# goes to fprd's check op.  An answer for an older version of the buffer is
-# dropped (the next pause checks again); with no compiler server the checks
-# stop and say so once.
-liveCheck m | worksheet m = (if m.idle >= 3 and m.notesVersion != m.version then refreshSheet m else m, Nil).
-liveCheck m = if not m.checker or m.checking or m.idle < 3 or m.version == m.checkedVersion or not (colored m) then (m, Nil) else
-  (wrapped, src) = package m;
-  issueAs wrapped State.CheckSource m.version m.path (AW.Compile "check" src) {m | checking = True, checkedVersion = m.version}.
 checked p result m = if p.version != m.version then {m | checking = False} else case result of
     Ok r -> {m | checking = False, diags = Nil}
   | Err why -> if strIndexOf "no compiler server" why >= 0 then
@@ -627,8 +701,6 @@ unhashGo s fuel = if fuel <= 0 then s else
 hexRun : String -> Int -> (n : Int | measure n) -> Bool .
 hexRun s i n = if n <= 0 then True else i < strlen s and hexDigit (charAt s i) and hexRun s (i + 1) (n - 1).
 hexDigit c = (c >= 48 and c <= 57) or (c >= 97 and c <= 102).
-# the problem on the caret's line, if any
-problemAt m = row = m.buf.row + 1; problemGo row m.diags.
 problemGo : _ -> (zs : List _ | measure zs) -> _ .
 problemGo row zs = case zs of
     Nil -> ""
@@ -640,19 +712,6 @@ tick m0 = (m, c0) = poll m0; if not m.focused then (m, c0) else
   (checking, c1) = liveCheck {m | idle = m.idle + 1};
   (kept, c2) = keepSession False checking;
   (kept, E.append c0 (E.append c1 c2)).
-# half a second after the last change -- or now, as the Editor closes: the
-# worker serves it before the stop that follows (appsession's finish)
-keepSession now m =
-  key = "{m.path}|{m.version}|{m.savedVersion}";
-  if (now or m.idle >= 5) and key != m.recorded and (now or not (pendingKind State.KeepSession m.pending)) then
-    record = recoveryRecord m;
-    path = Prefs.recoveryPath m.preferences;
-    issue State.KeepSession m.version path (AW.SaveRecovery path record) {m | recorded = key}
-  else (m, Nil).
-pendingKind : _ -> (zs : List _ | measure zs) -> _ .
-pendingKind k zs = case zs of
-    Nil -> False
-  | p :: rest -> ( p.kind == k or pendingKind k rest).
 
 # ---- the pointer and the wheel ----------------------------------------------------
 pointer x y buttons m =
@@ -677,13 +736,6 @@ curLineBg = (30, 50, 95). selBg = (150, 300, 470). commentC = (470, 600, 540). s
 lbl g size color text = S2.Lbl [S2.Fs (size * g.s / 1000), S2.Fg color] text.
 lblW g size color width text = S2.Lbl [S2.Fs (size * g.s / 1000), S2.Fg color, S2.Ellip width] text.
 gapBox h = S2.Box [S2.H h] Nil.
-
-view vp m =
-  (w, h) = vp;
-  g = geo m;
-  (S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad g.margin, S2.Bg bg, S2.Clip]
-    (E.append [header m g, gapBox g.gap, S2.Box [S2.Col, S2.W g.contentW, S2.H g.textH] (textRows m g)]
-      (E.append (panel m g) [gapBox g.gap, bottom m g])), Nil).
 
 header m g =
   dotS = 9 * g.s / 1000;
@@ -865,10 +917,6 @@ mapS : (a -> b) -> (zs : List a | measure zs) -> List b .
 mapS f zs = case zs of
     Nil -> Nil
   | x :: r -> ( f x :: mapS f r).
-memberS : String -> (zs : List String | measure zs) -> Bool .
-memberS x zs = case zs of
-    Nil -> False
-  | y :: r -> ( x == y or memberS x r).
 sortS : (zs : List String | measure zs) -> List String .
 sortS zs = case zs of
     Nil -> Nil
@@ -896,25 +944,10 @@ lastOf : (zs : List String | measure zs) -> String .
 lastOf zs = case zs of
     Nil -> ""
   | x :: rest -> (case rest of Nil -> x | _ -> lastOf rest).
-
-# Typed snapshots do not retain editable job payloads or the document buffer.
-inspect revision m = State.Snapshot revision m.mode m.query m.confirm m.lastKind (dirty m) m.runAdmission (inspectJobs m.pending).
 inspectJobs : (zs : List _ | measure zs) -> _ .
 inspectJobs zs = case zs of
     Nil -> Nil
   | p :: rest -> ( State.PendingJob p.token p.kind p.version :: inspectJobs rest).
-transition State.ShowOpen m = openPicker m.
-transition (State.ShowSaveAs query) m = (prompt State.SaveAsPrompt query m, Nil).
-transition (State.ShowFind query) m = (prompt State.FindPrompt query m, Nil).
-transition (State.ShowGoto query) m = (prompt State.GotoPrompt query m, Nil).
-transition State.CancelPrompt m = (cancelPrompt m, Nil).
-# Changes are model transitions, never raw writes to job routing or ownership.
-controlled until client expected action revision m =
-  if Sys.pidOf client != 0 then Err "Editor control is system-only"
-  else if expected != revision then Err "stale Editor revision; current revision={revision}"
-  else if revision == revisionMax then Err "Editor revision exhausted"
-  else if AC.nowMs Unit >= until then Err "Editor command expired"
-  else Ok (transition action m).
 controlStep me ctx model adapter = if adapter == 0 then
     _ = AS.idle me; (True, (ctx, model, adapter))
   else case receiveFromNow me adapter of
@@ -935,14 +968,6 @@ controlStep me ctx model adapter = if adapter == 0 then
               _ = AS.issue me next commands;
               _ = AC.reply (from, id) (Ok (inspect next.revision fresh));
               (True, (next, fresh, adapter))).
-
-# This actor owns the child model. Transport and effects exchange data only.
-run me = case AS.start me of
-    Err why -> Unit
-  | Ok ctx ->
-      case PS.current (AC.nowMs Unit + PC.controlMs) me ctx.ns ctx.storage "editor" of
-        Err why -> _ = AS.abandon me ctx; _ = Sys.logAt 2 why; Unit
-      | Ok snapshot -> runLoaded me ctx snapshot.
 runLoaded me ctx snapshot =
       (initial, commands) = persistedInit snapshot;
       (model, ignored) = update (AW.Resize ctx.w ctx.h) {initial | policyNamespace = ctx.ns};
@@ -989,20 +1014,6 @@ step me state =
 # Preferences belong to the model; endpoint writes serialize with app events.
 preferenceText m = "{Prefs.encode m.preferenceRevision m.preferences}\npersistence={m.preferencePersistence}\nundoUsed={E.count m.undo} redoUsed={E.count m.redo} outputUsed={E.count m.out}\nrecoveryBusy={recoveryBusy m}\n".
 recoveryBusy m = pendingKind State.RestoreSession m.pending or pendingKind State.KeepSession m.pending or pendingKind State.SaveDocument m.pending.
-applyPreferences p m = case Prefs.validate p of Err why -> Err why
-  | Ok valid ->
-      changedPath = Prefs.recoveryPath p != Prefs.recoveryPath m.preferences;
-      if changedPath and recoveryBusy m then Err "finish pending restore/save/recovery work before changing recoveryPath"
-      else if Prefs.recoveryPath p == m.path then Err "recoveryPath cannot overwrite the open document"
-      else if not (History.fits (Prefs.retention p) (Prefs.undoDepth p) (E.count m.undo) and History.fits (Prefs.retention p) (Prefs.undoDepth p) (E.count m.redo) and History.fits (Prefs.retention p) (Prefs.outputLines p) (E.count m.out)) then Err "history=preserve refuses a limit below retained history"
-      else output = trimOutput (Prefs.outputLines p) m.out;
-        Ok {m | preferences = valid, undo = E.take (Prefs.undoDepth p) m.undo, redo = E.take (Prefs.undoDepth p) m.redo,
-          out = output, outBack = E.imin m.outBack (E.imax 0 (E.count output - 1)), lastKind = State.NoEdit,
-          recorded = (if changedPath then "" else m.recorded), idle = (if changedPath then 5 else m.idle)}.
-configurePreferences until client text m = case Prefs.parse text of Err why -> Err why
-  | Ok (Prefs.Snapshot expected p) -> case PC.check until client expected m.preferenceRevision of Err why -> Err why
-    | Ok u -> case applyPreferences p m of Err why -> Err why
-      | Ok fresh -> if AC.nowMs Unit >= until then Err "preference update expired" else Ok {fresh | preferenceRevision = expected + 1}.
 preferencesStep me ctx m adapter = if m.preferenceAdapter == 0 then controlStep me ctx m adapter else
   case receiveFromNow me m.preferenceAdapter of
     Err why -> controlStep me ctx m adapter
@@ -1018,10 +1029,6 @@ preferencesStep me ctx m adapter = if m.preferenceAdapter == 0 then controlStep 
             Err why -> _ = AC.reply (from, id) (Err why); (True, (ctx, m, adapter))
           | Ok u -> _ = AC.reply (from, id) (Ok (preferenceText fresh));
               (True, (AS.advance ctx ctx.sequence, fresh, adapter)).
-
-recoveryRecord m = case m.baseline of
-    original :: _ -> if dirty m then "qed2\n{strlen m.path} {strlen original}\n{m.path}{original}{E.toText m.buf}" else sessionRecord m
-  | Nil -> sessionRecord m.
 # reached only for a clean buffer or one with no original: dirty means new work
 sessionRecord m = "qed3\n{strlen m.path} {(if dirty m then "1" else "0")}\n{m.path}{(if dirty m then E.toText m.buf else "")}".
 # The last editor revision: 2^62 - 1, the value of the `intMax` builtin

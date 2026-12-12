@@ -1,3 +1,8 @@
+# Intent: Typed Editor preference schema, defaults, validation, and wire codecs.
+# Owns: EditorPreferences/Snapshot types, undoDepth/outputLines/recoveryPath bounds, and parse/encode/render.
+# Contract: exports Preferences, Snapshot, defaults, field accessors, validate, parse, encode, render, schema.
+# Neighbors: programs/mods/preferencehistory.fpr, programs/mods/preferencestore.fpr, programs/mods/editapp.fpr.
+
 Text = use "policytext".
 Path = use "fileaccesspolicy".
 History = use "preferencehistory".
@@ -15,7 +20,6 @@ validate p = if undoDepth p < 0 or outputLines p < 1 then Err "undoDepth must be
   if not (Path.canonical path and Path.starts "/home/.editor/" path) or Path.ends "/" path or strIndexOf " " path >= 0 or Path.ends ".~save" path then Err "recoveryPath must be a canonical file below /home/.editor/, without whitespace or .~save suffix" else Ok p.
 encode rev p = "revision={rev} undoDepth={undoDepth p} outputLines={outputLines p} recoveryPath={recoveryPath p} history={History.name (retention p)}".
 render (Snapshot rev p) = encode rev p.
-checked rev p = case validate p of Err why -> Err why | Ok valid -> Ok (Snapshot rev valid).
 parse : String -> Result Snapshot String .
 parse text = if strlen text > 1536 then Err "update exceeds 1536 bytes" else case Text.tokens text 0 of
     [r, u, o, path, h] -> (case (Text.field "revision=" r, Text.field "undoDepth=" u, Text.field "outputLines=" o) of
@@ -25,3 +29,7 @@ parse text = if strlen text > 1536 then Err "update exceeds 1536 bytes" else cas
       | other -> Err "expected revision, undoDepth and outputLines as unsigned decimals")
   | other -> Err "expected revision undoDepth outputLines recoveryPath history in that order".
 schema = "type=EditorPreferences version=1\ndefaults={encode 0 defaults}\nwrite=complete listed fields; expected preference revision; atomic; system-process-only\nundoDepth=0..IntMax; zero disables undo; redo is bounded by the same depth\noutputLines=1..IntMax; complete output lines (not a byte quota)\nhistory=preserve refuses reductions below live use; keep-newest immediately drops oldest undo/redo/output entries\nrecoveryPath=canonical file below /home/.editor/; at most 1024 bytes; no whitespace or .~save suffix\nrecoveryBoundary=refuse path changes while restore, save or recovery jobs are pending; keep the previous file; with disk, copy recovery before persisting the new path; diskless mode writes on next tick\nrecoveryCommit=with disk, acknowledgement follows recovery migration and settings append; ambiguous failure requires inspecting saved defaults before retry\nin-flight=existing requests keep their captured paths; buffer, dirty state and pending jobs are never overwritten\npersistence=with disk, shared defaults survive restart; load before recovery; savedDefaults=/services/preferences/editor; schema=/services/preferences/schema; without disk, session-only\n".
+
+# ---- Helpers ----
+
+checked rev p = case validate p of Err why -> Err why | Ok valid -> Ok (Snapshot rev valid).

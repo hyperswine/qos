@@ -1,3 +1,8 @@
+# Intent: Application images exposed as URL endpoint objects over mods/ep.
+# Owns: qa:// URL routing, image listing, and archive byte reads for .qa bundles.
+# Contract: exports qaUrl, images, and read.
+# Neighbors: programs/mods/ep.fpr, programs/mods/qsys.fpr, programs/mods/qar.fpr.
+
 # ============================================================================
 # appsep.fpr -- application images as URL objects (mods/ep.fpr).
 #
@@ -24,6 +29,19 @@ IStr = EP.IStr.
 qaUrl : String -> String .
 qaUrl id = "/apps/{id}.qa".
 
+# ---- the owner: EP.simple's reader ------------------------------------------
+# fetch me id : Result String String, the image bytes ("" or Err: absent);
+# describe url : String, the platform's text for /apps and /apps/<id>.
+images : _ -> _ -> Int -> Int -> String -> Result EP.IoV String .
+images fetch describe me client url = imagesOn fetch describe me url (imageId url).
+
+# ---- the client ---------------------------------------------------------------
+# app <id>'s image bytes through the namespace: open, read, close
+read : Int -> Int -> String -> Result String String .
+read me ns id = bytesOf (EP.readOnce me ns (qaUrl id)).
+
+# ---- Helpers ----
+
 # the id in "/apps/<id>.qa", or "" when the url names no image (a nested
 # path such as "/apps/a/b.qa" names none)
 imageId : String -> String .
@@ -48,12 +66,6 @@ slashAt s i n =
     else if charAt s cur == 47 then (False, (cur, True))
     else (True, (cur + 1, False)));
   found.
-
-# ---- the owner: EP.simple's reader ------------------------------------------
-# fetch me id : Result String String, the image bytes ("" or Err: absent);
-# describe url : String, the platform's text for /apps and /apps/<id>.
-images : _ -> _ -> Int -> Int -> String -> Result EP.IoV String .
-images fetch describe me client url = imagesOn fetch describe me url (imageId url).
 imagesOn : _ -> _ -> Int -> String -> String -> Result EP.IoV String .
 imagesOn fetch describe me url id = if strlen id == 0
     then Ok (IStr (describe url))
@@ -64,11 +76,6 @@ imageBytes url r = case r of
   | Ok b -> (if strlen b == 0
       then Err "no such app image: {url}"
       else Ok (IStr b)).
-
-# ---- the client ---------------------------------------------------------------
-# app <id>'s image bytes through the namespace: open, read, close
-read : Int -> Int -> String -> Result String String .
-read me ns id = bytesOf (EP.readOnce me ns (qaUrl id)).
 bytesOf : Result EP.IoV String -> Result String String .
 bytesOf r = case r of
     Err e -> Err e

@@ -1,3 +1,8 @@
+# Intent: Game.run runner for std/game apps inside QOS.
+# Owns: graphics/audio/storage actor wiring, frame loop, and input/save bridging.
+# Contract: exports run and silent.
+# Neighbors: programs/mods/gameclock.fpr, programs/mods/graphics.fpr, programs/mods/services.fpr.
+
 # mods/gamerun.fpr -- Game.run for QOS: the runner of a std/game app.
 #
 #   Game = use "std/game".
@@ -48,6 +53,8 @@ Services = use "mods/services".
 EC = use "mods/epclient#b3:90453aaf58bb982fc27559daa5ce14f7".
 FS = use "std/fs#b3:e96838de2078e808a77bad71c8281783".
 
+Taking = Type (Nothing | Taken i).
+
 silent name variation = GC.silent name variation.
 
 # the runner's own state around the game's model: the capture counter the
@@ -67,6 +74,8 @@ run config app =
   _ = EC.close me session;
   _ = print "{config.name} over";
   result.
+
+# ---- Helpers ----
 
 storageWorker fs port self =
   _ = Sys.loop (fs, port) (storageStep self);
@@ -125,8 +134,6 @@ stepPendingJobs config app env w = case w.jobs of
   | s :: more ->
       (case G.stepJobs app w.jobs w.game of (jobs2, m2, es2) ->
         perform config app env es2 { w | game = m2, jobs = jobs2 } Nil).
-
-Taking = Type (Nothing | Taken i).
 input app w ev = case ev of
     MV.EKey k -> Taken (G.Key k)
   | MV.EKeyUp k -> Taken (G.KeyUp k)

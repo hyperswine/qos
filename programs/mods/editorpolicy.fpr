@@ -1,3 +1,8 @@
+# Intent: Live Editor policy owner serving run and file-access policy snapshots over leased endpoints.
+# Owns: live run/access policy state, endpoint claiming, and PutRun/query handling.
+# Contract: exports start, currentRun, currentAccess, and PutRun.
+# Neighbors: programs/mods/runpolicy.fpr, programs/mods/fileaccesspolicy.fpr, programs/mods/editapp.fpr.
+
 # Live Editor policy owner. The public protocol is the existing endpoint text
 # boundary, so app-session bootstrap needs no additional fields or version.
 RP = use "runpolicy".
@@ -7,15 +12,24 @@ EP = use "ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
 ED = use "epclient".
 Endpoint = use "leaseslots#b3:61e1b8d3eec93a70fcace4fad47d4fc1".
 Request = Type (GetRun Int | PutRun Int Int Int RP.RunPolicy | GetAccess Int | PutAccess Int Int Int FA.FileAccessPolicy).
-controlMs = 250.
 start me ns =
   owner = spawn serve;
   adapter = spawn (Endpoint.simpleUntil (readPolicy owner) (writePolicy owner));
   _ = claim me ns RP.url adapter; _ = claim me ns RP.schemaUrl adapter;
   _ = claim me ns FA.url adapter; _ = claim me ns FA.schemaUrl adapter;
   (owner, adapter).
-claim me ns path adapter = case EP.register me ns path adapter of Ok u -> Unit | Err why -> error "editor policy registration: {why}".
 serve me = _ = Sys.loop {run = RP.Snapshot 0 RP.defaults, access = FA.Snapshot 0 FA.defaults} (step me); Unit.
+# Namespace zero explicitly selects standalone defaults for isolated models.
+# A configured namespace failure never falls back to a permissive policy.
+currentRun me ns = if ns == 0 then Ok (RP.Snapshot 0 RP.defaults) else
+  case readText me ns RP.url of Err why -> Err why | Ok text -> RP.parse text.
+currentAccess me ns = if ns == 0 then Ok (FA.Snapshot 0 FA.defaults) else
+  case readText me ns FA.url of Err why -> Err why | Ok text -> FA.parse text.
+
+# ---- Helpers ----
+
+controlMs = 250.
+claim me ns path adapter = case EP.register me ns path adapter of Ok u -> Unit | Err why -> error "editor policy registration: {why}".
 step me state =
   (from, id, request) = receive me;
   ret = (from, id);
@@ -60,12 +74,6 @@ writePolicy owner until me client path value = case value of
 answer render (Err why) = Err "editor policy: {why}; read revision before retrying".
 answer render (Ok (Err why)) = Err why.
 answer render (Ok (Ok snapshot)) = Ok (EP.IStr (render snapshot)).
-# Namespace zero explicitly selects standalone defaults for isolated models.
-# A configured namespace failure never falls back to a permissive policy.
-currentRun me ns = if ns == 0 then Ok (RP.Snapshot 0 RP.defaults) else
-  case readText me ns RP.url of Err why -> Err why | Ok text -> RP.parse text.
-currentAccess me ns = if ns == 0 then Ok (FA.Snapshot 0 FA.defaults) else
-  case readText me ns FA.url of Err why -> Err why | Ok text -> FA.parse text.
 readText me ns path = case AC.deadlineAfter controlMs of Err why -> Err why
   | Ok until -> case ED.readOnceUntil until me ns path of
       Err why -> Err "editor policy unavailable: {why}"

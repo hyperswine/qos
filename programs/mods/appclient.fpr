@@ -1,3 +1,8 @@
+# Intent: Main's single app-session owner and lifecycle router.
+# Owns: session table, launch/open/leave/deliver/resize dispatch, and policy snapshots.
+# Contract: exports Cmd, Manifest, empty, run, runWithPolicies, launch/launchNamed, exchange, and leave.
+# Neighbors: programs/mods/appwire.fpr, programs/mods/appsession.fpr, programs/mods/apppolicy.fpr.
+
 # Main's one app-session owner. The module table is consulted once at start;
 # subsequent input, views and lifecycle are versioned data conversations.
 CP = use "apppolicy".
@@ -18,69 +23,13 @@ step policies owner ns storage w h me state = case next owner me of
       received = keep borrowed;
       _ = drop borrowed;
       dispatch policies ns storage w h me state received.
-next owner me = if not (Sys.alive owner) then Err "dead actor" else case receiveNow me of
-    Ok message -> Ok message
-  | Err why -> receiveFromRes me owner.
-dispatch policies ns storage w h me state received = case received of
-    (from, id, command) -> (case command of
-        Inspect -> dispatchWith (CP.Snapshot state.policyRevision state.policy) policies ns storage me state (from, id) Inspect
-      | PolicyNow -> _ = AC.reply (from, id) (CP.current me policies); (True, state)
-      | Using snapshot inner -> dispatchWith snapshot policies ns storage me state (from, id) inner
-      | other -> (case CP.current me policies of
-          Err why -> _ = AC.reply (from, id) (Err why); (True, state)
-        | Ok snapshot -> dispatchWith snapshot policies ns storage me state (from, id) other))
-  | stale -> (True, state).
-dispatchWith snapshot policies ns storage me state ret command =
-  case CP.validate (CP.policy snapshot) of
-    Err why -> _ = AC.reply ret (Err "app policy: {why}"); (True, state)
-  | Ok p ->
-      selected = {state | policy = p, policyRevision = CP.revision snapshot};
-      (next, answer) = case command of
-          Open table -> launchWith p policies ns storage state.w state.h me table selected
-        | OpenNamed appId table -> launchNamedWith p policies appId ns storage state.w state.h me table selected
-        | Deliver event -> exchangeWith p me event selected
-        | Resize newW newH ->
-            sized = {selected | w = newW, h = newH};
-            if state.actor == 0 then (sized, Ok (AW.Closed 0 (Ok Unit))) else exchangeWith p me (AW.Resize newW newH) sized
-        | Home -> leaveWith p me selected
-        | Stop -> leaveWith p me selected
-        | Inspect -> (selected, Ok (AW.Refused "actor={state.actor} session={state.session} failures={state.failures} maxFailures={CP.maxFailures (CP.recovery p)} policyRevision={CP.revision snapshot}"))
-        | other -> (state, Err "invalid nested app-owner command");
-      _ = AC.reply ret answer;
-      (case command of Stop -> False | other -> True, next).
 # Unsafe FP roots have no checked interface stamp. Enforce the root scope and
 # machine arity before entry; ABI/archive trust plus the primitive handshake
 # are the remaining boundary. This is not type or process isolation.
 entry table = findEntry table (Mod.hashAt table) 0 (Mod.rows table).
-findEntry table root i0 rows =
-  (_, res) = Sys.loop (i0, Err "no app-session entry") (fn (i, _) ->
-    if i >= rows then (False, (i, Err "no app-session entry"))
-    else if Mod.rowHash table i == root and Mod.rowName table i == "appMain" then
-      (False, (i, (if Mod.rowArity table i == 1 then Ok (Mod.rowFn table i) else Err "appMain must take one actor argument")))
-    else (True, (i + 1, Err "no app-session entry")));
-  res.
 launch ns storage w h me table old = launchWith CP.defaults 0 ns storage w h me table old.
-launchWith p policies ns storage w h me table old = launchAsWith p policies "" ns storage w h me table old.
 launchNamed appId ns storage w h me table old = launchNamedWith CP.defaults 0 appId ns storage w h me table old.
-launchNamedWith p policies appId ns storage w h me table old = case Manifest.validId appId of
-    Err why -> (old, Err why)
-  | Ok id -> launchAsWith p policies appId ns storage w h me table old.
-launchAsWith p policies appId ns storage w h me table old =
-  (idle, closed) = leaveWith p me old;
-  if idle.failures >= CP.maxFailures (CP.recovery p) then (idle, Err "app recovery budget exhausted; raise maxFailures or restart Main") else
-    case entry table of
-      Err why -> (idle, Err why)
-    | Ok start -> startAsWith p policies appId ns storage w h me start idle.
 startWith p policies ns storage w h me start idle = startAsWith p policies "" ns storage w h me start idle.
-startAsWith p policies appId ns storage w h me start idle =
-  actor = spawn start;
-  session = Sys.nextId Unit;
-  state = {idle | actor = actor, session = session, sequence = 0, revision = 0, policy = p};
-  boot = AC.callWithin (CP.startupMs (CP.recovery p)) me actor (AW.magic, AW, (session, (w, h), (ns, storage, policies, appId)));
-  case boot of
-    Ok (magic, schema, sid) -> if magic == AW.magic and schema == AW and sid == session then exchangeWith p me AW.Tick state
-      else abortStartup state "app-session version/schema refused"
-  | Err why -> abortStartup state "app startup: {why}".
 exchange me event state = exchangeWith CP.defaults me event state.
 exchangeWith p me event state = if state.actor == 0 then (state, Err "app session is closed") else
   sequence = state.sequence + 1;
@@ -92,10 +41,6 @@ exchangeWith p me event state = if state.actor == 0 then (state, Err "app sessio
   | Ok (AW.Refused why) -> failedWith p me state "app refused: {why}"
   | Ok other -> failedWith p me state "invalid app view reply"
   | Err why -> failedWith p me state "app response: {why}".
-failed me state why = failedWith CP.defaults me state why.
-failedWith p me state why =
-  (idle, cleanup) = leaveWith p me state;
-  (idle, Err (case cleanup of Ok u -> why | Err detail -> "{why}; {detail}")).
 leave me state = leaveWith CP.defaults me state.
 leaveWith p me state =
   result = if state.actor == 0 then
@@ -127,6 +72,69 @@ abortStartup state why =
   ({empty | cleanup = cleanup, failures = bump state.failures, w = state.w, h = state.h, policy = state.policy, policyRevision = state.policyRevision}, Err cleanup).
 
 retain previous why = if previous == "" or previous == why then why else "{previous}; {why}".
+
+# ---- Helpers ----
+
+next owner me = if not (Sys.alive owner) then Err "dead actor" else case receiveNow me of
+    Ok message -> Ok message
+  | Err why -> receiveFromRes me owner.
+dispatch policies ns storage w h me state received = case received of
+    (from, id, command) -> (case command of
+        Inspect -> dispatchWith (CP.Snapshot state.policyRevision state.policy) policies ns storage me state (from, id) Inspect
+      | PolicyNow -> _ = AC.reply (from, id) (CP.current me policies); (True, state)
+      | Using snapshot inner -> dispatchWith snapshot policies ns storage me state (from, id) inner
+      | other -> (case CP.current me policies of
+          Err why -> _ = AC.reply (from, id) (Err why); (True, state)
+        | Ok snapshot -> dispatchWith snapshot policies ns storage me state (from, id) other))
+  | stale -> (True, state).
+dispatchWith snapshot policies ns storage me state ret command =
+  case CP.validate (CP.policy snapshot) of
+    Err why -> _ = AC.reply ret (Err "app policy: {why}"); (True, state)
+  | Ok p ->
+      selected = {state | policy = p, policyRevision = CP.revision snapshot};
+      (next, answer) = case command of
+          Open table -> launchWith p policies ns storage state.w state.h me table selected
+        | OpenNamed appId table -> launchNamedWith p policies appId ns storage state.w state.h me table selected
+        | Deliver event -> exchangeWith p me event selected
+        | Resize newW newH ->
+            sized = {selected | w = newW, h = newH};
+            if state.actor == 0 then (sized, Ok (AW.Closed 0 (Ok Unit))) else exchangeWith p me (AW.Resize newW newH) sized
+        | Home -> leaveWith p me selected
+        | Stop -> leaveWith p me selected
+        | Inspect -> (selected, Ok (AW.Refused "actor={state.actor} session={state.session} failures={state.failures} maxFailures={CP.maxFailures (CP.recovery p)} policyRevision={CP.revision snapshot}"))
+        | other -> (state, Err "invalid nested app-owner command");
+      _ = AC.reply ret answer;
+      (case command of Stop -> False | other -> True, next).
+findEntry table root i0 rows =
+  (_, res) = Sys.loop (i0, Err "no app-session entry") (fn (i, _) ->
+    if i >= rows then (False, (i, Err "no app-session entry"))
+    else if Mod.rowHash table i == root and Mod.rowName table i == "appMain" then
+      (False, (i, (if Mod.rowArity table i == 1 then Ok (Mod.rowFn table i) else Err "appMain must take one actor argument")))
+    else (True, (i + 1, Err "no app-session entry")));
+  res.
+launchWith p policies ns storage w h me table old = launchAsWith p policies "" ns storage w h me table old.
+launchNamedWith p policies appId ns storage w h me table old = case Manifest.validId appId of
+    Err why -> (old, Err why)
+  | Ok id -> launchAsWith p policies appId ns storage w h me table old.
+launchAsWith p policies appId ns storage w h me table old =
+  (idle, closed) = leaveWith p me old;
+  if idle.failures >= CP.maxFailures (CP.recovery p) then (idle, Err "app recovery budget exhausted; raise maxFailures or restart Main") else
+    case entry table of
+      Err why -> (idle, Err why)
+    | Ok start -> startAsWith p policies appId ns storage w h me start idle.
+startAsWith p policies appId ns storage w h me start idle =
+  actor = spawn start;
+  session = Sys.nextId Unit;
+  state = {idle | actor = actor, session = session, sequence = 0, revision = 0, policy = p};
+  boot = AC.callWithin (CP.startupMs (CP.recovery p)) me actor (AW.magic, AW, (session, (w, h), (ns, storage, policies, appId)));
+  case boot of
+    Ok (magic, schema, sid) -> if magic == AW.magic and schema == AW and sid == session then exchangeWith p me AW.Tick state
+      else abortStartup state "app-session version/schema refused"
+  | Err why -> abortStartup state "app startup: {why}".
+failed me state why = failedWith CP.defaults me state why.
+failedWith p me state why =
+  (idle, cleanup) = leaveWith p me state;
+  (idle, Err (case cleanup of Ok u -> why | Err detail -> "{why}; {detail}")).
 
 # Failed cleanup counts saturate; changing a cap never clears this history.
 bump n = if n == oneWordMax then n else n + 1.

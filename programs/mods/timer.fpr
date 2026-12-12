@@ -1,3 +1,8 @@
+# Intent: Timer.qa — single-actor hardware/virtual time service.
+# Owns: timer actor loop, deadline arming, sleep/after/ping RPC messages, and tick-to-ms conversion.
+# Contract: exports TMsg/TRep constructors (TPing, TAfter, TFire, TOkI), actor, ping, after, and sleep.
+# Neighbors: std/timer.fpr, programs/mods/sysep.fpr, programs/system.fpr.
+
 # ============================================================================
 # timer.fpr -- Timer.qa: the time service.  ONE actor owns the CLINT
 # driver and the timer interrupt; everything else asks it in messages.
@@ -38,13 +43,6 @@
 TMsg = Type (TAfter ms | TPing).
 TRep = Type (TOkI n | TFire).
 
-ticksPerMs = 10000.   # CLINT runs at 10 MHz on virt and qosp alike
-armMaxMs = 100000.     # 1e9 ticks: inside a 31-bit Int
-nowMs u = Sys.uptimeMs u.
-# the largest deadline an Int holds; a later one waits there (12.4 days on RV32)
-intMax u = 1073741823.
-armTicks left = (if left < 0 then 0 else if left > armMaxMs then armMaxMs else left) * ticksPerMs.
-
 actor : Int -> Unit .
 actor me =
   cl = device "clint";
@@ -52,6 +50,15 @@ actor me =
   nat = Sys.timerBind me;
   _ = Sys.loop Nil (turn me clk nat);
   Unit.
+
+# ---- Helpers ----
+
+ticksPerMs = 10000.   # CLINT runs at 10 MHz on virt and qosp alike
+armMaxMs = 100000.     # 1e9 ticks: inside a 31-bit Int
+nowMs u = Sys.uptimeMs u.
+# the largest deadline an Int holds; a later one waits there (12.4 days on RV32)
+intMax u = 1073741823.
+armTicks left = (if left < 0 then 0 else if left > armMaxMs then armMaxMs else left) * ticksPerMs.
 
 # One message (or one due deadline) per turn.  Hardware mode, and any mode
 # with nothing pending, blocks in receive.  Hosted mode with a deadline

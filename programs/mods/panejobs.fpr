@@ -1,3 +1,8 @@
+# Intent: Effect owner for Main's built-in pane read commands.
+# Owns: single active bounded read worker, cancellation, and string-pair MVU wire decoding.
+# Contract: exports owner, readWorker, run, stop, decode, Inspect, and Completed.
+# Neighbors: programs/mods/panemvu.fpr, programs/mods/ep.fpr.
+
 # Effect interpreter/owner for pane commands. One active, bounded read job.
 # The existing MVU port is a string-pair wire; decoding validates its header.
 PN = use "panemvu".
@@ -7,6 +12,25 @@ Work = Type (Execute PN.Cmd | Completed Int Int (Result String String) | Inspect
 owner ns port budget me =
   _ = Sys.loop {worker = 0, busy = False, generation = 0, source = 0} (step ns port budget me);
   Unit.
+readWorker ns owner budget me =
+  _ = Sys.loop 0 (readStep ns owner budget me);
+  Unit.
+run : Int -> Int -> (commands : List PN.Cmd | measure commands) -> Result Unit String .
+run me worker commands = case commands of
+    Nil -> Ok Unit
+  | command :: rest -> case send worker (me, 0, Execute command) of
+      Err why -> Err "pane worker: {why}"
+    | Ok u -> run me worker rest.
+stop me worker = AC.callWithin 1000 me worker Stop.
+
+# Only canonical positive decimal generation/source headers are accepted.
+decode tag text =
+  if tag == "pane-ready" or tag == "pane-failed"
+    then header tag text (findLf text 0)
+    else Err "not a pane message".
+
+# ---- Helpers ----
+
 step ns port budget me state =
   received = receive me;
   (from, id, command) = received;
@@ -31,9 +55,6 @@ step ns port budget me state =
 cancel state = if state.busy
     then _ = cancelJob state.worker; {state | worker = 0, busy = False}
     else state.
-readWorker ns owner budget me =
-  _ = Sys.loop 0 (readStep ns owner budget me);
-  Unit.
 readStep ns owner budget me state = case receiveFromRes me owner of
     Err why -> (False, state)
   | Ok borrowed ->
@@ -55,19 +76,6 @@ publish port gen source result =
   Unit.
 join : (xs : List String | measure xs) -> String .
 join xs = case xs of Nil -> "" | [line] -> line | line :: rest -> strcat line (strcat "\n" (join rest)).
-run : Int -> Int -> (commands : List PN.Cmd | measure commands) -> Result Unit String .
-run me worker commands = case commands of
-    Nil -> Ok Unit
-  | command :: rest -> case send worker (me, 0, Execute command) of
-      Err why -> Err "pane worker: {why}"
-    | Ok u -> run me worker rest.
-stop me worker = AC.callWithin 1000 me worker Stop.
-
-# Only canonical positive decimal generation/source headers are accepted.
-decode tag text =
-  if tag == "pane-ready" or tag == "pane-failed"
-    then header tag text (findLf text 0)
-    else Err "not a pane message".
 findLf s i0 =
   n = strlen s;
   (_, res) = Sys.loop (i0, 0 - 1) (fn (i, _) ->

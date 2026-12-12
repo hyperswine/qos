@@ -1,10 +1,15 @@
+# Intent: Worker-owned endpoint ownership state machine for appjobs.
+# Owns: State (Vacant, Acquired, Unconfirmed, Refused) and bounded cleanup transitions.
+# Contract: exports State, OpenFailure, acquired, failed, cleanupWithin, inspect, and ended.
+# Invariant: inspection returns data plus successor owner; raw IPC actor/handle ids never escape.
+
 # Worker-owned endpoint state. Inspection returns data plus the successor
 # owner; it never copies ownership. Raw IPC actor/handle ids remain cooperative.
 CP = use "apppolicy".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 ED = use "epclient".
-State 1 = Type (Vacant | Held Int Int | Uncertain String).
 OpenFailure = Type (Refused String | Unconfirmed String).
+State 1 = Type (Vacant | Held Int Int | Uncertain String).
 
 # Refusal proves no lease was acquired; an unconfirmed open cannot be cleared
 # by another ordinary read/write. There is no silent reset transition.
@@ -14,9 +19,6 @@ failed (Unconfirmed why) = message = "open cleanup unconfirmed: {why}";
   (Err message, Uncertain message).
 acquired : (Int, Int) -> State .
 acquired (actor, handle) = Held actor handle.
-
-cleanup : Int -> State -> (Result Unit String, State) .
-cleanup me state = cleanupWithin (CP.cleanupMs CP.defaultIo) me state.
 cleanupWithin : Int -> Int -> State -> (Result Unit String, State) .
 cleanupWithin ms me state = case state of
     Vacant -> (Ok Unit, Vacant)
@@ -40,3 +42,8 @@ inspect state = case state of
 # by Stop (or its caller is dead). This does not claim a successful Close.
 ended : State -> Unit .
 ended state = case state of Vacant -> Unit | Held actor handle -> Unit | Uncertain why -> Unit.
+
+# ---- Helpers ----
+
+cleanup : Int -> State -> (Result Unit String, State) .
+cleanup me state = cleanupWithin (CP.cleanupMs CP.defaultIo) me state.

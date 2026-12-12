@@ -1,3 +1,8 @@
+# Intent: QOS Portable's System layer as a composable module.
+# Owns: boot/bootNoDisk/bootManagedSized/bootWire, Files/Log/Apps service wiring, and reclaim management.
+# Contract: exports Qsys, App, FilesCtx, boot*, files*, fileActor/fileServe, logActor, qaManifest, appIds.
+# Neighbors: programs/mods/services.fpr, programs/mods/files.fpr, programs/mods/qlog.fpr, programs/mods/blockep.fpr.
+
 # ============================================================================
 # qsys.fpr -- QOS Portable's System layer as a MODULE: the service actors
 # the shell needs, each the OWNER of the urls it claims in the namespace
@@ -63,8 +68,6 @@ Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
 FP = use "filepolicy".
 Preferences = use "preferencestore".
 
-glHas : Int -> Int .
-
 Rpc     = Wire.Rpc.
 LogAdd  = AK.LogAdd.
 LogSnap = AK.LogSnap.
@@ -80,10 +83,142 @@ App = Type (App String String Int).
 # namespace: the names stay for the callers that destructure this.
 Qsys = Type (Qsys sys st vfs log apps).
 
+# ---- files: one actor per real file, url-native over the qlog ---------------
+# The file IS the replay of its url's records; a write is one appended
+# record.  The storage actor stays the single writer -- the file actor
+# routes its append through Rpc rather than touching the device.
+#
+# The cached body only ever changes the way the disk did: a write that
+# storage refused leaves it as it was.  Until a replay has succeeded the
+# body is unknown (Err), and the actor says so instead of serving "" as
+# the file.  Handles are (handle, client) leases: a Read/Write with an
+# unknown handle, or one another client holds, is refused with
+# "no such handle"; Close is idempotent.  Clients that have ended are
+# swept on every message.  The last close ends the actor -- its cached
+# body is re-read from storage on the next open -- so closed files free
+# the manager's 64-live-actor budget instead of holding it until reboot.
+
+FileSt = Type (FileSt String (Result String String) Int (List (Int, Int, Int)) AC.Tidy).
+FilesCtx = Type (FilesCtx Int Int FP.Policy Int Int AC.Tidy).
+
 # ---- small helpers ----------------------------------------------------------
 
 strEq : String -> String -> Bool .
 strEq a b = Core.strEq a b.
+lenL : List a -> Int .
+lenL l = Core.listLen l.
+
+# (id, name) from the .qa bytes; ("", "") when unreadable
+qaManifest bytes =
+  case QAR.manifestOf bytes of
+    Err e -> ("", "")
+  | Ok man -> qaMan2 man.
+
+logActor : Int -> Unit .
+logActor me =
+  _ = Sys.loop Unit (fn _ ->
+    # No local state survives a request; replies are copied before this turn.
+    _ = Sys.poolReset 0;
+    m = receive me;
+    (replyTo, id, q) = m;
+    _ = (case q of
+      LogAdd sev line -> _ = Sys.logAt sev line; AC.reply (replyTo, id) 0
+    | LogSnap sev -> AC.reply (replyTo, id) (Sys.logSnap sev));
+    (True, Unit));
+  Unit.
+
+fileActor st path me = fileActorOf 0 st path me.
+# the same from a given body, next handle and leases (tests start a loaded file)
+fileServe : Int -> Int -> String -> Int -> Result String String -> Int -> List (Int, Int, Int) -> Unit .
+fileServe mgr st path me body next hs =
+  _ = Sys.loop (FileSt path body next hs AC.tidySmall) (fileStep mgr st me);
+  Unit.
+# Test entry: a manager without the leased file-policy endpoints, so several
+# can share one namespace (tests/qsysfail, tests/nativesave). Boot uses filesManaged.
+filesMgr : Int -> Int -> List String -> Int -> Unit .
+filesMgr st ns known me = filesServe (FilesCtx st ns FP.defaults 0 0 AC.tidySmall) me (filesEntries known).
+# The normal boot entry exposes a leased endpoint; the manager owns the only
+# policy copy and revision. The adapter carries the original deadline/client.
+filesManaged st ns known me =
+  admin = Wire.spawn 8 Wire.inboxBytes (Slots.simpleUntil (filesPolicyRead me) (filesPolicyWrite me));
+  _ = claim me ns FP.url admin;
+  _ = claim me ns FP.schemaUrl admin;
+  filesServe (FilesCtx st ns FP.defaults 0 admin AC.tidySmall) me (filesEntries known).
+filesRegister : Int -> Int -> Int -> (known : List String | measure known) -> Unit .
+filesRegister me ns mgr known = case known of
+    Nil -> Unit
+  | p :: rest -> _ = (case EP.register me ns p mgr of Ok u -> Unit | Err why -> Sys.logAt 1 "system: {p}: {why}"); filesRegister me ns mgr rest.
+
+filesServe : FilesCtx -> Int -> List (String, Int) -> Unit .
+filesServe ctx0 me act0 =
+  _ = Sys.loop (ctx0, act0) (fn (ctx, act) ->
+    FilesCtx st ns policy revision admin tidy = ctx;
+    ((ctx1, act2), tidy2) = AC.tidy me ((ctx, act), tidy);
+    FilesCtx st2 ns2 policy2 revision2 admin2 _ = ctx1;
+    ctx2 = FilesCtx st2 ns2 policy2 revision2 admin2 tidy2;
+    m = receive me;
+    next = case m of
+        (from, id, q) -> filesMsg ctx2 me act2 (from, id) from q
+      | stale -> (ctx2, act2);   # e.g. a retire answer that came after its deadline
+    (True, next));
+  Unit.
+# ask one file actor to retire; the manager waits for the answer, so no
+# Open is forwarded to it meanwhile, and one forwarded before is already
+# ahead of this request in its mailbox (it then holds a lease and says
+# no).  True: it has ended (or had already).  A late or missing answer is
+# "no": the actor is kept, and asked again when it is next idle.
+# A clock near exhaustion cannot start another pass. Never wrap a deadline.
+filesDeadline policy = case AC.deadlineAfter (FP.reclaimMs policy) of Ok until -> until | Err why -> AC.nowMs Unit.
+# At the budget, one new Open needs one live slot. Share the configured
+# deadline across the entire pass, rather than renewing it for each actor.
+# A timeout retains the owner; the existing retirement margin still applies.
+# Dead entries already cost no live slot, so clearing one must not stop the
+# search for a live actor that can release capacity.
+filesReclaim : Int -> List (String, Int) -> List (String, Int) .
+filesReclaim me act = filesReclaimWith FP.defaults (filesDeadline FP.defaults) me act.
+filesReclaimWith : FP.Policy -> Int -> Int -> (act : List (String, Int) | measure act) -> List (String, Int) .
+filesReclaimWith policy until me act = if AC.nowMs Unit >= until then act else case act of
+    Nil -> Nil
+  | (p, a) :: rest ->
+      if a == 0 then (p, a) :: filesReclaimWith policy until me rest
+      else if not (Sys.alive a) then (p, 0) :: filesReclaimWith policy until me rest
+      else if filesRetireWith policy until me a then (p, 0) :: rest
+      else (p, a) :: filesReclaimWith policy until me rest.
+
+appIds : (apps : List App | measure apps) -> String .
+appIds apps = case apps of
+    Nil -> ""
+  | App aid anm ati :: r -> (case r of
+      Nil -> aid
+    | _ -> "{aid},{appIds r}").
+
+# ---- boot: bring the System layer up ------------------------------------------
+# Returns Qsys ns st ns log apps.  Degrades honestly without a disk:
+# storage 0, no apps, the namespace still serves /logs.
+
+# The coordinator keeps the administrator identity while the shell blocks
+# on input or an app. Callers retaining ctx can also request a normal stop.
+boot me =
+  (q, ctx) = bootManagedSized me 0 0;
+  q.
+bootManagedSized me w h =
+  ctx = case Lifecycle.start me of Ok value -> value | Err why -> error why;
+  block = Lifecycle.block ctx;
+  st = Lifecycle.files ctx;
+  _ = if st == 0 then Sys.logAt 1 "system: storage and apps offline" else Unit;
+  apps = if st == 0 then Nil else attachAll me st;
+  (bootWireSizedBlock w h me st apps block, ctx).
+stop me ctx = Lifecycle.stop me ctx.
+ready ctx = if Lifecycle.files ctx == 0 then Unit else Sys.ready Unit.
+bootNoDisk me =
+  _ = Sys.logAt 1 "system: no disk -- storage and apps offline";
+  bootWire me 0 Nil.
+bootWire : Int -> Int -> List App -> Qsys .
+bootWire me st apps = bootWireBlock me st apps 0.
+
+# ---- Helpers ----
+
+glHas : Int -> Int .
 
 okOr r alt = case r of Ok s -> s | Err e -> alt.
 emptyAs s alt = if strlen s == 0 then alt else s.
@@ -114,8 +249,6 @@ lines s = Core.lines s.
 
 cat : List a -> List a -> List a .
 cat l b = Core.listAppend l b.
-lenL : List a -> Int .
-lenL l = Core.listLen l.
 
 claim : Int -> Int -> String -> Int -> Unit .
 claim me ns url a = case EP.register me ns url a of
@@ -151,12 +284,6 @@ mfVal man i n =
     end = Sys.loop (i + 1) (fn k ->
       if k >= n or charAt man k == 34 then (False, k) else (True, k + 1));
     substr man (i + 1) (end - (i + 1)).
-
-# (id, name) from the .qa bytes; ("", "") when unreadable
-qaManifest bytes =
-  case QAR.manifestOf bytes of
-    Err e -> ("", "")
-  | Ok man -> qaMan2 man.
 qaMan2 man = (mfField man "id", mfField man "name").
 
 # ---- the log: LogAdd/LogSnap for app capabilities; /logs as an endpoint ------
@@ -168,19 +295,6 @@ joinNl : List String -> String .
 joinNl l = case l of Nil -> "(empty)" | x :: r -> joinGo x r.
 joinGo : String -> (l : List String | measure l) -> String .
 joinGo acc l = case l of Nil -> acc | x :: r -> joinGo "{acc}\n{x}" r.
-
-logActor : Int -> Unit .
-logActor me =
-  _ = Sys.loop Unit (fn _ ->
-    # No local state survives a request; replies are copied before this turn.
-    _ = Sys.poolReset 0;
-    m = receive me;
-    (replyTo, id, q) = m;
-    _ = (case q of
-      LogAdd sev line -> _ = Sys.logAt sev line; AC.reply (replyTo, id) 0
-    | LogSnap sev -> AC.reply (replyTo, id) (Sys.logSnap sev));
-    (True, Unit));
-  Unit.
 
 # the endpoint: a read is the ring's lines, a write logs one line
 logR : Int -> Int -> String -> Result EP.IoV String .
@@ -207,33 +321,9 @@ stOn st me url make =
     | Err e -> Err e).
 
 storageSchema me client url = if strEq url "/services/storage-schema" then Ok (IStr (SP.schema SP.FilesOwner)) else Err "unknown storage schema endpoint".
-
-# ---- files: one actor per real file, url-native over the qlog ---------------
-# The file IS the replay of its url's records; a write is one appended
-# record.  The storage actor stays the single writer -- the file actor
-# routes its append through Rpc rather than touching the device.
-#
-# The cached body only ever changes the way the disk did: a write that
-# storage refused leaves it as it was.  Until a replay has succeeded the
-# body is unknown (Err), and the actor says so instead of serving "" as
-# the file.  Handles are (handle, client) leases: a Read/Write with an
-# unknown handle, or one another client holds, is refused with
-# "no such handle"; Close is idempotent.  Clients that have ended are
-# swept on every message.  The last close ends the actor -- its cached
-# body is re-read from storage on the next open -- so closed files free
-# the manager's 64-live-actor budget instead of holding it until reboot.
-
-FileSt = Type (FileSt String (Result String String) Int (List (Int, Int, Int)) AC.Tidy).
-
-fileActor st path me = fileActorOf 0 st path me.
 # a file actor its manager (filesMgr) spawned: it does not end on its own
 # when its last handle goes (see fileRetire), the manager retires it
 fileActorOf mgr st path me = fileServe mgr st path me (Err "file body not loaded") 1 Nil.
-# the same from a given body, next handle and leases (tests start a loaded file)
-fileServe : Int -> Int -> String -> Int -> Result String String -> Int -> List (Int, Int, Int) -> Unit .
-fileServe mgr st path me body next hs =
-  _ = Sys.loop (FileSt path body next hs AC.tidySmall) (fileStep mgr st me);
-  Unit.
 fileStep : Int -> Int -> Int -> FileSt -> (Bool, FileSt) .
 fileStep mgr st me fs =
   FileSt path body next hs tidy = fs;
@@ -414,18 +504,6 @@ fileWr2 path b next hs tidy ret text r = case r of
 # read or delete of a path that does not exist is refused; a write creates
 # it.  (docs/2026-10-16-EDITOR.md)
 filesIndex = "sys/files".
-# Test entry: a manager without the leased file-policy endpoints, so several
-# can share one namespace (tests/qsysfail, tests/nativesave). Boot uses filesManaged.
-filesMgr : Int -> Int -> List String -> Int -> Unit .
-filesMgr st ns known me = filesServe (FilesCtx st ns FP.defaults 0 0 AC.tidySmall) me (filesEntries known).
-FilesCtx = Type (FilesCtx Int Int FP.Policy Int Int AC.Tidy).
-# The normal boot entry exposes a leased endpoint; the manager owns the only
-# policy copy and revision. The adapter carries the original deadline/client.
-filesManaged st ns known me =
-  admin = Wire.spawn 8 Wire.inboxBytes (Slots.simpleUntil (filesPolicyRead me) (filesPolicyWrite me));
-  _ = claim me ns FP.url admin;
-  _ = claim me ns FP.schemaUrl admin;
-  filesServe (FilesCtx st ns FP.defaults 0 admin AC.tidySmall) me (filesEntries known).
 filesPolicyRead mgr until me client url =
   if strEq url FP.schemaUrl then Ok (IStr FP.schema)
   else if strEq url FP.url then filesPolicyCall until me mgr (Read client 0)
@@ -473,29 +551,11 @@ filesHas : (xs : List String | measure xs) -> String -> Bool .
 filesHas xs p = case xs of Nil -> False | q :: rest -> strEq q p or filesHas rest p.
 filesWithout : (xs : List String | measure xs) -> String -> List String .
 filesWithout xs p = case xs of Nil -> Nil | q :: rest -> if strEq q p then filesWithout rest p else q :: filesWithout rest p.
-filesRegister : Int -> Int -> Int -> (known : List String | measure known) -> Unit .
-filesRegister me ns mgr known = case known of
-    Nil -> Unit
-  | p :: rest -> _ = (case EP.register me ns p mgr of Ok u -> Unit | Err why -> Sys.logAt 1 "system: {p}: {why}"); filesRegister me ns mgr rest.
 # one change to the record; a failure is logged, the file itself is unaffected
 filesNote : Int -> Int -> String -> Unit .
 filesNote st me change = case storage me st (SP.Append filesIndex "{change}\n") of
     Ok u -> Unit
   | Err why -> Sys.logAt 1 "system: file index not updated ({change}: {why})".
-
-filesServe : FilesCtx -> Int -> List (String, Int) -> Unit .
-filesServe ctx0 me act0 =
-  _ = Sys.loop (ctx0, act0) (fn (ctx, act) ->
-    FilesCtx st ns policy revision admin tidy = ctx;
-    ((ctx1, act2), tidy2) = AC.tidy me ((ctx, act), tidy);
-    FilesCtx st2 ns2 policy2 revision2 admin2 _ = ctx1;
-    ctx2 = FilesCtx st2 ns2 policy2 revision2 admin2 tidy2;
-    m = receive me;
-    next = case m of
-        (from, id, q) -> filesMsg ctx2 me act2 (from, id) from q
-      | stale -> (ctx2, act2);   # e.g. a retire answer that came after its deadline
-    (True, next));
-  Unit.
 filesMsg : FilesCtx -> Int -> List (String, Int) -> (Int, Int) -> Int -> EP.Ep -> (FilesCtx, List (String, Int)) .
 filesMsg ctx me act ret from q0 =
   FilesCtx st ns policy revision admin tidy = ctx;
@@ -521,13 +581,6 @@ filesUrlOf : (act : List (String, Int) | measure act) -> Int -> List String .
 filesUrlOf act a = case act of
     Nil -> Nil
   | (p, b) :: rest -> if b == a and a != 0 then [p] else filesUrlOf rest a.
-# ask one file actor to retire; the manager waits for the answer, so no
-# Open is forwarded to it meanwhile, and one forwarded before is already
-# ahead of this request in its mailbox (it then holds a lease and says
-# no).  True: it has ended (or had already).  A late or missing answer is
-# "no": the actor is kept, and asked again when it is next idle.
-# A clock near exhaustion cannot start another pass. Never wrap a deadline.
-filesDeadline policy = case AC.deadlineAfter (FP.reclaimMs policy) of Ok until -> until | Err why -> AC.nowMs Unit.
 filesRetireAsk : Int -> Int -> Bool .
 filesRetireAsk me a = filesRetireWith FP.defaults (filesDeadline FP.defaults) me a.
 filesRetireAskUntil : Int -> Int -> Int -> Bool .
@@ -536,23 +589,8 @@ filesRetireWith policy until me a = if not (Sys.alive a) then True else
   case AC.callUntil until me a (EP.Timed until (Write (0 - 1) (IInt (FP.marginMs policy)))) of
       Ok answer -> (case answer of Ok n -> n == 1 | Err why -> False)
     | Err why -> not (Sys.alive a).
-# At the budget, one new Open needs one live slot. Share the configured
-# deadline across the entire pass, rather than renewing it for each actor.
-# A timeout retains the owner; the existing retirement margin still applies.
-# Dead entries already cost no live slot, so clearing one must not stop the
-# search for a live actor that can release capacity.
-filesReclaim : Int -> List (String, Int) -> List (String, Int) .
-filesReclaim me act = filesReclaimWith FP.defaults (filesDeadline FP.defaults) me act.
 filesReclaimUntil : Int -> Int -> List (String, Int) -> List (String, Int) .
 filesReclaimUntil until me act = filesReclaimWith FP.defaults until me act.
-filesReclaimWith : FP.Policy -> Int -> Int -> (act : List (String, Int) | measure act) -> List (String, Int) .
-filesReclaimWith policy until me act = if AC.nowMs Unit >= until then act else case act of
-    Nil -> Nil
-  | (p, a) :: rest ->
-      if a == 0 then (p, a) :: filesReclaimWith policy until me rest
-      else if not (Sys.alive a) then (p, 0) :: filesReclaimWith policy until me rest
-      else if filesRetireWith policy until me a then (p, 0) :: rest
-      else (p, a) :: filesReclaimWith policy until me rest.
 # the entry for a path: -1 unknown, 0 known with no actor, else its actor.
 # Actor handles are opaque values: compare them only with == / != (0 is none).
 filesEntry : (act : List (String, Int) | measure act) -> String -> Int .
@@ -694,40 +732,9 @@ attachIds me st ids = case ids of
           | Ok u ->
               _ = Sys.logAt 0 "system: app {aid} ({anm}) -> table #{ti}";
               App aid anm ti :: attachIds me st r).
-
-appIds : (apps : List App | measure apps) -> String .
-appIds apps = case apps of
-    Nil -> ""
-  | App aid anm ati :: r -> (case r of
-      Nil -> aid
-    | _ -> "{aid},{appIds r}").
-
-# ---- boot: bring the System layer up ------------------------------------------
-# Returns Qsys ns st ns log apps.  Degrades honestly without a disk:
-# storage 0, no apps, the namespace still serves /logs.
-
-# The coordinator keeps the administrator identity while the shell blocks
-# on input or an app. Callers retaining ctx can also request a normal stop.
-boot me =
-  (q, ctx) = bootManagedSized me 0 0;
-  q.
 bootSized me w h =
   (q, ctx) = bootManagedSized me w h;
   q.
-bootManagedSized me w h =
-  ctx = case Lifecycle.start me of Ok value -> value | Err why -> error why;
-  block = Lifecycle.block ctx;
-  st = Lifecycle.files ctx;
-  _ = if st == 0 then Sys.logAt 1 "system: storage and apps offline" else Unit;
-  apps = if st == 0 then Nil else attachAll me st;
-  (bootWireSizedBlock w h me st apps block, ctx).
-stop me ctx = Lifecycle.stop me ctx.
-ready ctx = if Lifecycle.files ctx == 0 then Unit else Sys.ready Unit.
-bootNoDisk me =
-  _ = Sys.logAt 1 "system: no disk -- storage and apps offline";
-  bootWire me 0 Nil.
-bootWire : Int -> Int -> List App -> Qsys .
-bootWire me st apps = bootWireBlock me st apps 0.
 bootWireBlock : Int -> Int -> List App -> Int -> Qsys .
 bootWireBlock me st apps block = bootWireSizedBlock 0 0 me st apps block.
 bootWireSized : Int -> Int -> Int -> Int -> List App -> Qsys .

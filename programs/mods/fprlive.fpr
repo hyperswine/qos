@@ -1,3 +1,8 @@
+# Intent: FPRLive — LiveView server over a real WebSocket transport for std/mvu apps.
+# Owns: HTTP upgrade handshake, WebSocket framing, session loop, DOM diff/patch delivery, and tick/event routing.
+# Contract: exports App, EMsg, EGone, and serve.
+# Neighbors: std/net.fpr, programs/mods/liveview.fpr, programs/mods/livejs.fpr.
+
 profile extbase.
 
 N = use "std/net#b3:3875d8b050bc7338acc0cf1483046e9d".
@@ -59,6 +64,33 @@ MLog = MV.MLog.
 
 Ev = Type (EMsg sid msg arg | ETick | EGone sid).
 App = Type (App ini upd vw sbs).
+
+# ---- messages and states ----------------------------------------------------------------
+
+Msg = Type (Data b | Ask who | Join who | Hello sid m | Model m
+          | Ev sid msg arg | Gone sid | Tick | Bye).
+Rs = Type (Rs cfg app model sess nev ns).                  # the register
+As = Type (As reg port cfg app map k ltt mt tickMs).        # the acceptor
+Cs = Type (Cs reg port cfg app cid mode buf sid ls ld model). # one connection
+
+# THE TURN BOUNDARY: each actor below runs under Sys.loop, one message (the
+# acceptor: one poll) a turn.  The turn's temporaries die with the turn's
+# arena and only the next state is kept, so a loop that runs for a day
+# holds its state, not every string it ever made.
+
+# ---- the register: the model's single writer (the main actor) ----------------------------
+
+serve cfg app =
+  App ini upd vw sbs = app;
+  me = myself 0;
+  nic = case N.start (myself 0) of Ok owner -> owner | Err why -> error why;
+  m0 = ini cfg.env;
+  port = spawn MV.port;                        # connection actors queue their close here
+  acc = spawnAcc me port cfg app (tickMsOf (sbs m0));
+  final = Sys.loop (Rs cfg app m0 Nil 0 0) (regTurn me);
+  regBye final.
+
+# ---- Helpers ----
 
 # ---- bytes and small helpers ------------------------------------------------
 
@@ -355,31 +387,6 @@ quitOf xs q = case xs of
       MQuit -> quitOf r 1
     | MLog s -> (_ = Sys.logAt 0 s; quitOf r q)
     | o -> quitOf r q).
-
-# ---- messages and states ----------------------------------------------------------------
-
-Msg = Type (Data b | Ask who | Join who | Hello sid m | Model m
-          | Ev sid msg arg | Gone sid | Tick | Bye).
-Rs = Type (Rs cfg app model sess nev ns).                  # the register
-As = Type (As reg port cfg app map k ltt mt tickMs).        # the acceptor
-Cs = Type (Cs reg port cfg app cid mode buf sid ls ld model). # one connection
-
-# THE TURN BOUNDARY: each actor below runs under Sys.loop, one message (the
-# acceptor: one poll) a turn.  The turn's temporaries die with the turn's
-# arena and only the next state is kept, so a loop that runs for a day
-# holds its state, not every string it ever made.
-
-# ---- the register: the model's single writer (the main actor) ----------------------------
-
-serve cfg app =
-  App ini upd vw sbs = app;
-  me = myself 0;
-  nic = case N.start (myself 0) of Ok owner -> owner | Err why -> error why;
-  m0 = ini cfg.env;
-  port = spawn MV.port;                        # connection actors queue their close here
-  acc = spawnAcc me port cfg app (tickMsOf (sbs m0));
-  final = Sys.loop (Rs cfg app m0 Nil 0 0) (regTurn me);
-  regBye final.
 
 spawnAcc reg port cfg app tickMs = case Sys.harts Unit > 1 of
     True -> AC.spawnWithOn 1 (AC.Dynamic 64) (acceptor reg port cfg app tickMs)

@@ -1,3 +1,8 @@
+# Intent: Session-local Editor inspection and prompt-transition control service over leased endpoints.
+# Owns: control endpoint registration, watcher cleanup on Editor exit, and Inspect/Change dispatch.
+# Contract: exports url, schemaUrl, start, Inspect, and Change.
+# Neighbors: programs/mods/editapp.fpr, programs/mods/editorstate.fpr, programs/mods/ep.fpr.
+
 # Session-local inspection and prompt transitions, over ordinary leased
 # endpoints. A parked watcher removes the endpoints if the Editor dies.
 State = use "editorstate".
@@ -5,7 +10,6 @@ EP = use "ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
 Endpoint = use "leaseslots#b3:61e1b8d3eec93a70fcace4fad47d4fc1".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 Request = Type (Inspect Int | Change Int Int Int State.Action).
-controlMs = 250.
 url session = "/apps/editor/{session}/state".
 schemaUrl session = "{url session}/schema".
 start me ns session = if ns == 0 then Ok 0 else
@@ -13,6 +17,23 @@ start me ns session = if ns == 0 then Ok 0 else
   case receiveFromRes me actor of
     Ok borrowed -> answer = keep borrowed; _ = drop borrowed; answer
   | Err why -> Err "editor inspection: {why}".
+serve owner ns session me =
+  registrar = spawn (claim me ns session);
+  registered = case receiveFromRes me registrar of
+    Ok borrowed -> answer = keep borrowed; _ = drop borrowed; answer
+  | Err why -> Err why;
+  case registered of
+    Err why -> _ = withdraw me ns session; _ = send owner (Err "editor inspection registration: {why}"); Unit
+  | Ok u ->
+      watcher = spawn (watch owner me);
+      _ = send owner (Ok me);
+      _ = Sys.loop (Endpoint.Empty, 1, 0) (step owner watcher session me);
+      _ = kill watcher;
+      withdraw me ns session.
+
+# ---- Helpers ----
+
+controlMs = 250.
 # Private shutdown uses a reserved handle outside the positive lease range.
 # Only the watcher may send it, keeping the Editor's reply channel homogeneous.
 stopHandle = 0 - 1.
@@ -34,19 +55,6 @@ withdraw me ns session =
   report (AC.sendSureUntil until me ns (me, Sys.nextId Unit, EP.NsUnreg (schemaUrl session))).
 report (Ok u) = Unit.
 report (Err why) = _ = Sys.logAt 2 "Editor endpoint withdrawal failed: {why}"; Unit.
-serve owner ns session me =
-  registrar = spawn (claim me ns session);
-  registered = case receiveFromRes me registrar of
-    Ok borrowed -> answer = keep borrowed; _ = drop borrowed; answer
-  | Err why -> Err why;
-  case registered of
-    Err why -> _ = withdraw me ns session; _ = send owner (Err "editor inspection registration: {why}"); Unit
-  | Ok u ->
-      watcher = spawn (watch owner me);
-      _ = send owner (Ok me);
-      _ = Sys.loop (Endpoint.Empty, 1, 0) (step owner watcher session me);
-      _ = kill watcher;
-      withdraw me ns session.
 step owner watcher session me state =
   (handles, next, cursor) = state;
   message = receive me;

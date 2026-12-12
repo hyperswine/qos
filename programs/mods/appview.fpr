@@ -1,3 +1,8 @@
+# Intent: Pure child viewport layout and pointer/scroll geometry shared by hosted apps.
+# Owns: header/console/bar frame metrics, hit-testing, scroll/wheel/seek/navigate/focus helpers.
+# Contract: exports layout, metrics, frame, bar, console, clockWith, resize, focus, scroll, seek, wheel, pointer, rowAt, navigate.
+# Neighbors: programs/mods/scene2d.fpr, programs/mods/scrolltext.fpr, programs/mods/browserapp.fpr.
+
 profile base, effects.
 # Pure child layout shared by app view and app input handlers.
 AW = use "appwire".
@@ -10,10 +15,6 @@ layout w h =
   {w = w, h = h, margin = margin, top = top, scale = l.scale,
    metrics = ST.spec (L.max 29 (w - 2 * margin)) (L.max 1 (h - top - margin)) (L.px l 16) (L.px l 26)}.
 metrics m = a = layout m.w m.h; a.metrics.
-# The view fields every app model carries, at rest. Apps add their own
-# fields; this record also gives the compiler a concrete shape for the
-# row-polymorphic updates below when this module is compiled on its own.
-rest w h = {w = w, h = h, focused = True, down = False, capture = 0 - 1, wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False}.
 resize w h m = if L.valid w h then {m | w = w, h = h, down = False, capture = 0 - 1, wheel = 0, dragged = False} else m.
 focus active m = {m | focused = active, down = False, capture = 0 - 1, wheel = 0, dragged = False}.
 scroll : List a -> Int -> {w : Int, h : Int, scroll : Int | b} -> {w : Int, h : Int, scroll : Int | b} .
@@ -47,10 +48,6 @@ pointer rows x y buttons m =
   else if held.capture == 0 - 3 then
     seek rows (held.dragScroll + (held.dragY - y) / area.metrics.pitch) {held | dragged = True}
   else held.
-
-label a text color size width = S2.Lbl [S2.Fs (size * a.scale / 1000), S2.Fg color, S2.Ellip width] text.
-header a title subtitle = S2.Box [S2.Col, S2.W (a.w - 2 * a.margin), S2.H (60 * a.scale / 1000), S2.Gap (6 * a.scale / 1000)]
-  [label a title (940, 950, 990) 28 (a.w - 2 * a.margin), label a subtitle (380, 800, 980) 14 (a.w - 2 * a.margin)].
 frame : (Int, Int) -> a -> b -> List String -> Int -> S2.Sn .
 frame vp title subtitle rows off =
   (w, h) = vp; a = layout w h;
@@ -76,6 +73,17 @@ clockWith vp time under rows foot = (w, h) = vp; a = layout w h;
      S2.Box [S2.H (10 * a.scale / 1000)] Nil,
      S2.Box [S2.Col, S2.Gap (4 * a.scale / 1000)] (lapRows a rows),
      S2.Box [S2.Grow] Nil, label a foot (530, 610, 750) 16 (w - 2 * a.margin)].
+
+# ---- Helpers ----
+
+# The view fields every app model carries, at rest. Apps add their own
+# fields; this record also gives the compiler a concrete shape for the
+# row-polymorphic updates below when this module is compiled on its own.
+rest w h = {w = w, h = h, focused = True, down = False, capture = 0 - 1, wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False}.
+
+label a text color size width = S2.Lbl [S2.Fs (size * a.scale / 1000), S2.Fg color, S2.Ellip width] text.
+header a title subtitle = S2.Box [S2.Col, S2.W (a.w - 2 * a.margin), S2.H (60 * a.scale / 1000), S2.Gap (6 * a.scale / 1000)]
+  [label a title (940, 950, 990) 28 (a.w - 2 * a.margin), label a subtitle (380, 800, 980) 14 (a.w - 2 * a.margin)].
 lapRows : {scale : Int, w : Int, margin : Int | a} -> (rows : List b | measure rows) -> List S2.Sn .
 lapRows a rows = case rows of
     Nil -> Nil

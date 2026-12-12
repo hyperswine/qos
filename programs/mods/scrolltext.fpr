@@ -1,3 +1,8 @@
+# Intent: Bounded vertical text viewport with proportional font wrapping for Main's panes.
+# Owns: proportional line wrapping, visible window slicing, scrollbar thumb geometry, and click/offset math.
+# Contract: exports default, spec, wrap*, lines, count, limitWith, offset*, window, rangeWith, pane*, thumb*, click*.
+# Neighbors: programs/mods/scene2d.fpr, programs/mods/fontm.fpr, programs/mods/appview.fpr.
+
 profile base, effects.
 # A bounded vertical text viewport for Main's namespace and log shortcuts.
 # Wrap by the renderer's proportional font metrics, with a hard break for
@@ -5,20 +10,60 @@ profile base, effects.
 S2 = use "scene2d".
 Fm = use "fontm".
 
-visible = 9. pitch = 26. paneW = 808. paneH = visible * pitch.
-em = 16. textW = paneW - 6.
-
 count : (xs : List a | measure xs) -> Int .
 count xs = case xs of Nil -> 0 | _ :: r -> 1 + count r.
-clamp lo hi n | n < lo = lo.
-clamp lo hi n | n > hi = hi.
-clamp lo hi n = n.
-limit n = S2.imax 0 (n - visible).
 offset n requested = clamp 0 (limit n) requested.
 
 lines : String -> List String .
 lines "" = Nil.
 lines s = split s 0 0 (strlen s) Nil.
+
+wrap : String -> List String .
+wrap s = wrapSegments (lines s).
+wrapLines : (xs : List String | measure xs) -> List String .
+wrapLines xs = case xs of Nil -> Nil | s :: rest -> append (wrap s) (wrapLines rest).
+wrapLine : String -> Int -> Int -> List String .
+wrapLine "" width size = [""].
+wrapLine s width size = chunks s 0 (strlen s) (S2.imax 1 width * 1000) (S2.imax 1 size).
+
+window : List a -> Int -> List a .
+window rows start = take (skip rows start) visible.
+thumb n = clamp 22 paneH (paneH * visible / S2.imax visible n).
+thumbTop n off = (paneH - thumb n) * offset n off / S2.imax 1 (limit n).
+click n y = offset n (clamp 0 (paneH - 1) y * limit n / (paneH - 1)).
+
+# Dynamic panes use the same metrics for wrapping, drawing and hit testing.
+spec w h size line = {w = S2.imax 1 (w - 28), h = S2.imax 1 h,
+  em = S2.imax 1 size, pitch = S2.imax 1 line, visible = S2.imax 1 (h / S2.imax 1 line)}.
+default = spec 836 paneH em pitch.
+limitWith s n = S2.imax 0 (n - s.visible).
+offsetWith s n requested = clamp 0 (limitWith s n) requested.
+wrapWith : {w : Int, em : Int | r} -> String -> List String .
+wrapWith s text = wrapParts s (lines text).
+wrapLinesWith : {w : Int, em : Int | r} -> (xs : List String | measure xs) -> List String .
+wrapLinesWith s xs = case xs of Nil -> Nil | line :: rest -> append (wrapWith s line) (wrapLinesWith s rest).
+clickWith s n y = offsetWith s n (clamp 0 (s.h - 1) y * limitWith s n / S2.imax 1 (s.h - 1)).
+paneWith : {visible : Int, w : Int, h : Int, pitch : Int, em : Int | r} -> List String -> Int -> S2.Sn .
+paneWith s rows requested =
+  n = count rows; off = offsetWith s n requested;
+  S2.Box [S2.Row, S2.W (s.w + 28), S2.H s.h, S2.Gap 16]
+    [S2.Box [S2.Col, S2.W s.w, S2.H s.h, S2.Clip]
+       (if n == 0 then [rowWith s "No entries yet."] else rowTreesWith s (take (skip rows off) s.visible)),
+     S2.Box [S2.Col, S2.W 12, S2.H s.h, S2.Round 6, S2.Bg (32, 49, 78)]
+       [S2.Box [S2.H (thumbTopWith s n off)] Nil,
+        S2.Box [S2.W 12, S2.H (thumbWith s n), S2.Round 6, S2.Bg (380, 800, 980)] Nil]].
+rangeWith : {visible : Int | r} -> List a -> Int -> String .
+rangeWith s rows requested = n = count rows; off = offsetWith s n requested;
+  if n == 0 then "NO ENTRIES" else "{off + 1}-{clamp 0 n (off + s.visible)} / {n} LINES".
+
+# ---- Helpers ----
+
+visible = 9. pitch = 26. paneW = 808. paneH = visible * pitch.
+em = 16. textW = paneW - 6.
+clamp lo hi n | n < lo = lo.
+clamp lo hi n | n > hi = hi.
+clamp lo hi n = n.
+limit n = S2.imax 0 (n - visible).
 split : String -> Int -> Int -> Int -> List String -> List String .
 split s i0 start0 n acc0 =
   (_, _, acc) = Sys.loop (i0, start0, acc0) (fn (i, start, cur) ->
@@ -29,18 +74,10 @@ split s i0 start0 n acc0 =
 segment s start end =
   last = if end > start and charAt s (end - 1) == 13 then end - 1 else end;
   substr s start (last - start).
-
-wrap : String -> List String .
-wrap s = wrapSegments (lines s).
-wrapLines : (xs : List String | measure xs) -> List String .
-wrapLines xs = case xs of Nil -> Nil | s :: rest -> append (wrap s) (wrapLines rest).
 wrapSegments : (xs : List String | measure xs) -> List String .
 wrapSegments xs = case xs of Nil -> Nil | s :: rest -> append (wrapLine s textW em) (wrapSegments rest).
 append : (xs : List a | measure xs) -> List a -> List a .
 append xs ys = case xs of Nil -> ys | x :: rest -> x :: append rest ys.
-wrapLine : String -> Int -> Int -> List String .
-wrapLine "" width size = [""].
-wrapLine s width size = chunks s 0 (strlen s) (S2.imax 1 width * 1000) (S2.imax 1 size).
 chunks : String -> Int -> Int -> Int -> Int -> List String .
 chunks s start0 n budget size =
   (_, acc) = Sys.loop (start0, Nil) (fn (start, cur) ->
@@ -76,9 +113,6 @@ skipSpace s i0 n =
     if i >= n then (False, i)
     else if charAt s i == 32 then (True, i + 1)
     else (False, i)).
-
-window : List a -> Int -> List a .
-window rows start = take (skip rows start) visible.
 skip : (rows : List a | measure rows) -> Int -> List a .
 skip rows start = if start <= 0 then rows else case rows of
     Nil -> Nil
@@ -92,9 +126,6 @@ row s = S2.Box [S2.Col, S2.W paneW, S2.H pitch, S2.Pad 3]
   [S2.Lbl [S2.Fs em, S2.Fg (940, 950, 990)] s].
 rowTrees : (xs : List String | measure xs) -> List S2.Sn .
 rowTrees xs = case xs of Nil -> Nil | s :: rest -> row s :: rowTrees rest.
-thumb n = clamp 22 paneH (paneH * visible / S2.imax visible n).
-thumbTop n off = (paneH - thumb n) * offset n off / S2.imax 1 (limit n).
-click n y = offset n (clamp 0 (paneH - 1) y * limit n / (paneH - 1)).
 pane : List String -> Int -> S2.Sn .
 pane rows requested =
   n = count rows; off = offset n requested;
@@ -108,35 +139,11 @@ range : List a -> Int -> String .
 range rows requested =
   n = count rows; off = offset n requested;
   if n == 0 then "NO ENTRIES" else "{off + 1}-{clamp 0 n (off + visible)} / {n} LINES".
-
-# Dynamic panes use the same metrics for wrapping, drawing and hit testing.
-spec w h size line = {w = S2.imax 1 (w - 28), h = S2.imax 1 h,
-  em = S2.imax 1 size, pitch = S2.imax 1 line, visible = S2.imax 1 (h / S2.imax 1 line)}.
-default = spec 836 paneH em pitch.
-limitWith s n = S2.imax 0 (n - s.visible).
-offsetWith s n requested = clamp 0 (limitWith s n) requested.
-wrapWith : {w : Int, em : Int | r} -> String -> List String .
-wrapWith s text = wrapParts s (lines text).
 wrapParts : {w : Int, em : Int | r} -> (xs : List String | measure xs) -> List String .
 wrapParts s xs = case xs of Nil -> Nil | line :: rest -> append (wrapLine line (s.w - 6) s.em) (wrapParts s rest).
-wrapLinesWith : {w : Int, em : Int | r} -> (xs : List String | measure xs) -> List String .
-wrapLinesWith s xs = case xs of Nil -> Nil | line :: rest -> append (wrapWith s line) (wrapLinesWith s rest).
-clickWith s n y = offsetWith s n (clamp 0 (s.h - 1) y * limitWith s n / S2.imax 1 (s.h - 1)).
 thumbWith s n = clamp (S2.imin 22 s.h) s.h (s.h * s.visible / S2.imax s.visible n).
 thumbTopWith s n off = (s.h - thumbWith s n) * offsetWith s n off / S2.imax 1 (limitWith s n).
 rowWith s text = S2.Box [S2.Col, S2.W s.w, S2.H s.pitch, S2.Pad 3]
   [S2.Lbl [S2.Fs s.em, S2.Fg (940, 950, 990), S2.Ellip (s.w - 6)] text].
 rowTreesWith : {w : Int, pitch : Int, em : Int | r} -> (xs : List String | measure xs) -> List S2.Sn .
 rowTreesWith s xs = case xs of Nil -> Nil | line :: rest -> rowWith s line :: rowTreesWith s rest.
-paneWith : {visible : Int, w : Int, h : Int, pitch : Int, em : Int | r} -> List String -> Int -> S2.Sn .
-paneWith s rows requested =
-  n = count rows; off = offsetWith s n requested;
-  S2.Box [S2.Row, S2.W (s.w + 28), S2.H s.h, S2.Gap 16]
-    [S2.Box [S2.Col, S2.W s.w, S2.H s.h, S2.Clip]
-       (if n == 0 then [rowWith s "No entries yet."] else rowTreesWith s (take (skip rows off) s.visible)),
-     S2.Box [S2.Col, S2.W 12, S2.H s.h, S2.Round 6, S2.Bg (32, 49, 78)]
-       [S2.Box [S2.H (thumbTopWith s n off)] Nil,
-        S2.Box [S2.W 12, S2.H (thumbWith s n), S2.Round 6, S2.Bg (380, 800, 980)] Nil]].
-rangeWith : {visible : Int | r} -> List a -> Int -> String .
-rangeWith s rows requested = n = count rows; off = offsetWith s n requested;
-  if n == 0 then "NO ENTRIES" else "{off + 1}-{clamp 0 n (off + s.visible)} / {n} LINES".

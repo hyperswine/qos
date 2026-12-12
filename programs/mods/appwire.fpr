@@ -1,3 +1,8 @@
+# Intent: Data-only wire protocol types and constants for Main app sessions.
+# Owns: Event, Job, Snapshot, Cmd, Request, Reply, Work, Phase, magic tag, and key modifier constants.
+# Invariant: pure data definitions only; Main and hosted apps must be rebuilt together when this changes.
+# Neighbors: programs/mods/appclient.fpr, programs/mods/appsession.fpr, programs/mods/appjobs.fpr.
+
 # Data-only Main app sessions. Rebuild Main and its apps together when this
 # module changes. Bootstrap exchanges primitive tuples before these types.
 S2 = use "scene2d".
@@ -21,9 +26,6 @@ magic = "qos.app-session/6".
 status Loading = "Loading".
 status Ready = "Ready".
 status (Failed why) = "{why} - R RETRY".
-
-# Standard evdev keycodes and modifier offsets so desktop apps match named keys.
-modShift = 1000.  modCtrl = 4000.   modAlt = 8000.
 shift k = modShift + k.
 ctrl k = modCtrl + k.
 ctrlShift k = modCtrl + modShift + k.
@@ -39,3 +41,8 @@ keyJ = 36.        keyK = 37.        keyL = 38.        keyZ = 44.        keyX = 4
 keyC = 46.        keyV = 47.        keyB = 48.        keyN = 49.        keySpace = 57.
 keyHome = 102.    keyUp = 103.      keyPageUp = 104.  keyLeft = 105.    keyRight = 106.
 keyEnd = 107.     keyDown = 108.    keyPageDown = 109. keyDelete = 111.
+
+# ---- Helpers ----
+
+# Standard evdev keycodes and modifier offsets so desktop apps match named keys.
+modShift = 1000.  modCtrl = 4000.   modAlt = 8000.

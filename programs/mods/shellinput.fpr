@@ -1,10 +1,13 @@
+# Intent: Pure input adapter for Main's MVU wire event encoding.
+# Owns: Event ADT (Key, Focus, Move, Down, Up, Cancel), fixed-stride coordinate packing, and decoding.
+# Contract: exports Event constructors, downBase, moveBase, pack, decode, init, and adapt.
+# Invariant: fixed coordinate stride guarantees queued positions never change meaning after resize.
+
 # Pure adapter for the existing MVU input wire. Coordinate packing has a
 # fixed stride: queued positions never acquire a new meaning after resize.
 # These reserved virtual keys never overlap evdev's modifier-biased keys.
 L = use "shelllayout".
 Event = Type (Move Int Int | Down Int Int | Up Int Int | Focus Bool | Cancel | Key Int).
-stride = 8192. moveBase = 1000000. downBase = 100000000. upBase = 200000000.
-focusBase = 300000000.
 pack base x y = base + y * stride + x.
 decode k = if k == focusBase then Focus False else if k == focusBase + 1 then Focus True
   else if k == focusBase + 2 then Cancel
@@ -12,7 +15,6 @@ decode k = if k == focusBase then Focus False else if k == focusBase + 1 then Fo
   else if k >= downBase and k < downBase + stride * stride then point Down (k - downBase)
   else if k >= moveBase and k < moveBase + stride * stride then point Move (k - moveBase)
   else Key k.
-point ctor n = ctor (n % stride) (n / stride).
 init w h = {w = w, h = h, x = w / 2, y = h / 2, buttons = 0, absolute = False, active = True}.
 # Returns native Poll reply plus the successor adapter state; no I/O.
 adapt kind a b st = case kind of
@@ -31,6 +33,12 @@ adapt kind a b st = case kind of
       repeat = b == 2 and (a == 103 or a == 108 or a == 105 or a == 106 or a == 104 or a == 109);
       ((4, a, if b == 1 or repeat then 1 else 0), st)
   | other -> (if st.active then (kind, a, b) else (4, 0, 0), st).
+
+# ---- Helpers ----
+
+stride = 8192. moveBase = 1000000. downBase = 100000000. upBase = 200000000.
+focusBase = 300000000.
+point ctor n = ctor (n % stride) (n / stride).
 position absolute x y st =
   xx = L.clamp 0 (st.w - 1) x; yy = L.clamp 0 (st.h - 1) y;
   ((4, pack moveBase xx yy, 1), {st | x = xx, y = yy, absolute = absolute}).

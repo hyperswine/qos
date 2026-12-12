@@ -1,3 +1,8 @@
+# Intent: Portable QOS system composition root wiring block, files, and graphics services.
+# Owns: top-level boot, graphics attachment, file grant construction, and app launch orchestration.
+# Contract: exports boot, withGraphics, graphics, filesGrants, and launch.
+# Invariant: raw device handles stay confined here; apps interact only via Graphics.qa and namespace grants.
+
 # The Portable system composition root. Device handles stay here; apps
 # attach to Graphics.qa and access Files.qa through their namespace.
 # Clock capability remains the legacy MVU mtime handle for now.
@@ -13,10 +18,6 @@ Files = use "files".
 GX = use "graphics".
 GL = use "glsvc".
 Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
-
-claim me ns url owner = case EP.register me ns url owner of
-    Ok _ -> Unit
-  | Err why -> error "service registration {url}: {why}".
 boot =
   me = myself 0;
   ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;
@@ -28,8 +29,6 @@ boot =
   _ = claim me ns "/services/files" (Wire.spawn 8 Wire.inboxBytes (Files.serve fs));
   clk = reg32 (device "clint") 49144;
   {ns = ns, mt = clk, lifecycle = lifecycle}.
-ready hub = if Lifecycle.files hub.lifecycle == 0 then Unit else Sys.ready Unit.
-stop me hub = Lifecycle.stop me hub.lifecycle.
 # unsafe: the graphics service (mods/graphics) is still an unproved receive loop
 withGraphics : unsafe _ -> Int -> Int -> _ .
 withGraphics hub w h =
@@ -52,3 +51,11 @@ launch me hub grants entry =
   _ = case send a 1 of Ok _ -> Unit | Err why -> error "app launch: {why}";
   a.
 filesGrants prefix = ("/services/files/status", "read") :: ("/services/files/{prefix}", "rw") :: Nil.
+
+# ---- Helpers ----
+
+claim me ns url owner = case EP.register me ns url owner of
+    Ok _ -> Unit
+  | Err why -> error "service registration {url}: {why}".
+ready hub = if Lifecycle.files hub.lifecycle == 0 then Unit else Sys.ready Unit.
+stop me hub = Lifecycle.stop me hub.lifecycle.

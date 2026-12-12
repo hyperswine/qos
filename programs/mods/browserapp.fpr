@@ -1,3 +1,8 @@
+# Intent: Hosted Files browser MVU app for the Main Profile.
+# Owns: directory listing state, navigation, file preview, and pure view rendering.
+# Contract: exports init, update, and run.
+# Neighbors: programs/mods/appsession.fpr, programs/mods/appview.fpr, desktop/Files/files.fpr.
+
 # Recursive MVU: viewport, focus and pointer capture are model values.
 AW = use "appwire".
 AS = use "appsession".
@@ -10,8 +15,6 @@ AK = use "appkit".
 # shown ("" is the root), `all` every url, `paths` what is directly under
 # the prefix -- a deeper path shows as its next segment with a "/" (kind 1).
 init = ({cursor = 0, mode = 0, dir = "", all = Nil, paths = Nil, text = "", lines = Nil, path = "", token = 1, busy = True, stale = False, phase = AW.Loading, w = 960, h = 530, focused = True, down = False, capture = 0 - 1, wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False}, [AW.Fetch 1 AW.ListRoot]).
-fetch job m = if m.busy then (m, Nil) else
-  ({m | token = m.token + 1, busy = True, stale = False, phase = AW.Loading}, [AW.Fetch (m.token + 1) job]).
 update (AW.Resize w h) m = (move 0 (AV.resize w h m), Nil).
 update (AW.Focus active) m = (AV.focus active m, Nil).
 update AW.Cancel m = (AV.focus m.focused m, Nil).
@@ -48,6 +51,16 @@ update (AW.Arrived token result) m = if token != m.token or not m.busy then (m, 
   | Err why -> ({m | busy = False, phase = AW.Failed why}, Nil)
   | other -> ({m | busy = False, phase = AW.Failed "invalid browser result"}, Nil).
 update other m = (m, Nil).
+view vp m = (AV.frame vp "Files" (if m.mode == 0 then
+    "{if m.dir == "" then "/" else m.dir}   {folders m.paths} folders, {ST.count m.paths - folders m.paths} files   ENTER OPEN   BKSP UP   R REFRESH"
+    else "{m.path}   {ST.count m.lines} lines, {strlen m.text} bytes   BKSP BACK") (rows m) m.scroll, Nil, AW.status m.phase).
+
+run me = AS.run me init update view.
+
+# ---- Helpers ----
+
+fetch job m = if m.busy then (m, Nil) else
+  ({m | token = m.token + 1, busy = True, stale = False, phase = AW.Loading}, [AW.Fetch (m.token + 1) job]).
 open m = if m.busy or m.paths == Nil or m.mode != 0 then (m, Nil) else
   (name, kind) = nth m.paths m.cursor;
   path = "{m.dir}/{name}";
@@ -129,8 +142,3 @@ pathRows xs cursor index = case xs of
   | (name, kind) :: rest ->
   "{if index == cursor then "> " else "  "}{name}{if kind == 1 then "/" else ""}" :: pathRows rest cursor (index + 1).
 rows m = if m.mode == 0 then pathRows m.paths m.cursor 0 else ST.wrapWith (AV.metrics m) m.text.
-view vp m = (AV.frame vp "Files" (if m.mode == 0 then
-    "{if m.dir == "" then "/" else m.dir}   {folders m.paths} folders, {ST.count m.paths - folders m.paths} files   ENTER OPEN   BKSP UP   R REFRESH"
-    else "{m.path}   {ST.count m.lines} lines, {strlen m.text} bytes   BKSP BACK") (rows m) m.scroll, Nil, AW.status m.phase).
-
-run me = AS.run me init update view.

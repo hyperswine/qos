@@ -1,3 +1,8 @@
+# Intent: Browser-based LiveView HTTP/SSE driver for std/mvu applications.
+# Owns: HTTP server loop, HTML/JS page serving, event POST handling, and view push updates.
+# Contract: exports server.
+# Neighbors: std/net.fpr, programs/mods/fprlive.fpr, programs/mods/livejs.fpr.
+
 profile extbase.
 
 N = use "std/net#b3:3875d8b050bc7338acc0cf1483046e9d".
@@ -61,6 +66,26 @@ ETick = MV.ETick.
 STick = MV.STick.
 MQuit = MV.MQuit.
 MLog = MV.MLog.
+
+# ---- the server -------------------------------------------------------------
+# state: Sv model sessions nsid ltt bufs
+
+Sv = Type (Sv model sess nsid ltt bufs).
+
+server : App -> String .
+server app = serve { env = 0, css = G.cssFor } app.
+
+serve : _ -> App -> String .
+serve cfg app =
+  (ini, upd, sbs, vw) = appParts app;
+  nic = case N.start (myself 0) of Ok owner -> owner | Err why -> error why;              # brings the listener up (FPR_PORT / slirp)
+  clint = device "clint";
+  mt = reg32 clint 49144;
+  m0 = ini cfg.env;
+  svEnd = Sys.loop (Sv m0 Nil 1 (read mt) Nil) (srvStep mt cfg app);
+  srvBye svEnd.
+
+# ---- Helpers ----
 
 # ---- small helpers ----------------------------------------------------------
 
@@ -209,24 +234,6 @@ bufDel : (bs : List (Int, String) | measure bs) -> Int -> List (Int, String) .
 bufDel bs cid = case bs of
     Nil -> Nil
   | (i, b) :: r -> if i == cid then bufDel r cid else (i, b) :: bufDel r cid.
-
-# ---- the server -------------------------------------------------------------
-# state: Sv model sessions nsid ltt bufs
-
-Sv = Type (Sv model sess nsid ltt bufs).
-
-server : App -> String .
-server app = serve { env = 0, css = G.cssFor } app.
-
-serve : _ -> App -> String .
-serve cfg app =
-  (ini, upd, sbs, vw) = appParts app;
-  nic = case N.start (myself 0) of Ok owner -> owner | Err why -> error why;              # brings the listener up (FPR_PORT / slirp)
-  clint = device "clint";
-  mt = reg32 clint 49144;
-  m0 = ini cfg.env;
-  svEnd = Sys.loop (Sv m0 Nil 1 (read mt) Nil) (srvStep mt cfg app);
-  srvBye svEnd.
 
 srvStep mt cfg app sv =
   cid = N.poll 0;

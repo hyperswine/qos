@@ -1,3 +1,8 @@
+# Intent: Pure text buffer for Editor.qa (lines, cursor, selection, and editing operations).
+# Owns: Buf/Span types, line/column navigation, insertion/deletion, clipboard/selection, and search helpers.
+# Contract: exports empty, fromText, toText, cursor/selection moves, and edit operations.
+# Invariant: purely functional with zero service or I/O dependencies.
+
 # editbuf.fpr -- the Editor's text buffer: lines, a cursor, a selection and
 # the edits a modern editor makes, as pure functions (no service, no actor).
 # programs/mods/editapp.fpr is the app around it (docs/2026-10-16-EDITOR.md).
@@ -14,6 +19,7 @@ Fm = use "fontm".
 S = use "std/string".
 
 Buf = Record { lines : List String, row : Int, col : Int, goal : Int, marked : Bool, mrow : Int, mcol : Int }.
+Range = Type (Span Int Int Int Int | NoSpan).
 
 empty = { lines = [""], row = 0, col = 0, goal = 0, marked = False, mrow = 0, mcol = 0 }.
 
@@ -25,8 +31,6 @@ count : (xs : List a | measure xs) -> Int .
 count xs = case xs of Nil -> 0 | _ :: r -> 1 + count r.
 nth : (xs : List String | measure xs) -> Int -> String .
 nth xs i = case xs of Nil -> "" | x :: r -> if i <= 0 then x else nth r (i - 1).
-setNth : (xs : List a | measure xs) -> Int -> a -> List a .
-setNth xs i v = case xs of Nil -> Nil | x :: r -> if i <= 0 then v :: r else x :: setNth r (i - 1) v.
 take : Int -> (xs : List a | measure xs) -> List a .
 take n xs = if n <= 0 then Nil else (case xs of Nil -> Nil | x :: r -> x :: take (n - 1) r).
 dropN : Int -> (xs : List a | measure xs) -> List a .
@@ -34,10 +38,6 @@ dropN n xs = if n <= 0 then xs else (case xs of Nil -> Nil | x :: r -> dropN (n 
 append : (xs : List a | measure xs) -> List a -> List a .
 append xs ys = case xs of Nil -> ys | x :: r -> x :: append r ys.
 reverse xs = revGo xs Nil.
-revGo : (xs : List a | measure xs) -> List a -> List a .
-revGo xs acc = case xs of Nil -> acc | x :: r -> revGo r (x :: acc).
-# replace rows [a, b] (inclusive) by the list `with`
-splice lines a b with = append (take a lines) (append with (dropN (b + 1) lines)).
 imin a b = if a < b then a else b.
 imax a b = if a > b then a else b.
 clamp lo hi n = if n < lo then lo else if n > hi then hi else n.
@@ -49,36 +49,10 @@ splitLines s =
     else if charAt s i == 10 then (True, (i + 1, i + 1, seg s st i :: acc))
     else (True, (i + 1, st, acc)));
   res.
-# a CR before the LF is the line ending's, not the line's
-seg s st e = if e > st and charAt s (e - 1) == 13 then substr s st (e - st - 1) else substr s st (e - st).
-joinLines : (xs : List String | measure xs) -> String .
-joinLines xs = case xs of
-    Nil -> ""
-  | x :: r -> (case r of Nil -> x | _ -> strcat (strcat x "\n") (joinLines r)).
 
 before s c = substr s 0 c.
-after s c = substr s c (strlen s - c).
-isCont c = c >= 128 and c < 192.
-# the boundaries around a byte column
-prevAt s c0 =
-  Sys.loop c0 (fn c ->
-    if c <= 0 then (False, 0)
-    else if isCont (charAt s (c - 1)) then (True, c - 1)
-    else (False, c - 1)).
 prevB s c = if c <= 0 then 0 else prevAt s c.
-nextB s c =
-  n = strlen s;
-  if c >= n then n
-  else Sys.loop (c + 1) (fn i ->
-    if i >= n then (False, n)
-    else if isCont (charAt s i) then (True, i + 1)
-    else (False, i)).
 isWord c = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 or c >= 128.
-isBlank c = c == 32 or c == 9.
-leading s =
-  n = strlen s;
-  Sys.loop 0 (fn i -> if i < n and isBlank (charAt s i) then (True, i + 1) else (False, i)).
-indentOf s = substr s 0 (leading s).
 spaces : (n : Int | measure n) -> String .
 spaces n = if n <= 0 then "" else strcat " " (spaces (n - 1)).
 trimEnd s =
@@ -110,14 +84,12 @@ colAt s x =
 
 # ---- the cursor ---------------------------------------------------------------
 line b = nth b.lines b.row.
-last b = count b.lines - 1.
 at row col b = {b | row = row, col = col, goal = wid (before (nth b.lines row) col)}.
 # a move: `extend` keeps (or starts) the selection, otherwise it ends
 moving extend b = if extend then (if b.marked then b else {b | marked = True, mrow = b.row, mcol = b.col}) else {b | marked = False}.
 selection b = if not b.marked or (b.mrow == b.row and b.mcol == b.col) then NoSpan
   else if b.mrow < b.row or (b.mrow == b.row and b.mcol < b.col) then Span b.mrow b.mcol b.row b.col
   else Span b.row b.col b.mrow b.mcol.
-Range = Type (Span Int Int Int Int | NoSpan).
 hasSelection b = case selection b of NoSpan -> False | other -> True.
 
 left extend b = case (extend, selection b) of
@@ -130,12 +102,6 @@ right extend b = case (extend, selection b) of
   | other -> m = moving extend b;
       if m.col < strlen (line m) then at m.row (nextB (line m) m.col) m
       else if m.row < last m then at (m.row + 1) 0 m else m.
-# up and down keep the goal
-vertical extend delta b =
-  m = moving extend b;
-  row = clamp 0 (last m) (m.row + delta);
-  if row == m.row then (if delta < 0 then at row 0 m else at row (strlen (line m)) m)
-  else {m | row = row, col = colAt (nth m.lines row) m.goal}.
 up extend b = vertical extend (0 - 1) b.
 down extend b = vertical extend 1 b.
 page extend rows b = vertical extend rows b.
@@ -155,12 +121,6 @@ wordRight extend b = m = moving extend b;
   if m.col >= strlen l then right extend m else
     c = skipFwd l m.col isBlank;
     at m.row (if c >= strlen l then c else skipFwd l c (sameClass (charAt l c))) m.
-sameClass c d = if isWord c then isWord d else not (isWord d) and not (isBlank d).
-skipBack s c0 p =
-  Sys.loop c0 (fn c -> if c > 0 and p (charAt s (c - 1)) then (True, c - 1) else (False, c)).
-skipFwd s c0 p =
-  n = strlen s;
-  Sys.loop c0 (fn c -> if c < n and p (charAt s c) then (True, c + 1) else (False, c)).
 selectAll b = docEnd True {b | marked = True, mrow = 0, mcol = 0, row = 0, col = 0}.
 
 # ---- edits --------------------------------------------------------------------
@@ -176,17 +136,6 @@ deleteSelection b = case selection b of
       lines = splice b.lines r1 r2 [strcat (before (nth b.lines r1) c1) (after (nth b.lines r2) c2)]}.
 # insert text at the cursor (replacing the selection); the text may hold lines
 insert s b = m = deleteSelection b; insertAt (splitLines s) m.
-insertAt parts m =
-  l = line m; pre = before l m.col; post = after l m.col;
-  case parts of
-    one :: Nil -> at m.row (m.col + strlen one) {m | lines = setNth m.lines m.row (strcat (strcat pre one) post)}
-  | first :: rest ->
-      tail = reverse rest;
-      final = (case tail of x :: _ -> x | Nil -> "");
-      middle = reverse (dropN 1 tail);
-      at (m.row + count rest) (strlen final)
-        {m | lines = splice m.lines m.row m.row (strcat pre first :: append middle [strcat final post])}
-  | Nil -> m.
 # Enter: the new line keeps the indentation, two more after a line that
 # opens a block (`=`, `->`, `of`, `then`, `else`, an open bracket)
 newline b =
@@ -196,9 +145,6 @@ newline b =
   extra = if opens (trimEnd pre) then "  " else "";
   fresh = strcat (strcat ind extra) (afterBlank post);
   at (m.row + 1) (strlen ind + strlen extra) {m | lines = splice m.lines m.row m.row [trimEnd pre, fresh]}.
-afterBlank s = after s (leading s).
-opens s = (endsWith "=" s and not (endsWith "==" s)) or endsWith "->" s or endsWith "(" s or endsWith "[" s
-  or endsWith "\{" s or endsWith " of" s or endsWith " then" s or endsWith " else" s.
 # Backspace: the selection, else one character -- or back to the previous
 # two-space stop inside the indentation -- else join the line above
 backspace b = if hasSelection b then deleteSelection b else
@@ -217,21 +163,11 @@ deleteForward b = if hasSelection b then deleteSelection b else
   else if b.row < last b then
     {b | marked = False, lines = splice b.lines b.row (b.row + 1) [strcat l (nth b.lines (b.row + 1))]}
   else {b | marked = False}.
-# the rows an edit of whole lines touches: the selection's, else the cursor's
-rows b = case selection b of
-    NoSpan -> (b.row, b.row)
-  | Span r1 c1 r2 c2 -> (r1, if c2 == 0 and r2 > r1 then r2 - 1 else r2).
 indent b = (r1, r2) = rows b;
   shift 2 r1 r2 {b | lines = mapRows (fn l -> if strlen l == 0 then l else strcat "  " l) r1 r2 b.lines 0}.
 outdent b = (r1, r2) = rows b;
   {b | lines = mapRows (fn l -> after l (imin 2 (leading l))) r1 r2 b.lines 0,
        col = imax 0 (b.col - imin 2 (leading (line b))), mcol = imax 0 (b.mcol - imin 2 (leading (nth b.lines b.mrow)))}.
-shift n r1 r2 b = {b | col = (if b.row >= r1 and b.row <= r2 and strlen (line b) > 0 then b.col + n else b.col),
-  mcol = (if b.marked and b.mrow >= r1 and b.mrow <= r2 and strlen (nth b.lines b.mrow) > 0 then b.mcol + n else b.mcol)}.
-mapRows : (a -> a) -> Int -> Int -> (xs : List a | measure xs) -> Int -> List a .
-mapRows f r1 r2 xs i = case xs of
-    Nil -> Nil
-  | l :: rest -> (if i >= r1 and i <= r2 then f l else l) :: mapRows f r1 r2 rest (i + 1).
 duplicateLine b = (r1, r2) = rows b;
   chunk = take (r2 - r1 + 1) (dropN r1 b.lines);
   at (b.row + count chunk) b.col {b | marked = False, lines = append (take (r2 + 1) b.lines) (append chunk (dropN (r2 + 1) b.lines))}.
@@ -260,6 +196,85 @@ findNext q b = if strlen q == 0 then b else
   case findFrom q b.lines r c (count b.lines) 0 of
     NoSpan -> b
   | Span fr fc tr tc -> at fr (fc + strlen q) {b | marked = True, mrow = fr, mcol = fc}.
+# how many times q occurs
+occurrences q b = if strlen q == 0 then 0 else occGo q b.lines 0.
+# jump to a 1-based line
+gotoLine n b = row = clamp 0 (last b) (n - 1); at row (leading (nth b.lines row)) {b | marked = False}.
+# the caret where a compiler points: a line and a column, both from 1, the
+# column in characters (a UTF-8 character is one); past the end is the end
+gotoPos line col b = row = clamp 0 (last b) (line - 1); at row (charsIn (nth b.lines row) 0 (col - 1)) {b | marked = False}.
+
+# ---- Helpers ----
+
+setNth : (xs : List a | measure xs) -> Int -> a -> List a .
+setNth xs i v = case xs of Nil -> Nil | x :: r -> if i <= 0 then v :: r else x :: setNth r (i - 1) v.
+revGo : (xs : List a | measure xs) -> List a -> List a .
+revGo xs acc = case xs of Nil -> acc | x :: r -> revGo r (x :: acc).
+# replace rows [a, b] (inclusive) by the list `with`
+splice lines a b with = append (take a lines) (append with (dropN (b + 1) lines)).
+# a CR before the LF is the line ending's, not the line's
+seg s st e = if e > st and charAt s (e - 1) == 13 then substr s st (e - st - 1) else substr s st (e - st).
+joinLines : (xs : List String | measure xs) -> String .
+joinLines xs = case xs of
+    Nil -> ""
+  | x :: r -> (case r of Nil -> x | _ -> strcat (strcat x "\n") (joinLines r)).
+after s c = substr s c (strlen s - c).
+isCont c = c >= 128 and c < 192.
+# the boundaries around a byte column
+prevAt s c0 =
+  Sys.loop c0 (fn c ->
+    if c <= 0 then (False, 0)
+    else if isCont (charAt s (c - 1)) then (True, c - 1)
+    else (False, c - 1)).
+nextB s c =
+  n = strlen s;
+  if c >= n then n
+  else Sys.loop (c + 1) (fn i ->
+    if i >= n then (False, n)
+    else if isCont (charAt s i) then (True, i + 1)
+    else (False, i)).
+isBlank c = c == 32 or c == 9.
+leading s =
+  n = strlen s;
+  Sys.loop 0 (fn i -> if i < n and isBlank (charAt s i) then (True, i + 1) else (False, i)).
+indentOf s = substr s 0 (leading s).
+last b = count b.lines - 1.
+# up and down keep the goal
+vertical extend delta b =
+  m = moving extend b;
+  row = clamp 0 (last m) (m.row + delta);
+  if row == m.row then (if delta < 0 then at row 0 m else at row (strlen (line m)) m)
+  else {m | row = row, col = colAt (nth m.lines row) m.goal}.
+sameClass c d = if isWord c then isWord d else not (isWord d) and not (isBlank d).
+skipBack s c0 p =
+  Sys.loop c0 (fn c -> if c > 0 and p (charAt s (c - 1)) then (True, c - 1) else (False, c)).
+skipFwd s c0 p =
+  n = strlen s;
+  Sys.loop c0 (fn c -> if c < n and p (charAt s c) then (True, c + 1) else (False, c)).
+insertAt parts m =
+  l = line m; pre = before l m.col; post = after l m.col;
+  case parts of
+    one :: Nil -> at m.row (m.col + strlen one) {m | lines = setNth m.lines m.row (strcat (strcat pre one) post)}
+  | first :: rest ->
+      tail = reverse rest;
+      final = (case tail of x :: _ -> x | Nil -> "");
+      middle = reverse (dropN 1 tail);
+      at (m.row + count rest) (strlen final)
+        {m | lines = splice m.lines m.row m.row (strcat pre first :: append middle [strcat final post])}
+  | Nil -> m.
+afterBlank s = after s (leading s).
+opens s = (endsWith "=" s and not (endsWith "==" s)) or endsWith "->" s or endsWith "(" s or endsWith "[" s
+  or endsWith "\{" s or endsWith " of" s or endsWith " then" s or endsWith " else" s.
+# the rows an edit of whole lines touches: the selection's, else the cursor's
+rows b = case selection b of
+    NoSpan -> (b.row, b.row)
+  | Span r1 c1 r2 c2 -> (r1, if c2 == 0 and r2 > r1 then r2 - 1 else r2).
+shift n r1 r2 b = {b | col = (if b.row >= r1 and b.row <= r2 and strlen (line b) > 0 then b.col + n else b.col),
+  mcol = (if b.marked and b.mrow >= r1 and b.mrow <= r2 and strlen (nth b.lines b.mrow) > 0 then b.mcol + n else b.mcol)}.
+mapRows : (a -> a) -> Int -> Int -> (xs : List a | measure xs) -> Int -> List a .
+mapRows f r1 r2 xs i = case xs of
+    Nil -> Nil
+  | l :: rest -> (if i >= r1 and i <= r2 then f l else l) :: mapRows f r1 r2 rest (i + 1).
 findFrom q lines r0 c0 n k0 =
   (_, _, _, res) = Sys.loop (r0, c0, k0, NoSpan) (fn (r, c, k, _) ->
     if k > n then (False, (r, c, k, NoSpan))
@@ -269,8 +284,6 @@ findFrom q lines r0 c0 n k0 =
       if i >= 0 then (False, (r, c, k, Span r i r (i + strlen q)))
       else (True, (if r + 1 >= n then 0 else r + 1, 0, k + 1, NoSpan)));
   res.
-# how many times q occurs
-occurrences q b = if strlen q == 0 then 0 else occGo q b.lines 0.
 occGo : String -> (xs : List String | measure xs) -> Int -> Int .
 occGo q xs acc = case xs of
     Nil -> acc
@@ -281,11 +294,6 @@ occLine q l from0 acc0 =
     i = strIndexFrom q l from;
     if i < 0 then (False, (from, acc)) else (True, (i + qn, acc + 1)));
   res.
-# jump to a 1-based line
-gotoLine n b = row = clamp 0 (last b) (n - 1); at row (leading (nth b.lines row)) {b | marked = False}.
-# the caret where a compiler points: a line and a column, both from 1, the
-# column in characters (a UTF-8 character is one); past the end is the end
-gotoPos line col b = row = clamp 0 (last b) (line - 1); at row (charsIn (nth b.lines row) 0 (col - 1)) {b | marked = False}.
 charsIn s i0 k0 =
   n = strlen s;
   (res, _) = Sys.loop (i0, k0) (fn (i, k) ->

@@ -1,3 +1,8 @@
+# Intent: Hosted Disk status MVU app for the Main Profile.
+# Owns: storage/disk snapshot fetch and tabular view over appsession.
+# Contract: exports init, update, and run.
+# Neighbors: programs/mods/appsession.fpr, programs/mods/appview.fpr, desktop/Disk/disk.fpr.
+
 # Recursive MVU: viewport, focus and pointer capture are model values.
 AW = use "appwire".
 AS = use "appsession".
@@ -7,8 +12,6 @@ ST = use "scrolltext".
 AK = use "appkit".
 
 init = ({rows = Nil, token = 1, busy = True, ticks = 0, phase = AW.Loading, w = 960, h = 530, focused = True, down = False, capture = 0 - 1, wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False}, [AW.Fetch 1 AW.Disk]).
-fetch m = if m.busy then (m, Nil) else
-  ({m | token = m.token + 1, busy = True, ticks = 0, phase = AW.Loading}, [AW.Fetch (m.token + 1) AW.Disk]).
 update (AW.Resize w h) m = fresh = AV.resize w h m; (AV.seek (rows fresh) fresh.scroll fresh, Nil).
 update (AW.Focus active) m = (AV.focus active m, Nil).
 update AW.Cancel m = (AV.focus m.focused m, Nil).
@@ -27,7 +30,12 @@ update (AW.Arrived token result) m = if token != m.token or not m.busy then (m, 
   | Err why -> ({m | busy = False, phase = AW.Failed why}, Nil)
   | other -> ({m | busy = False, phase = AW.Failed "invalid storage result"}, Nil).
 update other m = (m, Nil).
-rows m = ST.wrapLinesWith (AV.metrics m) m.rows.
 view vp m = (AV.frame vp "Disk" "Read-only storage statistics" (rows m) m.scroll, Nil, AW.status m.phase).
 
 run me = AS.run me init update view.
+
+# ---- Helpers ----
+
+fetch m = if m.busy then (m, Nil) else
+  ({m | token = m.token + 1, busy = True, ticks = 0, phase = AW.Loading}, [AW.Fetch (m.token + 1) AW.Disk]).
+rows m = ST.wrapLinesWith (AV.metrics m) m.rows.

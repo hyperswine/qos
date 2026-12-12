@@ -1,3 +1,16 @@
+# Intent: Shared vocabulary and host-service helpers for pshell and hosted apps.
+# Owns: Ak environment tuple, log/VFS RPC wrappers, key decoding, and layout utilities.
+# Contract: exports Ak, LogAdd/LogSnap, env*, logAdd*, vfs*, keyChar, lines, pad2, plug*, waitTicks.
+# Neighbors: programs/mods/cliapp.fpr, programs/mods/helloapp.fpr, programs/mods/monitorapp.fpr.
+
+# ---- service call (one request, one reply) ---------------------------------
+# std/actor's correlated protocol, the one the shell's services answer --
+# (me, id, q) out, (id, r) back.  Ok r, or Err when the request was
+# refused or the service ended before answering; never an unrelated
+# message read as the reply.
+AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+EP = use "ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
+Core = use "coreutil".
 # ============================================================================
 # appkit.fpr -- the SHARED vocabulary between pshell and its app plugins.
 #
@@ -37,22 +50,10 @@
 # appended to the log; for a log it is one line.
 Ak = Type (LogAdd sev line | LogSnap sev).
 
-# ---- service call (one request, one reply) ---------------------------------
-# std/actor's correlated protocol, the one the shell's services answer --
-# (me, id, q) out, (id, r) back.  Ok r, or Err when the request was
-# refused or the service ended before answering; never an unrelated
-# message read as the reply.
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-EP = use "ep#b3:205de86e9eb5d4ed2dbb727fdc4e8d14".
-Core = use "coreutil".
-call : Int -> Int -> q -> Result r String .
-call me a q = AC.call me a q.
-
 # capability-routed logging (through /services -- an app actor's print):
 # 0 when the line was logged, -1 when the log service could not take it
 logAdd me log line = logRes (call me log (LogAdd 0 line)).
 logAddAt me log sev line = logRes (call me log (LogAdd sev line)).
-logRes r = case r of Ok n -> n | Err e -> 0 - 1.
 
 # env = (log, mt, (titles, ns)): the log capability, the mtime handle,
 # the launcher's app-title list (attach order == sub-slot order by
@@ -76,22 +77,8 @@ vfsList : Int -> Int -> List (String, Int) .
 vfsList me ns = case EP.readOnce me ns "/" of
     Ok v -> (case v of EP.IStr s -> withKind (lines s) | o -> ("(not a listing)", 0) :: Nil)
   | Err e -> ("(namespace unavailable: {e})", 0) :: Nil.
-withKind : (l : List String | measure l) -> List (String, Int) .
-withKind l = case l of Nil -> Nil | u :: r -> (u, 0) :: withKind r.
 lines : String -> List String .
 lines s = lnGo s 0 0 Nil.
-lnGo : String -> Int -> Int -> List String -> List String .
-lnGo s i st acc =
-  n = strlen s;
-  (_, _, outAcc) = Sys.loop (i, st, acc) (fn state ->
-    (curI, curSt, curAcc) = state;
-    if curI >= n then (False, (curI, curSt, lnSeg s curSt curI curAcc))
-    else if charAt s curI == 10 then (True, (curI + 1, curI + 1, lnSeg s curSt curI curAcc))
-    else (True, (curI + 1, curSt, curAcc)));
-  lnRev outAcc Nil.
-lnSeg s st i acc = if i > st then substr s st (i - st) :: acc else acc.
-lnRev : (l : List a | measure l) -> List a -> List a .
-lnRev l acc = case l of Nil -> acc | x :: r -> lnRev r (x :: acc).
 vfsRead : Int -> Int -> String -> String .
 vfsRead me ns path = EP.text (EP.readOnce me ns path).
 vfsWrite : Int -> Int -> String -> String -> String .
@@ -147,6 +134,33 @@ keyChar 1039 = ":". keyChar 1040 = "\"". keyChar 1041 = "~". keyChar 1043 = "|".
 keyChar 1051 = "<". keyChar 1052 = ">". keyChar 1053 = "?".
 keyChar c | c < 0 = chr (0 - c).    # stdin literal (the tty tier)
 keyChar c = "".
+pad2 n = Core.pad2 n.
+
+# spin until `ticks` clint units pass (an app actor's crude pacing)
+waitTicks mt t0 n =
+  Sys.loop 0 (fn _ ->
+    now = read mt;
+    if now - t0 >= n then (False, now) else (True, now)).
+
+# ---- Helpers ----
+
+call : Int -> Int -> q -> Result r String .
+call me a q = AC.call me a q.
+logRes r = case r of Ok n -> n | Err e -> 0 - 1.
+withKind : (l : List String | measure l) -> List (String, Int) .
+withKind l = case l of Nil -> Nil | u :: r -> (u, 0) :: withKind r.
+lnGo : String -> Int -> Int -> List String -> List String .
+lnGo s i st acc =
+  n = strlen s;
+  (_, _, outAcc) = Sys.loop (i, st, acc) (fn state ->
+    (curI, curSt, curAcc) = state;
+    if curI >= n then (False, (curI, curSt, lnSeg s curSt curI curAcc))
+    else if charAt s curI == 10 then (True, (curI + 1, curI + 1, lnSeg s curSt curI curAcc))
+    else (True, (curI + 1, curSt, curAcc)));
+  lnRev outAcc Nil.
+lnSeg s st i acc = if i > st then substr s st (i - st) :: acc else acc.
+lnRev : (l : List a | measure l) -> List a -> List a .
+lnRev l acc = case l of Nil -> acc | x :: r -> lnRev r (x :: acc).
 
 # the shift bias, for apps that want to know
 keyBase c | c >= 8000 = c - 8000.
@@ -156,13 +170,6 @@ keyBase c = c.
 
 # ---- time ------------------------------------------------------------------
 imodK a b = a - (a / b) * b.
-pad2 n = Core.pad2 n.
 clockStr mt =
   t = read mt / 10000000;           # 10 MHz clint -> seconds
   "{pad2 (imodK (t / 60) 100)}:{pad2 (imodK t 60)}".
-
-# spin until `ticks` clint units pass (an app actor's crude pacing)
-waitTicks mt t0 n =
-  Sys.loop 0 (fn _ ->
-    now = read mt;
-    if now - t0 >= n then (False, now) else (True, now)).

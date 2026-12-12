@@ -1,3 +1,8 @@
+# Intent: Graphics.qa — single owner of the display surface and client session multiplexer.
+# Owns: display service actor, client attach/detach, focus routing, mesh registration, and frame rendering.
+# Contract: exports service, serviceAs, attach, and meshes.
+# Neighbors: programs/mods/glsvc.fpr, programs/mods/scene2d.fpr, programs/mods/ep.fpr.
+
 # ============================================================================
 # graphics.fpr -- Graphics.qa: the ONE owner of the display.
 #
@@ -51,15 +56,10 @@ EC = use "epclient#b3:90453aaf58bb982fc27559daa5ce14f7".
 AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
 MV = use "std/mvu".
 
-Sys.alive : Int -> Bool .
-glHas : Int -> Int .
-
 Open = EP.Open. Read = EP.Read. Write = EP.Write. Close = EP.Close.
 Opened = EP.Opened. Refused = EP.Refused.
 IStr = EP.IStr. IInt = EP.IInt. IUnit = EP.IUnit.
 Render = MV.Render. Dims = MV.Dims. Poll = MV.Poll.
-
-focusKey = 59.   # evdev F1
 
 # a session: the PROGRAM (its pid: every actor of it speaks for it, the
 # MVU frame worker included), its handle, its tag, its last snapshot, and
@@ -79,6 +79,26 @@ service w h be meshes me = loop me (Gs w h be Nil 0 1 0 Nil meshes Nil AC.tidySm
 # (mods/glsvc.fpr's `serve`: one program alone, its snapshots named)
 serviceAs : unsafe Int -> Int -> _ -> List (String, String) -> String -> Int -> Unit .
 serviceAs w h be meshes tag me = loop me (Gs w h be (Ses (0 - 1) 0 (strcat tag "") 0 0 :: Nil) 0 1 0 Nil meshes Nil AC.tidySmall).
+
+# ---- a program's side ---------------------------------------------------------------
+# open a session: the service actor to hand std.MVU as input and render
+# (an owned endpoint: the program closes it when its session ends)
+attach : Int -> Int -> String -> Result EC.Endpoint String .
+attach me ns tag = EC.open me ns "/services/graphics/{tag}" "rw".
+# register a program's meshes on a session; the session comes back
+meshes : Int -> EC.Endpoint -> (ms : List (String, String) | measure ms) -> EC.Endpoint .
+meshes me ep ms = case ms of
+    Nil -> ep
+  | (name, text) :: r ->
+      (_, kept) = EC.write me ep (IStr "{name}\n{text}");
+      meshes me kept r.
+
+# ---- Helpers ----
+
+Sys.alive : Int -> Bool .
+glHas : Int -> Int .
+
+focusKey = 59.   # evdev F1
 
 loop : unsafe Int -> Gs -> Unit .
 loop me st =
@@ -373,16 +393,3 @@ afterGo all xs focus = case xs of
         else (case r of Nil -> firstH all | n :: rr -> afterGo all r focus).
 firstH ses = case ses of Nil -> 0 | s :: r -> hOf s.
 hOf s = case s of Ses pd h t sn ow -> h.
-
-# ---- a program's side ---------------------------------------------------------------
-# open a session: the service actor to hand std.MVU as input and render
-# (an owned endpoint: the program closes it when its session ends)
-attach : Int -> Int -> String -> Result EC.Endpoint String .
-attach me ns tag = EC.open me ns "/services/graphics/{tag}" "rw".
-# register a program's meshes on a session; the session comes back
-meshes : Int -> EC.Endpoint -> (ms : List (String, String) | measure ms) -> EC.Endpoint .
-meshes me ep ms = case ms of
-    Nil -> ep
-  | (name, text) :: r ->
-      (_, kept) = EC.write me ep (IStr "{name}\n{text}");
-      meshes me kept r.

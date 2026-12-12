@@ -1,3 +1,8 @@
+# Intent: Pure child MVU model for Main's built-in Files and Logs snapshot panes.
+# Owns: Phase, Msg, Cmd ADTs, loading/refresh transitions, and status formatting.
+# Contract: exports Phase/Msg/Cmd constructors, init, update, loading, and status.
+# Invariant: pure state machine with zero service or I/O calls.
+
 # Pure child MVU for the built-in Files/Logs snapshots. No service calls.
 ST = use "scrolltext".
 Phase = Type (Idle | Loading | Ready | Failed String).
@@ -19,6 +24,14 @@ update msg m = case msg of
       rows = ST.wrapWith metrics m.raw;
       ({m | metrics = metrics, rows = rows, scroll = ST.offsetWith metrics (ST.count rows) m.scroll}, Nil)
   | Leave -> ({m | source = 0, generation = m.generation + 1, phase = Idle, raw = "", rows = Nil, scroll = 0, ticks = 0}, [Cancel]).
+status m = case m.phase of
+    Idle -> ""
+  | Loading -> "Loading...   ESC Home"
+  | Ready -> "R Refresh   ESC Home"
+  | Failed why -> "Unavailable: {why}   R Retry   ESC Home".
+
+# ---- Helpers ----
+
 begin source m =
   gen = m.generation + 1;
   ({m | source = source, generation = gen, phase = Loading, ticks = 0}, [Fetch gen source]).
@@ -30,11 +43,6 @@ complete generation source result m =
         rows = ST.wrapWith m.metrics text;
         ({m | phase = Ready, raw = text, rows = rows, scroll = ST.offsetWith m.metrics (ST.count rows) m.scroll}, Nil)
     else (m, Nil).
-status m = case m.phase of
-    Idle -> ""
-  | Loading -> "Loading...   ESC Home"
-  | Ready -> "R Refresh   ESC Home"
-  | Failed why -> "Unavailable: {why}   R Retry   ESC Home".
 
 # Shell ETick is paced at 100 ms. These are UI policy, separate from the
 # worker's service deadline. The outer fuse also covers a lost completion.

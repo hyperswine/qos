@@ -1,3 +1,8 @@
+# Intent: Live file-service policy schema, validation, and wire codecs.
+# Owns: Policy, Update, PolicyError, live/path/reclaim/margin bounds, and apply/parse/encode/snapshot.
+# Contract: exports Policy, Update, defaults, field accessors, validate, apply, parse, encode, snapshot, schema/url.
+# Invariant: wire text stays confined here; validation runs before any state mutation.
+
 # Live file-service policy. Wire text is confined to this module; service
 # decisions use Policy/Update, and validation happens before any mutation.
 Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
@@ -13,8 +18,6 @@ reclaimMs (Policy live path budget margin) = budget.
 marginMs (Policy live path budget margin) = margin.
 url = "/services/file-policy".
 schemaUrl = "/services/file-policy/schema".
-# This ceiling belongs to the pinned storage wire, not an arbitrary UI limit.
-pathCeiling = Wire.maxKeyBytes.
 validate p = case p of Policy live path budget margin ->
   if live < 1 then Err (Invalid "maxLiveFiles must be positive")
   else if path < 1 or path > pathCeiling then Err (Invalid "maxPathBytes must be 1..{pathCeiling} (storage wire ceiling)")
@@ -39,17 +42,22 @@ schema = "type=FilesPolicy version=1\ndefaults={encode 0 defaults}\nfields=revis
 # Keep the original typed errors while sharing the strict decimal boundary.
 number : String -> Result Int PolicyError .
 number s = parsed (Text.number s).
+parse : String -> Result Update PolicyError .
+parse text = if strlen text > 512 then Err (Invalid "update exceeds 512 bytes") else
+  case tokens text 0 of
+    [r, l, p, b, m] -> parseFields (field "revision=" r) (field "maxLiveFiles=" l) (field "maxPathBytes=" p) (field "reclaimMs=" b) (field "retireMarginMs=" m)
+  | other -> Err (Invalid "expected revision, maxLiveFiles, maxPathBytes, reclaimMs, retireMarginMs").
+
+# ---- Helpers ----
+
+# This ceiling belongs to the pinned storage wire, not an arbitrary UI limit.
+pathCeiling = Wire.maxKeyBytes.
 field : String -> String -> Result Int PolicyError .
 field key text = parsed (Text.field key text).
 parsed (Ok value) = Ok value.
 parsed (Err why) = Err (Invalid why).
 tokens : String -> Int -> List String .
 tokens s i = Text.tokens s i.
-parse : String -> Result Update PolicyError .
-parse text = if strlen text > 512 then Err (Invalid "update exceeds 512 bytes") else
-  case tokens text 0 of
-    [r, l, p, b, m] -> parseFields (field "revision=" r) (field "maxLiveFiles=" l) (field "maxPathBytes=" p) (field "reclaimMs=" b) (field "retireMarginMs=" m)
-  | other -> Err (Invalid "expected revision, maxLiveFiles, maxPathBytes, reclaimMs, retireMarginMs").
 parseFields (Err why) l p b m = Err why.
 parseFields (Ok r) (Err why) p b m = Err why.
 parseFields (Ok r) (Ok l) (Err why) b m = Err why.

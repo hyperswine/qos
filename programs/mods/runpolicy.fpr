@@ -1,3 +1,8 @@
+# Intent: Launch-time memory budget admission policy for hosted processes.
+# Owns: RunPolicy, Snapshot, Admission ADTs, FixedBytes/RamShare calculation, and wire codecs.
+# Contract: exports policy/admission types, defaults, validate, budget, admit, parse, encode, render, schema/url.
+# Invariant: governs launch admission only; running processes keep their already-confined budget.
+
 # Launch admission only. A running process keeps the budget already confined.
 Text = use "policytext".
 RunPolicy = Type (RamShare Int Int | FixedBytes Int).
@@ -7,7 +12,6 @@ defaults = RamShare 4 1073741824.
 url = "/services/run-policy".
 schemaUrl = "/services/run-policy/schema".
 revision (Snapshot r p) = r.
-policy (Snapshot r p) = p.
 validate (RamShare divisor fallback) = if divisor <= 0 or fallback <= 0 then Err "divisor and fallbackBytes must be positive" else Ok (RamShare divisor fallback).
 validate (FixedBytes bytes) = if bytes <= 0 then Err "bytes must be positive" else Ok (FixedBytes bytes).
 budget (RamShare divisor fallback) total = if total > 0 then total / divisor else fallback.
@@ -32,4 +36,8 @@ parse text = if strlen text > 256 then Err "update exceeds 256 bytes" else case 
         (Ok rev, Ok bytes) -> checked rev (FixedBytes bytes)
       | other -> Err "expected revision and bytes as unsigned decimals")
   | other -> Err "invalid run policy fields".
+
+# ---- Helpers ----
+
+policy (Snapshot r p) = p.
 checked rev p = case validate p of Err why -> Err why | Ok valid -> Ok (Snapshot rev valid).

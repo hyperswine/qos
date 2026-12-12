@@ -1,3 +1,22 @@
+# Intent: Declarative sound-effect riffs and playback helpers for the host synthesizer.
+# Owns: tone-list riff presets (UI, combat, pickups, victory) and pitch/tempo variation playback.
+# Contract: exports play, playVar, and named riff presets (open, victory, cursor, pick, etc.).
+# Neighbors: programs/dungeon.fpr, native/mods/sfx.fpr.
+
+# the same, every frequency scaled by a few percent from a seed (the
+# clock): four rifle cracks in a row are four cracks, not one four times
+playVar seed tones =
+  k = 960 + (seed * 7919 / 1000) % 81;
+  tones |> List.fold (fn t n -> n + (if sndPlay (vary t k) < 0 then 0 else 1)) 0.
+
+# ---- the frame ---------------------------------------------------------------
+open    = (0, 523, 523, 120, 420, 0) :: (0, 659, 659, 120, 420, 120) :: (0, 784, 784, 120, 420, 240)
+       :: (0, 1046, 1046, 320, 460, 360) :: Nil.
+victory = (2, 523, 523, 140, 460, 0) :: (2, 523, 523, 140, 460, 150) :: (2, 523, 523, 140, 460, 300)
+       :: (2, 659, 659, 160, 480, 450) :: (2, 784, 784, 500, 520, 620) :: Nil.
+
+# ---- Helpers ----
+
 # sfx.fpr -- sound effects as DATA: a riff is a list of tones, a tone is
 # (wave, f0, f1, ms, vol, delay) for the host's synthesizer (sndPlay,
 # hal/unix/snd_raw.h).  No samples, no files: every cue below is a few
@@ -16,11 +35,6 @@
 
 play tones =tones |> List.fold (fn t n -> n + (if sndPlay t < 0 then 0 else 1)) 0.
 playAll riffs = riffs |> List.fold (fn r n -> n + play r) 0.
-# the same, every frequency scaled by a few percent from a seed (the
-# clock): four rifle cracks in a row are four cracks, not one four times
-playVar seed tones =
-  k = 960 + (seed * 7919 / 1000) % 81;
-  tones |> List.fold (fn t n -> n + (if sndPlay (vary t k) < 0 then 0 else 1)) 0.
 vary (w, f0, f1, ms, vol, delay) k = (w, f0 * k / 1000, f1 * k / 1000, ms, vol, delay).
 playAllVar seed riffs = riffs |> List.fold (fn r n -> n + playVar (seed + n * 37) r) 0.
 
@@ -50,11 +64,5 @@ move    = (2, 300, 420, 140, 300, 0) :: Nil.
 yourTurn  = (2, 523, 523, 110, 400, 0) :: (2, 659, 659, 110, 400, 120) :: (2, 784, 784, 200, 420, 240) :: Nil.
 enemyTurn = (2, 392, 392, 130, 380, 0) :: (2, 311, 311, 220, 380, 140) :: Nil.
 turnOver  = (1, 440, 440, 55, 300, 0) :: (1, 440, 440, 55, 300, 80) :: Nil.
-
-# ---- the frame ---------------------------------------------------------------
-open    = (0, 523, 523, 120, 420, 0) :: (0, 659, 659, 120, 420, 120) :: (0, 784, 784, 120, 420, 240)
-       :: (0, 1046, 1046, 320, 460, 360) :: Nil.
 close   = (0, 784, 784, 120, 380, 0) :: (0, 659, 659, 120, 380, 120) :: (0, 523, 523, 300, 380, 240) :: Nil.
-victory = (2, 523, 523, 140, 460, 0) :: (2, 523, 523, 140, 460, 150) :: (2, 523, 523, 140, 460, 300)
-       :: (2, 659, 659, 160, 480, 450) :: (2, 784, 784, 500, 520, 620) :: Nil.
 defeat  = (4, 220, 220, 260, 420, 0) :: (4, 196, 196, 260, 420, 300) :: (4, 147, 110, 700, 460, 600) :: Nil.
