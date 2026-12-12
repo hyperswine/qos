@@ -5,7 +5,7 @@ unsafe program.
 # process under one, and a 64-byte id gets its own whole store url (it
 # used to be cut at 100/120 bytes, so long ids sharing a prefix shared a
 # store).  (retired) tools/app-id-check.py builds and boots it.
-FS = use "std/fs#b3:e0bb2591baa73f9f134d4aaec603a080".
+FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
 S = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
 M = use "../programs/mods/manifest".
 NI = use "nativeimage".

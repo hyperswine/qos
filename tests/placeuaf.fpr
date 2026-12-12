@@ -5,7 +5,7 @@
 # the record, and the entry's epilogue is image code).  A freed record is
 # poisoned in test builds, so a read after the free returns garbage.
 # (retired) tools/placement-uaf-check.py builds and boots it.
-FS = use "std/fs#b3:e0bb2591baa73f9f134d4aaec603a080".
+FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
 QAR = use "../programs/mods/qar".
 QI = use "../programs/mods/qaimg".
 Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String,String) -> (Int,String,Int).
