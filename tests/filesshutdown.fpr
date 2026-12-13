@@ -1,19 +1,23 @@
 # Creator-only quiesce, ordered logical drain, permanent refusal and persistence.
-FS = use "../std/fs#b3:42e130cde05df568c5ac3251f035b129".
-B = use "../std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
+T = use "std/typedactor".
+AC = use "std/actor".
+FS = use "../std/fs#b3:106c058901611b2a7714255a8d119d56".
+B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
 ok (Ok _) = True.
 ok (Err _) = False.
 err text (Err why) = why == text.
 err _ _ = False.
-untrusted boss fs me = _ = send boss (err "storage: quiesce requires administrator" (FS.quiesce me fs)); Unit.
+untrusted boss fs self = _ = send boss (err "storage: quiesce requires administrator" (FS.quiesce (T.me self) fs)); Unit.
+# a block service whose administrator is the helper that started it, not main
+adopted boss self = _ = send boss (B.serve (T.me self) (device "blk")); _ = receive self; Unit.
 main =
-  me = myself 0;
+  me = myself Unit;
   hart = if Sys.harts Unit > 1 then 1 else 0;
   block = B.serve me (device "blk");
   fs = case FS.startBlockOn hart me block of Ok a -> a | Err why -> error why;
   before = ok (FS.append me fs "shutdown/value" "committed");
-  child = spawn (untrusted me fs);
-  denied = receiveFrom me child;
+  child = spawn (untrusted (AC.answersTo me) fs);
+  denied = receiveFrom (AC.answers me) child;
   live = case FS.readLatest me fs "shutdown/value" of Ok v -> v == "committed" | Err why -> False;
   stopped = ok (FS.shutdown me fs block);
   refused = err "storage offline: shutdown" (FS.append me fs "shutdown/value" "unwanted");
@@ -26,9 +30,10 @@ main =
   persisted = case FS.readLatest me fresh "shutdown/value" of Ok v -> v == "committed" | Err why -> False;
   _ = FS.shutdown me fresh replacement;
   # Failure between the barriers still leaves Files permanently quiesced.
-  wrongAdmin = B.serve 999 (device "blk");
-  other = case FS.startBlockOn hart me wrongAdmin of Ok a -> a | Err why -> error why;
-  failedDrain = err "storage quiesced; drain failed: block: drain requires administrator" (FS.shutdown me other wrongAdmin);
-  latched = err "storage offline: shutdown" (FS.readLatest me other "shutdown/value");
+  other = spawn (adopted (AC.answersTo me));
+  wrongAdmin = receiveFrom (AC.answers me) other;
+  fs2 = case FS.startBlockOn hart me wrongAdmin of Ok a -> a | Err why -> error why;
+  failedDrain = err "storage quiesced; drain failed: block: drain requires administrator" (FS.shutdown me fs2 wrongAdmin);
+  latched = err "storage offline: shutdown" (FS.readLatest me fs2 "shutdown/value");
   holds = before and denied and live and stopped and refused and queryRefused and closed and pageRefused and again and persisted and failedDrain and latched;
   "filesshutdown: before={before} denied={denied} live={live} stopped={stopped} refused={refused} queryRefused={queryRefused} closed={closed} pageRefused={pageRefused} again={again} persisted={persisted} failedDrain={failedDrain} latched={latched} {if holds then "HOLDS" else "FAILED"}".

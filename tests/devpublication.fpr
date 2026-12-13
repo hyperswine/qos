@@ -1,6 +1,8 @@
 #: expect development publication: old=20 new=30 state=kept owned=stopped PASS
 unsafe extbase.
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+T = use "std/typedactor".
+AC = use "std/actor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 P = use "std/qpublication".
 D = use "std/devreload".
 CP = use "std/compile".
@@ -8,13 +10,13 @@ LR = use "std/mvureload".
 Plug = use "../programs/mods/plug".
 MV = use "std/mvu".
 S = use "std/string".
-SVC = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+SVC = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 SP = use "std/storageprotocol".
-Sys.alive : Int -> Bool .
+Sys.alive : Actor q -> Bool .
 ok r = case r of Ok x -> x | Err why -> error why.
 source = "mathOp v = v * 2.\n".
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   px = spawn (uploadProxy fs False);
   pub = ok (P.serve me px);
@@ -27,11 +29,11 @@ main =
   _ = case D.publishSource me pub "math" first.to "mathOp v = missing v.\n" of Err why -> Unit | Ok x -> error "broken source published";
   _ = case ok (P.start me fs) == 1 of True -> Unit | False -> error "broken source changed journal";
   rd = spawn renderer;
-  cfg = {env = {fs = fs, table = baseline, op = old}, mt = 0, tick = 100000, input = 0, render = rd};
+  cfg = {env = {fs = fs, table = baseline, op = old}, mt = 0, tick = 100000, input = None, render = rd};
   app = MV.MApp init update key view vals done subs;
   _ = print "development ready: old=20";
   _ = ok (MV.runWatched me cfg app reload (starter pub first.to));
-  handles = receive me;
+  handles = receive (AC.answers me);
   (port, worker) = handles;
   _ = case Sys.alive port or Sys.alive worker of True -> error "development watcher survived" | False -> Unit;
   _ = case old 10 == 20 and ok (P.start me fs) == 2 of True -> Unit | False -> error "old code or publication count changed";
@@ -41,8 +43,8 @@ main =
   "development publication: old=20 new=30 state=kept owned=stopped PASS".
 starter pub known parent port =
   worker = ok (D.watchFrom pub "math" known parent port);
-  _ = send parent (port, worker);
-  Ok worker.
+  _ = send (AC.answersTo parent) (port, worker);
+  Ok (T.any worker).
 init env = {acc = 7, ticks = 0}.
 update me env ev model = case ev of
     MV.ETick -> (case model.ticks > 10000 of True -> error "development timeout" | False -> ({model | ticks = model.ticks + 1}, Nil))
@@ -57,22 +59,20 @@ done model = "development model kept".
 reload me info env = case LR.loadPublished me env.fs env.table info of
     Err why -> Err why
   | Ok table -> Ok {env | table = table, op = LR.bindAt table "mathOp"}.
-renderer me =
-  message = receive me;
-  (from, q) = message;
-  _ = case q of
-      MV.Dims u -> send from (80, 24)
-    | MV.Poll u -> send from (0, 0, 0)
-    | MV.Render st vs sc fr -> send from (0, 0);
-  renderer me.
+renderer self =
+  _ = case T.take self of
+      MV.Dims to -> T.reply to (80, 24)
+    | MV.Poll to -> T.reply to (0, 0, 0)
+    | MV.Render st vs sc fr to -> T.reply to (0, 0);
+  renderer self.
 
 # Fail exactly the first advertisement of v1.1; the same frozen image must
 # be retried without advancing the watcher baseline or adding extra records.
-uploadProxy fs denied me =
-  message = receive me;
+uploadProxy fs denied self =
+  message = receive self;
   (ret, (until, (tag, key, bytes))) = SVC.requestFields message;
   reject = not denied and tag == 2 and key == P.journal Unit and S.contains "\tv1.1\t" bytes;
   _ = case reject of
       True -> print "development upload: injected journal refusal" >> SP.reply ret (Err "injected upload failure")
-    | False -> SP.reply ret (FS.rpcUntil until me fs tag key bytes);
-  uploadProxy fs (denied or reject) me.
+    | False -> SP.reply ret (FS.rpcUntil until (T.me self) fs tag key bytes);
+  uploadProxy fs (denied or reject) self.

@@ -1,15 +1,16 @@
 # Real disk-backed recovery switch. Old copy remains; new jobs use the new path.
 unsafe extbase.
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 ED = use "../programs/mods/editapp".
 P = use "../programs/mods/editorpreferences".
 H = use "../programs/mods/preferencehistory".
 PC = use "../programs/mods/preferencecontrol".
 AW = use "../programs/mods/appwire".
 QS = use "../programs/mods/qsys".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
-B = use "std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 get (Ok value) = value.
 get (Err why) = error "preferencesrecovery: {why}".
 check yes why = if yes then Unit else error "preferencesrecovery: {why}".
@@ -19,15 +20,15 @@ ready until me ns path = case EP.readOnce me ns path of
 again until me ns path = if AC.nowMs Unit >= until then error "recovery did not settle" else
   _ = Sys.sleepUs 1000; ready until me ns path.
 main =
-  me = myself 0;
+  me = myself Unit;
   block = B.serve me (device "blk");
   fs = get (FS.startBlock me block);
   oldPath = P.recoveryPath P.defaults;
   original = "qed3\n18 1\n/home/restored.txtunsaved work";
   _ = get (FS.append me fs oldPath original);
-  QS.Qsys ns _ _ _ _ = QS.bootWire me fs Nil;
+  QS.Qsys ns _ _ _ _ = QS.bootWire me (Some fs) Nil;
   editor = spawn ED.run;
-  _ = get (AC.callWithin 500 me editor (AW.magic, AW, (31, (800, 480), (ns, fs, 0, ""))));
+  _ = get (AC.callWithin 500 me (T.untyped (T.any editor)) (AW.magic, AW, (31, (800, 480), (Some ns, Some fs, None, ""))));
   path = PC.url "editor" 31;
   _ = ready (AC.nowMs Unit + 2000) me ns path;
   _ = get (AC.callWithin 500 me editor (AW.Event 31 1 (AW.Key 30)));

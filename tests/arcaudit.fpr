@@ -20,44 +20,46 @@ putsFrom s i = putc (charAt s i) >> putsFrom s (i + 1) .
 nl : unsafe Unit .
 nl = putc 13 >> putc 10 .
 
+T = use "std/typedactor".
+AC = use "std/actor".
 ARCM = use "../programs/mods/arcsvc".
 Arc = ARCM.Arc.
 
 # a well-behaved echo (drops) and a leaky one (keeps the root)
-echo : unsafe Int -> f42 .
+echo : unsafe Self (Actor (Int, Int), (Int, Int)) -> f42 .
 echo me = m = receive me; echoStep me m .
-echoStep : unsafe Int -> (Int, (Int, Int)) -> g42 .
+echoStep : unsafe Self (Actor (Int, Int), (Int, Int)) -> (Actor (Int, Int), (Int, Int)) -> g42 .
 echoStep me m = (replyTo, (n, k)) = m; send replyTo (n * 2, 0) >> drop m >> echo me .
 
 # leaky RETAINS the root (carries it into the recursion) — a real
 # retention the autodrop pass correctly refuses to touch (m is
 # referenced after the destructure), and ARC.qa catches.
-leaky : unsafe Int -> p42 .
+leaky : unsafe Self (Actor (Int, Int), (Int, Int)) -> p42 .
 leaky me = m = receive me; leakyStep me m .
-leakyStep : unsafe Int -> (Int, (Int, Int)) -> i42 .
+leakyStep : unsafe Self (Actor (Int, Int), (Int, Int)) -> (Actor (Int, Int), (Int, Int)) -> i42 .
 leakyStep me m = (replyTo, (n, k)) = m; send replyTo (n * 3, 0) >> leakyHold me m .
-leakyHold : unsafe Int -> (Int, (Int, Int)) -> j42 .
+leakyHold : unsafe Self (Actor (Int, Int), (Int, Int)) -> (Actor (Int, Int), (Int, Int)) -> j42 .
 leakyHold me kept = m2 = receive me; leakyStep me m2 .
 
 roundTrip me svc n =
-  _ = send svc (me, (n, 0));
+  _ = send svc (T.address me, (n, 0));
   r = receive me;
   (v, z) = r;
   _ = drop r;
   v .
 
 main =
-  me = myself 0;
+  me = myself Unit;
   _ = nl >> puts "arcaudit: Arc policy as a service (/services/arc when loaded)" >> nl;
   a = Arc.start Unit;
   e = spawn echo;
   l = spawn leaky;
   b = Arc.baseline me a;
   _ = puts "baseline captured: live = {b}" >> nl;
-  v1 = roundTrip me e 21;
+  v1 = roundTrip (AC.answers me) e 21;
   d1 = Arc.audit me a;
   _ = puts "after clean echo ({v1}):  audit delta = {d1}" >> nl;
-  v2 = roundTrip me l 21;
+  v2 = roundTrip (AC.answers me) l 21;
   d2 = Arc.audit me a;
   _ = puts "after leaky echo ({v2}):  audit delta = {d2}   <- the kept root, caught" >> nl;
   verdict (d1 == 0) (d2 > 0) .

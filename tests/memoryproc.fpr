@@ -1,5 +1,5 @@
 unsafe program.
-A = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+A = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 Pair = Record {x : Int, y : Int}.
 add acc p = acc + p.x + p.y.
 worker boss self =
@@ -20,7 +20,7 @@ require (Err why) = error why.
 refused (Err _) = True.
 refused _ = False.
 main =
-  me = myself 0;
+  me = myself Unit;
   pid = myPid 0;
   invalid = refused (A.spawnWithHeap 0 (worker me));
   denied = refused (A.spawnWithHeap 1099511627776 (worker me));

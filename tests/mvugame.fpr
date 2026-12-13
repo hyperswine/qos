@@ -24,6 +24,7 @@
 #   game over [mvu: 3 frames, 1 statics builds]
 profile extbase.
 
+T = use "std/typedactor".
 MV = use "std/mvu".
 
 App = MV.App.
@@ -70,38 +71,31 @@ gView m =
 # frame's batch (the kind-0 reply the drain stops on); an exhausted
 # script answers kind 0 forever.
 
-feed : unsafe List Int -> Int -> a .
-feed script me =
-  m = receive me;
-  (from, q) = m;
-  case script of
-    Nil -> send from (0, 0, 0) >> feed Nil me
-  | k :: r -> feedOne r from k me.
-feedOne : unsafe List Int -> Int -> Int -> Int -> a .
-feedOne r from k me = case k == 0 of
-    True -> send from (0, 0, 0) >> feed r me
-  | False -> send from (4, k, 1) >> feed r me.
+feed : unsafe List Int -> Self (Rv (List String) Int) -> a .
+feed script me = case T.take me of
+    Poll to -> (case script of
+        Nil -> T.reply to (0, 0, 0) >> feed Nil me
+      | k :: r -> (case k == 0 of
+          True -> T.reply to (0, 0, 0) >> feed r me
+        | False -> T.reply to (4, k, 1) >> feed r me))
+  | other -> _ = T.unanswered other; error "mvugame: the input service is only polled".
 
 # ---- the app-owned render service (the Rv protocol) ------------------------
 # A stand-in for a voxel-class renderer: fixed dims, one draw per
 # frame, the scene (view's output, computed in the worker) printed as
 # the observable draw.
 
-gameRender : unsafe Int -> a .
-gameRender me =
-  m = receive me;
-  (replyTo, q) = m;
-  grMsg me replyTo q.
-grMsg : unsafe Int -> Int -> Rv -> a .
-grMsg me replyTo q = case q of
-    Dims u -> send replyTo (32, 8) >> gameRender me
-  | Render st vs sc fr -> grFrame me replyTo vs fr
-  | Poll u -> send replyTo (0, 0, 0) >> gameRender me.
-grFrame : unsafe Int -> Int -> List String -> Int -> a .
-grFrame me replyTo vs fr =
+gameRender : unsafe Self (Rv (List String) Int) -> a .
+gameRender me = case T.take me of
+    Dims to -> T.reply to (32, 8) >> gameRender me
+  | Render st vs sc fr to -> grFrame me vs fr to
+  | Poll to -> T.reply to (0, 0, 0) >> gameRender me.
+grFrame : unsafe Self (Rv (List String) Int) -> List String -> Int -> Reply (Int, Int) -> a .
+grFrame me vs fr to =
   _ = grDraw vs fr;
-  _ = send replyTo (1, grBytes vs 0);
+  _ = T.reply to (1, grBytes vs 0);
   gameRender me.
+
 grDraw vs fr = case vs of
     Nil -> 0
   | s :: r -> print "gr f{fr}: {s}" >> 0.
@@ -113,10 +107,10 @@ grBytes vs n = case vs of
 # ---- main ------------------------------------------------------------------
 
 main =
-  me = myself 0;
+  me = myself Unit;
   clint = device "clint";
   mt = reg32 clint 49144;
   render = spawn gameRender;
   inp = spawn (feed (105 :: 0 :: 105 :: 0 :: 106 :: 0 :: 16 :: 0 :: Nil));
-  cfg = { env = 0, mt = mt, tick = 5000, input = inp, render = render };
+  cfg = { env = 0, mt = mt, tick = 5000, input = Some inp, render = render };
   MV.game me cfg (App gInit gUpdate gSubs gView).

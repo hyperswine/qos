@@ -29,7 +29,8 @@ profile extbase.
 unsafe program.          # the loose mode: no per-function safety ceremony
 
 MV = use "std/mvu".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 G  = use "std/view".
 FL = use "../programs/mods/fprlive".
 Core = use "../programs/mods/coreutil".
@@ -67,7 +68,8 @@ priceAt k = 0.
 
 M = Type (M revenue stock receipts sessions).
 Sess = Type (Sess sid user cart note).
-E = Type (E me fs).
+# the storage service: None without a disk
+E = Type (E Me (Option (Actor Wire.Rpc))).
 
 initialStock = 12 :: 12 :: 12 :: 12 :: 12 :: 12 :: Nil.
 
@@ -105,8 +107,8 @@ covered c stock = False.
 # ---- persistence: one record, line 1 revenue, line 2 stock, then receipts -------------
 
 load env = case env of
-    E me 0 -> M 0 initialStock Nil Nil
-  | E me fs -> loaded (FS.readLatest me fs "pos/state").
+    E me None -> M 0 initialStock Nil Nil
+  | E me (Some fs) -> loaded (FS.readLatest me fs "pos/state").
 # a service reply is a message: read it, then DROP it (its slab is ours to release)
 loaded r = m = fromRec r; _ = drop r; m.
 fromRec (Ok s) = fromLines (Core.lines s).
@@ -121,8 +123,8 @@ rev Nil acc = acc.
 rev (x :: r) acc = rev r (x :: acc).
 
 save env m = case env of
-    E me 0 -> m
-  | E me fs -> h = FS.append me fs "pos/state" (toRec m); _ = drop h; m.
+    E me None -> m
+  | E me (Some fs) -> h = FS.append me fs "pos/state" (toRec m); _ = drop h; m.
 toRec m =
   M rv stock rc ss = m;
   "{rv}\n{joinSp stock}\n{joinNl rc}".
@@ -284,9 +286,9 @@ crate k st =
     , El "button" [Cls "btn pill px-3 py-2", G.OnSend "restock" "{k}"] [Txt "+10"] ].
 
 main =
-  me = myself 0;
+  me = myself Unit;
   disk = device "blk";
   env = case blkPages disk == 0 of
-      True -> E me 0
-    | False -> E me (FS.serve disk);
+      True -> E me None
+    | False -> E me (Some (FS.serve disk));
   FL.serve { env = env, css = G.cssWith Nil } (App pInit pUpdate pView pSubs).

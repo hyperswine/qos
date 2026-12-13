@@ -1,17 +1,18 @@
+AC = use "std/actor".
 unsafe program.
 P = Record {x:F64,y:F64}.
 R = Record {p:P,n:Int}.
 build x = Vector.Lin.push x (Vector.Lin.new Unit).
-receiveRows : unsafe Int -> Vector 1 R.
+receiveRows : unsafe Self (Vector 1 R) -> Vector 1 R.
 receiveRows me = receive me.
 step scale acc x = acc + scale*x.
 main =
   (x,v) = Vector.Lin.at 0 (build 2.5); _ = Vector.Lin.free v;
-  me = myself 0;
+  me = myself Unit;
   rows = build {p={x=3.5,y=4.5},n=7};
-  echo = spawn (fn self -> (who,vec) = receive self; send who vec);
-  _ = send echo (me,rows);
-  back = receiveRows me;
+  echo = spawn (fn self -> (who,vec) = receive self; sendLinear who vec);
+  _ = sendLinear echo (AC.answersTo me,rows);
+  back = receiveRows (AC.answers me);
   (r,b2) = Vector.Lin.at 0 back; _ = Vector.Lin.free b2;
   (s,w) = Vector.Lin.fold (step 2) 1 (Vector.Lin.iota 10); _ = Vector.Lin.free w;
   "vectorproc: generic={x} nested={r.p.x},{r.p.y},{r.n} fold={s}".

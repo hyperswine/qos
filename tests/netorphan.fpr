@@ -1,5 +1,7 @@
 # Kill only after the test driver confirms submission. The next sender
 # must not reuse the DMA buffer until the real used ring advances.
+AC = use "std/actor".
+
 netTestStall : Unit -> Int .
 netTestSend : Unit -> Int .
 netTestPending : Unit -> Int .
@@ -13,27 +15,27 @@ submitted n = case netTestPending Unit of
 dead r = case r of Err why -> substr why 0 10 == "dead actor" | _ -> False.
 sent r = case r of Ok 1 -> True | _ -> False.
 main =
-  me = myself 0;
+  me = myself Unit;
   _ = netTestStall Unit;
-  a = spawn (sender me);
+  a = spawn (sender (AC.answersTo me));
   _ = submitted 100;
   _ = kill a;
-  _ = dead (receiveFromRes me a);
-  b = spawn (sender me);
+  _ = dead (receiveFromRes (AC.answers me) a);
+  b = spawn (sender (AC.answersTo me));
   _ = Sys.sleepUs 50000;
-  held = case receiveNow me of Err _ -> True | _ -> False;
+  held = case receiveNow (AC.answers me) of Err _ -> True | _ -> False;
   _ = netTestRelease Unit;
-  recovered = sent (receiveFromRes me b);
+  recovered = sent (receiveFromRes (AC.answers me) b);
   _ = netTestStall Unit;
-  c = spawn (sender me);
+  c = spawn (sender (AC.answersTo me));
   _ = submitted 100;
   _ = kill c;
-  _ = dead (receiveFromRes me c);
-  d = spawn (sender me);
-  orphanTimeout = dead (receiveFromRes me d);
+  _ = dead (receiveFromRes (AC.answers me) c);
+  d = spawn (sender (AC.answersTo me));
+  orphanTimeout = dead (receiveFromRes (AC.answers me) d);
   t0 = netTestNow Unit;
-  e = spawn (sender me);
-  offline = dead (receiveFromRes me e);
+  e = spawn (sender (AC.answersTo me));
+  offline = dead (receiveFromRes (AC.answers me) e);
   fast = netTestNow Unit - t0 < 1000000;
   verdict = if held and recovered and orphanTimeout and offline and fast then "HOLDS" else "FAILED";
   "netorphan: held={held} recovered={recovered} orphan-timeout={orphanTimeout} offline={offline} fast={fast} {verdict}".

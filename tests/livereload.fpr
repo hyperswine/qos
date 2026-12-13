@@ -4,7 +4,9 @@
 #: plugins tests/mathv1.fpr tests/mathv2.fpr tests/mathbad.fpr tests/mathother.fpr tests/mathtypebad.fpr tests/mathcontractbad.fpr tests/mathboundbad.fpr tests/mathopaquebad.fpr
 #: expect livereload: v1: 20 22 | v2 (same actor, acc kept): 30 | bad: refused | still v2: 36 | acc=108
 unsafe extbase.
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+AC = use "std/actor".
+T = use "std/typedactor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 LD = use "std/loader".
 LR = use "std/mvureload".
 MV = use "std/mvu".
@@ -50,33 +52,29 @@ info images from to =
   old = archiveFor images from;
   new = archiveFor images to;
   {name = "math", from = old.hash, to = new.hash, version = "0.1.0"}.
-render p images me =
-  message = receive me;
-  (from, q) = message;
-  renderMsg p images me from q.
-renderMsg p images me from q = case q of
-    MV.Dims u -> send from (80, 24) >> render p images me
-  | MV.Poll u -> send from (0, 0, 0) >> render p images me
-  | MV.Render st vs sc fr -> renderFrame p images me from vs fr.
-renderFrame p images me from vs fr =
+render p images self = case T.take self of
+    MV.Dims to -> T.reply to (80, 24) >> render p images self
+  | MV.Poll to -> T.reply to (0, 0, 0) >> render p images self
+  | MV.Render st vs sc fr to -> renderFrame p images self to vs fr.
+renderFrame p images self to vs fr =
   expected = case fr == 0 of True -> 20 | False -> 30;
   _ = case vs == expected of True -> 0 | False -> error "render kept old module";
   _ = queueNext p images fr;
-  _ = MV.portSync me p;
-  _ = send from (0, 0);
-  render p images me.
+  _ = MV.portSync (T.me self) p;
+  _ = T.reply to (0, 0);
+  render p images self.
 queueNext p images fr = case fr of
-    0 -> send p (MV.EReload (info images "mathv1" "mathv2")) >> send p (MV.EMsg "add" "")
-  | 1 -> send p (MV.EReload (info images "mathv2" "mathbad")) >>
-           send p (MV.EReload (info images "mathv2" "mathtypebad")) >>
-           send p (MV.EReload (info images "mathv2" "mathcontractbad")) >>
-           send p (MV.EReload (info images "mathv2" "mathboundbad")) >>
-           send p (MV.EReload (info images "mathv2" "mathopaquebad")) >>
-           send p (MV.EMsg "add" "")
-  | n -> send p (MV.EMsg "quit" "").
+    0 -> MV.post p (MV.EReload (info images "mathv1" "mathv2")) >> MV.post p (MV.EMsg "add" "")
+  | 1 -> MV.post p (MV.EReload (info images "mathv2" "mathbad")) >>
+           MV.post p (MV.EReload (info images "mathv2" "mathtypebad")) >>
+           MV.post p (MV.EReload (info images "mathv2" "mathcontractbad")) >>
+           MV.post p (MV.EReload (info images "mathv2" "mathboundbad")) >>
+           MV.post p (MV.EReload (info images "mathv2" "mathopaquebad")) >>
+           MV.post p (MV.EMsg "add" "")
+  | n -> MV.post p (MV.EMsg "quit" "").
 expectOk r = case r of Ok i -> i | Err why -> error why.
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   ld = LD.serve fs;
   baseline = expectOk (LD.load me ld "mathv1");
@@ -93,11 +91,11 @@ main =
   _ = expectRefused "missing baseline" (LR.load me fs "mathv2" 9999);
   _ = case Mod.plugs 0 == 2 of True -> 0 | False -> error "failed preflight attached code";
   port = spawn MV.eventsPort;
-  _ = send port (MV.EMsg "add" "");
-  _ = send port (MV.EMsg "add" "");
+  _ = MV.post port (MV.EMsg "add" "");
+  _ = MV.post port (MV.EMsg "add" "");
   rd = spawn (render port images);
   cfg = {env = {fs = fs, table = baseline, hash = Mod.hashAt baseline, images = images, math = {op = LR.bindAt baseline "mathOp"}, port = port},
-         mt = reg32 (device "clint") 49144, tick = 0, input = 0, render = rd};
+         mt = reg32 (device "clint") 49144, tick = 0, input = None, render = rd};
   app = MV.MApp init update key statics vals done subs;
   result = MV.runLive me cfg app reload;
   _ = kill rd;

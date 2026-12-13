@@ -14,7 +14,7 @@
 # exists.  URLs are boot-scoped ({boot}) so every run's own assertions
 # stay deterministic while the log underneath only ever grows.
 
-QL = use "../programs/mods/qlog#b3:4ee83841fd690741764145b09d9ff88b".
+QL = use "../programs/mods/qlog#b3:bca9a626a56e67d8faa92874098c0370".
 
 rep : String -> Int -> String .
 rep s n = repGo s n "".
@@ -41,7 +41,7 @@ main =
     True -> "qdisk: no disk (host could not open qosp.disk)"
   | False -> run dsk n.
 
-run : unsafe Device -> Int -> String .
+run : unsafe _ -> Int -> String .
 run dsk n =
   h0 = QL.ensure (QL.direct dsk);                                # formats a blank disk
   boot = QL.countRecs (QL.direct dsk) h0 "qdisk/boots" + 1;      # the two-boot proof

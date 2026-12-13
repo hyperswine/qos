@@ -5,10 +5,10 @@
 # map goes through the same pin check.
 unsafe program.
 SysAbi = use "../programs/mods/sysabi".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
 SE = use "../programs/mods/sysep".
 MK = use "../programs/mods/matrixkpd".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 Svc = SysAbi.Svc.
 IInt = EP.IInt. IStr = EP.IStr. IUnit = EP.IUnit. IErr = EP.IErr.
 check True why = Unit.
@@ -45,15 +45,15 @@ badWord s = mapErr "4 5 6 7 8 9 10 {s}" "word '{s}' is not a pin of this board (
 extraWord s = mapErr "4 5 6 7 8 9 10 11 {s}" "word '{s}' is not a pin of this board ({Pin.count Unit} pins)".
 bad count = "-1" :: "x" :: "x4" :: "4x" :: "4,5" :: "+4" :: "{count}" :: "{count * 10}" :: "18446744073709551620" :: Nil.
 main =
-  me = myself 0;
+  me = myself Unit;
   u = device "uart";
   clk = reg32 (device "clint") 49144;
   count = Pin.count Unit;
   _ = check (count > 11) "pin count {count}";
   ns = AC.spawnWith (AC.Dynamic 64) EP.namespace;
   _ = EP.register me ns "/" (AC.spawnWith (AC.Dynamic 64) (EP.lister ns));
-  st = { has = False, act = 0, uart = 0, timer = 0, ns = ns };
-  _ = SE.boot me ns 0 0 clk st;
+  st = { act = None, uart = None, timer = None, ns = ns };
+  _ = SE.boot me ns None None clk st;
   caps = SysAbi.Caps (reg8 u 5, reg8 u 0) me clk (("/pins", "rw") :: Nil) "pinurl" st;
   # no pin of the board, in all three verbs
   _ = each (refused caps) (bad count);

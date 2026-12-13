@@ -27,7 +27,7 @@
 #   by hand: qos-fprd &     then the usual qos-app + qosp run
 
 CP = use "std/compile".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 LD = use "std/loader".
 
 srcV1 = "editLine : String -> String .\neditLine s = s.\neditName u = \"self.v1\".".
@@ -49,7 +49,7 @@ mint me fs slot id src =
   expectOk "store {id}" (FS.append me fs "apps/{id}.qa" qa).
 
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   ld = LD.serve fs;
   _ = mint me fs 0 "selfed1" srcV1;

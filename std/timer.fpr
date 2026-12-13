@@ -11,7 +11,7 @@
 #                                    # round trip -- TFire lands in
 #                                    # YOUR mailbox ~30 ms later
 #   ... do other work ...
-#   f = receiveFrom me svc;          # collect the fire when ready
+#   _ = T.collect svc;               # take the fire when ready
 #
 #   _ = T.sleep svc 50;              # blocking: after + wait for it
 #
@@ -23,7 +23,7 @@
 # interrupt serviced on an AUXILIARY hart (never hart 0).
 
 TM = use "../programs/mods/timer".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 
 TAfter = TM.TAfter.
 TPing = TM.TPing.
@@ -31,28 +31,33 @@ TFire = TM.TFire.
 TOkI = TM.TOkI.
 
 # fire-and-forget: TFire arrives in the caller's mailbox after ~ms
-after : Int -> Int -> Unit .
+after : Actor (Actor TM.TRep, TM.TMsg) -> Int -> Unit .
 after svc ms =
-  me = myself 0;
-  _ = send svc (me, TAfter ms);   # a full service ring drops the tick: the
+  _ = send svc (AC.answersTo (myself Unit), TAfter ms);   # a full service ring drops the tick: the
   Unit.                           # caller's sleep loop re-checks anyway
 
 # blocking sleep: schedule the fire, then wait for it.  The request waits
 # for room rather than being dropped, and a timer service that has ended
 # is a named panic, never a sleep that lasts for ever.
-sleep : Int -> Int -> Unit .
+sleep : Actor (Actor TM.TRep, TM.TMsg) -> Int -> Unit .
 sleep svc ms =
-  me = myself 0;
-  case AC.sendSure me svc (me, TAfter ms) of
+  me = myself Unit;
+  case AC.sendSure me svc (AC.answersTo me, TAfter ms) of
     False -> error "timer sleep: the timer service has ended"
-  | True -> sleepWait me svc.
+  | True -> collect svc.
+
+# wait for the fire of an earlier `after`
+collect : Actor (Actor TM.TRep, TM.TMsg) -> Unit .
+collect svc = case firedBy (AC.awaitFrom (myself Unit) svc) of
+    Ok f -> Unit
+  | Err e -> error "timer sleep: the timer service {e}".
 
 # liveness probe; answers 1 iff the hardware CLINT bridge is live (0 when
 # the timer service itself has ended or refused the probe)
-ping : Int -> Int .
+ping : Actor (Actor TM.TRep, TM.TMsg) -> Int .
 ping svc =
-  me = myself 0;
-  case AC.sendAwait me svc (me, TPing) of
+  me = myself Unit;
+  case AC.sendAwait me svc (AC.answersTo me, TPing) of
     Err e -> 0
   | Ok r -> (case r of
       TOkI n -> n
@@ -60,7 +65,6 @@ ping svc =
 
 # ---- Helpers ----
 
-sleepWait : Int -> Int -> Unit .
-sleepWait me svc = case AC.awaitFrom me svc of
-    Ok f -> Unit
-  | Err e -> error "timer sleep: the timer service {e}".
+# the timer service sends its clients nothing but TRep
+firedBy : Result TM.TRep String -> Result TM.TRep String .
+firedBy answer = answer.

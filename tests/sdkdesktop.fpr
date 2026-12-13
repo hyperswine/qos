@@ -1,19 +1,22 @@
 # Prebuilt acceptance driver for the installed durable counter.
 # Run twice against one disk: the second process must load the first's state.
 unsafe program.
-QL = use "../programs/mods/qlog#b3:4ee83841fd690741764145b09d9ff88b".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+QL = use "../programs/mods/qlog#b3:bca9a626a56e67d8faa92874098c0370".
 Plug = use "../programs/mods/plug".
 AP = use "../programs/mods/appclient".
 AW = use "../programs/mods/appwire".
 S = use "../programs/mods/scene2d".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
-B = use "std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
 Str = use "std/string".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 get (Ok value) = value.
 get (Err why) = error "sdkdesktop: {why}".
 checked stage (Ok value) = value.
 checked stage (Err why) = error "sdkdesktop: {stage}: {why}".
+the (Some app) = app.
+the None = error "sdkdesktop: no app".
 check tag True = Unit.
 check tag False = error "sdkdesktop: {tag}".
 status (Ok (AW.Frame sid rev tree values text)) = text.
@@ -31,11 +34,11 @@ close me state =
   _ = case closed of
       Err why -> error "sdkdesktop: close sequence={state.sequence}: {why}"
     | Ok (AW.Closed sid (Err why)) -> error "sdkdesktop: worker close sequence={state.sequence}: {why}"
-    | Ok (AW.Closed sid (Ok u)) -> check "closed actor retired" (idle.actor == 0)
+    | Ok (AW.Closed sid (Ok u)) -> check "closed actor retired" (idle.actor == None)
     | other -> error "sdkdesktop: invalid close acknowledgement";
   idle.
 launch me fs table id =
-  (state, frame) = AP.launchNamed id 0 fs 800 480 me table AP.empty; state.
+  (state, frame) = AP.launchNamed id None (Some fs) 800 480 me table AP.empty; state.
 main =
   dev = device "blk";
   disk = QL.direct dev;
@@ -44,7 +47,7 @@ main =
   clockQa = get (QL.readLatest disk head "apps/clock-example.qa");
   table = Mod.plugs 0;
   _ = get (Plug.attach qa);
-  me = myself 0;
+  me = myself Unit;
   # Match Main's service composition: keep block helpers and Files on one hart.
   block = B.serveWithOn (hartId 0) me dev B.unsupported B.unsupported;
   started = Sys.mtime Unit;
@@ -56,7 +59,7 @@ main =
   opened = count me (launch me fs table "counter-example") expected;
   one = count me (key me opened 57) (expected + 1);
   two = count me (key me one 57) (expected + 2);
-  stale = AC.callWithin 500 me two.actor (AW.Event two.session two.sequence AW.Tick);
+  stale = AC.callWithin 500 me (the two.actor) (AW.Event two.session two.sequence AW.Tick);
   _ = check "stale sequence refused" (case stale of Ok (AW.Refused why) -> True | other -> False);
   (sized, frame) = AP.exchange me (AW.Resize 1024 600) two;
   _ = check "resize reaches viewport" (case frame of
@@ -64,7 +67,7 @@ main =
     | other -> False);
   _ = close me sized;
   _ = Sys.sleepUs 10000;
-  _ = check "app stopped" (not (Sys.alive sized.actor));
+  _ = check "app stopped" (not (Sys.alive (the sized.actor)));
   reopened = count me (launch me fs table "counter-example") (expected + 2);
   zero = count me (key me reopened 14) 0;
   # Close immediately after submitting a write: Stop is serialized behind it.

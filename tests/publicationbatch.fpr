@@ -5,7 +5,7 @@ B = use "std/blockio".
 P = use "std/qpublication".
 must r = case r of Ok v -> v | Err why -> error why.
 main =
-  me = myself 0;
+  me = myself Unit;
   block = B.serve me (device "blk");
   fs = must (FS.startBlock me block);
   info = {name = "batch", version = "1", from = "", to = "first"};

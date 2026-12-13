@@ -1,12 +1,13 @@
 #: expect apppolicy: HOLDS
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 CP = use "../programs/mods/apppolicy".
 AP = use "../programs/mods/appclient".
 AJ = use "../programs/mods/appjobs".
 AS = use "../programs/mods/appsession".
 AW = use "../programs/mods/appwire".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-Endpoint = use "../programs/mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 S2 = use "../programs/mods/scene2d".
 check tag True = Unit.
 check tag False = error "apppolicy: {tag}".
@@ -22,31 +23,29 @@ fetch me worker job = case AC.callWithin 2000 me worker (AW.Read 0 job) of
 # Read/write take 120 ms; close takes 80 ms. Notify the test immediately
 # after a read starts so updates race a real in-flight operation, not a sleep.
 endpoint parent me = _ = Sys.loop 0 (epStep parent me); Unit.
-epStep parent me state =
-  (from, id, request) = receive me;
-  case request of
-    EP.Open path mode ->
+epStep parent me state = case T.take me of
+    EP.Open path mode to ->
       _ = if mode == "delete" then Sys.sleepUs 120000 else Unit;
-      _ = AC.reply (from, id) (EP.Opened 7); (True, state)
-  | EP.Timed until (EP.Read h n) ->
+      _ = T.reply to (EP.Opened 7); (True, state)
+  | EP.Timed until (EP.Read h n to) ->
       _ = send parent ("reading", until);
       _ = Sys.sleepUs 120000;
-      _ = AC.reply (from, id) (Ok (EP.IStr "body")); (True, state + 1)
-  | EP.Timed until (EP.Write h value) ->
+      _ = T.reply to (Ok (EP.IStr "body")); (True, state + 1)
+  | EP.Timed until (EP.Write h value to) ->
       _ = Sys.sleepUs 120000;
-      _ = AC.reply (from, id) (Ok (EP.IInt 4)); (True, state)
-  | EP.Timed until (EP.Close h) ->
+      _ = T.reply to (Ok (EP.IInt 4)); (True, state)
+  | EP.Timed until (EP.Close h to) ->
       _ = Sys.sleepUs 80000;
-      _ = AC.reply (from, id) (Ok 0); (True, state)
-  | other -> _ = AC.reply (from, id) state; (True, state).
-# Owner with an existing failure history: updates must not reset it.
+      _ = T.reply to (Ok 0); (True, state)
+  | other -> _ = EP.refuse "apppolicy: every request but an open is timed" other; (True, state).
+
 seeded policies parent ns me =
-  _ = Sys.loop {AP.empty | failures = 3} (AP.step policies parent ns 0 800 480 me); Unit.
+  _ = Sys.loop {AP.empty | failures = 3} (AP.step (Some policies) parent (Some ns) None 800 480 me); Unit.
 # Deliberately slower than the former hardcoded startup/response limits.
 appMain me =
   _ = Sys.sleepUs 650000;
   ctx = get "app bootstrap" (AS.start me);
-  _ = Sys.loop ctx (appStep me); Unit.
+  _ = Sys.loop ctx (appStep (T.me me)); Unit.
 appStep me ctx = case AS.next me ctx of
     AS.Idle -> _ = Sys.sleepUs 1000; (True, ctx)
   | AS.Gone -> _ = AS.abandon me ctx; (False, ctx)
@@ -60,26 +59,27 @@ appStep me ctx = case AS.next me ctx of
         _ = AC.reply ret (AW.Frame session next.revision (S2.Box Nil Nil) Nil "ok"); (True, next)).
 # A caller obtains one policy snapshot, then the shared policy changes while
 # the owner is queued. Its wait and execution still use the admitted snapshot.
-pinnedOwner parent policies me =
-  (from, id, ask) = receive me;
+pinnedOwner parent policies self =
+  me = T.me self;
+  (from, id, ask) = receive self;
   _ = (case ask of AP.PolicyNow -> Unit | _ -> error "apppolicy: pinnedOwner expected PolicyNow");
-  snapshot = get "pinned policy" (CP.current me policies);
-  _ = AC.reply (from, id) (Ok snapshot);
+  snapshot = get "pinned policy" (CP.current me (Some policies));
+  _ = AC.reply (from, id) (Ok (AW.Admitted snapshot));
   _ = send parent Unit;
-  _ = receiveFromRes me parent;
-  (caller, nextId, using) = receive me;
+  _ = receiveFromRes (AC.answers me) parent;
+  (caller, nextId, using) = receive self;
   admitted = (case using of AP.Using a AP.Home -> a | _ -> error "apppolicy: pinnedOwner expected Using Home");
   _ = check "caller and owner use identical snapshot" (admitted == snapshot);
   _ = Sys.sleepUs 2700000;
   AC.reply (caller, nextId) (Ok (AW.Refused "pinned" )).
-callPinned parent owner me = send parent (AP.call me owner AP.Home).
+callPinned parent owner self = send parent (AP.call (T.me self) owner AP.Home).
 main =
   _ = check "round trip" (CP.parse (CP.encode 0 CP.defaults) == Ok (CP.Snapshot 0 CP.defaults));
   _ = check "invalid zero duration" (rejected (CP.validate (CP.Policy (CP.IoPolicy 0 1 1 1) CP.defaultRecovery)));
   _ = check "invalid shutdown relationship" (rejected (CP.validate (CP.Policy CP.defaultIo (CP.RecoveryPolicy 3 500 500 500 500))));
   _ = check "overflow" (rejected (CP.parse "revision=9999999999999999999999999"));
   _ = check "extra fields" (rejected (CP.parse "{CP.encode 0 CP.defaults} extra=1"));
-  me = myself 0;
+  me = myself Unit;
   ns = spawn Endpoint.namespace;
   (policies, adapter) = CP.start me ns;
   before = text (get "initial" (EP.readOnce me ns CP.url));
@@ -88,41 +88,41 @@ main =
   _ = check "schema read only" (rejected (EP.writeOnce me ns CP.schemaUrl (EP.IStr "bad")));
   _ = check "malformed rejected" (rejected (EP.writeOnce me ns CP.url (EP.IStr "bad")));
   _ = check "wrong type rejected" (rejected (EP.writeOnce me ns CP.url (EP.IInt 7)));
-  ep = spawn (endpoint me);
+  ep = spawn (endpoint (AC.answersTo me));
   _ = get "claim file" (EP.register me ns "/slow" ep);
   long = CP.Policy (CP.IoPolicy 300 300 300 200) CP.defaultRecovery;
   short = CP.Policy (CP.IoPolicy 30 30 30 200) CP.defaultRecovery;
   _ = set me ns 0 long;
-  worker = spawn (AJ.runWithPolicies policies me ns 0);
+  worker = spawn (AJ.runWithPolicies (Some policies) me (Some ns) None);
   id = Sys.nextId Unit;
-  _ = send worker (me, id, AW.Read 1 (AW.ReadPath "/slow"));
-  _ = receiveFromRes me ep;
+  _ = send worker (AC.answersTo me, id, AW.Read 1 (AW.ReadPath "/slow"));
+  _ = receiveFromRes (AC.answers me) ep;
   _ = set me ns 1 short;
   original = AC.awaitReplyUntil (AC.nowMs Unit + 1500) me worker id;
   _ = check "in-flight read keeps old deadline" (case original of Ok (AW.Completed token (Ok (AW.Text value))) -> value == "body" | other -> False);
   used = AC.callWithin 200 me worker AW.InspectPolicy;
-  _ = check "worker exposes admitted revision" (used == Ok (CP.Snapshot 1 long));
+  _ = check "worker exposes admitted revision" (used == Ok (AW.Admitted (CP.Snapshot 1 long)));
   _ = check "next read uses new budget" (rejected (fetch me worker (AW.ReadPath "/slow")));
-  _ = receiveFromRes me ep;
+  _ = receiveFromRes (AC.answers me) ep;
   _ = check "next write uses new budget" (rejected (fetch me worker (AW.WritePath "/slow" "body")));
   clean = AC.callWithin 200 me worker AW.Inspect;
-  _ = check "cleanup retained own longer budget" (case clean of Ok s -> s.held == (0, 0) and s.uncertain == "" | other -> False);
+  _ = check "cleanup retained own longer budget" (case clean of Ok (AW.Holding s) -> s.held == None and s.uncertain == "" | other -> False);
   _ = check "stale rejected" (rejected (EP.writeOnce me ns CP.url (EP.IStr (CP.encode 1 CP.defaults))));
-  _ = check "stale preserved values" (CP.current me policies == Ok (CP.Snapshot 2 short));
-  expired = AC.callWithin 200 me policies (CP.Put (AC.nowMs Unit - 1) me 2 CP.defaults);
+  _ = check "stale preserved values" (CP.current me (Some policies) == Ok (CP.Snapshot 2 short));
+  expired = T.callWithin 200 me policies (CP.Put (AC.nowMs Unit - 1) (T.anyMe me) 2 CP.defaults);
   _ = check "expired refused" (case expired of Ok (Err why) -> True | other -> False);
-  _ = check "expired leaves revision" (CP.current me policies == Ok (CP.Snapshot 2 short));
+  _ = check "expired leaves revision" (CP.current me (Some policies) == Ok (CP.Snapshot 2 short));
   _ = check "delete uses live budget" (rejected (fetch me worker (AW.DeletePath "/slow")));
   blocked = AC.callWithin 200 me worker AW.Inspect;
-  _ = check "unknown open stays unknown" (case blocked of Ok s -> s.uncertain != "" | other -> False);
+  _ = check "unknown open stays unknown" (case blocked of Ok (AW.Holding s) -> s.uncertain != "" | other -> False);
   tinyClose = CP.Policy (CP.IoPolicy 300 300 300 20) CP.defaultRecovery;
   _ = set me ns 2 tinyClose;
   _ = check "policy edits do not clear uncertain ownership" (rejected (fetch me worker (AW.ReadPath "/slow")));
   _ = AC.callWithin 1000 me worker AW.Stop;
-  closer = spawn (AJ.runWithPolicies policies me ns 0);
+  closer = spawn (AJ.runWithPolicies (Some policies) me (Some ns) None);
   _ = check "cleanup uses live budget" (rejected (fetch me closer (AW.WritePath "/slow" "body")));
   held = AC.callWithin 200 me closer AW.Inspect;
-  _ = check "failed close preserves handle" (case held of Ok s -> s.held == (ep, 7) | other -> False);
+  _ = check "failed close preserves handle" (case held of Ok (AW.Holding s) -> s.held == Some (ep, 7) | other -> False);
   _ = set me ns 3 long;
   _ = get "retry cleanup and write" (fetch me closer (AW.WritePath "/slow" "body"));
   _ = AC.callWithin 1000 me closer AW.Stop;
@@ -135,7 +135,7 @@ main =
   _ = check "failure history preserved" (case inspected of Ok (AW.Refused s) -> strIndexOf "failures=3" s >= 0 and strIndexOf "maxFailures=5" s >= 0 | other -> False);
   # Exercise the same post-entry spawn/bootstrap path without requiring an
   # installed plugin table in this standalone test archive.
-  (live, booted) = AP.startWith raised policies ns 0 800 480 me appMain AP.empty;
+  (live, booted) = AP.startWith raised (Some policies) (Some ns) None 800 480 me appMain AP.empty;
   _ = get "configured startup and response" booted;
   (active, replied) = AP.exchangeWith raised me AW.Tick live;
   _ = get "configured response on running app" replied;
@@ -145,14 +145,14 @@ main =
   _ = set me ns 5 lower;
   _ = check "lowering cap blocks next launch" (case AP.call me owner (AP.Open 0) of Err why -> strIndexOf "budget exhausted" why >= 0 | other -> False);
   _ = get "stop owner" (AP.stop me owner);
-  pinned = spawn (pinnedOwner me policies);
-  caller = spawn (callPinned me pinned);
-  _ = receiveFromRes me pinned;
+  pinned = spawn (pinnedOwner (AC.answersTo me) policies);
+  caller = spawn (callPinned (AC.answersTo me) pinned);
+  _ = receiveFromRes (AC.answers me) pinned;
   _ = set me ns 6 (CP.Policy (CP.IoPolicy 30 30 30 20) (CP.RecoveryPolicy 0 30 30 200 100));
-  _ = send pinned Unit;
-  pinnedResult = receiveFromRes me caller;
+  _ = send (T.untyped (T.any pinned)) Unit;
+  pinnedResult = receiveFromRes (AC.answers me) caller;
   _ = check "outer wait follows admitted policy beyond old 2500 ms" (case pinnedResult of Ok (Ok (AW.Refused value)) -> value == "pinned" | other -> False);
-  deadWorker = spawn (AJ.runWithPolicies policies me ns 0);
+  deadWorker = spawn (AJ.runWithPolicies (Some policies) me (Some ns) None);
   _ = kill policies;
   _ = check "dead policy fails explicitly" (case fetch me deadWorker AW.Clock of Err why -> strIndexOf "policy unavailable" why >= 0 | other -> False);
   _ = AC.callWithin 1000 me deadWorker AW.Stop;

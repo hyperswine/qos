@@ -1,8 +1,10 @@
 #: cflags -DQOS_BLK_TEST
 #: expect HOLDS
 # Queued cancellation, active cancellation, global queue bound and drain.
-B = use "../std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
-Native = use "../std/block#b3:9979b6bf4b6e6c7810b3ff7a17cdecc7".
+T = use "std/typedactor".
+AC = use "std/actor".
+B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+Native = use "../std/block#b3:ebc66870f9c022bc4ecc3872664289fe".
 blkTestStall : Unit -> Int .
 blkTestBusy : Unit -> Int .
 err why (Err text) = why == text.
@@ -15,49 +17,52 @@ stateIs mode count (Ok (B.State m n busy)) = m == mode and n == count.
 stateIs mode count other = False.
 cancelled (Ok (B.Cancelled True)) = True.
 cancelled other = False.
-client boss svc me =
+# tokens hears the token, boss the answer: one actor, an address for each
+client tokens boss svc self =
+  me = T.me self;
   token = case B.submit me svc (B.Write 3 "cancelled") of Ok id -> id | Err why -> error why;
-  _ = send boss token;
+  _ = send tokens token;
   result = B.await me svc token;
   _ = send boss result;
   Unit.
-unauthorized boss svc me =
+unauthorized boss svc self =
+  me = T.me self;
   a = err "block: drain requires administrator" (B.call me svc B.Drain);
-  b = err "block: cancellation requires administrator" (B.call me svc (B.CancelFor boss 0));
+  b = err "block: cancellation requires administrator" (B.call me svc (B.CancelFor (T.any boss) 0));
   _ = send boss (a and b); Unit.
 awaitBusy : (n : Int | measure n) -> Bool .
 awaitBusy n = if blkTestBusy Unit == 1 then True else if n <= 0 then False else _ = Sys.sleepUs 100; awaitBusy (n - 1).
-fill : (n : Int | measure n) -> Int -> Int -> List Int .
-fill n me svc = if n <= 0 then Nil else id = case B.submit me svc (B.Read 3) of Ok token -> token | Err why -> error why; _ = yield me; id :: fill (n - 1) me svc.
+fill : (n : Int | measure n) -> Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> List Int .
+fill n me svc = if n <= 0 then Nil else id = case B.submit me svc (B.Read 3) of Ok token -> token | Err why -> error why; _ = T.pauseHere Unit; id :: fill (n - 1) me svc.
 main =
-  me = myself 0;
+  me = myself Unit;
   svc = Native.serve me (device "blk");
   _ = B.call me svc (B.Configure (0, 1000000, 20, 2));
   _ = B.call me svc (B.Write 3 "before");
-  stranger = spawn (unauthorized me svc);
-  auth = case receiveFromRes me stranger of Ok yes -> yes | other -> False;
+  stranger = spawn (unauthorized (AC.answersTo me) svc);
+  auth = case receiveFromRes (AC.answers me) stranger of Ok yes -> yes | other -> False;
   _ = blkTestStall Unit;
-  a = spawn (client me svc);
-  token = receiveFrom me a;
+  a = spawn (client (AC.answersTo me) (AC.answersTo me) svc);
+  token = receiveFrom (AC.answers me) a;
   busy = awaitBusy 500;
-  _ = send svc (me, token, B.Completed (Ok (B.Written 9)));
+  _ = send svc (AC.answersTo me, token, B.Completed (Ok (B.Written 9)));
   responsive = active (B.call me svc B.Status);
-  queuedClient = spawn (client me svc);
-  queuedToken = receiveFrom me queuedClient;
+  queuedClient = spawn (client (AC.answersTo me) (AC.answersTo me) svc);
+  queuedToken = receiveFrom (AC.answers me) queuedClient;
   queued = case B.submit me svc (B.Write 3 "queued") of Ok id -> id | Err why -> error why;
   ids = fill 62 me svc;
   full = case ids of Nil -> False | other -> stateIs 0 64 (B.call me svc B.Status);
   bounded = err "block: queue full" (B.call me svc (B.Read 3));
-  queuedCancelled = cancelled (B.call me svc (B.CancelFor queuedClient queuedToken));
-  beforeIO = case receiveFromRes me queuedClient of Ok result -> err "block: request cancelled before I/O" result | other -> False;
+  queuedCancelled = cancelled (B.call me svc (B.CancelFor (T.any queuedClient) queuedToken));
+  beforeIO = case receiveFromRes (AC.answers me) queuedClient of Ok result -> err "block: request cancelled before I/O" result | other -> False;
   removed = cancelled (B.call me svc (B.Cancel queued));
   duplicate = case B.call me svc (B.Cancel queued) of Ok (B.Cancelled False) -> True | other -> False;
   smaller = stateIs 0 62 (B.call me svc B.Status);
   drainId = case B.submit me svc B.Drain of Ok id -> id | Err why -> error why;
   draining = stateIs 1 62 (B.call me svc B.Status);
   refused = err "block: draining" (B.call me svc (B.Write 3 "refused"));
-  stopped = cancelled (B.call me svc (B.CancelFor a token));
-  unknown = case receiveFromRes me a of Ok result -> err "block: request cancelled (outcome unknown)" result | other -> False;
+  stopped = cancelled (B.call me svc (B.CancelFor (T.any a) token));
+  unknown = case receiveFromRes (AC.answers me) a of Ok result -> err "block: request cancelled (outcome unknown)" result | other -> False;
   drained = case B.await me svc drainId of Ok B.Drained -> True | other -> False;
   closed = stateIs 2 0 (B.call me svc B.Status);
   noIO = err "block: draining" (B.call me svc (B.Read 3));

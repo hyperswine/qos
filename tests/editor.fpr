@@ -28,12 +28,12 @@
 #   ed/hello.s (<n>B readback ok); bad source -> Err ok
 
 CP = use "std/compile".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 
 src = "main = 6 * 7 .".
 
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   _ = FS.append me fs "ed/hello.fpr" src;
   r = CP.qosApp src;

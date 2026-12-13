@@ -7,20 +7,21 @@
 # Expected: kbdread: seq=wxyz00 first=97 second=98 poll=0 HOLDS
 
 
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-EC = use "../programs/mods/epclient#b3:715407ef0375e588ab1d1b4dbfbc8c56".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EC = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
 SE = use "../programs/mods/sysep".
 UM = use "../programs/mods/uart".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 IInt = EP.IInt.
 
-ucall : Int -> Int -> _ -> Unit .
+ucall : Me -> Actor (Actor UM.URep, UM.UMsg) -> UM.UMsg -> Unit .
 ucall me a msg =
-  _ = send a (me, msg);
-  r = receiveFrom me a;
+  _ = send a (AC.answersTo me, msg);
+  r = receiveFrom (AC.answers me) a;
   Unit.
 
-polls : unsafe Int -> EC.Endpoint -> Int -> Int -> (Int, EC.Endpoint) .
+polls : unsafe Me -> EC.Endpoint -> Int -> Int -> (Int, EC.Endpoint) .
 polls me pp 0 acc = (acc, pp).
 polls me pp n acc =
   (r, kept) = EC.read me pp 0;
@@ -30,7 +31,7 @@ polls me pp n acc =
 key r = case r of Ok v -> (case v of IInt k -> k | o -> 0 - 2) | Err e -> 0 - 1.
 
 main =
-  me = myself 0;
+  me = myself Unit;
   cl = device "clint";
   clk = reg32 cl 49144;
   usvc = spawn UM.actor;
@@ -39,8 +40,8 @@ main =
   _ = ucall me usvc UM.UShare;
   ns = AC.spawnWith (AC.Dynamic 64) EP.namespace;
   _ = EP.register me ns "/" (AC.spawnWith (AC.Dynamic 64) (EP.lister ns));
-  st = { has = False, act = 0, uart = usvc, timer = 0, ns = ns };
-  _ = SE.boot me ns usvc 0 clk st;
+  st = { act = None, uart = Some usvc, timer = None, ns = ns };
+  _ = SE.boot me ns (Some usvc) None clk st;
   ep = case EC.open me ns "/services/keyboard" "read" of Ok e -> e | Err e -> error "kbdread: open: {e}";
   pp = case EC.open me ns "/services/keyboard/poll" "read" of Ok e -> e | Err e -> error "kbdread: open poll: {e}";
   (seq, pp1) = pollSeq me pp 6 "";    # bytes queued BEFORE the first poll come out one per poll
@@ -55,7 +56,7 @@ main =
   verdict = case a == 97 and b == 98 and p == 0 and EP.strEq seq "wxyz00" of True -> "HOLDS" | False -> "FAILED";
   "kbdread: seq={seq} first={a} second={b} poll={p} {verdict}".
 
-pollSeq : unsafe Int -> EC.Endpoint -> Int -> String -> (String, EC.Endpoint) .
+pollSeq : unsafe Me -> EC.Endpoint -> Int -> String -> (String, EC.Endpoint) .
 pollSeq me pp 0 acc = (acc, pp).
 pollSeq me pp n acc =
   (r, kept) = EC.read me pp 0;

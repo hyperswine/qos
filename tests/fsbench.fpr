@@ -5,8 +5,10 @@
 # endpoint or a cached entry that answered for the wrong key fails here.
 #: expect fsbench: HOLDS
 unsafe extbase.
+T = use "std/typedactor".
+AC = use "std/actor".
 Services = use "../programs/mods/services".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
 FS = use "../std/fs".
 
 ok (Ok _) = True.
@@ -28,9 +30,10 @@ turns me client k = if k == 0 then True else
   and2 (and2 a b) (turns me client (k - 1)).
 report name n t0 t1 = print "fsbench: {name} {(t1 - t0) * 100 / n} ns per operation".
 
-app ns tester me =
-  _ = receive me;
-  client = FS.connect me ns;
+app ns tester self =
+  _ = receive self;
+  me = T.me self;
+  client = case FS.connect me ns of Some store -> store | None -> error "fsbench: no files service";
   _ = appends me client "bench/warm" 50;
   # each append takes two disk pages: keep a run well inside a small disk
   n = 200;
@@ -58,10 +61,10 @@ app ns tester me =
   Unit.
 
 main =
-  me = myself 0;
+  me = myself Unit;
   hub = Services.boot;
-  a = Services.launch me hub (Services.filesGrants "bench") (app hub.ns me);
-  held = receive me;
+  a = Services.launch me hub (Services.filesGrants "bench") (app hub.ns (AC.answersTo me));
+  held = receive (AC.answers me);
   case held of
     True -> "fsbench: HOLDS"
   | False -> error "fsbench: FAILED".

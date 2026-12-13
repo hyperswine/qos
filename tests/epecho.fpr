@@ -18,10 +18,11 @@
 #: expect epecho: HOLDS
 
 
-Endpoint = use "../programs/mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-EC = use "../programs/mods/epclient#b3:715407ef0375e588ab1d1b4dbfbc8c56".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EC = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 
 Open = EP.Open. Read = EP.Read. Write = EP.Write. Close = EP.Close.
 Opened = EP.Opened. Refused = EP.Refused.
@@ -31,48 +32,46 @@ IStr = EP.IStr. IInt = EP.IInt.
 # A Read with nothing written yet is HELD until a Write arrives or the
 # handle is closed (the contract's cancellation): one pending reader.
 
-echo : unsafe Int -> a .
-echo me = eLoop me Nil 1 (0, 0, 0).
-# hs: (h, last); pend: (from, id, h) of a held read, h 0 = none
-eLoop : unsafe Int -> List (Int, String) -> Int -> (Int, Int, Int) -> a .
-eLoop me hs next pend =
-  m = receive me;
-  (from, id, q) = m;
-  eMsg me hs next pend (from, id) q.
-eMsg : unsafe Int -> List (Int, String) -> Int -> (Int, Int, Int) -> (Int, Int) -> EP.Ep -> a .
-eMsg me hs next pend ret q = case q of
-    EP.Timed until command -> AC.reply ret (Err "echo: timed held reads unsupported") >> eLoop me hs next pend
-  | Open url mode -> AC.reply ret (Opened next) >> eLoop me ((next, "") :: hs) (next + 1) pend
-  | Write h v -> eWrite me hs next pend ret h v
-  | Read h n -> eRead me hs next pend ret h
-  | Close h -> eClose me hs next pend ret h.
-eWrite : unsafe Int -> List (Int, String) -> Int -> (Int, Int, Int) -> (Int, Int) -> Int -> EP.IoV -> a .
-eWrite me hs next pend ret h v = case v of
-    IStr s -> eStore me hs next pend ret h (strcat s "")
-  | o -> AC.reply ret (Err "echo wants IStr") >> eLoop me hs next pend.
-eStore : unsafe Int -> List (Int, String) -> Int -> (Int, Int, Int) -> (Int, Int) -> Int -> String -> a .
-eStore me hs next pend ret h s =
+# the one read held until a write or close, with its handle
+Held = Type (Idle | Waiting Int (Reply (Result EP.IoV String))).
+echo : unsafe Self EP.Ep -> a .
+echo me = eLoop me Nil 1 Idle.
+eLoop : unsafe Self EP.Ep -> List (Int, String) -> Int -> Held -> a .
+eLoop me hs next pend = case T.take me of
+    EP.Timed until command -> EP.refuse "echo: timed held reads unsupported" command >> eLoop me hs next pend
+  | Open url mode to -> T.reply to (Opened next) >> eLoop me ((next, "") :: hs) (next + 1) pend
+  | Write h v to -> eWrite me hs next pend to h v
+  | Read h n to -> eRead me hs next pend to h
+  | Close h to -> eClose me hs next pend to h.
+eWrite : unsafe Self EP.Ep -> List (Int, String) -> Int -> Held -> Reply (Result EP.IoV String) -> Int -> EP.IoV -> a .
+eWrite me hs next pend to h v = case v of
+    IStr s -> eStore me hs next pend to h (strcat s "")
+  | o -> T.reply to (Err "echo wants IStr") >> eLoop me hs next pend.
+eStore : unsafe Self EP.Ep -> List (Int, String) -> Int -> Held -> Reply (Result EP.IoV String) -> Int -> String -> a .
+eStore me hs next pend to h s =
   hs2 = eSet hs h s;
-  _ = AC.reply ret (Ok (IInt (strlen s)));
-  (pf, pi, ph) = pend;
-  case ph == h of
-    True -> AC.reply (pf, pi) (Ok (IStr s)) >> eLoop me hs2 next (0, 0, 0)
-  | False -> eLoop me hs2 next pend.
-eRead : unsafe Int -> List (Int, String) -> Int -> (Int, Int, Int) -> (Int, Int) -> Int -> a .
-eRead me hs next pend ret h =
+  _ = T.reply to (Ok (IInt (strlen s)));
+  eLoop me hs2 next (answerHeld pend h (Ok (IStr s))).
+# answer the held read if it is for this handle
+answerHeld : Held -> Int -> Result EP.IoV String -> Held .
+answerHeld pend h v = case pend of
+    Idle -> Idle
+  | Waiting ph to -> (case ph == h of
+      True -> _ = T.reply to v; Idle
+    | False -> Waiting ph to).
+eRead : unsafe Self EP.Ep -> List (Int, String) -> Int -> Held -> Reply (Result EP.IoV String) -> Int -> a .
+eRead me hs next pend to h =
   s = eGet hs h;
-  (rf, ri) = ret;
   case strlen s == 0 of
-    True -> eLoop me hs next (rf, ri, h)          # held until a write or close
-  | False -> AC.reply ret (Ok (IStr s)) >> eLoop me hs next pend.
-eClose : unsafe Int -> List (Int, String) -> Int -> (Int, Int, Int) -> (Int, Int) -> Int -> a .
-eClose me hs next pend ret h =
-  (pf, pi, ph) = pend;
-  _ = case ph == h of
-      True -> AC.reply (pf, pi) (Err "closed")
-    | False -> Ok Unit;
-  _ = AC.reply ret (Ok 0);
-  eLoop me (eDrop hs h) next (case ph == h of True -> (0, 0, 0) | False -> pend).
+    True -> (case pend of                         # held until a write or close
+        Idle -> eLoop me hs next (Waiting h to)
+      | Waiting ph old -> T.reply old (Err "echo: one held read at a time") >> eLoop me hs next (Waiting h to))
+  | False -> T.reply to (Ok (IStr s)) >> eLoop me hs next pend.
+eClose : unsafe Self EP.Ep -> List (Int, String) -> Int -> Held -> Reply (Result Int String) -> Int -> a .
+eClose me hs next pend to h =
+  left = answerHeld pend h (Err "closed");
+  _ = T.reply to (Ok 0);
+  eLoop me (eDrop hs h) next left.
 
 eSet : unsafe List (Int, String) -> Int -> String -> List (Int, String) .
 eSet hs h s = case hs of
@@ -101,12 +100,13 @@ expect what got want = case EP.strEq got want of
   | False -> _ = print "epecho: {what}: got [{got}] wanted [{want}]"; False.
 
 # a reader that opens, reads (held), and reports what it got
-reader : Int -> Int -> Int -> Unit .
-reader ns back me =
+reader : Actor EP.Ns -> Actor (Int, String) -> Self Unit -> Unit .
+reader ns back self =
+  me = T.me self;
   case EC.open me ns "/services/echo" "read" of
     Err e -> send back (0, "open: {e}") >> Unit
   | Ok ep -> readerGo ns back me ep.
-readerGo : Int -> Int -> Int -> EC.Endpoint -> Unit .
+readerGo : Actor EP.Ns -> Actor (Int, String) -> Me -> EC.Endpoint -> Unit .
 readerGo ns back me ep =
   EC.Endpoint owner h = ep;
   _ = send back (h, "opened");
@@ -116,8 +116,9 @@ readerGo ns back me ep =
   Unit.
 
 # a child under its own pid: may it open the url?
-child : Int -> String -> Int -> Int -> Int .
-child ns url back me =
+child : Actor EP.Ns -> String -> Actor String -> Self Unit -> Int .
+child ns url back self =
+  me = T.me self;
   r = EC.open me ns url "read";
   got = case r of Ok ep -> EC.close me ep >> "opened" | Err e -> e;
   _ = send back got;
@@ -133,7 +134,7 @@ coGo s sub i = case i + strlen sub > strlen s of
     | False -> coGo s sub (i + 1).
 
 main =
-  me = myself 0;
+  me = myself Unit;
   ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;
   lst = AC.spawnWith (AC.Dynamic 64) (Endpoint.lister ns);
   _ = EP.register me ns "/" lst;
@@ -155,24 +156,24 @@ main =
   ok3 = expect "listing names the service" "{contains ls "/services/echo"}" "True";
   # 3. refusals by name
   no = case EC.open me ns "/services/nothing" "read" of Ok e -> EC.close me e >> "opened" | Err e -> e;
-  dup = case EP.register me ns "/services/echo" me of Ok n -> "ok" | Err e -> e;
+  dup = case EP.register me ns "/services/echo" (AC.answersTo me) of Ok n -> "ok" | Err e -> e;
   ok4 = expect "unknown url" no "no such url: /services/nothing"
     and expect "taken url" dup "taken: /services/echo";
   # 4. a close answers the held read
-  rd = spawn (reader ns me);
-  (h2, st1) = receive me;
+  rd = spawn (reader ns (AC.answersTo me));
+  (h2, st1) = receive (AC.answers me);
   _ = Sys.sleepUs 20000;                    # the reader is parked in its read
   ep2 = case EC.open me ns "/services/echo" "rw" of Ok e -> e | Err e -> error "epecho: open2: {e}";
   _ = EC.close me (EC.Endpoint svc h2);     # close the READER's handle, from here
-  (h3, st2) = receive me;
+  (h3, st2) = receive (AC.answers me);
   ok5 = expect "reader opened" st1 "opened" and expect "held read answered by close" st2 "closed";
   _ = EC.close me ep2;
   # 5. grants: a child without one is refused; granted, it opens
-  c1 = Sys.spawnApp (child ns "/services/echo" me);
-  g1 = receive me;
-  c2 = Sys.spawnApp (child ns "/services/echo" me);
-  _ = EP.grant me ns (Sys.pidOf c2) (("/services/echo", "read") :: Nil);
-  g2 = receive me;
+  c1 = Sys.spawnApp (child ns "/services/echo" (AC.answersTo me));
+  g1 = receive (AC.answers me);
+  c2 = Sys.spawnApp (child ns "/services/echo" (AC.answersTo me));
+  _ = EP.grant me ns (Sys.pidOf (T.any c2)) (("/services/echo", "read") :: Nil);
+  g2 = receive (AC.answers me);
   ok6 = expect "ungranted child" g1 "not granted: /services/echo (read)"
     and expect "granted child" g2 "opened";
   # 3b. a dead owner

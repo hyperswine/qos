@@ -5,10 +5,12 @@
 # the record, and the entry's epilogue is image code).  A freed record is
 # poisoned in test builds, so a read after the free returns garbage.
 # (retired) tools/placement-uaf-check.py builds and boots it.
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+T = use "std/typedactor".
+AC = use "std/actor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 QAR = use "../programs/mods/qar".
 QI = use "../programs/mods/qaimg".
-Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String,String) -> (Int,String,Int).
+Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String,String) -> (Int,String,AnyActor).
 Sys.images : Int -> Int.
 Sys.testPlaceDelay : Int -> Unit.
 
@@ -24,7 +26,7 @@ prepare qa =
   import = must "import" (QAR.optionalExtent qa "IMPORT");
   (i,n) = image; (r,rn) = reloc; (b,bn) = import;
   (i :: n :: r :: rn :: b :: bn :: Nil, QI.nativeNums m load, QI.sha m, QI.relsha m).
-result me root = case receiveFromRes me root of Ok m -> kept m | Err e -> "failed: {e}".
+result me root = case receiveFromRes (AC.answers me) (T.untyped root) of Ok m -> kept m | Err e -> "failed: {e}".
 kept : _ -> String .
 kept m = r = keep (case m of Ok s -> s | Err e -> "failed: {e}"); _ = drop m; r.
 settle : unsafe Int -> Bool.
@@ -32,7 +34,7 @@ settle n | Sys.images 0 == 0 = True.
 settle n | n <= 0 = False.
 settle n = Sys.sleepUs 20000 >> settle (n - 1).
 want = "vectorproc: generic=2.5 nested=3.5,4.5,7 fold=91".
-placeOnce : unsafe Int -> String -> Int -> Bool .
+placeOnce : unsafe Me -> String -> Int -> Bool .
 placeOnce me qa k =
   (exts,nums,sha,relsha) = prepare qa;
   (ok,msg,root) = Sys.placeImageAt qa exts nums "CkVector\n" 0 (sha,relsha);
@@ -40,10 +42,10 @@ placeOnce me qa k =
   ended = settle 400;
   _ = print "placeuaf: round {k} ok={ok} [{reply}] ended={ended}";
   ok == 2 and reply == want and ended.
-rounds : unsafe Int -> String -> Int -> Int -> Bool -> Bool .
+rounds : unsafe Me -> String -> Int -> Int -> Bool -> Bool .
 rounds me qa k n acc = if k == n then acc else rounds me qa (k + 1) n (acc and placeOnce me qa k).
 main =
-  me = myself 0; fs = FS.serve (device "blk");
+  me = myself Unit; fs = FS.serve (device "blk");
   qa = must "archive" (FS.readLatest me fs "apps/CkVector.qa");
   _ = Sys.testPlaceDelay 300000;
   good = rounds me qa 0 3 True;

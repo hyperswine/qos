@@ -8,25 +8,27 @@
 #: plugins tests/sysed1.fpr
 #: expect loaderfail: refused=rolled back live=[] bound=no replay=0 HOLDS
 
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+T = use "std/typedactor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 LD = use "std/loader".
-SVC = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+SVC = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 SP = use "std/storageprotocol".
+AC = use "std/actor".
 Rpc = SVC.Rpc.
 
 # forwards every request to `fs`, except an append to sys/live
-proxy : unsafe Int -> Int -> a .
+proxy : unsafe Actor Rpc -> Self Rpc -> a .
 proxy fs me =
   m = receive me;
   (ret, (until, (tag, url, pay))) = SVC.requestFields m;
-  result = if tag == 2 and url == "sys/live" then Err "data partition full" else FS.rpcUntil until me fs tag url pay;
+  result = if tag == 2 and url == "sys/live" then Err "data partition full" else FS.rpcUntil until (T.me me) fs tag url pay;
   _ = SP.reply ret result;
   proxy fs me.
 
 has s sub = strIndexOf sub s >= 0.
 
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   px = spawn (proxy fs);
   ld = LD.serve px;

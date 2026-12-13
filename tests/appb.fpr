@@ -1,12 +1,16 @@
 # appb -- the second app image: spawns a helper of its own, which
 # inherits the app's pid (the process is the pid, not the actor), and
 # reports (name, pid, helper's pid, result).
+T = use "std/typedactor".
+AC = use "std/actor".
 helper parent me =
   _ = send parent (myPid 0, 7 * 6);
   0.
-app me =
-  shell = receive me;
-  h = spawn (helper me);
-  (hp, r) = receiveFrom me h;
-  _ = send shell ("appb", myPid 0, hp, r);
+# self: its first message is its launcher's address
+app self =
+  shell = receive self;
+  me = T.me self;
+  h = spawn (helper (AC.answersTo me));
+  (hp, r) = receiveFrom (AC.answers me) h;
+  _ = send (T.untyped shell) ("appb", myPid 0, hp, r);
   0.

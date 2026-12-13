@@ -1,28 +1,30 @@
 # Mixed traffic stays queued; storage send refusal and death are results.
-S = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+T = use "std/typedactor".
+AC = use "std/actor".
+S = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 Rpc = S.Rpc.
 store me = (ret, _) = S.requestFields (receive me); S.reply ret (Ok "storage reply").
 event target me = send target (Err "unrelated event").
 gone me = Unit.
 stuck me = _ = Sys.sleepUs 3000000; Unit.
-fill : unsafe Int -> Int -> Unit.
+fill : unsafe Actor Int -> Int -> Unit.
 fill a n = case n == 0 of True -> Unit | False -> send a n >> fill a (n - 1).
 isErr r want = case r of Err e -> e == want | Ok _ -> False.
 main =
-  me = myself 0;
-  other = spawn (event me);
+  me = myself Unit;
+  other = spawn (event (AC.answersTo me));
   _ = Sys.sleepUs 20000;
   st = spawn store;
-  reply = S.storeRpcAt me {has = True, act = st, uart = 0, timer = 0} 3 "test" "";
-  queued = receiveFrom me other;
+  reply = S.storeRpcAt me {act = Some st, uart = None, timer = None} 3 "test" "";
+  queued = receiveFrom (AC.answers me) other;
   good = case reply of Ok s -> s == "storage reply" | Err _ -> False;
   dead = spawn gone;
   _ = Sys.sleepUs 20000;
-  no = S.storeRpcAt me {has = True, act = dead} 3 "test" "";
+  no = S.storeRpcAt me {act = Some dead} 3 "test" "";
   full = spawnCap 0 1 stuck;
   _ = fill full 8;
-  refused = S.storeRpcAt me {has = True, act = full} 3 "test" "";
-  missing = S.storeRpcAt me {has = False, act = 0} 3 "test" "";
+  refused = S.storeRpcAt me {act = Some (T.untyped (T.any full))} 3 "test" "";
+  missing = S.storeRpcAt me {act = None} 3 "test" "";
   case good and isErr queued "unrelated event" and isErr no "storage service: dead actor" and isErr refused "storage service: mailbox full" and isErr missing "no disk" of
     True -> "storerpc: HOLDS"
   | False -> error "storerpc: FAILED".

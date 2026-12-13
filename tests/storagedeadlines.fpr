@@ -1,15 +1,16 @@
 # One storage budget through a live relay, recovery, namespace and shutdown.
 unsafe program.
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
-B = use "std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-W = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+W = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 SP = use "std/storageprotocol".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-ED = use "../programs/mods/epclient#b3:715407ef0375e588ab1d1b4dbfbc8c56".
-Endpoint = use "../programs/mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
-Files = use "../programs/mods/files#b3:7ae5bf42048a096abee1f8e3a8140158".
-Sys.alive : Int -> Bool .
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+ED = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+Files = use "../programs/mods/files#b3:2b04a230b7ae3cd148d65ef61ab3b945".
+Sys.alive : Actor q -> Bool .
 ok (Ok value) = value.
 ok (Err why) = error why.
 failed (Err why) = True.
@@ -24,7 +25,12 @@ late first me =
 noise target me = send target "unrelated".
 # Configuration arms one delayed forwarded page command. The relay forwards
 # the original deadline; a request that expired while queued cannot execute.
-relayStart me = target = receive me; relay target False me.
+# it starts the block service, so that service's administrator is the relay;
+# boss hears the address
+relayStart boss self =
+  target = B.serve (T.me self) (device "blk");
+  _ = send boss target;
+  relay target False self.
 relay target delayed me =
   borrowed = receive me;
   (from, id, wire) = keep borrowed;
@@ -34,25 +40,24 @@ relay target delayed me =
       B.Configure policy -> _ = AC.reply (from, id) (Ok (B.Budget policy)); True
     | command ->
         _ = if delayed then Sys.sleepUs 60000 else Unit;
-        _ = AC.reply (from, id) (B.callUntil until me target command);
+        _ = AC.reply (from, id) (B.callUntil until (T.me me) target command);
         False;
   relay target next me.
 main =
-  me = myself 0;
+  me = myself Unit;
   stuck = spawn hung;
   start = AC.nowMs Unit;
   _ = check (failed (FS.rpcWithin 20 me stuck 2 "value" "x")) "live service accepted";
   _ = check (AC.nowMs Unit - start < 250 and Sys.alive stuck) "live service budget";
   _ = kill stuck;
   lateService = spawn (late True);
-  event = spawn (noise me);
+  event = spawn (noise (AC.answersTo me));
   _ = check (failed (FS.rpcWithin 10 me lateService 1 "value" "")) "late service accepted";
   _ = check (ok (FS.rpcWithin 250 me lateService 1 "value" "") == "fresh") "stale reply answered next call";
-  _ = check (receiveFrom me event == "unrelated") "unrelated message consumed";
+  _ = check (receiveFrom (AC.answers me) event == "unrelated") "unrelated message consumed";
   _ = kill lateService;
-  proxy = spawn relayStart;
-  block = B.serve proxy (device "blk");
-  _ = send proxy block;
+  proxy = spawn (relayStart (AC.answersTo me));
+  block = receiveFrom (AC.answers me) proxy;
   fs = ok (FS.startBlock me proxy);
   _ = ok (FS.append me fs "deadline/value" "before");
   _ = B.call me proxy (B.Configure (0, 0, 0, 0));
@@ -63,7 +68,7 @@ main =
   _ = check (ok (FS.readLatest me fs "deadline/value") == "before") "expired append changed record";
   _ = check (ok (FS.replay me fs "deadline/value") == "before") "failed append replayed";
   ns = spawn Endpoint.namespace;
-  endpoint = spawn (Files.serve fs);
+  endpoint = spawn (Files.serve (Some fs));
   _ = ok (EP.register me ns "/services/files" endpoint);
   _ = B.call me proxy (B.Configure (0, 0, 0, 0));
   deadline = ok (AC.deadlineAfter 20);

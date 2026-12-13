@@ -4,12 +4,12 @@
 # Neighbors: programs/mods/cliapp.fpr, programs/mods/helloapp.fpr, programs/mods/monitorapp.fpr.
 
 # ---- service call (one request, one reply) ---------------------------------
-# std/actor's correlated protocol, the one the shell's services answer --
-# (me, id, q) out, (id, r) back.  Ok r, or Err when the request was
+# std/typedactor's call, the one the shell's services answer: the request
+# carries its Reply.  Ok r, or Err when the request was
 # refused or the service ended before answering; never an unrelated
 # message read as the reply.
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-EP = use "ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
 Core = use "coreutil".
 # ============================================================================
 # appkit.fpr -- the SHARED vocabulary between pshell and its app plugins.
@@ -48,12 +48,12 @@ Core = use "coreutil".
 # ending in '/': the listing of what is registered under it.  What a
 # write means is the owner's business -- for a file it is a delta
 # appended to the log; for a log it is one line.
-Ak = Type (LogAdd sev line | LogSnap sev).
+Ak = Type (LogAdd Int String (Reply Int) | LogSnap Int (Reply (List String))).
 
 # capability-routed logging (through /services -- an app actor's print):
 # 0 when the line was logged, -1 when the log service could not take it
-logAdd me log line = logRes (call me log (LogAdd 0 line)).
-logAddAt me log sev line = logRes (call me log (LogAdd sev line)).
+logAdd me log line = logRes (T.call me log (LogAdd 0 line)).
+logAddAt me log sev line = logRes (T.call me log (LogAdd sev line)).
 
 # env = (log, mt, (titles, ns)): the log capability, the mtime handle,
 # the launcher's app-title list (attach order == sub-slot order by
@@ -73,15 +73,15 @@ envVfs (log, mt, rest) =
 # "/" (every registered url, kind 0 -- the kinds went with the vfs table);
 # a read is one open/read/close; a write one open/write/close.  An owner
 # that refused or ended is reported as text, the way "no such url" is.
-vfsList : Int -> Int -> List (String, Int) .
+vfsList : Me -> Actor EP.Ns -> List (String, Int) .
 vfsList me ns = case EP.readOnce me ns "/" of
     Ok v -> (case v of EP.IStr s -> withKind (lines s) | o -> ("(not a listing)", 0) :: Nil)
   | Err e -> ("(namespace unavailable: {e})", 0) :: Nil.
 lines : String -> List String .
 lines s = lnGo s 0 0 Nil.
-vfsRead : Int -> Int -> String -> String .
+vfsRead : Me -> Actor EP.Ns -> String -> String .
 vfsRead me ns path = EP.text (EP.readOnce me ns path).
-vfsWrite : Int -> Int -> String -> String -> String .
+vfsWrite : Me -> Actor EP.Ns -> String -> String -> String .
 vfsWrite me ns path text = case EP.writeOnce me ns path (EP.IStr text) of
     Ok v -> (case v of EP.IInt n -> "wrote {n} bytes to {path}" | o -> "wrote to {path}")
   | Err e -> e.
@@ -144,8 +144,6 @@ waitTicks mt t0 n =
 
 # ---- Helpers ----
 
-call : Int -> Int -> q -> Result r String .
-call me a q = AC.call me a q.
 logRes r = case r of Ok n -> n | Err e -> 0 - 1.
 withKind : (l : List String | measure l) -> List (String, Int) .
 withKind l = case l of Nil -> Nil | u :: r -> (u, 0) :: withKind r.

@@ -1,5 +1,7 @@
 #: expect hostedtimers: HOLDS
 unsafe program.
+TA = use "std/typedactor".
+AC = use "std/actor".
 H = use "std/hosted".
 T = use "std/hostedtimers".
 Time = use "std/hostedtime".
@@ -27,7 +29,7 @@ drain me = case receiveNow me of
 count want pool = (n, held) = T.usage pool;
   _ = check "owned timer count" (n == want); held.
 
-churn : (n : Int | measure n) -> Int -> T.Pool Int -> T.Pool Int .
+churn : (n : Int | measure n) -> Actor (H.ToProgram Int) -> T.Pool Int -> T.Pool Int .
 churn n me pool = if n <= 0 then pool else
   (made, active) = T.sync H.TimerFired me 5 [(86400000, n)] pool;
   _ = success made;
@@ -37,13 +39,18 @@ churn n me pool = if n <= 0 then pool else
 
 # Retain the linear owner while waiting. Killing this actor exercises the
 # runtime death path, where its local close cannot execute.
+# waits for the parent's go-ahead, which is not one of the program's messages
+release self parent = case receiveFromRes (AC.answers (TA.me self)) (TA.untyped (TA.any parent)) of
+    Ok go -> if go then Unit else error "hostedtimers: refused"
+  | Err why -> Unit.
+
 adopt parent short self =
-  (made, pool) = T.sync H.TimerFired self 5 [(if short then 1 else 1099511627776, 7)] (T.open 2);
+  (made, pool) = T.sync H.TimerFired (TA.address self) 5 [(if short then 1 else 1099511627776, 7)] (T.open 2);
   _ = success made;
-  (started, held) = T.arm H.TimerFired self 5 False 1099511627776 8 pool;
+  (started, held) = T.arm H.TimerFired (TA.address self) 5 False 1099511627776 8 pool;
   _ = success started;
   _ = send parent Unit;
-  _ = receiveFromRes self parent;
+  _ = release self parent;
   T.close held.
 
 initial = {active = True, n = 0}.
@@ -56,7 +63,7 @@ subs model = if model.active then [H.every 2 1] else Nil.
 app = {init = initial, update = update, view = view, subs = subs}.
 run config chosen parent self =
   result = H.hostWith config self (H.Start parent 40 10) chosen;
-  _ = send parent result; _ = receiveFromRes self parent; Unit.
+  _ = send (TA.untyped (TA.any parent)) result; release self parent.
 frame me actor n = case receiveFromNow me actor of
     Ok borrowed -> value = keep borrowed; _ = drop borrowed;
       (case value of H.Frame lines -> lines | other -> error "hostedtimers: expected frame")
@@ -85,7 +92,8 @@ pendingUpdate (H.Resized cols rows) model = (model, [H.after 1099511627776 9]).
 pendingUpdate event model = update event model.
 
 main =
-  me = myself 0;
+  me = myself Unit;
+  owner = AC.answersTo me;
   _ = check "external duration errors are Results" (failed (H.tryEvery 0 1) and failed (H.tryAfter (0 - 1) 1));
   _ = success (H.tryEvery 1099511627776 1);
   _ = success (H.tryAfter 1099511627776 1);
@@ -93,132 +101,132 @@ main =
   _ = check "bounded duration arithmetic" (Time.microseconds 1000 == 1000000 and Time.slice 5 3 == 3 and Time.slice 5 1099511627776 == 5);
   _ = Sys.sleepUs 5000;
   baseline = Sys.actLive 0;
-  (r1, p1) = T.sync H.TimerFired me 5 [(86400000, 7)] (T.open 2);
+  (r1, p1) = T.sync H.TimerFired owner 5 [(86400000, 7)] (T.open 2);
   _ = success r1;
   _ = check "one live worker acquired" (Sys.actLive 0 == baseline + 1);
   (firstIds, p2) = T.tokens (count 1 p1);
-  (r2, p3) = T.sync H.TimerFired me 5 [(86400000, 7), (86400000, 7)] p2;
+  (r2, p3) = T.sync H.TimerFired owner 5 [(86400000, 7), (86400000, 7)] p2;
   _ = success r2;
   (sameIds, p4) = T.tokens (count 1 p3);
   _ = check "unchanged and duplicate subscriptions retain one worker" (sameIds == firstIds);
-  (r3, p5) = T.sync H.TimerFired me 5 Nil p4;
+  (r3, p5) = T.sync H.TimerFired owner 5 Nil p4;
   _ = success r3;
   _ = liveAt baseline 1000;
   old = case firstIds of token :: rest -> token | Nil -> error "hostedtimers: no token";
   (oldReply, p6) = T.fire old (count 0 p5);
   _ = check "removed queued notification is stale" (success oldReply == Nil);
-  (r4, p7) = T.sync H.TimerFired me 5 [(86400000, 7)] p6;
+  (r4, p7) = T.sync H.TimerFired owner 5 [(86400000, 7)] p6;
   _ = success r4;
   (newIds, p8) = T.tokens p7;
   _ = check "resubscription has a fresh identity" (newIds != firstIds);
   (oldAgain, p9) = T.fire old p8;
   _ = check "resubscription rejects old identity" (success oldAgain == Nil);
-  (r5, p10) = T.sync H.TimerFired me 5 [(86399999, 7)] p9;
+  (r5, p10) = T.sync H.TimerFired owner 5 [(86399999, 7)] p9;
   _ = success r5;
   (changedIds, p11) = T.tokens p10;
   _ = check "changed period replaces worker" (changedIds != newIds);
-  (invalid, p12) = T.sync H.TimerFired me 5 [(0, 8)] p11;
+  (invalid, p12) = T.sync H.TimerFired owner 5 [(0, 8)] p11;
   _ = check "direct invalid period refused before changing pool" (failed invalid);
   (stillIds, p13) = T.tokens p12;
   _ = check "failed validation preserves existing owner" (stillIds == changedIds);
-  (tooMany, p14) = T.sync H.TimerFired me 5 [(10, 1), (20, 2), (30, 3)] p13;
+  (tooMany, p14) = T.sync H.TimerFired owner 5 [(10, 1), (20, 2), (30, 3)] p13;
   _ = check "subscription input bound" (failed tooMany);
   _ = T.close p14;
   _ = liveAt baseline 1000;
-  (r6, one) = T.arm H.TimerFired me 5 False 0 42 (T.open 1);
+  (r6, one) = T.arm H.TimerFired owner 5 False 0 42 (T.open 1);
   _ = success r6;
-  token = notification me 1000;
+  token = notification (AC.answers me) 1000;
   (once, none) = T.fire token one;
   _ = check "After delivers and releases its quota" (success once == [42]);
   (staleOnce, none2) = T.fire token (count 0 none);
   _ = check "After cannot deliver twice" (success staleOnce == Nil);
   _ = T.close none2;
-  (r7, fast) = T.sync H.TimerFired me 5 [(1, 1)] (T.open 1);
+  (r7, fast) = T.sync H.TimerFired owner 5 [(1, 1)] (T.open 1);
   _ = success r7;
-  tick1 = notification me 1000;
+  tick1 = notification (AC.answers me) 1000;
   _ = Sys.sleepUs 30000;
-  _ = check "slow recipient retains at most one tick" (emptyInbox me);
+  _ = check "slow recipient retains at most one tick" (emptyInbox (AC.answers me));
   (delivered, fast2) = T.fire tick1 fast;
   _ = check "tick delivers once" (success delivered == [1]);
-  tick2 = notification me 1000;
+  tick2 = notification (AC.answers me) 1000;
   _ = check "acknowledgement enables next tick" (tick2 == tick1);
   # Leave the real queued notification unacknowledged, remove its owner,
   # and present the old notification after the transition.
-  (r8, stopped) = T.sync H.TimerFired me 5 Nil fast2;
+  (r8, stopped) = T.sync H.TimerFired owner 5 Nil fast2;
   _ = success r8;
   (staleTick, stopped2) = T.fire tick2 stopped;
   _ = check "real queued tick rejected after removal" (success staleTick == Nil);
   _ = T.close stopped2;
   _ = liveAt baseline 1000;
-  (r9, full) = T.sync H.TimerFired me 5 [(86400000, 1)] (T.open 1);
+  (r9, full) = T.sync H.TimerFired owner 5 [(86400000, 1)] (T.open 1);
   _ = success r9;
-  (denied, full2) = T.arm H.TimerFired me 5 False 86400000 2 full;
+  (denied, full2) = T.arm H.TimerFired owner 5 False 86400000 2 full;
   _ = check "After shares subscription quota" (failed denied);
   (r10, freed) = T.retain Nil full2;
   _ = success r10;
-  (r11, reused) = T.arm H.TimerFired me 5 False 86400000 2 freed;
+  (r11, reused) = T.arm H.TimerFired owner 5 False 86400000 2 freed;
   _ = success r11;
   _ = T.close (count 1 reused);
-  _ = T.close (churn 200 me (T.open 1));
+  _ = T.close (churn 200 owner (T.open 1));
   _ = liveAt baseline 1000;
-  longOwner = spawn (adopt me False);
-  _ = receiveFromRes me longOwner;
+  longOwner = spawn (adopt (AC.answersTo me) False);
+  _ = receiveFromRes (AC.answers me) longOwner;
   _ = kill longOwner;
   _ = liveAt baseline 1000;
-  waitingOwner = spawn (adopt me True);
-  _ = receiveFromRes me waitingOwner;
+  waitingOwner = spawn (adopt (AC.answersTo me) True);
+  _ = receiveFromRes (AC.answers me) waitingOwner;
   _ = Sys.sleepUs 20000;
   _ = kill waitingOwner;
   _ = liveAt baseline 1000;
-  _ = drain me;
+  _ = drain (AC.answers me);
   # The actual hosted loop: removing/re-adding changes the live worker
   # count, no removed tick reaches update, and Quit closes the whole pool.
-  hosted = spawn (run {H.defaults | maxTimers = 2, checkMs = 5} app me);
-  _ = frame me hosted 1000;
-  _ = frame me hosted 1000;
+  hosted = spawn (run {H.defaults | maxTimers = 2, checkMs = 5} app (AC.answersTo me));
+  _ = frame (AC.answers me) hosted 1000;
+  _ = frame (AC.answers me) hosted 1000;
   _ = send hosted (H.KeyIn 28);
-  _ = offFrame me hosted 1000;
+  _ = offFrame (AC.answers me) hosted 1000;
   _ = liveAt (baseline + 1) 1000;
   _ = Sys.sleepUs 30000;
-  _ = check "removed tick never reaches app update" (case receiveFromNow me hosted of Err why -> True | Ok borrowed -> _ = drop borrowed; False);
+  _ = check "removed tick never reaches app update" (case receiveFromNow (AC.answers me) hosted of Err why -> True | Ok borrowed -> _ = drop borrowed; False);
   _ = send hosted (H.KeyIn 28);
-  _ = frame me hosted 1000;
-  _ = frame me hosted 1000;
+  _ = frame (AC.answers me) hosted 1000;
+  _ = frame (AC.answers me) hosted 1000;
   _ = send hosted (H.KeyIn 28);
-  _ = offFrame me hosted 1000;
+  _ = offFrame (AC.answers me) hosted 1000;
   _ = liveAt (baseline + 1) 1000;
   _ = send hosted (H.KeyIn 16);
-  _ = success (finishResult me hosted);
-  _ = send hosted Unit;
+  _ = success (finishResult (AC.answers me) hosted);
+  _ = send (TA.untyped (TA.any hosted)) True;
   _ = liveAt baseline 1000;
-  quiet = spawn (run {H.defaults | maxTimers = 1} {app | update = quietUpdate} me);
-  _ = frame me quiet 1000;
+  quiet = spawn (run {H.defaults | maxTimers = 1} {app | update = quietUpdate} (AC.answersTo me));
+  _ = frame (AC.answers me) quiet 1000;
   _ = check "initial resize can remove subscriptions before acquisition" (Sys.actLive 0 == baseline + 1);
   _ = send quiet (H.KeyIn 16);
-  _ = success (finishResult me quiet);
-  _ = send quiet Unit;
+  _ = success (finishResult (AC.answers me) quiet);
+  _ = send (TA.untyped (TA.any quiet)) True;
   _ = liveAt baseline 1000;
-  switched = spawn (run {H.defaults | maxTimers = 1} {app | update = switchUpdate, subs = switchSubs} me);
-  _ = frame me switched 1000;
+  switched = spawn (run {H.defaults | maxTimers = 1} {app | update = switchUpdate, subs = switchSubs} (AC.answersTo me));
+  _ = frame (AC.answers me) switched 1000;
   _ = send switched (H.KeyIn 28);
-  _ = frame me switched 1000;
-  _ = check "host reuses removed subscription's last slot for After" (frame me switched 1000 == ["False:5"]);
+  _ = frame (AC.answers me) switched 1000;
+  _ = check "host reuses removed subscription's last slot for After" (frame (AC.answers me) switched 1000 == ["False:5"]);
   _ = send switched (H.KeyIn 16);
-  _ = success (finishResult me switched);
-  _ = send switched Unit;
+  _ = success (finishResult (AC.answers me) switched);
+  _ = send (TA.untyped (TA.any switched)) True;
   _ = liveAt baseline 1000;
-  pending = spawn (run {H.defaults | maxTimers = 2} {app | update = pendingUpdate, subs = switchSubs} me);
-  _ = frame me pending 1000;
+  pending = spawn (run {H.defaults | maxTimers = 2} {app | update = pendingUpdate, subs = switchSubs} (AC.answersTo me));
+  _ = frame (AC.answers me) pending 1000;
   _ = check "host owns pending After and Every workers" (Sys.actLive 0 == baseline + 3);
   _ = send pending (H.KeyIn 16);
-  _ = success (finishResult me pending);
-  _ = send pending Unit;
+  _ = success (finishResult (AC.answers me) pending);
+  _ = send (TA.untyped (TA.any pending)) True;
   _ = liveAt baseline 1000;
-  quota = H.hostWith {H.defaults | maxTimers = 1} me (H.Start me 40 10) quotaApp;
+  quota = H.hostWith {H.defaults | maxTimers = 1} (AC.answers me) (H.Start (AC.answersTo me) 40 10) quotaApp;
   _ = check "host reports quota refusal after partial acquisition" (failed quota);
   _ = liveAt baseline 1000;
-  invalidHost = H.hostWith H.defaults me (H.Start me 40 10) badApp;
+  invalidHost = H.hostWith H.defaults (AC.answers me) (H.Start (AC.answersTo me) 40 10) badApp;
   _ = check "host rejects raw invalid subscription" (failed invalidHost);
-  _ = check "host validates configuration" (failed (H.hostWith {H.defaults | maxTimers = 0} me (H.Start me 40 10) app));
-  _ = check "host validates first message" (failed (H.hostWith H.defaults me (H.KeyIn 28) app));
+  _ = check "host validates configuration" (failed (H.hostWith {H.defaults | maxTimers = 0} (AC.answers me) (H.Start (AC.answersTo me) 40 10) app));
+  _ = check "host validates first message" (failed (H.hostWith H.defaults (AC.answers me) (H.KeyIn 28) app));
   "hostedtimers: HOLDS".

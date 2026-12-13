@@ -52,7 +52,8 @@ PC = use "preferencecontrol".
 PS = use "preferencestore".
 Fm = use "fontm".
 S2 = use "scene2d".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 RP = use "runprog".
 RunPolicy = use "runpolicy".
 FA = use "fileaccesspolicy".
@@ -165,7 +166,7 @@ restore result m = case result of
 # (RP.open), which holds the linear RP.Proc and the program's console capture;
 # ticks ask it what the program printed and whether it has ended, ^R stops it,
 # and closing the Editor does too.
-launch qa m = case Policies.currentRun (myself 0) m.policyNamespace of
+launch qa m = case Policies.currentRun (myself Unit) m.policyNamespace of
     Err why -> failRun why m
   | Ok snapshot -> case RunPolicy.admit snapshot (Sys.memTotal Unit) of
       Err why -> failRun why m
@@ -173,7 +174,7 @@ launch qa m = case Policies.currentRun (myself 0) m.policyNamespace of
 # a tick: what it printed since, what an app sent (its frames, its asks),
 # and whether it has ended
 poll m = if not m.running then (m, Nil) else
-  case RP.pollActor (myself 0) m.proc of
+  case (case m.proc of None -> RP.Step "" Nil False "finished" | Some actor -> RP.pollActor (myself Unit) actor) of
     RP.Step text said True how -> heard said (printed text m) Nil
   | RP.Step text said False how -> (ended text how m, Nil).
 heard : (zs : List _ | measure zs) -> _ -> _ -> _ .
@@ -185,14 +186,14 @@ heard zs m cmds = case zs of
 # Every hosted-program request is admitted under the current policy. The
 # program owns no file capability. Retain its grant with the pending job so
 # later listing replies use the same scope even after a policy update.
-asked token req m = case Policies.currentAccess (myself 0) m.policyNamespace of
+asked token req m = case Policies.currentAccess (myself Unit) m.policyNamespace of
     Err why -> refuseAsk token why m
   | Ok snapshot -> askedWith snapshot token req m.
 # Pure default-policy probes used by standalone clients and existing tests.
 allowedPath p = case FA.admit (FA.Snapshot 0 FA.defaults) FA.Read p of Ok g -> True | Err why -> False.
 allowedPrefix p = case FA.admit (FA.Snapshot 0 FA.defaults) FA.List p of Ok g -> True | Err why -> False.
 appShown m = m.appRun and (m.running or m.building).
-stopProgram m = if not m.running then "" else RP.stopActor (myself 0) m.proc.
+stopProgram m = if not m.running then "" else RP.stopActor (myself Unit) m.proc.
 ended text how m =
   _ = print "editor: run {name m}: {how}";
   lines = E.splitLines (strcat m.partial text);
@@ -202,7 +203,7 @@ ended text how m =
   kept = (if how == "finished" then dropUnit shown else shown);
   # its asks still with the worker are forgotten: an answer for this program
   # must never reach the next one
-  {m | running = False, proc = 0, partial = "", outOpen = True, outBack = 0, appRun = False, progView = Nil, progFocus = False,
+  {m | running = False, proc = None, partial = "", outOpen = True, outBack = 0, appRun = False, progView = Nil, progFocus = False,
     pending = filterS (fn p -> p.kind != State.ProgramRequest) m.pending,
     out = sayWith m.preferences m.out (E.append kept ["run {name m}: {how}"]),
     msg = (if how == "finished" or how == "stopped" then "{name m}: {how}" else "{name m} failed: {how}"),
@@ -260,7 +261,9 @@ controlled until client expected action revision m =
   else Ok (transition action m).
 
 # This actor owns the child model. Transport and effects exchange data only.
-run me = case AS.start me of
+run self =
+  me = T.me self;
+  case AS.start self of
     Err why -> Unit
   | Ok ctx ->
       case PS.current (AC.nowMs Unit + PC.controlMs) me ctx.ns ctx.storage "editor" of
@@ -293,12 +296,12 @@ persistedInit other = error "wrong Editor preference type".
 initWith rev p =
   sessionPath = Prefs.recoveryPath p;
   (terminal, _) = Terminal.init;
-  ({terminal = terminal, notes = Nil, notesVersion = 0 - 1, preferences = p, preferenceRevision = rev, preferenceAdapter = 0, preferencePersistence = PS.mode 0, policyNamespace = 0, runAdmission = RunPolicy.Unadmitted, buf = E.empty, baseline = Nil, document = 0, path = "", version = 0, savedVersion = 0, nextStamp = 1, recorded = "", idle = 0,
+  ({terminal = terminal, notes = Nil, notesVersion = 0 - 1, preferences = p, preferenceRevision = rev, preferenceAdapter = None, preferencePersistence = PS.mode None, policyNamespace = None, runAdmission = RunPolicy.Unadmitted, buf = E.empty, baseline = Nil, document = 0, path = "", version = 0, savedVersion = 0, nextStamp = 1, recorded = "", idle = 0,
          top = 0, left = 0, undo = Nil, redo = Nil, lastKind = State.NoEdit, clip = "",
          mode = State.Editing, query = "", files = Nil, listed = False, pick = 0, findText = "", msg = "", warn = False,
          out = Nil, outOpen = False, confirm = State.NoConfirmation, pending = [{token = 1, kind = State.RestoreSession, document = 0, submitted = "", version = 0, path = sessionPath, wrapped = False, grant = FA.NoGrant}],
          diags = Nil, checking = False, checker = True, checkedVersion = 0 - 1,
-         outBack = 0, token = 1, building = False, running = False, proc = 0, partial = "", appRun = False, progView = Nil, progFocus = False, busy = False, phase = AW.Ready, w = 960, h = 530, focused = True,
+         outBack = 0, token = 1, building = False, running = False, proc = None, partial = "", appRun = False, progView = Nil, progFocus = False, busy = False, phase = AW.Ready, w = 960, h = 530, focused = True,
          down = False, capture = 0 - 1, wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False},
         [AW.Fetch 1 (AW.ReadPath sessionPath)]).
 
@@ -593,12 +596,12 @@ started p result m = case result of
   | other -> ({m | building = False, msg = "Run answered oddly", warn = True}, Nil).
 launchAdmitted qa admission m = budget = RunPolicy.bytes admission;
   started = (if budget <= 0 then Err "no memory to give it"
-    else RP.open (myself 0) qa budget (progCols m) (progRows m));
+    else RP.open (myself Unit) qa budget (progCols m) (progRows m));
   case started of
     Err why -> failRun why m
   | Ok (actor, pid) ->
       _ = print "editor: run {name m}: started";
-      {m | building = False, running = True, proc = actor, partial = "", progFocus = m.appRun,
+      {m | building = False, running = True, proc = Some actor, partial = "", progFocus = m.appRun,
       runAdmission = admission,
       out = sayWith m.preferences m.out ["run {name m}: started as process {pid}, with {budget} bytes (run policy revision {RunPolicy.admittedRevision admission}) -- ^R stops it"],
       msg = "Running {name m} -- ^R stops it", warn = False}.
@@ -948,10 +951,10 @@ inspectJobs : (zs : List _ | measure zs) -> _ .
 inspectJobs zs = case zs of
     Nil -> Nil
   | p :: rest -> ( State.PendingJob p.token p.kind p.version :: inspectJobs rest).
-controlStep me ctx model adapter = if adapter == 0 then
-    _ = AS.idle me; (True, (ctx, model, adapter))
-  else case receiveFromNow me adapter of
-    Err why -> _ = AS.idle me; (True, (ctx, model, adapter))
+controlStep me ctx model adapter0 = case adapter0 of None ->
+    _ = AS.idle me; (True, (ctx, model, adapter0))
+  | Some adapter -> case receiveFromNow (AC.answers me) adapter of
+    Err why -> _ = AS.idle me; (True, (ctx, model, adapter0))
   | Ok borrowed ->
       owned = keep borrowed;
       _ = drop borrowed;
@@ -959,15 +962,15 @@ controlStep me ctx model adapter = if adapter == 0 then
       case request of
         Control.Inspect until ->
           _ = AC.reply (from, id) (if AC.nowMs Unit >= until then Err "Editor inspection expired" else Ok (inspect ctx.revision model));
-          (True, (ctx, model, adapter))
+          (True, (ctx, model, adapter0))
       | Control.Change until client expected action ->
           (case controlled until client expected action ctx.revision model of
-            Err why -> _ = AC.reply (from, id) (Err why); (True, (ctx, model, adapter))
+            Err why -> _ = AC.reply (from, id) (Err why); (True, (ctx, model, adapter0))
           | Ok (fresh, commands) ->
               next = AS.advance ctx ctx.sequence;
               _ = AS.issue me next commands;
               _ = AC.reply (from, id) (Ok (inspect next.revision fresh));
-              (True, (next, fresh, adapter))).
+              (True, (next, fresh, adapter0))).
 runLoaded me ctx snapshot =
       (initial, commands) = persistedInit snapshot;
       (model, ignored) = update (AW.Resize ctx.w ctx.h) {initial | policyNamespace = ctx.ns};
@@ -1014,8 +1017,8 @@ step me state =
 # Preferences belong to the model; endpoint writes serialize with app events.
 preferenceText m = "{Prefs.encode m.preferenceRevision m.preferences}\npersistence={m.preferencePersistence}\nundoUsed={E.count m.undo} redoUsed={E.count m.redo} outputUsed={E.count m.out}\nrecoveryBusy={recoveryBusy m}\n".
 recoveryBusy m = pendingKind State.RestoreSession m.pending or pendingKind State.KeepSession m.pending or pendingKind State.SaveDocument m.pending.
-preferencesStep me ctx m adapter = if m.preferenceAdapter == 0 then controlStep me ctx m adapter else
-  case receiveFromNow me m.preferenceAdapter of
+preferencesStep me ctx m adapter = case m.preferenceAdapter of None -> controlStep me ctx m adapter | Some preferences ->
+  case receiveFromNow (AC.answers me) preferences of
     Err why -> controlStep me ctx m adapter
   | Ok borrowed ->
       (from, id, request) = keep borrowed; _ = drop borrowed;

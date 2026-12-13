@@ -1,30 +1,33 @@
 # A shutdown queued behind interrupted Files I/O must never start recovery.
-FS = use "../std/fs#b3:42e130cde05df568c5ac3251f035b129".
-B = use "../std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
-Native = use "../std/block#b3:9979b6bf4b6e6c7810b3ff7a17cdecc7".
+Wire = use "std/storage".
+T = use "std/typedactor".
+AC = use "std/actor".
+FS = use "../std/fs#b3:106c058901611b2a7714255a8d119d56".
+B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+Native = use "../std/block#b3:ebc66870f9c022bc4ecc3872664289fe".
 blkTestStallNth : Int -> Int .
 blkTestBusy : Unit -> Int .
 ok (Ok _) = True.
 ok (Err _) = False.
-writer : Int -> Int -> Int -> Unit .
-writer boss fs me = _ = send boss (case FS.append me fs "shutdown/value" "interrupted" of Err why -> True | Ok value -> False); Unit.
-active : unsafe Int -> Int -> Int -> Bool .
+writer : Actor Bool -> Actor Wire.Rpc -> Self q -> Unit .
+writer boss fs me = _ = send boss (case FS.append (T.me me) fs "shutdown/value" "interrupted" of Err why -> True | Ok value -> False); Unit.
+active : unsafe Int -> Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Bool .
 active n me block = case B.call me block B.Status of
     Ok (B.State 0 count True) -> True
   | other -> if n <= 0 then False else _ = Sys.sleepUs 100; active (n - 1) me block.
 main : String .
 main =
-  me = myself 0;
+  me = myself Unit;
   hart = if Sys.harts Unit > 1 then 1 else 0;
   block = Native.serveOn hart me (device "blk");
   _ = B.call me block (B.Configure (0, 100000, 20, 2));
   fs = case FS.startBlockOn hart me block of Ok a -> a | Err why -> error why;
   _ = FS.append me fs "shutdown/value" "before";
   _ = blkTestStallNth 1;
-  child = spawn (writer me fs);
+  child = spawn (writer (AC.answersTo me) fs);
   busy = active 500 me block;
   shutdown = ok (FS.shutdown me fs block);
-  failed = receiveFrom me child;
+  failed = receiveFrom (AC.answers me) child;
   refused = case FS.readLatest me fs "shutdown/value" of Err why -> why == "storage offline: shutdown" | Ok v -> False;
   closed = case B.call me block B.Status of Ok (B.State 2 0 False) -> True | other -> False;
   # Logical drain must not claim the timed-out DMA has been released.

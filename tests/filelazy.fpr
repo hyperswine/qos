@@ -1,8 +1,8 @@
 unsafe extbase.
 Q = use "../programs/mods/qsys".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-Endpoint = use "../programs/mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
-S = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+S = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 SP = use "std/storageprotocol".
 FS = use "../std/fs".
 ok (Ok v) = v.
@@ -20,7 +20,7 @@ store count me =
   _ = SP.reply ret answer;
   store (if tag == 3 then count + 1 else count) me.
 main =
-  me = myself 0;
+  me = myself Unit;
   st = spawn (store 0);
   ns = spawn Endpoint.namespace;
   writer = spawn (Q.fileActor st "/save");

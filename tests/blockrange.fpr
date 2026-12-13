@@ -9,7 +9,7 @@ single me worker p = case B.call me worker (B.Read p) of
 expected me worker p left = if left == 0 then "" else
   strcat (single me worker p) (expected me worker (p + 1) (left - 1)).
 main =
-  me = myself 0;
+  me = myself Unit;
   worker = B.serve me (device "blk");
   n = case B.capacity me worker of Ok size -> size | Err why -> error why;
   start = n - 8;

@@ -9,17 +9,20 @@ unsafe program.
 #                                                 the compiler daemon)
 #: fprd
 #: expect runprog: HOLDS
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 RP = use "../programs/mods/runprog".
 S = use "std/string".
 PG = use "std/hosted".
 Sys.killPid : (pid : Int | pid > 0) -> String -> Int .
-Sys.alive : Int -> Bool .
+Sys.alive : Actor q -> Bool .
 CP = use "std/compile".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 
 check what ok = if ok then Unit else error "runprog: {what}".
 
 # a ticker: counts 2 ms naps until asked, then answers the count
+# what a plain program's root is sent to start it: the entry drops it
+firstMessage = PG.KeyIn 0.
 tick self n = case receiveNow self of
     Ok borrowed ->
       m = keep borrowed;
@@ -36,10 +39,10 @@ package src = CP.plugin 0 "qedrun" (RP.wrap src).
 runToEnd me src n = runWithin me src (64 * 1048576) n.
 runWithin me src budget n = case package src of
     Err why -> ("", "compile failed: {why}")
-  | Ok qa -> case (if budget > 0 then RP.start qa budget 1 else Err "no budget") of
+  | Ok qa -> case (if budget > 0 then RP.start qa budget firstMessage else Err "no budget") of
       Err why -> ("", "start failed: {why}")
     | Ok proc -> drain me proc n "".
-drain : Int -> RP.Proc -> Int -> String -> (String, String) .
+drain : Me -> RP.Proc -> Int -> String -> (String, String) .
 drain me proc n acc = if n <= 0 then (strcat acc (RP.stop proc), "still running") else
   case RP.poll me proc of
     (text, said, RP.Running more) -> _ = Sys.sleepUs 5000; drain me more (n - 1) (strcat acc text)
@@ -51,7 +54,7 @@ drain me proc n acc = if n <= 0 then (strcat acc (RP.stop proc), "still running"
 # death makes overflow independent of machine speed and hart scheduling.
 runUndrained me src n = case package src of
     Err why -> ("", "compile failed: {why}")
-  | Ok qa -> case RP.start qa (64 * 1048576) 1 of
+  | Ok qa -> case RP.start qa (64 * 1048576) firstMessage of
       Err why -> ("", "start failed: {why}")
     | Ok proc ->
         RP.Proc root pid = proc;
@@ -64,13 +67,13 @@ waitEnded root n = if not (Sys.alive root) then True
 # run a program to its end, then ask its pid to end again: how many were left
 startedPid me src n = case package src of
     Err why -> 0 - 1
-  | Ok qa -> case RP.start qa (64 * 1048576) 1 of
+  | Ok qa -> case RP.start qa (64 * 1048576) firstMessage of
       Err why -> 0 - 2
     | Ok proc -> (pid, held) = RP.pidOf proc; (out, how) = drain me held n ""; leftOf pid.
 # start one that waits for ever, stop it, and ask again
 stoppedPid me src = case package src of
     Err why -> 0 - 1
-  | Ok qa -> case RP.start qa (64 * 1048576) 1 of
+  | Ok qa -> case RP.start qa (64 * 1048576) firstMessage of
       Err why -> 0 - 2
     | Ok proc -> (pid, held) = RP.pidOf proc; _ = Sys.sleepUs 30000; _ = RP.stop held; leftOf pid.
 leftOf pid = _ = Sys.sleepUs 20000; if pid > 0 then Sys.killPid pid "left?" else 0 - 3.
@@ -79,7 +82,7 @@ leftOf pid = _ = Sys.sleepUs 20000; if pid > 0 then Sys.killPid pid "left?" else
 # (no header: the entry goes first, as for a plain main)
 appSource = "P = use \"std/hosted\".\nMsg = Type (Got (Result String String)).\ninit = \{n = 0, file = \"none\"}.\nupdate ev m = case ev of\n    P.Key P.Enter -> (\{m | n = m.n + 1}, P.readFile \"/home/x.txt\" (fn r -> Got r) :: Nil)\n  | P.Key (P.Char \"q\") -> (m, P.quit :: Nil)\n  | P.Msg (Got (Ok t)) -> (\{m | file = t}, Nil)\n  | P.Msg (Got (Err w)) -> (\{m | file = strcat \"refused \" w}, Nil)\n  | other -> (m, Nil).\nview size m = (cols, rows) = size; [\"n \{m.n} of \{cols}x\{rows}\", strcat \"file \" m.file].\nsubs m = Nil.\napp = \{ init = init, update = update, view = view, subs = subs }.\n".
 # poll the process actor until the app says something: what it said (frames, asks), and why it ended
-said : Int -> Int -> Int -> (List PG.ToHost, String) .
+said : Me -> Actor RP.Cmd -> Int -> (List PG.ToHost, String) .
 said me actor n = case RP.pollActor me actor of
     RP.Step text words True how -> (case words of
         Nil -> if n <= 0 then (Nil, "silent") else _ = Sys.sleepUs 5000; said me actor (n - 1)
@@ -94,19 +97,19 @@ hostedApp me = case CP.plugin 0 "qedrun" (RP.wrapApp appSource) of
     | Ok (actor, pid) ->
         (w1, e1) = said me actor 400;
         first = frameIn w1;
-        _ = RP.tellActor actor (PG.KeyIn 28);
+        _ = RP.tellActor (Some actor) (PG.KeyIn 28);
         (w2, e2) = said me actor 400;
         (token, path) = askIn w2;
-        _ = RP.tellActor actor (PG.Answer token (PG.Text "hello"));
+        _ = RP.tellActor (Some actor) (PG.Answer token (PG.Text "hello"));
         (w3, e3) = said me actor 400;
         third = frameIn w3;
-        _ = RP.tellActor actor (PG.KeyIn 16);
+        _ = RP.tellActor (Some actor) (PG.KeyIn 16);
         (w4, e4) = said me actor 400;
-        _ = RP.stopActor me actor;
+        _ = RP.stopActor me (Some actor);
         "{(case first of a :: rest -> a | Nil -> "-")}|{path}|{(case third of a :: b :: rest -> b | other -> "-")}|{e4}".
 
 main =
-  me = myself 0;
+  me = myself Unit;
   ticker = spawn (fn self -> tick self 0);
   hello = package "main = _ = print \"hello from run\"; 6 * 7.";
   ticks = (case AC.call me ticker 0 of Ok n -> n | Err why -> 0 - 1);
@@ -158,11 +161,11 @@ main =
   (o9, how9) = runToEnd me "main = blkPages 0." 400;
   _ = check "nor the raw disk: {how9}" (strIndexOf "blkPages (the raw disk) is not granted" how9 >= 0);
   (o10, how10) = runToEnd me "main = kill 5." 400;
-  _ = check "a handle that is not an actor is the program's mistake: {how10}" (strIndexOf "not an actor" how10 >= 0);
+  _ = check "a handle that is not an actor does not compile: {how10}" (strIndexOf "compile failed" how10 >= 0 and strIndexOf "cannot unify" how10 >= 0);
   # what main started goes with it, and a stop ends every actor
-  left = startedPid me "unsafe program.\nnap : unsafe Int -> Unit .\nnap me = _ = receive me; nap me.\nmain = _ = spawn nap; _ = spawn nap; \"left two\"." 400;
+  left = startedPid me "unsafe program.\nnap : unsafe Self Int -> Unit .\nnap me = _ = receive me; nap me.\nmain = _ = spawn nap; _ = spawn nap; \"left two\"." 400;
   _ = check "a program's actors end with its root ({left})" (left == 0);
-  stopped = stoppedPid me "unsafe program.\nnap : unsafe Int -> Unit .\nnap me = _ = receive me; nap me.\nmain = _ = spawn nap; _ = spawn nap; nap (myself 0)." ;
+  stopped = stoppedPid me "unsafe program.\nA = use \"std/actor\".\nnap : unsafe Self (Int, Int) -> Unit .\nnap me = _ = receive me; nap me.\nmain = _ = spawn nap; _ = spawn nap; nap (A.answers (myself Unit))." ;
   _ = check "a stop ends every actor ({stopped})" (stopped == 0);
   # an app: its frames, its keys, its file ask answered by the host, its quit
   hosted = hostedApp me;

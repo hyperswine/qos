@@ -7,33 +7,37 @@
 # snapshots, never delete-then-append. Live app sessions own their own models.
 E = use "editorpreferences".
 T = use "terminalpreferences".
-EP = use "ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
 ED = use "epclient".
-Endpoint = use "leaseslots#b3:541244cddeb7f9044df9e76374404745".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+Endpoint = use "leaseslots#b3:60d006e85daafd0e011a8366c23447cb".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T2 = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
-Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 PC = use "preferencecontrol".
 Snapshot = Type (Editor E.Snapshot | Terminal T.Snapshot).
 url app = "/services/preferences/{app}".
 key app = "sys/preferences/v1/{app}".
 serve ns storage me = Endpoint.simpleUntil (readSaved storage) (writeSaved ns storage) me.
-current until me ns storage app = if storage == 0 then defaults app else
-  case ED.readOnceUntil until me ns (url app) of
+# storage, ns: None when the app runs without one
+current until me ns storage app = if storage == None then defaults app else
+  case withNamespace ns (fn a -> ED.readOnceUntil until me a (url app)) of
     Err why -> Err "load {app} preferences: {why}"
   | Ok (EP.IStr text) -> parse app text
   | Ok other -> Err "invalid preference store response".
-save deadline me ns storage app text recovery = if storage == 0 then Ok Unit else
+save deadline me ns storage app text recovery = if storage == None then Ok Unit else
   bound = AC.nowMs Unit + PC.controlMs;
   until = if deadline < bound then deadline else bound;
-  case ED.writeOnceUntil until me ns (url app) (EP.IStr "{text}\n{recovery}") of
+  case withNamespace ns (fn a -> ED.writeOnceUntil until me a (url app) (EP.IStr "{text}\n{recovery}")) of
     Err why -> Err why
   | Ok (EP.IStr saved) -> if saved == text then Ok Unit else Err "preference store returned a different snapshot"
   | Ok other -> Err "invalid preference store response".
-mode storage = if storage == 0 then "session-only (no disk)" else "disk; shared defaults; existing sessions retain their admitted snapshot".
+mode storage = if storage == None then "session-only (no disk)" else "disk; shared defaults; existing sessions retain their admitted snapshot".
 
 # ---- Helpers ----
+
+withNamespace ns f = case ns of None -> Err "no namespace" | Some a -> f a.
 
 magic = "qos-preferences-1\n".
 parse : String -> String -> Result Snapshot String .
@@ -79,7 +83,7 @@ migrate until me ns (Editor old) (Editor proposed) recovery =
   if path == E.recoveryPath (E.preferences old) then Ok Unit else
   if not (SP.prefix "qed2\n" recovery or SP.prefix "qed3\n" recovery) then Err "changing recoveryPath requires the current Editor recovery snapshot" else
   id = Sys.nextId Unit;
-  worker = spawn (copyRecovery until me id ns path recovery);
+  worker = spawn (copyRecovery until (AC.answersTo me) id ns path recovery);
   result = EP.flat (AC.awaitReplyUntil until me worker id);
   _ = kill worker;
   result.
@@ -87,7 +91,8 @@ migrate until me ns (Terminal old) (Terminal proposed) recovery = Ok Unit.
 migrate until me ns old proposed recovery = Err "preference type mismatch".
 # Namespace forwards new opens from its own actor. Keep those envelopes off
 # the correlated namespace reply channel used by the migration worker.
-copyRecovery until owner id ns path recovery me =
+copyRecovery until owner id ns path recovery self =
+  me = T2.me self;
   result = case ED.openPairUntil until me ns path "save" of Err why -> Err why
     | Ok endpoint -> case ED.withClose until me endpoint (ED.writePairUntil until me endpoint (EP.IStr recovery)) of
         Err why -> Err "recovery migration: {why}"

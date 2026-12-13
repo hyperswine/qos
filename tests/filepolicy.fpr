@@ -1,15 +1,16 @@
 # Live namespace policy: atomic edits, admission, deadline and codec boundaries.
 #: expect filepolicy: HOLDS
 unsafe extbase.
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 QS = use "../programs/mods/qsys".
 FP = use "../programs/mods/filepolicy".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-Endpoint = use "../programs/mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 AJ = use "../programs/mods/appjobs".
 ES = use "../programs/mods/endpointstate".
 AW = use "../programs/mods/appwire".
-SVC = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+SVC = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 SP = use "std/storageprotocol".
 check tag True = Unit.
 check tag False = error "filepolicy: {tag}".
@@ -17,7 +18,7 @@ get tag (Ok value) = value.
 get tag (Err why) = error "filepolicy: {tag}: {why}".
 rejected (Err why) = True.
 rejected other = False.
-privateManager st ns admin me = QS.filesServe (QS.FilesCtx st ns FP.defaults 0 admin) me Nil.
+privateManager st ns admin me = QS.filesServe (QS.FilesCtx st ns FP.defaults 0 (Some admin) AC.tidySmall) me Nil.
 stalled me = _ = Sys.sleepUs 5000000; Unit.
 store me =
   (ret, _) = SVC.requestFields (receive me);
@@ -33,7 +34,8 @@ update me ep revision p = EP.write me ep (EP.IStr (FP.encode revision p)).
 waitDead a n = if not (Sys.alive a) then True else if n <= 0 then False
   else _ = Sys.sleepUs 1000; waitDead a (n - 1).
 # Each contender opens its own lease and sends only its outcome to the parent.
-contend parent ns p me =
+contend parent ns p self =
+  me = T.me self;
   result = EP.writeOnce me ns FP.url (EP.IStr (FP.encode 3 p));
   send parent (if rejected result then 0 else 1).
 main =
@@ -49,7 +51,7 @@ main =
   _ = check "margin relation" (rejected (FP.validate (FP.Policy 2 32 200 200)));
   _ = check "zero cap" (rejected (FP.validate (FP.Policy 0 32 200 50)));
   _ = check "revision overflow" (rejected (FP.apply oneWordMax 0 (FP.Update oneWordMax FP.defaults)));
-  me = myself 0;
+  me = myself Unit;
   ns = spawn Endpoint.namespace;
   st = spawn store;
   mgr = spawn (QS.filesManaged st ns ["/home/existing-long-name"]);
@@ -75,18 +77,18 @@ main =
   _ = check "rejected edits leave state" (snap me ep == before);
   # Expired updates cannot mutate, even if valid and carrying current revision.
   (owner, h) = ep;
-  expired = AC.callWithin 200 me owner (EP.Timed (AC.nowMs Unit - 1) (EP.Write h (EP.IStr (FP.encode 1 FP.defaults))));
+  expired = T.callUntil (AC.nowMs Unit + 200) me owner (fn to -> EP.Timed (AC.nowMs Unit - 1) (EP.Write h (EP.IStr (FP.encode 1 FP.defaults)) to));
   _ = check "expired update refused" (case expired of Ok (Err why) -> True | other -> False);
   _ = check "expiry leaves revision" (snap me ep == before);
   # Deadline admission is enforced again by the owner, not only its adapter.
-  private = spawn (privateManager st ns me);
-  denied = AC.callWithin 200 me private (EP.Timed (AC.nowMs Unit - 1) (EP.Write me (EP.IStr (FP.encode 0 p))));
+  private = spawn (privateManager st ns (AC.answersTo me));
+  denied = T.callUntil (AC.nowMs Unit + 200) me private (fn to -> EP.Timed (AC.nowMs Unit - 1) (EP.Write 1 (EP.IStr (FP.encode 0 p)) to));
   _ = check "owner rejects expired update" (case denied of Ok (Err why) -> True | other -> False);
-  unchanged = EP.flat (AC.callWithin 200 me private (EP.Read me 0));
+  unchanged = EP.flat (T.callUntil (AC.nowMs Unit + 200) me private (EP.Read 1 0));
   _ = check "owner revision unchanged" (strIndexOf "revision=0 " (text (get "owner snapshot" unchanged)) == 0);
   _ = kill private;
   (aActor, ah) = a;
-  wrongValue = EP.flat (AC.callWithin 200 me aActor (EP.Timed (AC.nowMs Unit + 200) (EP.Write ah (EP.IInt 1))));
+  wrongValue = EP.flat (T.callUntil (AC.nowMs Unit + 200) me aActor (fn to -> EP.Timed (AC.nowMs Unit + 200) (EP.Write ah (EP.IInt 1) to)));
   _ = check "integer file writes still refused" (rejected wrongValue);
   _ = check "existing lease preserved" (text (get "read" (EP.read me a 0)) == "body");
   _ = get "increase and restrict new paths" (update me ep 1 (FP.Policy 3 8 200 50));
@@ -100,23 +102,23 @@ main =
   _ = check "pre-update actor uses live timing" (waitDead bActor 200);
   _ = get "safe shrink" (update me ep 2 (FP.Policy 1 8 200 50));
   # Two editors submitting the same revision: exactly one wins.
-  c1 = spawn (contend me ns (FP.Policy 2 8 200 50));
-  c2 = spawn (contend me ns (FP.Policy 3 8 200 50));
-  x = receive me; y = receive me;
+  c1 = spawn (contend (AC.answersTo me) ns (FP.Policy 2 8 200 50));
+  c2 = spawn (contend (AC.answersTo me) ns (FP.Policy 3 8 200 50));
+  x = receive (AC.answers me); y = receive (AC.answers me);
   _ = check "concurrent edits cannot overwrite" (x + y == 1);
   final = snap me ep;
   _ = check "one revision advance" (strIndexOf "revision=4 " final == 0);
   # Exercise Terminal's actual worker path: replace-mode open and bounded
   # write/read/close, not just the unrestricted endpoint conveniences above.
-  (written, clean) = AJ.execute me ns st (AW.WritePath FP.url "{FP.encode 4 FP.defaults}\n") ES.Vacant;
+  (written, clean) = AJ.execute me (Some ns) (Some st) (AW.WritePath FP.url "{FP.encode 4 FP.defaults}\n") ES.Vacant;
   _ = get "Terminal write path" written;
-  (readback, clean2) = AJ.execute me ns st (AW.ReadPath FP.url) clean;
+  (readback, clean2) = AJ.execute me (Some ns) (Some st) (AW.ReadPath FP.url) clean;
   _ = check "Terminal read path" (case readback of Ok (AW.Text s) -> strIndexOf "revision=5 " s == 0 | other -> False);
   (cleanupSnapshot, done) = ES.inspect clean2;
-  _ = check "Terminal cleanup" (cleanupSnapshot.held == (0, 0) and cleanupSnapshot.uncertain == "");
+  _ = check "Terminal cleanup" (cleanupSnapshot.held == None and cleanupSnapshot.uncertain == "");
   _ = ES.ended done;
   slow1 = spawn stalled; slow2 = spawn stalled;
-  entries = [("/slow1", slow1), ("/slow2", slow2)];
+  entries = [("/slow1", Some slow1), ("/slow2", Some slow2)];
   started = AC.nowMs Unit;
   kept = QS.filesReclaimWith p (QS.filesDeadline p) me entries;
   elapsed = AC.nowMs Unit - started;

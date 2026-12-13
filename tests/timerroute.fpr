@@ -13,10 +13,10 @@
 
 
 SysAbi = use "../programs/mods/sysabi".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
 SE = use "../programs/mods/sysep".
 TM = use "../programs/mods/timer".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 
 Caps = SysAbi.Caps.
 Svc = SysAbi.Svc.
@@ -25,7 +25,7 @@ IUnit = EP.IUnit.
 TFire = TM.TFire.
 
 main =
-  me = myself 0;
+  me = myself Unit;
   u = device "uart";
   con = (reg8 u 5, reg8 u 0);
   cl = device "clint";
@@ -33,14 +33,14 @@ main =
   tsvc = spawn TM.actor;
   ns = AC.spawnWith (AC.Dynamic 64) EP.namespace;
   _ = EP.register me ns "/" (AC.spawnWith (AC.Dynamic 64) (EP.lister ns));
-  st = { has = False, act = 0, uart = 0, timer = tsvc, ns = ns };
-  _ = SE.boot me ns 0 tsvc clk st;
+  st = { act = None, uart = None, timer = Some tsvc, ns = ns };
+  _ = SE.boot me ns None (Some tsvc) clk st;
   granted = ("/services/timer", "rw") :: Nil;
   caps = Caps con me clk granted "timerroute" st;
   t0 = read clk;
   r = Svc.write caps "/services/timer" (IInt 30);
   wok = case r of IUnit -> "ok" | e -> "ERR";
-  f = receiveFrom me tsvc;
+  f = receiveFrom (AC.answers me) tsvc;
   d = read clk - t0;
   fok = case f of
       TFire -> (case d >= 300000 of True -> "ok" | False -> "EARLY({d})")

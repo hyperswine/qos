@@ -53,6 +53,7 @@
 
 AK = use "../programs/mods/appkit".
 Timers = use "hostedtimers".
+T = use "std/typedactor".
 Time = use "hostedtime".
 
 Key = Type (Char String | Enter | Escape | Backspace | Tab | Up | Down | Left | Right
@@ -109,7 +110,7 @@ listFiles prefix toMsg = ListFiles prefix toMsg.
 Req = Type (ReadReq String | WriteReq String String | AppendReq String String | RemoveReq String | ListReq String).
 Reply = Type (Text String | Done | Names (List String) | Failed String).
 ToHost = Type (Frame (List String) | Ask Int Req).
-ToProgram msg = Type (Start Int Int Int | KeyIn Int | Resize Int Int | Answer Int Reply | Fire msg | TimerFired Int).
+ToProgram msg = Type (Start (Actor ToHost) Int Int | KeyIn Int | Resize Int Int | Answer Int Reply | Fire msg | TimerFired Int).
 
 # a QOS key code (the input tier's: shift +1000, ctrl +4000, alt +8000) as
 # the keys a program sees; a code that is no key to it is none
@@ -147,7 +148,7 @@ asNames r = case r of Names ns -> Ok ns | Failed why -> Err why | other -> Err "
 
 # the entry the Editor's Run calls (runprog.fpr appends it): the first
 # message from the host is its Start
-host : Int -> ToProgram msg -> { init : model, update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Unit .
+host : Self (ToProgram msg) -> ToProgram msg -> { init : model, update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Unit .
 host me go app = case hostWith defaults me go app of
     Ok u -> Unit
   | Err why -> error "hosted: {why}".
@@ -155,7 +156,7 @@ host me go app = case hostWith defaults me go app of
 # A configured host reports admission failure after releasing every acquired
 # timer. The compatible entry above turns that Result into a captured program
 # failure, rather than silently losing a requested effect.
-hostWith : { maxTimers : Int, checkMs : Int } -> Int -> ToProgram msg -> { init : model, update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Result Unit String .
+hostWith : { maxTimers : Int, checkMs : Int } -> Self (ToProgram msg) -> ToProgram msg -> { init : model, update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Result Unit String .
 hostWith config me go app = if not (Time.validLimits config.maxTimers config.checkMs) then
     Err "timer limits must be 1..1024 timers and 1..1000 ms owner checks"
   else case go of
@@ -173,7 +174,7 @@ hostWith config me go app = if not (Time.validLimits config.maxTimers config.che
 # asks waiting for answers (token -> what the answer becomes), the next
 # token, quit/failure, and the timer owner. Only this service state is linear;
 # the model given to update/view/subs remains an ordinary immutable value.
-PSt 1 model msg = Type (PSt Int model (List String) Int Int (List (Int, Reply -> msg)) Int Bool String (Timers.Pool msg)).
+PSt 1 model msg = Type (PSt (Actor ToHost) model (List String) Int Int (List (Int, Reply -> msg)) Int Bool String (Timers.Pool msg)).
 
 named : Int -> String -> List Key .
 named how s = if strlen s == 0 then Nil
@@ -192,7 +193,7 @@ finish st = case st of PSt editor model screen cols rows asks token q why timers
 
 # one message from the host or a helper, one turn (Sys.loop reclaims each
 # turn's garbage: a program that runs all day does not grow by its turns)
-listen : { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> PSt model msg -> (Bool, PSt model msg) .
+listen : { maxTimers : Int, checkMs : Int } -> Self (ToProgram msg) -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> PSt model msg -> (Bool, PSt model msg) .
 listen config me app st =
   m = receive me;
   x = keep m;
@@ -206,17 +207,17 @@ listen config me app st =
     | other -> st);
   continuing next.
 
-keys : { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> (ks : List Key | measure ks) -> PSt model msg -> PSt model msg .
+keys : { maxTimers : Int, checkMs : Int } -> Self (ToProgram msg) -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> (ks : List Key | measure ks) -> PSt model msg -> PSt model msg .
 keys config me app ks st = case ks of
     Nil -> st
   | k :: rest -> (again, next) = continuing (step config me app (Key k) st);
       if again then keys config me app rest next else next.
 
-resized : { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Int -> Int -> PSt model msg -> PSt model msg .
+resized : { maxTimers : Int, checkMs : Int } -> Self (ToProgram msg) -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Int -> Int -> PSt model msg -> PSt model msg .
 resized config me app cols rows st = case st of PSt editor model screen c r asks token q why timers ->
   step config me app (Resized cols rows) (PSt editor model Nil cols rows asks token q why timers).
 
-answered : { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Int -> Reply -> PSt model msg -> PSt model msg .
+answered : { maxTimers : Int, checkMs : Int } -> Self (ToProgram msg) -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Int -> Reply -> PSt model msg -> PSt model msg .
 answered config me app token reply st = case st of PSt editor model screen cols rows asks next q why timers ->
   (case takeAsk token asks Nil of
       (Nil, kept) -> PSt editor model screen cols rows asks next q why timers
@@ -232,7 +233,7 @@ appendAsks : (xs : List (Int, Reply -> msg) | measure xs) -> List (Int, Reply ->
 appendAsks xs ys = case xs of Nil -> ys | x :: r -> x :: appendAsks r ys.
 
 # one update, its effects, and the panel sent when it changed
-step : { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Ev msg -> PSt model msg -> PSt model msg .
+step : { maxTimers : Int, checkMs : Int } -> Self (ToProgram msg) -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Ev msg -> PSt model msg -> PSt model msg .
 step config me app ev st = case st of PSt editor model screen cols rows asks token q why timers ->
   (case app.update ev model of (model2, cmds) ->
     case specs (app.subs model2) config.maxTimers of
@@ -244,7 +245,7 @@ step config me app ev st = case st of PSt editor model screen cols rows asks tok
             case result of
                 Err failure -> PSt editor model2 screen cols rows asks2 token2 True failure held
               | Ok u -> if quit then PSt editor model2 screen cols rows asks2 token2 True "" held else
-                  case Timers.add TimerFired me config.checkMs wanted held of
+                  case Timers.add TimerFired (T.address me) config.checkMs wanted held of
                       (Err failure, active) -> PSt editor model2 screen cols rows asks2 token2 True failure active
                     | (Ok u2, active) ->
                         lines = app.view (cols, rows) model2;
@@ -261,7 +262,7 @@ specs subs left = case subs of
           Err why -> Err why
         | Ok tail -> Ok ((ms, msg) :: tail).
 
-fired : { maxTimers : Int, checkMs : Int } -> Int -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Int -> PSt model msg -> PSt model msg .
+fired : { maxTimers : Int, checkMs : Int } -> Self (ToProgram msg) -> { update : Ev msg -> model -> (model, List (Cmd msg)), view : (Int, Int) -> model -> List String, subs : model -> List (Sub msg) | r } -> Int -> PSt model msg -> PSt model msg .
 fired config me app wanted st = case st of PSt editor model screen cols rows asks token q why timers ->
   case Timers.fire wanted timers of
       (Err failure, held) -> PSt editor model screen cols rows asks token True failure held
@@ -270,12 +271,12 @@ fired config me app wanted st = case st of PSt editor model screen cols rows ask
 
 # the commands: a timer is a helper actor of the program's own, a file is an
 # Ask of the host (its answer arrives as an Answer, becomes a Msg)
-perform : { maxTimers : Int, checkMs : Int } -> Int -> Int -> (cmds : List (Cmd msg) | measure cmds) -> List (Int, Reply -> msg) -> Int -> Timers.Pool msg -> (List (Int, Reply -> msg), Int, Bool, Result Unit String, Timers.Pool msg) .
+perform : { maxTimers : Int, checkMs : Int } -> Self (ToProgram msg) -> Actor ToHost -> (cmds : List (Cmd msg) | measure cmds) -> List (Int, Reply -> msg) -> Int -> Timers.Pool msg -> (List (Int, Reply -> msg), Int, Bool, Result Unit String, Timers.Pool msg) .
 perform config me editor cmds asks token timers = case cmds of
     Nil -> (asks, token, False, Ok Unit, timers)
   | c :: rest -> (case c of
         Quit -> (asks, token, True, Ok Unit, timers)
-      | After ms msg -> (case Timers.arm TimerFired me config.checkMs False ms msg timers of
+      | After ms msg -> (case Timers.arm TimerFired (T.address me) config.checkMs False ms msg timers of
           (Err why, held) -> (asks, token, True, Err why, held)
         | (Ok u, held) -> perform config me editor rest asks token held)
       | ReadFile path k ->
@@ -294,7 +295,7 @@ perform config me editor cmds asks token timers = case cmds of
           (waiting, next) = ask me editor (ListReq prefix) (fn r -> k (asNames r)) asks token;
           perform config me editor rest waiting next timers).
 
-ask : Int -> Int -> Req -> (Reply -> msg) -> List (Int, Reply -> msg) -> Int -> (List (Int, Reply -> msg), Int) .
+ask : Self (ToProgram msg) -> Actor ToHost -> Req -> (Reply -> msg) -> List (Int, Reply -> msg) -> Int -> (List (Int, Reply -> msg), Int) .
 ask me editor req back asks token = case send editor (Ask token req) of
     Ok u -> ((token, back) :: asks, token + 1)
-  | Err why -> _ = send me (Fire (back (Failed "the host is gone ({why})"))); (asks, token + 1).
+  | Err why -> _ = send (T.address me) (Fire (back (Failed "the host is gone ({why})"))); (asks, token + 1).

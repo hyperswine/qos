@@ -9,21 +9,23 @@ CP = use "apppolicy".
 AW = use "appwire".
 M = use "manifest".
 E = use "std/encoding".
-EP = use "ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
 ED = use "epclient".
 ES = use "endpointstate".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
-Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 AK = use "appkit".
-run owner ns storage me = runWithPolicies 0 owner ns storage me.
+# ns, storage, policies: None when the app runs without one
+run owner ns storage me = runWithPolicies None owner ns storage me.
 runWithPolicies policies owner ns storage me = runScoped policies "" owner ns storage me.
 runScoped policies appId owner ns storage me =
   Worker last state = Sys.loop (Worker (CP.Snapshot 0 CP.defaults) ES.Vacant) (step policies appId owner ns storage me);
   ES.ended state.
 execute me ns storage job state = executeWith CP.defaultIo me ns storage job state.
-executeWith : CP.IoPolicy -> Int -> Int -> Int -> AW.Job -> ES.State -> (Result AW.Snapshot String, ES.State) .
+executeWith : CP.IoPolicy -> Me -> Option (Actor EP.Ns) -> Option (Actor Wire.Rpc) -> AW.Job -> ES.State -> (Result AW.Snapshot String, ES.State) .
 executeWith io me ns storage (AW.StoreRead key) state = (Err "app store requires a bound session identity", state).
 executeWith io me ns storage (AW.StoreWrite key text) state = (Err "app store requires a bound session identity", state).
 executeWith io me ns storage (AW.StoreRemove key) state = (Err "app store requires a bound session identity", state).
@@ -31,7 +33,7 @@ executeWith io me ns storage AW.Clock state = (Ok (AW.Time (Sys.uptimeMs Unit / 
 executeWith io me ns storage (AW.Logs sev) state =
   (Ok (AW.Lines (Sys.logSnap sev) "{Sys.logSeq sev} TOTAL"), state).
 executeWith io me ns storage AW.ListRoot state =
-  result = EP.flat (AC.callWithin (CP.readMs io) me ns (EP.NsList "/"));
+  result = (case ns of None -> Err noNamespace | Some a -> listRoot (CP.readMs io) me a);
   (case result of Ok text -> Ok (AW.Lines (AK.lines text) "") | Err why -> Err why, state).
 executeWith io me ns storage AW.Disk state =
   result = Storage.within (CP.readMs io) me (Storage.Owner storage) (SP.Stats "");
@@ -53,6 +55,12 @@ executeWith io me ns storage (AW.DeletePath path) state =
     (Err why, next) -> (Err why, next)
   | (Ok u, next) -> (Ok (AW.Done "deleted {path}"), next).
 executeWith io me ns storage (AW.ReadPath path) state = readPathWith io me ns path state.
+
+# T.callUntil, not T.callWithin: that one starts an actor for every call, and
+# an actor's record outlives it
+listRoot ms me ns = case AC.deadlineAfter ms of
+    Err why -> Err why
+  | Ok until -> EP.flat (T.callUntil until me ns (EP.NsList "/")).
 
 # Session-bound persistent strings (formerly appstore.fpr).
 storeAddress appId key = case M.validId appId of
@@ -81,18 +89,19 @@ storeRemove ms me storage appId key = case storeAddress appId key of
 # ---- Helpers ----
 
 Worker 1 = Type (Worker CP.Snapshot ES.State).
-step policies appId owner ns storage me context =
+step policies appId owner ns storage self context =
+  me = T.me self;
   Worker admitted state = context;
   io = CP.io (CP.policy admitted);
-  case receiveFromRes me owner of
+  case receiveFromRes self (T.untyped (T.anyMe owner)) of
     Err why -> (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state; (False, Worker admitted next)
   | Ok borrowed ->
       request = keep borrowed;
       _ = drop borrowed;
       (from, token, command) = request;
       case command of
-        AW.Inspect -> (snapshot, next) = ES.inspect state; _ = AC.reply (from, token) snapshot; (True, Worker admitted next)
-      | AW.InspectPolicy -> _ = AC.reply (from, token) admitted; (True, Worker admitted state)
+        AW.Inspect -> (snapshot, next) = ES.inspect state; _ = AC.reply (from, token) (AW.Holding snapshot); (True, Worker admitted next)
+      | AW.InspectPolicy -> _ = AC.reply (from, token) (AW.Admitted admitted); (True, Worker admitted state)
       | AW.Stop -> (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state;
           _ = AC.reply (from, token) (AW.Stopped closed); (False, Worker admitted next)
       | AW.Read tag job ->
@@ -211,18 +220,21 @@ deletePathWith io me ns path state =
       | Ok ep ->
           ES.cleanupWithin (CP.cleanupMs io) me (ES.acquired ep).
 # Explicit refusals prove no handle was granted. Transport timeouts cannot.
-openTracked deadline me ns path mode = case AC.callUntil deadline me ns (EP.NsOpen path mode) of
-    Err why -> Err (ES.Unconfirmed "namespace: {why}")
-  | Ok (Err why) -> Err (ES.Refused why)
-  | Ok (Ok (owner, id)) -> awaitTracked deadline me owner id.
+openTracked deadline me ns path mode = case ns of
+    None -> Err (ES.Refused noNamespace)
+  | Some a -> case T.callUntil deadline me a (EP.NsOpen path mode) of
+      Err why -> Err (ES.Unconfirmed "namespace: {why}")
+    | Ok (Err why) -> Err (ES.Refused why)
+    | Ok (Ok (owner, id)) -> awaitTracked deadline me owner id.
 awaitTracked deadline me owner0 id =
   (_, res) = Sys.loop (owner0, Err (ES.Unconfirmed "redirect")) (fn (owner, _) ->
-    case AC.awaitReplyUntil deadline me owner id of
+    case T.awaitAnswer (Some deadline) me owner id of
       Err why -> (False, (owner, Err (ES.Unconfirmed why)))
     | Ok (EP.Refused why) -> (False, (owner, Err (ES.Refused why)))
     | Ok (EP.Opened handle) -> (False, (owner, Ok (owner, handle)))
     | Ok (EP.Redirect other) -> (True, (other, Err (ES.Unconfirmed "redirect"))));
   res.
+noNamespace = "this app has no namespace".
 
 # cleanup hands back a Vacant endpoint state; anything else is a bug here
 vacant ready = case ready of

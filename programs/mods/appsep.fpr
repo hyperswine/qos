@@ -21,7 +21,7 @@
 # not part of it yet: the endpoint is read-only.
 # ============================================================================
 
-EP = use "ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
 
 IStr = EP.IStr.
 
@@ -32,12 +32,12 @@ qaUrl id = "/apps/{id}.qa".
 # ---- the owner: EP.simple's reader ------------------------------------------
 # fetch me id : Result String String, the image bytes ("" or Err: absent);
 # describe url : String, the platform's text for /apps and /apps/<id>.
-images : _ -> _ -> Int -> Int -> String -> Result EP.IoV String .
+images : _ -> _ -> Me -> AnyActor -> String -> Result EP.IoV String .
 images fetch describe me client url = imagesOn fetch describe me url (imageId url).
 
 # ---- the client ---------------------------------------------------------------
 # app <id>'s image bytes through the namespace: open, read, close
-read : Int -> Int -> String -> Result String String .
+read : Me -> Actor EP.Ns -> String -> Result String String .
 read me ns id = bytesOf (EP.readOnce me ns (qaUrl id)).
 
 # ---- Helpers ----
@@ -66,7 +66,7 @@ slashAt s i n =
     else if charAt s cur == 47 then (False, (cur, True))
     else (True, (cur + 1, False)));
   found.
-imagesOn : _ -> _ -> Int -> String -> String -> Result EP.IoV String .
+imagesOn : _ -> _ -> Me -> String -> String -> Result EP.IoV String .
 imagesOn fetch describe me url id = if strlen id == 0
     then Ok (IStr (describe url))
     else imageBytes url (fetch me id).

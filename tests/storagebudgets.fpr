@@ -1,11 +1,12 @@
 # Service-owned limits: page bytes, pending count, handles and finite helpers.
 unsafe program.
-B = use "std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-W = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-Endpoint = use "../programs/mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+W = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
 S = use "std/string".
 ok (Ok value) = value.
 ok (Err why) = error why.
@@ -16,11 +17,11 @@ rd until me client url = Ok (EP.IStr "value").
 wr until me client url value = Ok EP.IUnit.
 openN me service 0 = Unit.
 openN me service n =
-  _ = case AC.call me service (EP.Open "/test" "read") of Ok (EP.Opened h) -> Unit | other -> error "handle refused early";
+  _ = case T.call me service (EP.Open "/test" "read") of Ok (EP.Opened h) -> Unit | other -> error "handle refused early";
   openN me service (n - 1).
 closeN me service 0 = Unit.
-closeN me service n = _ = AC.call me service (EP.Close n); closeN me service (n - 1).
-stranger boss service me = _ = AC.call me service (EP.Close 1); _ = send boss True; Unit.
+closeN me service n = _ = T.call me service (EP.Close n); closeN me service (n - 1).
+stranger boss service self = me = T.me self; _ = T.call me service (EP.Close 1); _ = send boss True; Unit.
 cancelN me service 0 = Unit.
 cancelN me service n =
   token = ok (B.submit me service (B.Read 0));
@@ -33,13 +34,13 @@ refusedN me service n =
   refusedN me service (n - 1).
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
 main =
-  me = myself 0;
+  me = myself Unit;
   endpoint = spawn (Endpoint.simpleUntil rd wr);
   _ = openN me endpoint 64;
-  _ = check (case AC.call me endpoint (EP.Open "/overflow" "read") of Ok (EP.Refused why) -> why == "endpoint: handle budget exhausted" | other -> False) "handle quota";
-  intruder = spawn (stranger me endpoint);
-  _ = receiveFrom me intruder;
-  _ = check (case AC.call me endpoint (EP.Read 1 0) of Ok (Ok (EP.IStr text)) -> text == "value" | other -> False) "foreign close removed lease";
+  _ = check (case T.call me endpoint (EP.Open "/overflow" "read") of Ok (EP.Refused why) -> why == "endpoint: handle budget exhausted" | other -> False) "handle quota";
+  intruder = spawn (stranger (AC.answersTo me) endpoint);
+  _ = receiveFrom (AC.answers me) intruder;
+  _ = check (case T.call me endpoint (EP.Read 1 0) of Ok (Ok (EP.IStr text)) -> text == "value" | other -> False) "foreign close removed lease";
   _ = closeN me endpoint 64;
   _ = openN me endpoint 1;
   _ = kill endpoint;

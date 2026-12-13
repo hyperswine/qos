@@ -10,11 +10,12 @@
 #   uartroute: wrote 15B via /services/uart; rx="hi"
 
 
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 SysAbi = use "../programs/mods/sysabi".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
 SE = use "../programs/mods/sysep".
 UM = use "../programs/mods/uart".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 
 Caps = SysAbi.Caps.
 Svc = SysAbi.Svc.
@@ -22,15 +23,15 @@ IStr = EP.IStr.
 IInt = EP.IInt.
 IErr = EP.IErr.
 
-ucall : Int -> Int -> _ -> Unit .
+ucall : Me -> Actor (Actor UM.URep, UM.UMsg) -> UM.UMsg -> Unit .
 ucall me a msg =
-  _ = send a (me, msg);
-  r = receiveFrom me a;
+  _ = send a (AC.answersTo me, msg);
+  r = receiveFrom (AC.answers me) a;
   Unit.
   # ^ r's release is autodrop v2's (unused receive: dropped at once)
 
 main =
-  me = myself 0;
+  me = myself Unit;
   u = device "uart";
   con = (reg8 u 5, reg8 u 0);
   cl = device "clint";
@@ -44,8 +45,8 @@ main =
   # the namespace and System.qa's endpoints, claimed the way system.fpr does
   ns = AC.spawnWith (AC.Dynamic 64) EP.namespace;
   _ = EP.register me ns "/" (AC.spawnWith (AC.Dynamic 64) (EP.lister ns));
-  st = { has = False, act = 0, uart = usvc, timer = 0, ns = ns };
-  _ = SE.boot me ns usvc 0 clk st;
+  st = { act = None, uart = Some usvc, timer = None, ns = ns };
+  _ = SE.boot me ns (Some usvc) None clk st;
   _ = SE.claimUarts me ns (usvc :: Nil) 0;   # the factory: /services/uart/0 is device 0
   granted = ("/services/uart", "rw") :: Nil;
   caps = Caps con me clk granted "uartroute" st;

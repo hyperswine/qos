@@ -1,6 +1,7 @@
 #: plugins tests/mathv1.fpr tests/mathv2.fpr
 #: expect publication: old=20 new=30 rows=2 owned=stopped PASS
 unsafe extbase.
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 FS = use "std/fs".
 B = use "std/blockio".
 P = use "std/qpublication".
@@ -8,11 +9,11 @@ C = use "std/reloadcatalog".
 LR = use "std/mvureload".
 Plug = use "../programs/mods/plug".
 MV = use "std/mvu".
-SVC = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+SVC = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 SP = use "std/storageprotocol".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 S = use "std/string".
-Sys.alive : Int -> Bool .
+Sys.alive : Actor q -> Bool .
 ok r = case r of Ok x -> x | Err why -> error why.
 refused label r = case r of Err why -> refusalWhy label why | Ok x -> error "{label}: accepted".
 refusalWhy label why =
@@ -35,11 +36,11 @@ identify qa =
   h.
 info from to version = {name = "math", from = from, to = to, version = version}.
 # A Files proxy injects failures at each publication boundary.
-proxy fs mode me =
-  m = receive me;
+proxy fs mode self =
+  m = receive self;
   (ret, (until, (tag, url, bytes))) = SVC.requestFields m;
-  _ = SP.reply ret (proxyReply fs mode me tag url bytes);
-  proxy fs mode me.
+  _ = SP.reply ret (proxyReply fs mode (T.me self) tag url bytes);
+  proxy fs mode self.
 proxyReply fs mode me tag url bytes = if tag == 13 and (mode == "image" or mode == "journal") then Err "storage: unknown request tag" else case mode of
     "read" -> Err "injected storage read failure"
   | "malformed" -> Ok "invalid row\n"
@@ -54,7 +55,7 @@ failPublish me fs mode candidate qa =
   _ = kill px;
   Unit.
 main =
-  me = myself 0;
+  me = myself Unit;
   block = B.serve me (device "blk");
   fs = ok (FS.startBlock me block);
   qa1 = ok (FS.readLatest me fs "apps/mathv1.qa");
@@ -78,14 +79,14 @@ main =
   _ = ok (Plug.attach (ok (FS.readLatest me fs (P.imageKey first))));
   old = LR.bindAt baseline "mathOp";
   input = spawn MV.eventsPort;
-  _ = send input (MV.EMsg "add" "");
+  _ = MV.post input (MV.EMsg "add" "");
   _ = MV.portSync me input;
   rd = spawn renderer;
   env = {fs = fs, table = baseline, op = old, port = input};
-  cfg = {env = env, mt = 0, tick = 10000, input = 0, render = rd};
+  cfg = {env = env, mt = 0, tick = 10000, input = None, render = rd};
   app = MV.MApp init update key view vals done subs;
   _ = ok (MV.runWatched me cfg app reload (starter fs));
-  handles = receive me;
+  handles = receive (AC.answers me);
   (port, worker) = handles;
   _ = case Sys.alive port or Sys.alive worker of True -> error "watcher survived runner" | False -> Unit;
   _ = case old 10 == 20 of True -> Unit | False -> error "old code changed";
@@ -109,16 +110,14 @@ reload me info env = case LR.loadPublished me env.fs env.table info of
   | Ok table -> Ok {env | table = table, op = LR.bindAt table "mathOp"}.
 starter fs parent port =
   worker = ok (P.watchFrom fs "math" 1 parent port);
-  _ = send parent (port, worker);
-  Ok worker.
-renderer me =
-  message = receive me;
-  (from, q) = message;
-  _ = case q of
-      MV.Dims u -> send from (80, 24)
-    | MV.Poll u -> send from (0, 0, 0)
-    | MV.Render st vs sc fr -> send from (0, 0);
-  renderer me.
+  _ = send (AC.answersTo parent) (port, worker);
+  Ok (T.any worker).
+renderer self =
+  _ = case T.take self of
+      MV.Dims to -> T.reply to (80, 24)
+    | MV.Poll to -> T.reply to (0, 0, 0)
+    | MV.Render st vs sc fr to -> T.reply to (0, 0);
+  renderer self.
 firstBoot me fs first second qa1 qa2 =
   pub = ok (P.serve me fs);
   _ = ok (P.publish me pub first qa1);

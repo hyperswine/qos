@@ -20,7 +20,7 @@ mkTail i = strcat "x" (if i % 3 == 0 then "yz" else "y").
 burst : Int -> Int -> Int -> Int .
 burst w i n | i > n = 0.
 burst w i n =
-  me = myself 0;
+  me = myself Unit;
   m = if i % 2 == 0 then (i, me, "lit") else (i, me, mkTail i);
   case send w m of
       Ok u -> burst w (i + 1) n
@@ -57,7 +57,7 @@ fill w 0 = 0.
 fill w n = case send w (n, n + 1) of Ok u -> fill w (n - 1) | Err e -> error "inlinemsg: fill refused: {e}".
 deaths 0 = 0.
 deaths n =
-  me = myself 0;
+  me = myself Unit;
   g = spawn gate;
   w = spawn (fn self -> _ = receiveFrom self g; (a, b) = receiveFrom self me; a);
   _ = fill w 50;
@@ -69,7 +69,7 @@ lenOf i = if i % 2 == 0 then 3 else (if i % 3 == 0 then 3 else 2).
 lens i n acc = if i > n then acc else lens (i + 1) n (acc + lenOf i).
 
 main =
-  me = myself 0;
+  me = myself Unit;
   n = 3000;
   g1 = spawn gate;
   k = AC.spawnWith (Dynamic 8) (keeper me g1 n);

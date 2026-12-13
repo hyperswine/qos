@@ -1,4 +1,5 @@
 unsafe program.
+TA = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 ED = use "../programs/mods/editapp".
 TM = use "../programs/mods/termapp".
 E = use "../programs/mods/editbuf".
@@ -10,9 +11,9 @@ PC = use "../programs/mods/preferencecontrol".
 AW = use "../programs/mods/appwire".
 AJ = use "../programs/mods/appjobs".
 Lease = use "../programs/mods/endpointstate".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-Endpoint = use "../programs/mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 buffer m = E.toText m.buf.
 output m = m.out.
 check what yes = if yes then Unit else error "preferences: {what}".
@@ -29,14 +30,15 @@ ready until me ns path = case EP.readOnce me ns path of
 again until me ns path = if AC.nowMs Unit >= until then error "preference startup timeout" else
   _ = Sys.sleepUs 1000; ready until me ns path.
 removed until me ns path =
-  names = get (EP.flat (AC.callWithin 250 me ns (EP.NsList path)));
+  names = get (EP.flat (TA.callWithin 250 me ns (EP.NsList path)));
   if names == "" then Unit else if AC.nowMs Unit >= until then error "preference endpoints leaked" else
     _ = Sys.sleepUs 1000; removed until me ns path.
 ended until actor = if not (Sys.alive actor) then Unit else if AC.nowMs Unit >= until then error "failed app remained alive" else
   _ = Sys.sleepUs 1000; ended until actor.
-boot me app sid ns = check "app bootstrap" (case AC.callWithin 500 me app (AW.magic, AW, (sid, (800, 480), (ns, 0, 0, ""))) of Ok (magic, schema, id) -> id == sid | other -> False).
-unprivileged parent ns path me =
-  _ = receive me;
+boot me app sid ns = check "app bootstrap" (case AC.callWithin 500 me (TA.untyped (TA.any app)) (AW.magic, AW, (sid, (800, 480), (Some ns, None, None, ""))) of Ok (magic, schema, id) -> id == sid | other -> False).
+unprivileged parent ns path self =
+  _ = receive self;
+  me = TA.me self;
   answer = EP.writeOnce me ns path (EP.IStr (T.encode 1 T.defaults));
   _ = send parent (case answer of Err why -> strIndexOf "system-only" why >= 0 | other -> False); Unit.
 memoryUsed u = case Sys.memInfo 0 of arena :: free :: rest -> arena - free | other -> error "missing memory ledger".
@@ -48,7 +50,7 @@ updateOne me ns path end revision = if revision >= end then (False, revision) el
   _ = check "repeated preference revision" (strIndexOf "revision={revision + 1} " observed == 0);
   (True, revision + 1).
 main =
-  me = myself 0;
+  me = myself Unit;
   _ = check "typed defaults and codecs" (P.parse (P.encode 7 P.defaults) == Ok (P.Snapshot 7 P.defaults) and T.parse (T.encode 9 T.defaults) == Ok (T.Snapshot 9 T.defaults));
   _ = check "strict fields" (failed (T.parse "revision=0 inputBytes=2x outputLines=1 historyEntries=0 history=keep-newest") and failed (T.parse "revision=0 inputBytes=-1 outputLines=1 historyEntries=0 history=keep-newest") and failed (T.parse "revision=999999999999999999999 inputBytes=1 outputLines=1 historyEntries=0 history=keep-newest") and failed (T.parse "revision=0 inputBytes=1 outputLines=0 historyEntries=0 history=keep-newest"));
   _ = check "extra and malformed history" (failed (T.parse (T.encode 0 T.defaults + " extra=1")) and failed (T.parse "revision=0 inputBytes=1 outputLines=1 historyEntries=0 history=discard"));
@@ -94,8 +96,8 @@ main =
   _ = check "new output bound" (output (TM.say ["four", "five"] short) == ["four", "five"]);
   (commanded, _) = TM.submit "echo" {short | running = False, queue = Nil, stages = Nil};
   _ = check "new history cap" (commanded.hist == ["echo"]);
-  _ = check "stale and expired preference revisions" (failed (ED.configurePreferences (AC.nowMs Unit + 1000) me (P.encode 1 P.defaults) clean) and failed (TM.configurePreferences (AC.nowMs Unit - 1) me (T.encode 0 T.defaults) terminal));
-  _ = check "revision exhaustion" (failed (TM.configurePreferences (AC.nowMs Unit + 1000) me (T.encode oneWordMax T.defaults) {terminal | preferenceRevision = oneWordMax}));
+  _ = check "stale and expired preference revisions" (failed (ED.configurePreferences (AC.nowMs Unit + 1000) (TA.anyMe me) (P.encode 1 P.defaults) clean) and failed (TM.configurePreferences (AC.nowMs Unit - 1) (TA.anyMe me) (T.encode 0 T.defaults) terminal));
+  _ = check "revision exhaustion" (failed (TM.configurePreferences (AC.nowMs Unit + 1000) (TA.anyMe me) (T.encode oneWordMax T.defaults) {terminal | preferenceRevision = oneWordMax}));
   ns = spawn Endpoint.namespace;
   editor = spawn ED.run;
   term = spawn TM.run;
@@ -110,18 +112,18 @@ main =
   _ = check "live Editor revision" (strIndexOf (P.encode 1 custom) changed == 0);
   _ = check "stale live update" (failed (EP.writeOnce me ns ep (EP.IStr (P.encode 0 P.defaults))));
   _ = check "malformed live update atomic" (failed (EP.writeOnce me ns ep (EP.IInt 0)) and readPrefs me ns ep == changed);
-  (written, lease) = AJ.execute me ns 0 (AW.WritePath tpUrl (T.encode 0 (T.Preferences 300 3 2 H.KeepNewest) + "\n")) Lease.Vacant;
+  (written, lease) = AJ.execute me (Some ns) None (AW.WritePath tpUrl (T.encode 0 (T.Preferences 300 3 2 H.KeepNewest) + "\n")) Lease.Vacant;
   _ = get written;
   (snapshot, done) = Lease.inspect lease; _ = Lease.ended done;
-  _ = check "Terminal worker writes and releases lease" (snapshot.held == (0, 0) and strIndexOf "revision=1 inputBytes=300 outputLines=3 historyEntries=2" (readPrefs me ns tpUrl) == 0);
+  _ = check "Terminal worker writes and releases lease" (snapshot.held == None and strIndexOf "revision=1 inputBytes=300 outputLines=3 historyEntries=2" (readPrefs me ns tpUrl) == 0);
   event = AC.callWithin 500 me term (AW.Event 92 1 (AW.Key 30));
   _ = check "ordinary event sees preference revision" (case event of Ok (AW.Frame sid rev tree vals status) -> rev == 3 | other -> False);
   _ = check "usage introspection" (strIndexOf "inputUsed=1" (readPrefs me ns tpUrl) >= 0);
   _ = check "input reduction refused live" (failed (EP.writeOnce me ns tpUrl (EP.IStr "revision=1 inputBytes=0 outputLines=2 historyEntries=0 history=keep-newest")));
-  child = Sys.spawnApp (unprivileged me ns tpUrl);
-  _ = get (EP.grant me ns (Sys.pidOf child) [(tpUrl, "rw")]);
+  child = Sys.spawnApp (unprivileged (AC.answersTo me) ns tpUrl);
+  _ = get (EP.grant me ns (Sys.pidOf (TA.any child)) [(tpUrl, "rw")]);
   _ = send child Unit;
-  _ = check "application writes refused" (get (receiveFromRes me child));
+  _ = check "application writes refused" (get (receiveFromRes (AC.answers me) child));
   _ = updates me ns tpUrl 1 51;
   _ = Sys.sleepUs 10000;
   roots = Debug.arcLive 0; memory = memoryUsed Unit;
@@ -138,10 +140,10 @@ main =
   _ = removed (AC.nowMs Unit + 1000) me ns (PC.url "terminal" 93);
   # A failed second registration must remove only this adapter's first path.
   reserved = PC.url "terminal" 94;
-  _ = get (EP.register me ns (PC.schemaUrl reserved) me);
+  _ = get (EP.register me ns (PC.schemaUrl reserved) (AC.answersTo me));
   collision = spawn TM.run; _ = boot me collision 94 ns;
   _ = ended (AC.nowMs Unit + 1000) collision;
-  names = get (EP.flat (AC.callWithin 250 me ns (EP.NsList reserved)));
+  names = get (EP.flat (TA.callWithin 250 me ns (EP.NsList reserved)));
   _ = check "partial registration cleanup" (strIndexOf (PC.schemaUrl reserved) names >= 0 and strIndexOf "{reserved}\n" names < 0);
   _ = kill ns;
   "preferences: HOLDS".

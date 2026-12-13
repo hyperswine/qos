@@ -6,6 +6,9 @@
 # (retired) tools/store-race-check.py runs it on Portable and Native).
 # Messages carry only Ints: each worker builds its own request and its own
 # expectation, and main checks the expectations once more on its own.
+AC = use "std/actor".
+T = use "std/typedactor".
+
 answer tag pay = case Sys.storeReq tag pay of Ok b -> b | Err e -> e.
 rep : String -> (n : Int | measure n) -> String .
 rep s n = if n <= 0 then s else rep (strcat s s) (n - 1).
@@ -21,22 +24,22 @@ work replyTo tag n = case tag == 3 of
 worker me =
   m = receive me;
   case m of (replyTo, tag, n) -> work replyTo tag n.
-spawnAll : Int -> (k : Int | measure k) -> Int -> Unit .
+spawnAll : Actor Int -> (k : Int | measure k) -> Int -> Unit .
 spawnAll me k rounds = if k <= 0 then Unit else
   w = spawn worker;
   _ = send w (me, (if k <= 2 then 2 else 3), rounds); # two refused writers: each holds 4 MiB
   spawnAll me (k - 1) rounds.
-collect : Int -> (k : Int | measure k) -> Int -> Int .
+collect : Self Int -> (k : Int | measure k) -> Int -> Int .
 collect me k acc = if k <= 0 then acc else collect me (k - 1) (acc + receive me).
 race workers rounds =
-  me = myself 0;
+  inbox = AC.answers (myself Unit);
   rec = record 0;
   _ = case Sys.storeReq 3 "" of
       Ok b -> (if strlen b == 0 then (case Sys.storeReq 2 rec of Ok _ -> Unit | Err e -> error e) else Unit)
     | Err e -> error e;
   _ = case Sys.storeReq 3 "" of Ok b -> (if b == rec then Unit else error "the store holds {strlen b} B, not the one record") | Err e -> error e;
   why = refusal (tooBig 0);
-  _ = spawnAll me workers rounds;
-  bad = collect me workers 0;
+  _ = spawnAll (T.address inbox) workers rounds;
+  bad = collect inbox workers 0;
   "storerace: mismatches={bad} of {workers * rounds} replies (replay {strlen rec} B, refusal [{why}])".
 main = race 16 100.

@@ -6,35 +6,41 @@
 # ring of 64, and the same program meant something else as a process.  The
 # result line must be the one tests/mailbox.fpr prints on the plane itself.
 unsafe program.
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 Static = AC.Static.
 Dynamic = AC.Dynamic.
 Task = use "std/task".
 check ok why = if ok then Unit else error "mailbox process: {why}".
 idle self = _ = receive self; _ = receive self; Unit.
-failJob x = _ = kill (myself 0); _ = yield (myself 0); x.
+failJob x = _ = T.stopAny (T.anyMe (myself Unit)); _ = T.pauseHere Unit; x.
+# what the gate hears: where the count goes, then the count
+Gate = Type (To (Actor Int) | Count Int).
 gate me =
-  s = receive me;
-  k = receive me;
+  s = case receive me of To a -> a | Count n -> error "gate: no address";
+  k = case receive me of Count n -> n | To a -> error "gate: no count";
   _ = AC.sendOrDie s k;
   0.
-sink main gate me =
-  k = receiveFrom me gate;
-  (last, ordered) = drainN me main k 0 True;
-  _ = AC.sendOrDie main (k, ordered);
+# a sink hears two senders, each at its own type, and reads by sender
+sink main gate self =
+  me = T.me self;
+  k = receiveFrom (AC.answers me) gate;
+  (last, ordered) = drainN (AC.answers me) main k 0 True;
+  _ = AC.sendOrDie (T.untyped main) (k, ordered);
   0.
 drainN me main 0 last ordered = (last, ordered).
 drainN me main k last ordered =
-  v = receiveFrom me main;
+  v = receiveFrom me (T.untyped main);
   drainN me main (k - 1) v (ordered and v > last).
-sink2 main gate me =
-  k = receiveFrom me gate;
-  (last, ordered) = drainT me main k 0 True;
-  _ = AC.sendOrDie main (k, ordered);
+sink2 main gate self =
+  me = T.me self;
+  k = receiveFrom (AC.answers me) gate;
+  (last, ordered) = drainT (AC.answers me) main k 0 True;
+  _ = AC.sendOrDie (T.untyped main) (k, ordered);
   0.
 drainT me main 0 last ordered = (last, ordered).
 drainT me main k last ordered =
-  (a, b) = receiveFrom me main;
+  (a, b) = receiveFrom me (T.untyped main);
   drainT me main (k - 1) a (ordered and a > last).
 burst who i n ok | i > n = ok.
 burst who i n ok = case send who i of
@@ -46,30 +52,30 @@ burstT who i n ok = case send who (i, i * 3) of
   | Err e -> burstT who (i + 1) n ok.
 trial me cap n =
   g = spawn gate;
-  s = AC.spawnWith cap (sink me g);
-  _ = AC.sendOrDie g s;
+  s = AC.spawnWith cap (sink (T.anyMe me) g);
+  _ = AC.sendOrDie g (To (T.untyped (T.any s)));
   ok = burst s 1 n 0;
-  _ = AC.sendOrDie g ok;
-  (k, ordered) = receiveFrom me s;
+  _ = AC.sendOrDie g (Count ok);
+  (k, ordered) = receiveFrom (AC.answers me) s;
   (ok, k, ordered).
 trialT me cap n =
   g = spawn gate;
-  s = AC.spawnWith cap (sink2 me g);
-  _ = AC.sendOrDie g s;
+  s = AC.spawnWith cap (sink2 (T.anyMe me) g);
+  _ = AC.sendOrDie g (To (T.untyped (T.any s)));
   ok = burstT s 1 n 0;
-  _ = AC.sendOrDie g ok;
-  (k, ordered) = receiveFrom me s;
+  _ = AC.sendOrDie g (Count ok);
+  (k, ordered) = receiveFrom (AC.answers me) s;
   (ok, k, ordered).
 orderWord True = "in order".
 orderWord False = "OUT OF ORDER".
 main =
-  me = myself 0;
+  me = myself Unit;
   _ = check (Sys.arena (fn u -> "scratch {7}") == "scratch 7") "scratch arena through plane";
   idleActor = spawn idle;
-  _ = check (receiveFromNow me idleActor == Err "empty") "selective plane poll";
+  _ = check (receiveFromNow (AC.answers me) idleActor == Err "empty") "selective plane poll";
   _ = check (AC.callWithin 10 me idleActor 0 == Err "deadline exceeded (outcome unknown)") "live deadline through plane";
   _ = kill idleActor;
-  _ = check (receiveFromNow me idleActor == Err "dead actor: killed") "selective plane death";
+  _ = check (receiveFromNow (AC.answers me) idleActor == Err "dead actor: killed") "selective plane death";
   _ = check (Task.map (fn x -> x + 1) (1 :: 2 :: Nil) == Ok (2 :: 3 :: Nil)) "task process join";
   _ = check (Task.map failJob (0 :: Nil) == Err "task: worker 0: dead actor") "task process failure";
   (a, ka, oa) = trial me (Static 8) 20;

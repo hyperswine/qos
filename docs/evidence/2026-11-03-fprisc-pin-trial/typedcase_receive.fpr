@@ -1,7 +1,7 @@
 # typed case tests trust a static nominal type that `receive` cannot promise
 Q = Type (PA Int | PB Int).
 main =
-  me = myself 0;
+  me = myself Unit;
   _ = send me ("x", "y");
   m = receive me;
   r = case m of

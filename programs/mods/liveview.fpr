@@ -5,7 +5,7 @@
 
 profile extbase.
 
-N = use "std/net#b3:3875d8b050bc7338acc0cf1483046e9d".
+N = use "std/net#b3:69e6b27f51f6800e90b05a979e66f640".
 # ============================================================================
 # liveview.fpr -- LV.server: the BROWSER driver for std.MVU's App.
 #
@@ -78,7 +78,7 @@ server app = serve { env = 0, css = G.cssFor } app.
 serve : _ -> App -> String .
 serve cfg app =
   (ini, upd, sbs, vw) = appParts app;
-  nic = case N.start (myself 0) of Ok owner -> owner | Err why -> error why;              # brings the listener up (FPR_PORT / slirp)
+  nic = case N.start (myself Unit) of Ok owner -> owner | Err why -> error why;              # brings the listener up (FPR_PORT / slirp)
   clint = device "clint";
   mt = reg32 clint 49144;
   m0 = ini cfg.env;

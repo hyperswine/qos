@@ -16,12 +16,12 @@
 # the old Caps and Svc for the pinned storage envelope; those go when (a)
 # lands.
 
-EP = use "ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
 
 IoV = EP.IoV.
 IUnit = EP.IUnit. IInt = EP.IInt. IStr = EP.IStr. IFn = EP.IFn. IErr = EP.IErr.
 
-Caps = Type (Caps con me clk granted aid st).
+Caps = Type (Caps con Me clk (List (String, String)) String st).
 
 Svc = Struct {
   read  = fn caps url -> route caps url "read" IUnit,
@@ -39,10 +39,11 @@ capGranted (Caps _ _ _ g _ _) = g.
 capId  (Caps _ _ _ _ a _) = a.
 capSt  (Caps _ _ _ _ _ s) = s.
 
-# the st slot is a RECORD {has, act, uart, timer, ns, ...}: row-typed, so its
+# the st slot is a RECORD {act, uart, timer, ns, ...} (act: None without a
+# disk): row-typed, so its
 # shape id hashes the FIELD NAMES only -- adding a service actor is a
 # new field, never an arity change rippling through every constructor
-stHas st = st.has.
+stHas st = st.act != None.
 stAct st = st.act.
 stUart st = st.uart.
 stTimer st = st.timer.
@@ -70,7 +71,7 @@ viaNs caps url want v =
   case EP.open (capMe caps) (stNs (capSt caps)) url want of
     Err e -> IErr e
   | Ok ep -> viaOp (capMe caps) ep want v.
-viaOp : Int -> (Int, Int) -> String -> IoV -> IoV .
+viaOp : Me -> (Actor EP.Ep, Int) -> String -> IoV -> IoV .
 viaOp me ep want v =
   r = case strEq want "write" of
       True -> EP.write me ep v

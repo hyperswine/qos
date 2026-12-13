@@ -27,7 +27,8 @@
 #     close                              the session is gone (focus moves on)
 #
 #   std.MVU's render/input protocol (Rv), spoken by a session's program
-#   straight to this actor (its handle's owner):
+#   straight to this actor (its handle's owner, through `frames`, which
+#   names the one mailbox's second protocol):
 #     Dims u                -> (w, h)
 #     Render st vs sc fr    -> (draws, bytes)   drawn when focused, else (0, 0)
 #     Poll u                -> (kind, a, b)     the input when focused, else none
@@ -51,9 +52,10 @@
 # ============================================================================
 profile extbase.
 
-EP = use "ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-EC = use "epclient#b3:715407ef0375e588ab1d1b4dbfbc8c56".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EC = use "epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 MV = use "std/mvu".
 
 Open = EP.Open. Read = EP.Read. Write = EP.Write. Close = EP.Close.
@@ -64,86 +66,97 @@ Render = MV.Render. Dims = MV.Dims. Poll = MV.Poll.
 # a session: the PROGRAM (its pid: every actor of it speaks for it, the
 # MVU frame worker included), its handle, its tag, its last snapshot, and
 # the actor that opened it (or spoke first) -- whose end is the session's
-Ses = Type (Ses pid h tag snap owner).
+# (None: a placeholder, waiting for its program)
+Ses = Type (Ses Int Int String Int (Option AnyActor)).
 # the service: dims, the backend, sessions (newest first), the focused
 # handle (0 = none), the next handle, inited, control handles, meshes to
 # register once the context exists
-Gs = Type (Gs w h be ses focus next inited ctl meshes notes tidy).
+Gs = Type (Gs Int Int be (List Ses) Int Int Int (List Int) (List (String, String)) (List (AnyActor, Int)) AC.Tidy).
 
 # ---- the service ----------------------------------------------------------
 # w h: the window (0 0 = the display's); meshes: (name, text) pairs
 # registered right after init -- the geometry a program carries (mkmesh)
-service : unsafe Int -> Int -> _ -> List (String, String) -> Int -> Unit .
+service : unsafe Int -> Int -> _ -> List (String, String) -> Self EP.Ep -> Unit .
 service w h be meshes me = loop me (Gs w h be Nil 0 1 0 Nil meshes Nil AC.tidySmall).
 # the same, with a tag waiting for the first program admitted on its frames
 # (mods/glsvc.fpr's `serve`: one program alone, its snapshots named)
-serviceAs : unsafe Int -> Int -> _ -> List (String, String) -> String -> Int -> Unit .
-serviceAs w h be meshes tag me = loop me (Gs w h be (Ses (0 - 1) 0 (strcat tag "") 0 0 :: Nil) 0 1 0 Nil meshes Nil AC.tidySmall).
+serviceAs : unsafe Int -> Int -> _ -> List (String, String) -> String -> Self EP.Ep -> Unit .
+serviceAs w h be meshes tag me = loop me (Gs w h be (Ses (0 - 1) 0 (strcat tag "") 0 None :: Nil) 0 1 0 Nil meshes Nil AC.tidySmall).
 
 # ---- a program's side ---------------------------------------------------------------
 # open a session: the service actor to hand std.MVU as input and render
 # (an owned endpoint: the program closes it when its session ends)
-attach : Int -> Int -> String -> Result EC.Endpoint String .
+attach : Me -> Actor EP.Ns -> String -> Result EC.Endpoint String .
 attach me ns tag = EC.open me ns "/services/graphics/{tag}" "rw".
 # register a program's meshes on a session; the session comes back
-meshes : Int -> EC.Endpoint -> (ms : List (String, String) | measure ms) -> EC.Endpoint .
+meshes : Me -> EC.Endpoint -> (ms : List (String, String) | measure ms) -> EC.Endpoint .
 meshes me ep ms = case ms of
     Nil -> ep
   | (name, text) :: r ->
       (_, kept) = EC.write me ep (IStr "{name}\n{text}");
       meshes me kept r.
 
+# The render and input address of a display service, for std.MVU's cfg: the same
+# mailbox takes both protocols, and `dispatch` tells them apart.
+frames : Actor EP.Ep -> Actor (MV.Rv st vs) .
+frames display = T.untyped (T.any display).
+
 # ---- Helpers ----
 
-Sys.alive : Int -> Bool .
+Sys.pidOf : AnyActor -> Int .
 glHas : Int -> Int .
 
 focusKey = 59.   # evdev F1
 
-loop : unsafe Int -> Gs -> Unit .
-loop me st =
+loop : unsafe Self EP.Ep -> Gs -> Unit .
+loop self st =
   # Adaptive reclamation: session state and backend closures survive, while
   # render/poll temporaries are reclaimed once heap garbage crosses 32 KiB.
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
-  (st2, tidy2) = AC.tidy me (st, tidy);
+  (st2, tidy2) = T.tidy self (st, tidy);
   Gs w2 h2 be2 ses2 focus2 next2 inited2 ctl2 meshes2 notes2 _ = st2;
-  dispatch me (Gs w2 h2 be2 ses2 focus2 next2 inited2 ctl2 meshes2 notes2 tidy2) (receive me).
-dispatch : unsafe Int -> Gs -> _ -> Unit .
-dispatch me st (from, id, q) = epMsg me st (from, id) from q.
-dispatch me st rv = rvMsg me st rv.
+  loop self (dispatch (Gs w2 h2 be2 ses2 focus2 next2 inited2 ctl2 meshes2 notes2 tidy2) (T.take self)).
+
+# One mailbox, two protocols: what is no endpoint request is a frame's. `Seen`
+# is the one place that reads a message as the other type.
+Seen = Type (Seen a).
+asFrame : EP.Ep -> MV.Rv st vs .
+asFrame q = case Seen q of Seen rv -> rv.
+dispatch : Gs -> EP.Ep -> Gs .
+dispatch st q = case q of
+    Open url mode to0 -> (from, to) = EP.caller to0; epOpen st to from (EP.segAfter url 19)
+  | Read h n to -> T.reply to (epRead st h) >> st
+  | Write h v to -> epWrite st to h v
+  | Close h to -> T.reply to (Ok 0) >> dropH st h
+  | EP.Timed until command -> if AC.nowMs Unit >= until
+      then EP.refuse EP.late command >> st
+      else timed st command
+  | frame -> rvMsg st (asFrame frame).
 
 # ---- the endpoint side ---------------------------------------------------------
-unwrapTimed q0 =
-  Sys.loop (Ok q0) (fn cur -> case cur of
-      Err e -> (False, Err e)
-    | Ok (EP.Timed until command) ->
-        if AC.nowMs Unit >= until
-          then (False, Err "endpoint: deadline exceeded before execution")
-          else (True, Ok command)
-    | Ok q -> (False, Ok q)).
+timed : Gs -> (q : EP.Ep | measure q) -> Gs .
+timed st q = case q of
+    EP.Timed until command -> if AC.nowMs Unit >= until
+      then EP.refuse EP.late command >> st
+      else timed st command
+  | Open url mode to0 -> (from, to) = EP.caller to0; epOpen st to from (EP.segAfter url 19)
+  | Read h n to -> T.reply to (epRead st h) >> st
+  | Write h v to -> epWrite st to h v
+  | Close h to -> T.reply to (Ok 0) >> dropH st h.
 
-epMsg : unsafe Int -> Gs -> (Int, Int) -> Int -> EP.Ep -> Unit .
-epMsg me st ret from q = loop me (case unwrapTimed q of
-    Err why -> AC.reply ret (Err why) >> st
-  | Ok cmd -> case cmd of
-      Open url mode -> epOpen me st ret from (EP.segAfter url 19)
-    | Read h n -> AC.reply ret (epRead st h) >> st
-    | Write h v -> epWrite me st ret h v
-    | Close h -> epClose me st ret h
-    | other -> st).
 
-epOpen me st ret from tag =
+epOpen st to from tag =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
   if EP.strEq tag "focus"
-    then AC.reply ret (Opened next) >> Gs w h be ses focus (next + 1) inited (next :: ctl) meshes notes tidy
-    else admit me st ret from tag.
+    then T.reply to (Opened next) >> Gs w h be ses focus (next + 1) inited (next :: ctl) meshes notes tidy
+    else admit st to from tag.
 # a new session; the first one is focused
-admit me st ret from tag =
+admit st to from tag =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
   t = if strlen tag == 0 then "app{next}" else strcat tag "";
   f2 = if focus == 0 then next else focus;
-  _ = AC.reply ret (Opened next);
-  Gs w h be (Ses (Sys.pidOf from) next t 0 from :: ses) f2 (next + 1) inited ctl meshes (liveNotes notes) tidy.
+  _ = T.reply to (Opened next);
+  Gs w h be (Ses (Sys.pidOf from) next t 0 (Some from) :: ses) f2 (next + 1) inited ctl meshes (liveNotes notes) tidy.
 
 epRead st h =
   Gs w hh be ses focus next inited ctl meshes notes tidy = st;
@@ -160,33 +173,33 @@ listing ses focus acc = case ses of
       line = "{h} {t}{case h == focus of True -> " *" | False -> ""}";
       listing r focus (if strlen acc == 0 then line else "{line}\n{acc}").
 
-epWrite me st ret h v =
+epWrite st to h v =
   Gs w hh be ses focus next inited ctl meshes notes tidy = st;
   if isCtl ctl h
-    then ctlWrite me st ret v
+    then ctlWrite st to v
     else (if hasH ses h
-      then meshWrite me st ret v
-      else AC.reply ret (Err "no such handle") >> st).
+      then meshWrite st to v
+      else T.reply to (Err "no such handle") >> st).
 # the control handle: focus by tag
-ctlWrite me st ret v =
+ctlWrite st to v =
   Gs w hh be ses focus next inited ctl meshes notes tidy = st;
   case v of
     IStr tag -> (case hByTag ses tag of
-        0 -> AC.reply ret (Err "no session tagged {tag}") >> st
-      | h -> AC.reply ret (Ok IUnit) >> Gs w hh be ses h next inited ctl meshes (liveNotes notes) tidy)
-  | o -> AC.reply ret (Err "focus wants IStr <tag>") >> st.
+        0 -> T.reply to (Err "no session tagged {tag}") >> st
+      | h -> T.reply to (Ok IUnit) >> Gs w hh be ses h next inited ctl meshes (liveNotes notes) tidy)
+  | o -> T.reply to (Err "focus wants IStr <tag>") >> st.
 # a program's mesh: "<name>\n<text>", registered now or once the context exists
-meshWrite me st ret v =
+meshWrite st to v =
   Gs w hh be ses focus next inited ctl meshes notes tidy = st;
   case v of
-    IStr s -> meshAdd me st ret (splitName s)
-  | o -> AC.reply ret (Err "a session takes IStr \"<name>\\n<mesh text>\"") >> st.
-meshAdd me st ret nt =
+    IStr s -> meshAdd st to (splitName s)
+  | o -> T.reply to (Err "a session takes IStr \"<name>\\n<mesh text>\"") >> st.
+meshAdd st to nt =
   Gs w hh be ses focus next inited ctl meshes notes tidy = st;
   (name, text) = nt;
   if inited == 0
-    then AC.reply ret (Ok (IInt 0)) >> Gs w hh be ses focus next inited ctl ((strcat name "", strcat text "") :: meshes) notes tidy
-    else AC.reply ret (Ok (IInt (be.mesh name text))) >> st.
+    then T.reply to (Ok (IInt 0)) >> Gs w hh be ses focus next inited ctl ((strcat name "", strcat text "") :: meshes) notes tidy
+    else T.reply to (Ok (IInt (be.mesh name text))) >> st.
 splitName s =
   n = strlen s;
   (_, res) = Sys.loop (0, (s, "")) (fn (i, _) ->
@@ -195,20 +208,13 @@ splitName s =
     else (True, (i + 1, (s, ""))));
   res.
 
-epClose me st ret h =
-  _ = AC.reply ret (Ok 0);
-  dropH st h.
-
 # ---- the frame side (std.MVU's Rv) ----------------------------------------------
-rvMsg : unsafe Int -> Gs -> (Int, MV.Rv) -> Unit .
-rvMsg me st rv =
-  (replyTo, q) = rv;
-  st2 = admitted st replyTo;
-  st3 = aliveFocus st2 replyTo;
-  loop me (case q of
-    Dims u -> dims me st3 replyTo
-  | Render s vs sc fr -> frame me st3 replyTo vs rv
-  | Poll u -> poll me st3 replyTo).
+rvMsg : Gs -> MV.Rv _ _ -> Gs .
+rvMsg st rv = case rv of
+    Dims to0 -> (from, to) = EP.caller to0; dims (spoken st from) from to
+  | Render s vs sc fr to0 -> (from, to) = EP.caller to0; frame (spoken st from) from to vs
+  | Poll to0 -> (from, to) = EP.caller to0; poll (spoken st from) from to.
+spoken st from = aliveFocus (admitted st from).
 
 # a program that speaks Rv without an open is a session of its own
 admitted st c =
@@ -216,7 +222,7 @@ admitted st c =
   if hByClient ses c == 0
     then
       (t, ses2) = takeTag ses next;
-      Gs w h be (Ses (Sys.pidOf c) next t 0 c :: ses2) (if focus == 0 then next else focus) (next + 1) inited ctl meshes (liveNotes notes) tidy
+      Gs w h be (Ses (Sys.pidOf c) next t 0 (Some c) :: ses2) (if focus == 0 then next else focus) (next + 1) inited ctl meshes (liveNotes notes) tidy
     else st.
 # a waiting tag (a placeholder session with client 0) names the admitted
 # program; otherwise it is "app<h>"
@@ -231,18 +237,17 @@ takeTag ses h = case ses of
           (t2, s :: r2).
 # a focused program that has died holds nothing: the next frame from
 # anyone moves the focus on
-aliveFocus st c =
+aliveFocus st =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
-  fc = ownerOf ses focus;
-  if or2 (fc == 0) (Sys.alive fc)
-    then st
-    else nextFocus (dropH st focus).
+  case ownerOf ses focus of
+    Some owner when not (EP.live owner) -> nextFocus (dropH st focus)
+  | other -> st.
 or2 a b = if a then True else b.
 
-dims me st replyTo =
+dims st from to =
   st2 = ensure st;
   Gs w h be ses focus next inited ctl meshes notes tidy = st2;
-  answer me st2 replyTo (w, h).
+  answer st2 from to (w, h).
 ensure st =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
   if inited == 1
@@ -256,17 +261,11 @@ regMeshes be ms = case ms of
     Nil -> Unit
   | (name, text) :: r -> _ = be.mesh name text; regMeshes be r.
 
-frame me st replyTo vs message =
+frame st from to vs =
   st2 = ensure st;
   Gs w h be ses focus next inited ctl meshes notes tidy = st2;
-  (nextState, result) = if hByClient ses replyTo == focus then draw st2 vs else (st2, (0, 0));
-  sent = send replyTo result;
-  # Once the draw, snapshot and reply are complete, release this frame's
-  # received message. A later pool reset need only reclaim small requests.
-  _ = drop message;
-  case sent of
-      Ok u -> nextState
-    | Err e -> dropH nextState (hByClientSt nextState replyTo).
+  (nextState, result) = if hByClient ses from == focus then draw st2 vs else (st2, (0, 0));
+  answer nextState from to result.
 draw st vs =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
   (scene, ui, snap) = vs;
@@ -284,47 +283,44 @@ shot st h snap =
       _ = Sys.logAt 0 "[{tag}] snapshot {snap} -> /tmp/{tag}-{snap}.ppm rc={rc}";
       Gs w hh be (setSnap ses h snap) focus next inited ctl meshes notes tidy.
 
-poll me st replyTo =
+poll st from to =
   st2 = ensure st;
   Gs w h be ses focus next inited ctl meshes notes tidy = st2;
-  focused = hByClient ses replyTo == focus;
-  previous = noteOf notes replyTo;
+  focused = hByClient ses from == focus;
+  previous = noteOf notes from;
   current = if focused then 1 else 0;
   if previous != current then
-    notes2 = if previous < 0 then setNote (liveNotes notes) replyTo current else setNote notes replyTo current;
-    answer3 me (Gs w h be ses focus next inited ctl meshes notes2 tidy) replyTo (8, current, 0)
+    notes2 = if previous < 0 then setNote (liveNotes notes) from current else setNote notes from current;
+    answer (Gs w h be ses focus next inited ctl meshes notes2 tidy) from to (8, current, 0)
   else
-    if focused then pollFocused me st2 replyTo (be.poll 0) else answer3 me st2 replyTo (0, 0, 0).
-pollFocused me st replyTo ev =
+    if focused then pollFocused st2 from to (be.poll 0) else answer st2 from to (0, 0, 0).
+pollFocused st from to ev =
   (kind, a, b) = ev;
   if and2 (kind == 4) (a == focusKey)
-    then answer3 me (if b == 1 then nextFocus st else st) replyTo (0, 0, 0)
+    then answer (if b == 1 then nextFocus st else st) from to (0, 0, 0)
     else if kind == 5 and a > 0 and b > 0 and a <= 8192 and b <= 8192
       then Gs w h be ses focus next inited ctl meshes notes tidy = st;
-        answer3 me (Gs a b be ses focus next inited ctl meshes notes tidy) replyTo ev
-      else answer3 me st replyTo ev.
+        answer (Gs a b be ses focus next inited ctl meshes notes tidy) from to ev
+      else answer st from to ev.
 # Each polling capability learns loss/gain once, even when it is unfocused.
-noteOf : (xs : List (Int, Int) | measure xs) -> Int -> Int .
-noteOf xs caller = case xs of Nil -> 0 - 1 | (owner, value) :: rest -> if owner == caller then value else noteOf rest caller.
-setNote : (xs : List (Int, Int) | measure xs) -> Int -> Int -> List (Int, Int) .
+noteOf : (xs : List (AnyActor, Int) | measure xs) -> AnyActor -> Int .
+noteOf xs caller = case xs of Nil -> 0 - 1 | (owner, value) :: rest -> if T.same owner caller then value else noteOf rest caller.
+setNote : (xs : List (AnyActor, Int) | measure xs) -> AnyActor -> Int -> List (AnyActor, Int) .
 setNote xs caller value = case xs of
     Nil -> [(caller, value)]
   | (owner, previous) :: rest ->
-      if owner == caller then (caller, value) :: rest else (owner, previous) :: setNote rest caller value.
-liveNotes : (xs : List (Int, Int) | measure xs) -> List (Int, Int) .
+      if T.same owner caller then (caller, value) :: rest else (owner, previous) :: setNote rest caller value.
+liveNotes : (xs : List (AnyActor, Int) | measure xs) -> List (AnyActor, Int) .
 liveNotes xs = case xs of
     Nil -> Nil
-  | (owner, value) :: rest -> if Sys.alive owner then (owner, value) :: liveNotes rest else liveNotes rest.
+  | (owner, value) :: rest -> if EP.live owner then (owner, value) :: liveNotes rest else liveNotes rest.
 
 and2 a b = if a then b else False.
 
 # a reply to a program; one that has ended is dropped from the sessions
-answer me st replyTo r = case send replyTo r of
+answer st from to r = case T.reply to r of
     Ok u -> st
-  | Err e -> dropH st (hByClientSt st replyTo).
-answer3 me st replyTo r = case send replyTo r of
-    Ok u -> st
-  | Err e -> dropH st (hByClientSt st replyTo).
+  | Err e -> dropH st (hByClientSt st from).
 
 # ---- sessions --------------------------------------------------------------------
 # the session an actor speaks for: its program's
@@ -340,9 +336,9 @@ hByTag : (ses : List Ses | measure ses) -> String -> Int .
 hByTag ses tag = case ses of
     Nil -> 0
   | Ses pd h t sn ow :: r -> if EP.strEq t tag then h else hByTag r tag.
-ownerOf : (ses : List Ses | measure ses) -> Int -> Int .
+ownerOf : (ses : List Ses | measure ses) -> Int -> Option AnyActor .
 ownerOf ses h = case ses of
-    Nil -> 0
+    Nil -> None
   | Ses pd hh t sn ow :: r -> if hh == h then ow else ownerOf r h.
 tagOf : (ses : List Ses | measure ses) -> Int -> String .
 tagOf ses h = case ses of

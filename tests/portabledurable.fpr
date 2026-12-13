@@ -1,13 +1,15 @@
 # Fresh-process probe for (retired) tools/portable-durable-check.py. The script substitutes
 # action, leaving all page operations on the routed block-service path.
 unsafe program.
+T = use "std/typedactor".
+AC = use "std/actor".
 QL = use "../programs/mods/qlog".
 B = use "std/blockio".
-Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 P = use "std/storageprotocol".
 # one TimedRpc to the qlog actor, and its correlated (id, typed result) reply
-request child me tag key pay = send child (Wire.TimedRpc me (Sys.nextId Unit) (Wire.now Unit + Wire.defaultMs) tag key pay).
-answer me child = case receiveFrom me child of (id, r) -> P.messageResult r.
+request child me tag key pay = send child (Wire.TimedRpc (AC.answersTo me) (Sys.nextId Unit) (Wire.now Unit + Wire.defaultMs) tag key pay).
+answer me child = case receiveFrom (AC.answers me) child of (id, r) -> P.messageResult r.
 action = 0.
 outcome r = case r of Ok s -> "Ok {s}" | Err why -> "Err {why}".
 inspect src h =
@@ -73,9 +75,9 @@ oversizedKey =
   k11 = strcat k10 k10;
   k12 = strcat k11 k11;
   strcat k12 k12.
-worker : Int -> Int -> Unit .
+worker : Actor String -> Self Wire.Rpc -> Unit .
 worker boss self =
-  block = B.serve self (device "blk");
+  block = B.serve (T.me self) (device "blk");
   src = QL.routed block;
   case (action == 5 or action == 9 or action == 11 or action == 12 or action == 13) of True -> QL.actorWith src self | False -> workerProbe boss src.
 workerProbe boss src =
@@ -88,15 +90,17 @@ sendBulk child me =
   entries = if n == 2 then [("key", oversizedKey), ("new-key", secondChunk)] else chunks n;
   (bytes, count) = QL.bulkPack entries;
   if count == n then request child me 7 "" bytes else error "bulk count".
+# the gate's word is not a storage request: the worker reads it by sender
 openGate boss self =
   target = receiveFrom self boss;
-  send target True >> Unit.
+  send (T.untyped (T.any target)) True >> Unit.
 gatedWorker boss gate self =
-  _ = receiveFrom self gate;
+  go = receiveFrom (AC.answers (T.me self)) gate;
+  _ = if go then Unit else error "gate refused";
   worker boss self.
 pairProbe me =
-  gate = spawn (openGate me);
-  child = Wire.spawn 8 Wire.inboxBytes (gatedWorker me gate);
+  gate = spawn (openGate (AC.answersTo me));
+  child = Wire.spawn 8 Wire.inboxBytes (gatedWorker (AC.answersTo me) gate);
   _ = request child me 12 "" "";
   _ = request child me 2 "pair-probe" "first";
   _ = request child me 2 "pair-probe" "second";
@@ -114,8 +118,8 @@ pairProbe me =
   if after == Ok "{expected}" and first == Ok "" and second == Ok "" and replay == Ok "firstsecond" and latest == Ok "second"
   then "durable: pair acknowledged in order" else error "pair generation, acknowledgement or replay mismatch".
 main =
-  me = myself 0;
+  me = myself Unit;
   if action == 13 then pairProbe me else
-    child = spawn (worker me);
+    child = spawn (worker (AC.answersTo me));
     _ = case action of 5 -> request child me 5 "" "" | 9 -> sendBulk child me | 11 -> sendBulk child me | 12 -> sendBulk child me | other -> Ok Unit;
-    "durable: {(if action == 5 or action == 9 or action == 11 or action == 12 then outcome (answer me child) else outcome (receiveFromRes me child))}".
+    "durable: {(if action == 5 or action == 9 or action == 11 or action == 12 then outcome (answer me child) else outcome (receiveFromRes (AC.answers me) child))}".

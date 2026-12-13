@@ -5,8 +5,9 @@
 # record every 50 ms and report each commit.  The check kills the machine at
 # random moments and asserts the next boot recovers at least every record it
 # saw committed.
-Lifecycle = use "std/lifecycle#b3:220d9a9b0636ba0f53b3b20272da7e70".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+Wire = use "std/storage".
+Lifecycle = use "std/lifecycle#b3:dafd7e373c9171e01575334567b3b123".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 S = use "std/string".
 L = use "std/list".
 O = use "std/option".
@@ -18,7 +19,7 @@ lastOf xs = case L.last (L.filter (fn l -> strlen l > 0) xs) of
     O.None -> 0
   | O.Some s -> (case S.toInt s of Ok n -> n | Err e -> 0 - 1).
 
-append : unsafe Int -> Int -> Int -> Unit .
+append : unsafe Me -> Actor Wire.Rpc -> Int -> Unit .
 append me fs n =
   _ = case FS.append me fs "pc/log" "{n}\n" of
       Ok h -> print "powercut: committed {n}"
@@ -28,9 +29,9 @@ append me fs n =
 
 main : Unit .
 main =
-  me = myself 0;
+  me = myself Unit;
   ctx = case Lifecycle.start me of Ok value -> value | Err why -> error why;
-  fs = Lifecycle.files ctx;
+  fs = case Lifecycle.files ctx of O.Some a -> a | O.None -> error "powercut: no files service";
   text = case FS.replay me fs "pc/log" of Ok t -> t | Err why -> "";
   lines = S.split "\n" text;
   k = count lines;

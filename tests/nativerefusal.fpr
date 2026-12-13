@@ -2,39 +2,47 @@
 unsafe program.
 # Test kernel: execute actual relocatable process images against a full,
 # dead and killed-during-request storage actor. Then serve a real request.
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
-S = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+T = use "std/typedactor".
+AC = use "std/actor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+S = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 NI = use "nativeimage".
-Sys.bindStore : Int -> S.Rpc -> Unit .
+Sys.bindStore : Actor S.Rpc -> S.Rpc -> Unit .
 Sys.bindApp : String -> Unit .
 Sys.images : Int -> Int .
 Sys.arenaFree : Int -> Int .
-Sys.testFillFrom : Int -> Int -> Int -> Result Unit String .
-Sys.alive : Int -> Bool .
+Sys.testFillFrom : Actor q -> AnyActor -> Int -> Result Unit String .
+Sys.alive : Actor q -> Bool .
 stuck self = _ = Sys.sleepUs 1000000; stuck self.
 
 pending boss self = _ = S.requestFields (receive self); _ = send boss 88; Sys.sleepUs 3000000 >> Unit.
+# what the cancelled caller's store reports: who called it, then whether the
+# late reply was refused
+Note = Type (Caller AnyActor | Late Bool).
+# the go-ahead is a number, sent past the store's request type by its boss
+released : Self S.Rpc -> Actor a -> Int .
+released self boss = receiveFrom (AC.answers (T.me self)) boss.
 replyAfterCancel boss self =
   ((from, id, correlated), rest) = S.requestFields (receive self);
-  _ = send boss from;
-  _ = receiveFrom self boss;
+  _ = send boss (Caller (T.any from));
+  _ = released self boss;
   late = send from (id, Ok "late");
-  _ = send boss (case late of Err "dead actor" -> True | _ -> False);
+  _ = send boss (Late (case late of Err "dead actor" -> True | _ -> False));
   Unit.
 cancelCaller me qa =
-  owner = spawn (replyAfterCancel me);
-  _ = Sys.bindStore owner (S.TimedRpc owner 0 0 0 "" "");
+  owner = spawn (replyAfterCancel (AC.answersTo me));
+  _ = Sys.bindStore owner (S.TimedRpc (AC.answersTo me) 0 0 0 "" "");
   root = start qa;
-  _ = send root 3;
-  caller = receiveFrom me owner;
+  _ = send (T.untyped root) 3;
+  caller = case receiveFrom (AC.answers me) owner of Caller who -> who | Late _ -> error "the store reported no caller";
   _ = Sys.sleepUs 20000;
-  _ = kill caller;
-  _ = send owner 1;
-  refused = receiveFrom me owner;
-  refused and not (Sys.alive caller) and NI.settle 0 400.
+  _ = T.stopAny caller;
+  _ = send (T.untyped (T.any owner)) 1;
+  refused = case receiveFrom (AC.answers me) owner of Late gone -> gone | Caller _ -> error "the store reported a second caller";
+  refused and not (Sys.alive (T.untyped caller)) and NI.settle 0 400.
 malformed self =
   ((from, id, correlated), rest) = S.requestFields (receive self);
-  _ = send from (id, 42); Unit.
+  _ = send (T.untyped (T.any from)) (id, 42); Unit.
 staleThenReply self =
   ((from, id, correlated), rest) = S.requestFields (receive self);
   _ = send from (id - 1, Ok "obsolete");
@@ -52,47 +60,47 @@ start qa =
 probe me qa = probeTag me qa 3.
 probeTag me qa tag =
   root = start qa;
-  _ = send root tag;
-  _ = send root (Err "unrelated");
+  _ = send (T.untyped root) tag;
+  _ = send (T.untyped root) (Err "unrelated");
   NI.result me root.
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   qa = case FS.readLatest me fs "apps/CkSlow.qa" of Ok s -> s | Err e -> error e;
   failqa = case FS.readLatest me fs "apps/CkFail.qa" of Ok s -> s | Err e -> error e;
   _ = Sys.bindApp "CkSlow";
   full = spawnCap 0 1 stuck;
-  _ = Sys.bindStore full (S.TimedRpc full 0 0 0 "" "");
+  _ = Sys.bindStore full (S.TimedRpc (AC.answersTo me) 0 0 0 "" "");
   fullroot = start qa;
   _ = case Sys.testFillFrom full fullroot 8 of Err "mailbox full" -> Unit | _ -> error "process channel not full";
-  _ = send fullroot 0;
-  _ = send fullroot (Err "unrelated");
+  _ = send (T.untyped fullroot) 0;
+  _ = send (T.untyped fullroot) (Err "unrelated");
   refused = NI.result me fullroot;
   _ = kill full;
   dead = probe me qa;
-  waiting = spawn (pending me);
-  _ = Sys.bindStore waiting (S.TimedRpc waiting 0 0 0 "" "");
+  waiting = spawn (pending (AC.answersTo me));
+  _ = Sys.bindStore waiting (S.TimedRpc (AC.answersTo me) 0 0 0 "" "");
   (ok, why, root) = NI.place qa;
   _ = case ok == 2 of True -> Unit | False -> error why;
-  _ = send root 0;
-  _ = send root (Err "unrelated");
-  _ = case receiveFromRes me waiting of Ok 88 -> Unit | _ -> error "storage never received request";
+  _ = send (T.untyped root) 0;
+  _ = send (T.untyped root) (Err "unrelated");
+  _ = case receiveFromRes (AC.answers me) waiting of Ok 88 -> Unit | _ -> error "storage never received request";
   _ = kill waiting;
   during = NI.result me root;
   cancelled = cancelCaller me qa;
   bad = spawn malformed;
-  _ = Sys.bindStore bad (S.TimedRpc bad 0 0 0 "" "");
+  _ = Sys.bindStore bad (S.TimedRpc (AC.answersTo me) 0 0 0 "" "");
   invalid = probeTag me qa 2;
   late = spawn staleThenReply;
-  _ = Sys.bindStore late (S.TimedRpc late 0 0 0 "" "");
+  _ = Sys.bindStore late (S.TimedRpc (AC.answersTo me) 0 0 0 "" "");
   correlated = probe me qa;
   hung = spawn silent;
-  _ = Sys.bindStore hung (S.TimedRpc hung 0 0 0 "" "");
+  _ = Sys.bindStore hung (S.TimedRpc (AC.answersTo me) 0 0 0 "" "");
   deadline = probe me qa;
   mutation = probeTag me qa 2;
   live = Sys.alive hung;
   _ = kill hung;
-  _ = Sys.bindStore fs (S.TimedRpc fs 0 0 0 "" "");
+  _ = Sys.bindStore fs (S.TimedRpc (AC.answersTo me) 0 0 0 "" "");
   healthy = probe me qa;
   (failok, failwhy, failroot) = NI.place failqa;
   _ = case failok == 2 of True -> Unit | False -> error failwhy;

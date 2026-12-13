@@ -267,3 +267,7 @@ Pages that were added without an index entry (indexed 6 December 2026):
 ## 11 December
 
 - [QOS Files contract review](2026-12-11-FILES-CONTRACT-REVIEW.md): conditional saves, bounded reads and scoped listings, typed outcomes, and shared Editor/Shell acceptance tests.
+
+## 13 December
+
+- [Typed actor handles in QOS and the shell](2026-12-13-TYPED-ACTOR-HANDLES.md): requests that carry their own Reply, which timed call to use, why older app images are refused, and the new module versions.

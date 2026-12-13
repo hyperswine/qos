@@ -5,23 +5,32 @@
 
 # Effect interpreter/owner for pane commands. One active, bounded read job.
 # The existing MVU port is a string-pair wire; decoding validates its header.
+profile extbase.
+
 PN = use "panemvu".
-EP = use "ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-Work = Type (Execute PN.Cmd | Completed Int Int (Result String String) | Inspect | Stop).
+EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+MV = use "std/mvu".
+# Completed names its worker: only the current one's answer counts. Its busy
+# worker is `worker`; None: there is none to reuse.
+Work = Type (Execute PN.Cmd | Completed (Actor (Int, Int)) Int Int (Result String String) | Inspect (Reply Pane) | Stop (Reply Unit)).
+Pane = Record {worker : Option (Actor (Int, Int)), busy : Bool, generation : Int, source : Int}.
+owner : Actor EP.Ns -> Actor (MV.PortQ (String, String)) -> Int -> Self Work -> Unit .
 owner ns port budget me =
-  _ = Sys.loop {worker = 0, busy = False, generation = 0, source = 0} (step ns port budget me);
+  _ = Sys.loop {worker = None, busy = False, generation = 0, source = 0} (step ns port budget me);
   Unit.
+readWorker : Actor EP.Ns -> Actor Work -> Int -> Self (Int, Int) -> Unit .
 readWorker ns owner budget me =
   _ = Sys.loop 0 (readStep ns owner budget me);
   Unit.
-run : Int -> Int -> (commands : List PN.Cmd | measure commands) -> Result Unit String .
+run : Me -> Actor Work -> (commands : List PN.Cmd | measure commands) -> Result Unit String .
 run me worker commands = case commands of
     Nil -> Ok Unit
-  | command :: rest -> case send worker (me, 0, Execute command) of
+  | command :: rest -> case T.tell worker (Execute command) of
       Err why -> Err "pane worker: {why}"
     | Ok u -> run me worker rest.
-stop me worker = AC.callWithin 1000 me worker Stop.
+stop me worker = T.callWithin 1000 me worker Stop.
 
 # Only canonical positive decimal generation/source headers are accepted.
 decode tag text =
@@ -32,28 +41,26 @@ decode tag text =
 # ---- Helpers ----
 
 step ns port budget me state =
-  received = receive me;
-  (from, id, command) = received;
-  case command of
+  case T.take me of
     Execute cmd -> (case cmd of
         PN.Cancel -> (True, cancel state)
       | PN.Fetch gen source ->
           idle = cancel state;
-          worker = if idle.worker == 0 then spawn (readWorker ns me budget) else idle.worker;
-          next = {worker = worker, busy = True, generation = gen, source = source};
+          worker = case idle.worker of None -> spawn (readWorker ns (T.address me) budget) | Some a -> a;
+          next = {worker = Some worker, busy = True, generation = gen, source = source};
           (case send worker (gen, source) of
               Ok u -> (True, next)
-            | Err why -> _ = publish port gen source (Err why); _ = cancelJob worker; (True, {next | worker = 0, busy = False})))
-  | Completed gen source result ->
-      valid = state.busy and from == state.worker and gen == state.generation and source == state.source;
+            | Err why -> _ = publish port gen source (Err why); _ = kill worker; (True, {next | worker = None, busy = False})))
+  | Completed from gen source result ->
+      valid = state.busy and state.worker == Some from and gen == state.generation and source == state.source;
       _ = if valid then publish port gen source result else Unit;
       (True, (if valid then {state | busy = False} else state))
-  | Inspect -> _ = AC.reply (from, id) state; (True, state)
-  | Stop -> _ = cancelJob state.worker; _ = AC.reply (from, id) Unit; (False, {state | worker = 0, busy = False}).
+  | Inspect to -> _ = T.reply to state; (True, state)
+  | Stop to -> _ = cancelJob state.worker; _ = T.reply to Unit; (False, {state | worker = None, busy = False}).
 # Reuse after completed reads/errors. Only an in-flight cancellation replaces
 # a worker, since it may be blocked in a service conversation.
 cancel state = if state.busy
-    then _ = cancelJob state.worker; {state | worker = 0, busy = False}
+    then _ = cancelJob state.worker; {state | worker = None, busy = False}
     else state.
 readStep ns owner budget me state = case receiveFromRes me owner of
     Err why -> (False, state)
@@ -64,15 +71,21 @@ readStep ns owner budget me state = case receiveFromRes me owner of
 readRequest ns owner budget me state request =
   (gen, source) = request;
   result = if source == 1
-      then EP.flat (AC.callWithin budget me ns (EP.NsList "/"))
+      then listRoot budget (T.me me) ns
       else Ok (join (Sys.logSnap 0));
-  case send owner (me, 0, Completed gen source result) of
+  case T.tell owner (Completed (T.address me) gen source result) of
       Ok u -> (True, state)
     | Err why -> (False, state).
+# T.callUntil, not T.callWithin: that one starts an actor for every read, and an
+# actor's record outlives it. This worker takes its requests by sender, so a late
+# answer is never read as one.
+listRoot budget me ns = case AC.deadlineAfter budget of
+    Err why -> Err why
+  | Ok until -> EP.flat (T.callUntil until me ns (EP.NsList "/")).
 publish port gen source result =
   _ = case result of
-      Ok text -> send port ("pane-ready", "{gen} {source}\n{text}")
-    | Err why -> send port ("pane-failed", "{gen} {source}\n{why}");
+      Ok text -> MV.post port ("pane-ready", "{gen} {source}\n{text}")
+    | Err why -> MV.post port ("pane-failed", "{gen} {source}\n{why}");
   Unit.
 join : (xs : List String | measure xs) -> String .
 join xs = case xs of Nil -> "" | [line] -> line | line :: rest -> strcat line (strcat "\n" (join rest)).
@@ -114,4 +127,4 @@ digits s i0 =
     else (False, (i, False)));
   ok.
 
-cancelJob job = if job == 0 then Unit else kill job.
+cancelJob job = case job of None -> Unit | Some a -> kill a.

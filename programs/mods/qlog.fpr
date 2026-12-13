@@ -98,18 +98,19 @@
 #   tag 9 replace a replay value atomically (durable v3 only)
 # Diagnostics stay text inside qlog; the reply types them on the way out.
 
-Core = use "./coreutil#b3:3636ceca9efcb0f5d1d156fdc4a9853a".
-Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
-P = use "std/storageprotocol#b3:32b56c0999c0a8d65ace5f8affade87e".
+Core = use "./coreutil#b3:db49324901638887ce3e2b20aa8b8d58".
+Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+P = use "std/storageprotocol#b3:82e5cde776fc9986ab9bed470e587eb9".
 # Page-source choice is explicit. Raw access is for standalone tools/tests;
 # all storage actors and native bootstrap use a routed block service.
-B = use "std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 Rpc = Wire.Rpc.
 
 blkHashSlice : String -> Int -> Int -> Int -> Int .
 
-PageSource = Type (Direct Device | Routed Int | Bounded Int Int).
+PageSource = Type (Direct Device | Routed (Actor (Actor (Int, Result B.Reply String), Int, B.Request)) | Bounded (Actor (Actor (Int, Result B.Reply String), Int, B.Request)) Int).
 # the parsed record header: Rec is the v1 shape kept for API compat,
 # RecH carries the hash field (0 = absent) -- declared constructors:
 # the ABI has Tup2/Tup3 only
@@ -165,7 +166,8 @@ pgsz = 4096.
 hprime = 1000000007.
 lf = chr 10.
 
-actor dev me = block = B.serve me dev; actorWith (routed block) me.
+actor : Device -> Self Wire.Rpc -> zz .
+actor dev me = block = B.serve (T.me me) dev; actorWith (routed block) me.
 actorWith source me = case Wire.deadline Wire.defaultMs of
     Err why -> stop why
   | Ok until -> actorWithUntil until source me.
@@ -179,20 +181,20 @@ withDeadline source until = case source of
   | Bounded service old -> Bounded service until.
 pageRead source p = case source of
     Direct dev -> blkRead dev p
-  | Routed service -> readReply (B.call (myself 0) service (B.Read p))
-  | Bounded service until -> readReply (B.callUntil until (myself 0) service (B.Read p)).
+  | Routed service -> readReply (B.call (myself Unit) service (B.Read p))
+  | Bounded service until -> readReply (B.callUntil until (myself Unit) service (B.Read p)).
 pageWrite source p bytes = case source of
     Direct dev -> blkWrite dev p bytes
-  | Routed service -> writeReply (B.call (myself 0) service (B.Write p bytes))
-  | Bounded service until -> writeReply (B.callUntil until (myself 0) service (B.Write p bytes)).
+  | Routed service -> writeReply (B.call (myself Unit) service (B.Write p bytes))
+  | Bounded service until -> writeReply (B.callUntil until (myself Unit) service (B.Write p bytes)).
 pageCount source = case source of
     Direct dev -> blkPages dev
-  | Routed service -> countReply (B.call (myself 0) service B.Capacity)
-  | Bounded service until -> countReply (B.callUntil until (myself 0) service B.Capacity).
+  | Routed service -> countReply (B.call (myself Unit) service B.Capacity)
+  | Bounded service until -> countReply (B.callUntil until (myself Unit) service B.Capacity).
 pageFlush source = case source of
     Direct dev -> flushDirect (blkFlush dev)
-  | Routed service -> flushReply (B.call (myself 0) service B.Flush)
-  | Bounded service until -> flushReply (B.callUntil until (myself 0) service B.Flush).
+  | Routed service -> flushReply (B.call (myself Unit) service B.Flush)
+  | Bounded service until -> flushReply (B.callUntil until (myself Unit) service B.Flush).
 # One device read (the superblock page) per read request, answered or not
 # from cached entries: a stalled, reset or dead device fails the request the
 # way an uncached read did, ends this actor and latches storage offline. A
@@ -378,7 +380,7 @@ countReply r = case r of Ok (B.Pages n) -> n | Err why -> stop why | other -> st
 # A partially submitted transaction cannot continue from an old in-memory
 # head/index. Log the reason and end only this storage actor; the block
 # service and its DMA worker keep their own lifetimes.
-stop why = _ = Sys.logAt 2 "qlog: {why}"; _ = kill (myself 0); error "qlog: stopped actor resumed".
+stop why = _ = Sys.logAt 2 "qlog: {why}"; _ = T.stopAny (T.anyMe (myself Unit)); error "qlog: stopped actor resumed".
 minI a b = case a < b of True -> a | False -> b.
 ceilDiv a b = (a + b - 1) / b.
 imod a b = a - (a / b) * b.
@@ -671,8 +673,8 @@ writeLargeRecord dev head hdr s pl =
     writeRemaining dev (head + 8) s take pl.
 # The first string occupies one page; the worker splits the rest over up to seven.
 writeRun dev page first rest = case dev of
-    Routed service -> writeReply (B.call (myself 0) service (B.WriteRecord page first rest))
-  | Bounded service until -> writeReply (B.callUntil until (myself 0) service (B.WriteRecord page first rest))
+    Routed service -> writeReply (B.call (myself Unit) service (B.WriteRecord page first rest))
+  | Bounded service until -> writeReply (B.callUntil until (myself Unit) service (B.WriteRecord page first rest))
   | Direct disk -> _ = blkWriteRecord disk page first rest; Unit.
 writeRemaining : PageSource -> Int -> String -> Int -> Int -> Unit .
 writeRemaining dev page bytes offset size =
@@ -873,8 +875,8 @@ rpSingle dev p left acc =
   rpParts dev (p + 1) (left - take) (pagePrefix dev p take :: acc).
 rangePrefix dev p pages take =
   reply = case dev of
-      Routed service -> B.call (myself 0) service (B.ReadRange p pages)
-    | Bounded service until -> B.callUntil until (myself 0) service (B.ReadRange p pages)
+      Routed service -> B.call (myself Unit) service (B.ReadRange p pages)
+    | Bounded service until -> B.callUntil until (myself Unit) service (B.ReadRange p pages)
     | Direct device -> B.readRange device p pages;
   bytes = readReply reply;
   received = pages * pgsz;
@@ -1733,10 +1735,10 @@ actorStart dev me =
     (c, entries));
   # Reclaim boot temporaries before publishing the first reply. Thereafter
   # reclaim adaptively: copying a large index on every read is unnecessary.
-  aAgain me (AC.tidied me 1048576 (AC.boundary me ((baseSource dev, head, idx), cache))).
-aLoop : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> zz .
-aLoop dev me head idx cache tidy = aAgain me (AC.tidy me (((dev, head, idx), cache), tidy)).
-aAgain : Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) -> zz .
+  aAgain me (AC.tidied 1048576 (AC.boundary (T.me me) ((baseSource dev, head, idx), cache))).
+aLoop : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> zz .
+aLoop dev me head idx cache tidy = aAgain me (T.tidy me (((dev, head, idx), cache), tidy)).
+aAgain : Self Wire.Rpc -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) -> zz .
 aAgain me initial =
   _ = Sys.loop initial (fn fresh ->
     (((dev, head, idx), cache), tidy) = fresh;
@@ -1744,7 +1746,7 @@ aAgain me initial =
     case borrowed of
         Wire.TimedRpc from id until tag url pay ->
           next = aTimed (baseSource dev) me head idx cache tidy borrowed (from, id, True) until tag url pay;
-          (True, AC.tidy me next)
+          (True, T.tidy me next)
       | stale -> _ = drop borrowed; (True, fresh));
   stop "qlog: actor loop exited".
 usesRequestKey tag = tag == 1 or tag == 2 or tag == 3 or tag == 4 or tag == 5 or tag == 9 or tag == 10 or tag == 11.
@@ -1804,7 +1806,7 @@ collectIndexNames idx seen acc = case idx of
     Nil -> strJoin "\n" (Core.revS acc Nil)
   | (Ent key page pl off len body) :: rest -> if member seen key then collectIndexNames rest seen acc
       else collectIndexNames rest (key :: seen) (key :: acc).
-aServe : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> Int -> String -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aServe : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> Int -> String -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aServe dev me head idx cache tidy replyTo tag url pay =
   case tag of
     1 -> pageProbe dev >> P.reply replyTo (latestNewest dev idx url) >> (((dev, head, idx), cache), tidy)
@@ -1902,7 +1904,7 @@ aReplace dev me head idx cache tidy replyTo url bytes =
 replaceReply dev me head idx cache tidy replyTo url bytes result = case result of
     Err why -> P.reply replyTo (Err why) >> (((dev, head, idx), cache), tidy)
   | Ok (end, cache2) -> aAppendOk dev me (head + 1) (dropUrlE idx url) cache2 tidy replyTo "QREC" url bytes end.
-aReplay : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aReplay : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aReplay dev me head idx cache tidy replyTo url =
   _ = pageProbe dev;
   (bytes, idx2) = replayFill True True "" dev idx idx url Nil Nil 0 (0 - 1) "";
@@ -1918,12 +1920,12 @@ aStatsCached dev head idx url cache =
 aStats2 head idx url m =
   Meta h v w c d sw mr = m;
   "head={head} url-records={idxCountE idx url} v={v} w={w} c={c} data-end={d} swap-head={sw} merkle={mr} pool-bytes={heapUsed Unit}".
-aAppend : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> String -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aAppend : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> String -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppend dev me head idx cache tidy replyTo tag url pay =
   case appendCached dev head tag url pay cache of
     Err e -> P.reply replyTo (Err e) >> (((dev, head, idx), cache), tidy)
   | Ok (h2, cache2) -> aAppendOk dev me head idx cache2 tidy replyTo tag url pay h2.
-aAppendOk : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> String -> String -> Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aAppendOk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> String -> String -> Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppendOk dev me head idx cache tidy replyTo tag url pay h2 =
   # aTimed keeps the key and payload in this actor before dropping its
   # mailbox root. Conditional replacement bytes are sliced from that copy.
@@ -1933,7 +1935,7 @@ aAppendOk dev me head idx cache tidy replyTo tag url pay h2 =
          | False -> Ent url head size 0 size (cacheable pay) :: idx;
   _ = P.reply replyTo (Ok "");
   (((dev, h2, idx2), cache), tidy).
-aAppendBulk : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aAppendBulk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppendBulk dev me head idx cache tidy replyTo pay =
   pl = strlen pay;
   count = packedCount pay 0 pl 0;
@@ -1941,13 +1943,13 @@ aAppendBulk dev me head idx cache tidy replyTo pay =
   case admitted of
     Err e -> P.reply replyTo (Err e) >> (((dev, head, idx), cache), tidy)
   | Ok (h2, cache2) -> aAppendBulkOk dev me head idx cache2 tidy replyTo pay h2.
-aAppendBulkOk : PageSource -> Int -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Int, Int, Bool) -> String -> Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aAppendBulkOk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppendBulkOk dev me head idx cache tidy replyTo pay h2 =
   # Parsed keys belong to the storage actor.
   idx2 = packedEntriesRev pay head (strlen pay) 0 (strlen pay) idx;
   _ = P.reply replyTo (Ok "");
   (((dev, h2, idx2), cache), tidy).
-aCompact : PageSource -> Int -> Int -> AC.Tidy -> (Int, Int, Bool) -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aCompact : PageSource -> Self Wire.Rpc -> Int -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aCompact dev me head tidy replyTo =
   case compactRes dev head of
     Err why -> P.reply replyTo (Err why) >> (((dev, head, scanEntriesRev dev head 1 Nil), CacheNone), tidy)

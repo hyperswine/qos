@@ -6,10 +6,11 @@
 # Worker-owned endpoint state. Inspection returns data plus the successor
 # owner; it never copies ownership. Raw IPC actor/handle ids remain cooperative.
 CP = use "apppolicy".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 ED = use "epclient".
+EP = use "ep".
 OpenFailure = Type (Refused String | Unconfirmed String).
-State 1 = Type (Vacant | Held Int Int | Uncertain String).
+State 1 = Type (Vacant | Held (Actor EP.Ep) Int | Uncertain String).
 
 # Refusal proves no lease was acquired; an unconfirmed open cannot be cleared
 # by another ordinary read/write. There is no silent reset transition.
@@ -17,9 +18,9 @@ failed : OpenFailure -> (Result a String, State) .
 failed (Refused why) = (Err why, Vacant).
 failed (Unconfirmed why) = message = "open cleanup unconfirmed: {why}";
   (Err message, Uncertain message).
-acquired : (Int, Int) -> State .
+acquired : (Actor EP.Ep, Int) -> State .
 acquired (actor, handle) = Held actor handle.
-cleanupWithin : Int -> Int -> State -> (Result Unit String, State) .
+cleanupWithin : Int -> Me -> State -> (Result Unit String, State) .
 cleanupWithin ms me state = case state of
     Vacant -> (Ok Unit, Vacant)
   | Uncertain why -> (Err why, Uncertain why)
@@ -31,11 +32,11 @@ cleanupWithin ms me state = case state of
 
 # Compatibility snapshot for AW.Inspect. The record is diagnostics only;
 # internal transitions use the nominal State, never sentinel fields.
-inspect : State -> ({held : (Int, Int), uncertain : String}, State) .
+inspect : State -> ({held : Option (Actor EP.Ep, Int), uncertain : String}, State) .
 inspect state = case state of
-    Vacant -> ({held = (0, 0), uncertain = ""}, Vacant)
-  | Held actor handle -> ({held = (actor, handle), uncertain = ""}, Held actor handle)
-  | Uncertain why -> ({held = (0, 0), uncertain = why}, Uncertain why).
+    Vacant -> ({held = None, uncertain = ""}, Vacant)
+  | Held actor handle -> ({held = Some (actor, handle), uncertain = ""}, Held actor handle)
+  | Uncertain why -> ({held = None, uncertain = why}, Uncertain why).
 
 # Terminal transition only: the worker is returning, so endpoint owners can
 # sweep its dead-client leases. A failed final cleanup was already reported
@@ -45,5 +46,5 @@ ended state = case state of Vacant -> Unit | Held actor handle -> Unit | Uncerta
 
 # ---- Helpers ----
 
-cleanup : Int -> State -> (Result Unit String, State) .
+cleanup : Me -> State -> (Result Unit String, State) .
 cleanup me state = cleanupWithin (CP.cleanupMs CP.defaultIo) me state.

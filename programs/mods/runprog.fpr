@@ -46,9 +46,10 @@
 Plug = use "plug".
 PG = use "std/hosted".
 S = use "std/string".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-Cmd = Type (Poll | Tell (PG.ToProgram Int) | Stop).
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 Step = Type (Step String (List PG.ToHost) Bool String).
+Cmd = Type (Poll (Reply Step) | Tell (PG.ToProgram Int) | Stop (Reply Step)).
 
 # The actor's receive loop: Sys.loop is the bounded loop primitive, so the
 # serving actor is not an unsafe recursion. Done carries no Proc: every
@@ -56,7 +57,7 @@ Step = Type (Step String (List PG.ToHost) Bool String).
 Serving = Type (Live Proc | Done).
 
 # a running program: its root actor and its pid
-Proc 1 = Type (Proc Int Int).
+Proc 1 = Type (Proc (Actor (PG.ToProgram Int)) Int).
 
 # The entry goes in after the header line (`unsafe program.`, `profile
 # base.`), or first when there is none -- never after the program, where an
@@ -83,7 +84,7 @@ entryLine src = (off, k) = place src; k + 1.
 hasMain lines = hasDef lines "main".
 hasApp lines = hasDef lines "app".
 
-start : String -> (budget : Int | budget > 0) -> a -> Result Proc String .
+start : String -> (budget : Int | budget > 0) -> PG.ToProgram Int -> Result Proc String .
 start qa budget go = case Plug.attach qa of
     Err why -> Err "could not load it: {why}"
   | Ok u ->
@@ -93,7 +94,7 @@ start qa budget go = case Plug.attach qa of
       _ = Mod.detachLast Unit;
       spawned found budget go.
 
-poll : Int -> Proc -> (String, List PG.ToHost, Run) .
+poll : Me -> Proc -> (String, List PG.ToHost, Run) .
 poll me proc =
   Proc root pid = proc;
   text = taken pid;
@@ -119,64 +120,67 @@ stop proc =
   last.
 
 # ---- the process actor (Rule 2: a service owns its linear Proc) ----------------
-open : Int -> String -> (budget : Int | budget > 0) -> Int -> Int -> Result (Int, Int) String .
+open : Me -> String -> (budget : Int | budget > 0) -> Int -> Int -> Result (Actor Cmd, Int) String .
 open me qa budget cols rows =
-  actor = spawn (fn self -> boot self me qa budget cols rows);
-  case receiveFromRes me actor of
+  actor = spawn (fn self -> boot self (AC.answersTo me) qa budget cols rows);
+  case receiveFromRes (AC.answers me) actor of
     Err why -> Err "process actor ended: {why}"
   | Ok res -> res.
 
-boot : Int -> Int -> String -> Int -> Int -> Int -> Unit .
+boot : Self Cmd -> Actor (Result (Actor Cmd, Int) String) -> String -> Int -> Int -> Int -> Unit .
 boot self owner qa budget cols rows =
-  started = (if budget > 0 then start qa budget (PG.Start self cols rows) else Err "no memory to give it");
+  started = (if budget > 0 then start qa budget (PG.Start (AC.answersTo (T.me self)) cols rows) else Err "no memory to give it");
   case started of
     Err why -> _ = send owner (Err why); Unit
   | Ok proc ->
       (pid, held) = pidOf proc;
-      case send owner (Ok (self, pid)) of
+      case send owner (Ok (T.address self, pid)) of
         Err why -> _ = stop held; Unit
       | Ok u -> serve self owner held.
-serve : Int -> Int -> Proc -> Unit .
+# What the program sends its host comes to this mailbox too, and is read by its
+# sender (heard).
+serve : Self Cmd -> Actor p -> Proc -> Unit .
 serve self owner proc =
   _ = Sys.loop (Live proc) (fn st -> case st of
       Done -> (False, Done)
-    | Live p -> case receiveFromRes self owner of
+    | Live p -> case T.takeFrom self owner of
         Err why -> _ = stop p; (False, Done)
-      | Ok (from, id, cmd) -> case cmd of
+      | Ok cmd -> case cmd of
           Tell x ->
             (sent, next) = tell p x;
             (True, Live next)
-        | Stop ->
+        | Stop to ->
             last = stop p;
-            _ = AC.reply (from, id) (Step last Nil False "stopped");
+            _ = T.reply to (Step last Nil False "stopped");
             (False, Done)
-        | Poll -> case poll self p of
+        | Poll to -> case poll (T.me self) p of
             (text, said, Running next) ->
-              _ = AC.reply (from, id) (Step text said True "");
+              _ = T.reply to (Step text said True "");
               (True, Live next)
           | (text, said, Ended how) ->
-              _ = AC.reply (from, id) (Step text said False how);
+              _ = T.reply to (Step text said False how);
               (False, Done));
   Unit.
 
-pollActor : Int -> Int -> Step .
-pollActor me actor = case AC.call me actor Poll of
+pollActor : Me -> Actor Cmd -> Step .
+pollActor me actor = case T.call me actor Poll of
     Ok step -> step
   | Err why -> Step "" Nil False (endedHow why).
 
-# Actor handles are opaque values. Zero marks an absent handle.
-tellActor : Int -> PG.ToProgram Int -> Unit .
-tellActor actor x = if actor == 0 then Unit else _ = send actor (0, 0, Tell x); Unit.
+# None marks an absent program.
+tellActor : Option (Actor Cmd) -> PG.ToProgram Int -> Unit .
+tellActor program x = case program of None -> Unit | Some actor -> _ = T.tell actor (Tell x); Unit.
 
-stopActor : Int -> Int -> String .
-stopActor me actor = if actor == 0 then "" else case AC.call me actor Stop of
-    Ok (Step text said running how) -> text
-  | Err why -> "".
+stopActor : Me -> Option (Actor Cmd) -> String .
+stopActor me program = case program of
+    None -> ""
+  | Some actor -> case T.call me actor Stop of
+      Ok (Step text said running how) -> text
+    | Err why -> "".
 
 # ---- Helpers ----
 
-Sys.pidOf : Int -> Int .
-Sys.alive : Int -> Bool .
+Sys.pidOf : AnyActor -> Int .
 # the runtime's confinement (fprisc runtime/actors.c): pid 0 is the system,
 # never a program -- the refinement makes a caller show it
 Sys.confine : (pid : Int | pid > 0) -> (budget : Int | budget > 0) -> Result String String .
@@ -229,14 +233,14 @@ contDef xs = case xs of
       t = trimStart l;
       if strlen t == 0 or charAt t 0 == 35 then contDef rest
       else charAt t 0 == 61 or charAt t 0 == 58.
-spawned : (Int, Int -> Unit) -> (budget : Int | budget > 0) -> a -> Result Proc String .
+spawned : (Int, Self (PG.ToProgram Int) -> Unit) -> (budget : Int | budget > 0) -> PG.ToProgram Int -> Result Proc String .
 spawned found budget go = case found of
     (ok, f) -> if ok != 1 then Err "the package has no entry" else
       h = Sys.spawnApp f;
-      pid = Sys.pidOf h;
+      pid = Sys.pidOf (T.any h);
       if pid > 0 then confined h pid budget go else _ = kill h; Err "it did not start as a process of its own".
 # the program is still waiting for its go: confined and captured first
-confined : Int -> (pid : Int | pid > 0) -> (budget : Int | budget > 0) -> a -> Result Proc String .
+confined : Actor (PG.ToProgram Int) -> (pid : Int | pid > 0) -> (budget : Int | budget > 0) -> PG.ToProgram Int -> Result Proc String .
 confined h pid budget go = case Sys.confine pid budget of
     Err why -> _ = Sys.killPid pid "it could not be confined"; Err "could not confine it: {why}"
   | Ok u -> case Sys.captureConsole pid of
@@ -246,17 +250,17 @@ confined h pid budget go = case Sys.confine pid budget of
       | Ok u3 -> Ok (Proc h pid).
 # what the root has sent (the runtime's selective receive: no other actor can
 # speak for it), oldest first, and why it is gone ("" while it runs)
-heard : Int -> Int -> List PG.ToHost -> (List PG.ToHost, String) .
+heard : Me -> Actor p -> List PG.ToHost -> (List PG.ToHost, String) .
 heard me root acc0 =
   (acc, gone) = Sys.loop (acc0, "") (fn (cur, _) ->
-    case receiveFromNow me root of
+    case receiveFromNow (AC.answers me) root of
       Ok borrowed -> x = keep borrowed; _ = drop borrowed; (True, (x :: cur, ""))
     | Err why -> (False, (cur, (if why == "empty" then "" else why))));
   (revH acc Nil, gone).
 revH : (xs : List PG.ToHost | measure xs) -> List PG.ToHost -> List PG.ToHost .
 revH xs acc = case xs of Nil -> acc | x :: r -> revH r (x :: acc).
 
-tell : Proc -> a -> (Result Unit String, Proc) .
+tell : Proc -> PG.ToProgram Int -> (Result Unit String, Proc) .
 tell proc x = Proc root pid = proc; (send root x, Proc root pid).
 
 taken pid = case Sys.takeConsole pid of Ok text -> text | Err why -> "".

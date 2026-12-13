@@ -6,7 +6,7 @@ sumTo : (n : Int | measure n) -> Int -> Int .
 sumTo n acc = case n <= 0 of
     True -> acc
   | False -> sumTo (n - 1) ((acc + n) % 1000003).
-worker : Int -> Unit .
+worker : Self q -> Unit .
 worker self = _ = sumTo 20000000 0; Unit.
 main =
   _ = spawn worker;
