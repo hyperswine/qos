@@ -1,57 +1,59 @@
 # Test kernel: a loaded process uses the plane's fixed heap admission.
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+T = use "std/typedactor".
+AC = use "std/actor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 QAR = use "../programs/mods/qar".
 QaImg = use "../programs/mods/qaimg".
 
-Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String, String) -> (Int, String, Int) .
+Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String, String) -> (Int, String, AnyActor) .
 Sys.reservePid : Unit -> Int .
 Sys.images : Int -> Int .
 Sys.arenaFree : Int -> Int .
 
 # (ok, msg, root) of one placement of the archive -- root is the process's
-# root actor, whose result the test waits for by sender -- or (0, why, 0)
+# root actor, whose result the test waits for by sender -- or (0, why, T.anyMe (myself Unit))
 # before placing
-place : String -> (Int, String, Int) .
+place : String -> (Int, String, AnyActor) .
 place qa = placeAbi qa (0 - 1).
-placeAbi : String -> Int -> (Int, String, Int) .
+placeAbi : String -> Int -> (Int, String, AnyActor) .
 placeAbi qa abi = case QAR.sectionBytes qa "LOAD" of
-    Err e -> (0, "no LOAD: {e}", 0)
+    Err e -> (0, "no LOAD: {e}", T.anyMe (myself Unit))
   | Ok load -> place2 qa load abi.
-place2 : String -> String -> Int -> (Int, String, Int) .
+place2 : String -> String -> Int -> (Int, String, AnyActor) .
 place2 qa load abi = case QAR.extent qa "IMAGE" of
-    Err e -> (0, "no IMAGE: {e}", 0)
+    Err e -> (0, "no IMAGE: {e}", T.anyMe (myself Unit))
   | Ok r -> (case QAR.extent qa "RELOC" of
-      Err e -> (0, "no RELOC: {e}", 0)
+      Err e -> (0, "no RELOC: {e}", T.anyMe (myself Unit))
     | Ok rel -> place3 qa load r rel abi).
-place3 : String -> String -> (Int, Int) -> (Int, Int) -> Int -> (Int, String, Int) .
+place3 : String -> String -> (Int, Int) -> (Int, Int) -> Int -> (Int, String, AnyActor) .
 place3 qa load r rel abi =
   (ipos, iln) = r;
   (rpos, rln) = rel;
   case QaImg.parse load of
-    Err e -> (0, "bad LOAD: {e}", 0)
+    Err e -> (0, "bad LOAD: {e}", T.anyMe (myself Unit))
   | Ok m -> (case QaImg.check m iln of
-      Err e -> (0, "bad image: {e}", 0)
+      Err e -> (0, "bad image: {e}", T.anyMe (myself Unit))
     | Ok m2 -> Sys.placeImageAt qa (ipos :: iln :: rpos :: rln :: 0 :: 0 :: Nil) (if abi == (0 - 2) then QaImg.nums m2 else QaImg.nativeNumsWith m2 (if abi < 0 then QaImg.nativeAbi load else abi) (QaImg.planeActorsAbi load) (QaImg.planeMemoryAbi load)) "CkMemory\n" (Sys.reservePid Unit) (QaImg.sha m2, QaImg.relsha m2)).
 
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   case FS.readLatest me fs "apps/CkMemory.qa" of
     Err e -> "admissionnative: no image {e}"
   | Ok qa -> run me qa.
 # the message root is dropped once its text is kept (the drop law)
-result me root = case receiveFromRes me root of Ok m -> kept m | Err e -> "failed: {e}".
+result me root = case receiveFromRes (AC.answers me) (T.untyped root) of Ok m -> kept m | Err e -> "failed: {e}".
 kept : _ -> String .
 kept m = r = keep (resultOf m); _ = drop m; r.
 resultOf m = case m of Ok s -> s | Err e -> "failed: {e}".
-run : unsafe Int -> String -> String .
+run : unsafe Me -> String -> String .
 run me qa =
   images0 = Sys.images 0;
   free0 = Sys.arenaFree 0;
   (old, oldWhy, oldRoot) = placeAbi qa (0 - 2);
-  missing = old == 0 and oldRoot == 0 and oldWhy == "native runtime ABI missing: rebuild the process with sol tools/build-process-app.sol" and Sys.images 0 == images0;
+  missing = old == 0 and T.toInt (T.untyped oldRoot) == 0 and oldWhy == "native runtime ABI missing: rebuild the process with sol tools/build-process-app.sol" and Sys.images 0 == images0;
   (bad, why, rootBad) = placeAbi qa 999;
-  rejected = missing and bad == 0 and rootBad == 0 and why == "native runtime ABI mismatch: rebuild the process with sol tools/build-process-app.sol" and Sys.images 0 == images0;
+  rejected = missing and bad == 0 and T.toInt (T.untyped rootBad) == 0 and why == "native runtime ABI mismatch: rebuild the process with sol tools/build-process-app.sol" and Sys.images 0 == images0;
   (ok, msg, root) = place qa;
   reply = case ok == 2 of True -> result me root | False -> msg;
   _ = settle images0 400;

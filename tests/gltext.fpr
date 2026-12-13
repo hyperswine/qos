@@ -7,6 +7,7 @@
 #   (cd qos && make portable-gl && xvfb-run -a ./qosp-gl --yes ../app.qa)
 unsafe extbase.
 
+GX = use "../programs/mods/graphics".
 MV = use "std/mvu".
 GL = use "../programs/mods/glsvc".
 
@@ -54,10 +55,10 @@ subs t = STick 40 :: Nil.
 view t = (scene t, (ui t, 15000), case t >= 6 of True -> 1 | False -> 0).
 
 main =
-  me = myself 0;
+  me = myself Unit;
   clint = device "clint";
   mt = reg32 clint 49144;
   gl = spawnOn 0 (GL.serve 960 600 "gltext" Nil);
-  cfg = { env = 0, mt = mt, tick = 160000, input = gl, render = gl };
+  cfg = { env = 0, mt = mt, tick = 160000, input = Some (GX.frames gl), render = GX.frames gl };
   _ = print "gltext: text + discs";
   MV.game me cfg (App init update subs view).

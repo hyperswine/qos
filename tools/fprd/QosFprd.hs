@@ -339,7 +339,7 @@ selftest = do
   let cp = (proc exe ["daemon", "--socket", sock, "--work", dir]) {std_out = UseHandle logH, std_err = UseHandle logH, std_in = NoStream}
   outcome <- try $ bracket (createProcess cp) (\(_, _, _, ph) -> stopChild ph) $ \(_, _, _, ph) -> do
     awaitReady ph sock
-    let source = BC.pack "A = use \"std/actor#b3:61a319211efe56528a7f3b515267c5b5\".\nadd a b = a + b.\nmain = \"native Pi SDK\".\n"
+    let source = BC.pack "A = use \"std/actor#b3:1588dbe73147c053430de5e049a7e715\".\nadd a b = a + b.\nmain = \"native Pi SDK\".\n"
         expect what ok reply = unless ok (throwIO (userError (what ++ ": " ++ BC.unpack (B.take 8192 reply))))
     checked <- request sock "check" source
     expect "check failed" (checked == BC.pack "ok\n") checked

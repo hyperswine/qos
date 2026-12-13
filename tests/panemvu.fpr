@@ -1,26 +1,30 @@
 # Pure child transitions plus the real bounded command owner/message adapter.
 #: expect panemvu: HOLDS
 unsafe extbase.
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 PN = use "../programs/mods/panemvu".
 PJ = use "../programs/mods/panejobs".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
 S = use "../external/qos-guishell/src/guishell".
 QS = use "../programs/mods/qsys".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 MV = use "std/mvu".
 check True = Unit.
 check False = error "panemvu: invariant failed".
 ok (Ok value) = value.
 ok (Err why) = error why.
+the (Some value) = value.
+the None = error "panemvu: no worker".
 failed pane = case pane.phase of PN.Failed why -> strlen why > 0 | other -> False.
 ready pane = case pane.phase of PN.Ready -> True | other -> False.
 provider me = providerLoop me False.
 providerLoop me passed =
-  (from, id, req) = receive me;
-  _ = (case req of EP.NsList pre -> Unit | _ -> error "panemvu: the provider expected NsList");
-  _ = AC.reply (from, id) (case passed of True -> Ok "/one\n/two\n" | False -> Err "temporarily unavailable");
+  _ = (case T.take me of
+      EP.NsList pre to -> T.reply to (case passed of True -> Ok "/one\n/two\n" | False -> Err "temporarily unavailable")
+    | other -> _ = T.unanswered other; error "panemvu: the provider expected NsList");
   providerLoop me True.
-stuck me = _ = receive me; _ = Sys.sleepUs 5000000; Unit.
+# holds the request it took and never answers it
+stuck me = held = T.take me; _ = Sys.sleepUs 5000000; T.unanswered held.
 reply me port remaining =
   case remaining <= 0 of True -> error "panemvu: missing completion" | False ->
     case ok (MV.portEvsRes me port) of
@@ -34,11 +38,11 @@ repeatReads 0 me jobs port worker = Unit.
 repeatReads n me jobs port worker =
   _ = ok (PJ.run me jobs [PN.Fetch (100 + n) 1]);
   _ = reply me port 1000;
-  state = ok (AC.callWithin 100 me jobs PJ.Inspect);
+  state = ok (T.callWithin 100 me jobs PJ.Inspect);
   _ = check (state.worker == worker and not state.busy);
   repeatReads (n - 1) me jobs port worker.
 main =
-  me = myself 0;
+  me = myself Unit;
   (opening, commands) = PN.update (PN.Open 1) PN.init;
   _ = check (PN.loading opening and opening.generation == 1);
   _ = check (case commands of [PN.Fetch 1 1] -> True | other -> False);
@@ -86,10 +90,10 @@ main =
   _ = ok (PJ.run me jobs retryCommands);
   recovered = apply (reply me port 1000) next;
   _ = check (ready recovered and recovered.rows == ["/one", "/two", ""]);
-  state = ok (AC.callWithin 100 me jobs PJ.Inspect);
+  state = ok (T.callWithin 100 me jobs PJ.Inspect);
   _ = repeatReads 32 me jobs port state.worker;
   _ = ok (PJ.stop me jobs);
-  _ = check (case send state.worker (99, 1) of Err why -> True | other -> False);
+  _ = check (case send (the state.worker) (99, 1) of Err why -> True | other -> False);
   _ = check (case PJ.run me jobs [PN.Fetch 3 1] of Err why -> True | other -> False);
   _ = kill ns;
   hung = spawn stuck;
@@ -123,13 +127,14 @@ main =
   parent = spawn (PJ.owner dead port 80);
   _ = ok (PJ.run me parent [PN.Fetch 30 2]);
   _ = reply me port 1000;
-  child = ok (AC.callWithin 100 me parent PJ.Inspect);
+  child = ok (T.callWithin 100 me parent PJ.Inspect);
   _ = kill parent;
   _ = Sys.sleepUs 20000;
-  _ = check (case send child.worker (31, 2) of Err why -> True | other -> False);
+  _ = check (case send (the child.worker) (31, 2) of Err why -> True | other -> False);
   _ = kill port;
   # A view of a cached Files pane needs no live namespace capability.
   model = {S.init 0 | active = 0 - 2, pane = recovered};
-  env = (QS.Qsys 0 0 0 0 Nil, S.shortcuts, 0, 0, 0);
+  spare = T.any dead;
+  env = (QS.Qsys (T.untyped spare) None (T.untyped spare) (T.untyped spare) Nil, S.shortcuts, 0, jobs, T.untyped spare);
   _ = S.view me env (960, 600) model;
   "panemvu: HOLDS".

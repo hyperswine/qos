@@ -1,13 +1,13 @@
 # The main actor waits while the lifecycle actor owns shutdown administration.
-Lifecycle = use "std/lifecycle#b3:220d9a9b0636ba0f53b3b20272da7e70".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+Lifecycle = use "std/lifecycle#b3:dafd7e373c9171e01575334567b3b123".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 wait : unsafe Lifecycle.Context -> Unit .
 wait ctx = _ = Sys.sleepUs 10000; wait ctx.
 main : Unit .
 main =
-  me = myself 0;
+  me = myself Unit;
   ctx = case Lifecycle.start me of Ok value -> value | Err why -> error why;
-  fs = Lifecycle.files ctx;
+  fs = case Lifecycle.files ctx of Some a -> a | None -> error "no files service";
   _ = case FS.readLatest me fs "shutdown/durable" of
       Ok value -> print "portableshutdown: replayed={value}"
     | Err why -> print "portableshutdown: fresh";

@@ -46,12 +46,14 @@
 profile extbase.
 
 AC = use "std/actor".
+T = use "std/typedactor".
+GX = use "mods/graphics".
 G = use "std/game".
 GC = use "gameclock".
 MV = use "std/mvu".
 Services = use "mods/services".
-EC = use "mods/epclient#b3:715407ef0375e588ab1d1b4dbfbc8c56".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+EC = use "mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 
 Taking = Type (Nothing | Taken i).
 
@@ -61,16 +63,20 @@ silent name variation = GC.silent name variation.
 # renderer watches, and whether init already asked to quit
 run config app =
   hub = Services.withGraphics Services.boot config.width config.height;
-  me = myself 0;
+  me = myself Unit;
   ep = Services.graphics hub config.name config.meshes me;
   (graphics, session) = EC.owner ep;
-  fs = (if config.storage then FS.connect me hub.ns else 0);
-  port = (if fs != 0 then AC.spawnWith (AC.Dynamic 64) MV.port else 0);
-  worker = (if fs != 0 then AC.spawnWith (AC.Dynamic 64) (storageWorker fs port) else 0);
-  cfg = {env = (me, worker, port), mt = hub.mt, tick = config.frame, input = graphics, render = graphics};
+  # with storage: the Files service, its worker, and the port its results
+  # come back through; None without
+  (worker, port) = case (if config.storage then FS.connect me hub.ns else None) of
+      None -> (None, None)
+    | Some fs ->
+        results = AC.spawnWith (AC.Dynamic 64) MV.port;
+        (Some (AC.spawnWith (AC.Dynamic 64) (storageWorker fs results)), Some results);
+  cfg = {env = (me, worker, port), mt = hub.mt, tick = config.frame, input = Some (GX.frames graphics), render = GX.frames graphics};
   result = MV.game me cfg (MV.App (ini config app) (upd config app) (sbs app) (vw app));
-  _ = (if worker != 0 then kill worker else Unit);
-  _ = (if port != 0 then kill port else Unit);
+  _ = (case worker of Some a -> kill a | None -> Unit);
+  _ = (case port of Some a -> kill a | None -> Unit);
   _ = EC.close me session;
   _ = print "{config.name} over";
   result.
@@ -87,10 +93,10 @@ storageStep self state =
   req = keep msg;
   _ = drop msg;
   (id, task) = req;
-  res = stored self fs task;
+  res = stored (T.me self) fs task;
   _ = (case res of
-      Ok text -> AC.sendSure self port ("{id}:ok", text)
-    | Err why -> AC.sendSure self port ("{id}:err", why));
+      Ok text -> MV.post port ("{id}:ok", text)
+    | Err why -> MV.post port ("{id}:err", why));
   (True, state).
 
 portOf (me, worker, port) = port.
@@ -149,7 +155,7 @@ sbs app w =
   period = clock (G.periods ss);
   ticks = (if period > 0 then MV.STick period :: Nil else Nil);
   base = (if G.wantsKeys ss then MV.SKeys :: ticks else ticks);
-  if w.port != 0 then MV.SPort w.port :: base else base.
+  case w.port of Some port -> MV.SPort port :: base | None -> base.
 
 vw app w = case G.view app w.game of G.Layers world overlay -> (world, overlay, w.snap).
 
@@ -171,12 +177,12 @@ perform config app env es0 w0 cs0 =
     | G.EQuit :: more -> (False, (Nil, { w | over = True }, MV.MQuit :: Nil))
     | G.ETask task toMsg :: more ->
         (case env of (me, worker, port) ->
-          (if worker == 0 then
+          (case worker of None ->
             (case G.apply app (toMsg (Err G.noStorage)) w.game of (m2, es2) ->
               (True, (appendEffects es2 more, { w | game = m2 }, cs)))
-          else
+          | Some a ->
             id = w.nextId;
-            _ = AC.sendSure me worker (id, task);
+            _ = AC.sendSure me a (id, task);
             (True, (more, { w | tasks = (id, toMsg) :: w.tasks, nextId = id + 1 }, cs))))
     | G.ELatest key rev job onResult :: more ->
         (True, (more, { w | jobs = G.submitJob key rev job onResult w.jobs }, cs))

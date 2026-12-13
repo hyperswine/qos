@@ -44,7 +44,9 @@
 #   ui=live ver=caps.v2 log=refused notesedbad
 profile extbase.
 
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+AC = use "std/actor".
+T = use "std/typedactor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 LD = use "std/loader".
 MV = use "std/mvu".
 L = use "std/lens".
@@ -54,7 +56,7 @@ EMsg = MV.EMsg.  SPort = MV.SPort.
 
 Ui = Record {tag : String, fg : Int}.
 Model = Record {notes : List String, input : String, count : Int, cap : Int,
-         ver : String, log : String, ui : Ui, port : Int}.
+         ver : String, log : String, ui : Ui, port : Actor (MV.PortQ (String, String))}.
 
 # ---- helpers ----------------------------------------------------------------
 
@@ -82,13 +84,13 @@ appInit env =
   {notes = Nil, input = "", count = 0, cap = 3,
    ver = nm "", log = "-", ui = {tag = "boot", fg = 2}, port = port}.
 
-appUpdate : Int -> _ -> _ -> _ -> _ .
+appUpdate : Me -> _ -> _ -> _ -> _ .
 appUpdate me env ev m = case ev of
     EMsg tag arg -> appMsg me env m tag arg
   | e -> (m, Nil).
 
 # this should be ideally using clause matching on string literals
-appMsg : Int -> _ -> _ -> String -> String -> _ .
+appMsg : Me -> _ -> _ -> String -> String -> _ .
 appMsg me env m tag arg = case L.strEq tag "note" of
     True -> appNote m arg
   | False -> case L.strEq tag "set" of
@@ -120,7 +122,7 @@ appSet m pv = case L.setWords (@Model) pv m of
 # message to the Loader service -- which gates it (abi, imports by name, arity
 # chain) and records the new live set as sys/live; ver (a model VALUE)
 # records what's live on this side.
-appSwap : Int -> _ -> _ -> String -> _ .
+appSwap : Me -> _ -> _ -> String -> _ .
 appSwap me env m id =
   (ld, port) = env;
   r = LD.load me ld id;
@@ -148,20 +150,20 @@ appDone m =
 
 # ---- the driver: every mutation is a message --------------------------------
 
-driver : Int -> Int -> String .
+driver : Actor (MV.PortQ (String, String)) -> Self q -> String .
 driver port me =
-  _ = send port ("note", "hello qos");        # v1: trailing newline
-  _ = send port ("set", "ui.tag live");       # nested leaf, by string
-  _ = send port ("set", "input drafting...");
-  _ = send port ("set", "cap 2");             # a TUNABLE changes live
-  _ = send port ("note", "second note");
-  _ = send port ("swap", "notesed2");         # hot swap: caps.v2
-  _ = send port ("note", "third note");       # -> "Third note", cap drops oldest
-  _ = send port ("set", "nope.where 1");      # bad path: logged, ignored
-  _ = send port ("swap", "notesedbad");       # arity drift: REFUSED (logged)
-  _ = send port ("note", "fourth one");       # still v2
-  _ = send port ("dump", "");
-  _ = send port ("quit", "");
+  _ = MV.post port ("note", "hello qos");        # v1: trailing newline
+  _ = MV.post port ("set", "ui.tag live");       # nested leaf, by string
+  _ = MV.post port ("set", "input drafting...");
+  _ = MV.post port ("set", "cap 2");             # a TUNABLE changes live
+  _ = MV.post port ("note", "second note");
+  _ = MV.post port ("swap", "notesed2");         # hot swap: caps.v2
+  _ = MV.post port ("note", "third note");       # -> "Third note", cap drops oldest
+  _ = MV.post port ("set", "nope.where 1");      # bad path: logged, ignored
+  _ = MV.post port ("swap", "notesedbad");       # arity drift: REFUSED (logged)
+  _ = MV.post port ("note", "fourth one");       # still v2
+  _ = MV.post port ("dump", "");
+  _ = MV.post port ("quit", "");
   "driver done".
 
 # ---- main -------------------------------------------------------------------
@@ -171,7 +173,7 @@ expectOk what r = case r of
   | Err e -> error "pathnotes {what}: {e}".
 
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   ld = LD.serve fs;
   _ = expectOk "load v1" (LD.load me ld "notesed1");
@@ -180,7 +182,7 @@ main =
   render = spawn MV.textRender;
   port = spawn MV.port;
   _ = spawn (driver port);
-  cfg = { env = (ld, port), mt = mt, tick = 3000, input = 0, render = render };
+  cfg = { env = (ld, port), mt = mt, tick = 3000, input = None, render = render };
   app = MApp appInit appUpdate appSkey appView appVals appDone appSubs;
   r = MV.run me cfg app;
   _ = kill port;

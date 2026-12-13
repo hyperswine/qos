@@ -12,30 +12,31 @@
 #   3. once the worker drains, the disk works: a write and a read land
 #
 #   (retired) tools/disk-harden-check.py runs it
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
-B = use "std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
+AC = use "std/actor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
 dsk u = device "blk".
-reader : Int -> Int -> Int -> Unit .
+reader : Actor String -> Int -> Self Unit -> Unit .
 reader boss p self = send boss (substr (blkRead (dsk 0) p) 0 5) >> Unit.
-writer : Int -> Int -> String -> Int -> Unit .
+writer : Actor Unit -> Int -> String -> Self Unit -> Unit .
 writer boss p text self = send boss (blkWrite (dsk 0) p text) >> Unit.
 outcome r = case r of Ok v -> "Ok {v}" | Err e -> "Err {e}".
 
 main : unsafe String .
 main =
-  me = myself 0;
+  me = myself Unit;
   block = B.serve me (dsk 0);
   r0 = outcome (FS.startBlock me block);
   alive = case B.capacity me block of Ok n -> n > 0 | Err why -> False;
   _ = Sys.sleepUs 900000;
-  a = spawn (reader me 0);
-  r1 = outcome (receiveFromRes me a);
-  b = spawn (reader me 0);
-  r2 = outcome (receiveFromRes me b);
+  a = spawn (reader (AC.answersTo me) 0);
+  r1 = outcome (receiveFromRes (AC.answers me) a);
+  b = spawn (reader (AC.answersTo me) 0);
+  r2 = outcome (receiveFromRes (AC.answers me) b);
   _ = Sys.sleepUs 900000;
-  c = spawn (writer me 1 "fresh");
-  r3 = outcome (receiveFromRes me c);
-  d = spawn (reader me 1);
-  r4 = outcome (receiveFromRes me d);
+  c = spawn (writer (AC.answersTo me) 1 "fresh");
+  r3 = outcome (receiveFromRes (AC.answers me) c);
+  d = spawn (reader (AC.answersTo me) 1);
+  r4 = outcome (receiveFromRes (AC.answers me) d);
   verdict = if alive and r0 == "Err storage service: dead actor" and r1 == "Err dead actor: blk: request timed out (the disk worker stalled)" and substr r2 0 36 == "Err dead actor: blk: request refused" and r3 == "Ok 5" and r4 == "Ok fresh" then "HOLDS" else "FAILED";
   "diskstallp: storage={r0} alive={alive} timeout={r1} refused={r2} write={r3} read={r4} {verdict}".

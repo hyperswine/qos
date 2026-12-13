@@ -13,26 +13,22 @@
 
 unsafe program.
 
-Endpoint = use "../programs/mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-EC = use "../programs/mods/epclient#b3:715407ef0375e588ab1d1b4dbfbc8c56".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EC = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 
 Sys.mtime : Unit -> Int .
 
-owner : Int -> a .
+owner : Self EP.Ep -> a .
 owner me = oLoop me 1.
-oLoop : unsafe Int -> Int -> a .
-oLoop me next =
-  m = receive me;
-  (from, id, q) = m;
-  oMsg me next (from, id) q.
-oMsg : unsafe Int -> Int -> (Int, Int) -> EP.Ep -> a .
-oMsg me next ret q = case q of
-    EP.Open url mode -> AC.reply ret (EP.Opened next) >> oLoop me (next + 1)
-  | EP.Write h v -> AC.reply ret (Ok v) >> oLoop me next
-  | EP.Close h -> AC.reply ret (Ok 0) >> oLoop me next
-  | other -> AC.reply ret (Err "epbench: unsupported") >> oLoop me next.
+oLoop : unsafe Self EP.Ep -> Int -> a .
+oLoop me next = case T.take me of
+    EP.Open url mode to -> T.reply to (EP.Opened next) >> oLoop me (next + 1)
+  | EP.Write h v to -> T.reply to (Ok v) >> oLoop me next
+  | EP.Close h to -> T.reply to (Ok 0) >> oLoop me next
+  | other -> _ = T.unanswered other; error "epbench: unsupported".
 
 must r = case r of Ok v -> v | Err e -> error "epbench: {e}".
 
@@ -49,35 +45,23 @@ held me ep k = if k == 0 then ep else
 
 checkEcho k v = case v of EP.IInt n -> if n == k then Unit else error "wrong echo" | other -> error "wrong reply shape".
 
-# Same owner, handle, EP.Write, reply matching and keep/drop as held.
-# The countdown supplies unique IDs while only one request is outstanding.
-counted me ep k = if k == 0 then Unit else
+# Same owner, handle and EP.Write as held, without the client's handle record:
+# one std/typedactor call a write, which makes the answer's address each time.
+called me ep k = if k == 0 then Unit else
   (owner, h) = ep;
-  _ = must (send owner (me, k, EP.Write h (EP.IInt k)));
-  _ = checkEcho k (must (must (AC.awaitReply me owner k)));
-  counted me ep (k - 1).
+  _ = checkEcho k (must (must (T.call me owner (EP.Write h (EP.IInt k)))));
+  called me ep (k - 1).
 
-# Consume the echoed integer while the reply is borrowed. Only Unit escapes.
-# As in awaitReply, unrelated senders stay queued and stale owner replies drop.
-borrowedEcho me owner k = case receiveFromRes me owner of
-    Err why -> error "epbench: {why}"
-  | Ok msg ->
-      (rid, result) = msg;
-      if rid == k then
-        _ = checkEcho k (must result);
-        drop msg
-      else drop msg >> borrowedEcho me owner k.
-
-borrowed me ep k = if k == 0 then Unit else
+# The same through one open session with a deadline on every call.
+viaSession me session ep k = if k == 0 then Unit else
   (owner, h) = ep;
-  _ = must (send owner (me, k, EP.Write h (EP.IInt k)));
-  _ = borrowedEcho me owner k;
-  borrowed me ep (k - 1).
+  _ = checkEcho k (must (must (T.callVia session (AC.nowMs Unit + 1000) me owner (EP.Write h (EP.IInt k)))));
+  viaSession me session ep (k - 1).
 
 report name n t0 t1 = print "epbench: {name} {(t1 - t0) * 100 / n} ns per write".
 
 main =
-  me = myself 0;
+  me = myself Unit;
   ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;
   lst = AC.spawnWith (AC.Dynamic 64) (Endpoint.lister ns);
   _ = EP.register me ns "/" lst;
@@ -89,8 +73,9 @@ main =
   warmed = held me warm 1000;
   _ = must (EC.close me warmed);
   raw = must (EP.open me ns "/services/bench" "rw");
-  _ = counted me raw 1000;
-  _ = borrowed me raw 1000;
+  session = T.openSession me;
+  _ = called me raw 1000;
+  _ = viaSession me session raw 1000;
   t0 = Sys.mtime Unit;
   _ = perOp me ns n;
   t1 = Sys.mtime Unit;
@@ -100,13 +85,14 @@ main =
   t2 = Sys.mtime Unit;
   _ = must (EC.close me kept);
   rawStart = Sys.mtime Unit;
-  _ = counted me raw n;
+  _ = called me raw n;
   t3 = Sys.mtime Unit;
-  _ = borrowed me raw n;
+  _ = viaSession me session raw n;
   t4 = Sys.mtime Unit;
+  _ = T.closeSession session;
   _ = must (EP.close me raw);
   _ = report "per-op (open, write, close)" n t0 t1;
   _ = report "held (write only)" n heldStart t2;
-  _ = report "held (countdown ID)" n rawStart t3;
-  _ = report "held (countdown ID, borrowed echo)" n t3 t4;
+  _ = report "held (a bare call)" n rawStart t3;
+  _ = report "held (a bare call in a session)" n t3 t4;
   print "epbench: DONE".

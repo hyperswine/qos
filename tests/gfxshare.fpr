@@ -22,13 +22,14 @@
 
 unsafe extbase.
 
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-EC = use "../programs/mods/epclient#b3:715407ef0375e588ab1d1b4dbfbc8c56".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EC = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
 GX = use "../programs/mods/graphics".
 MV = use "std/mvu".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 
-Sys.pidOf : Int -> Int .
+Sys.pidOf : AnyActor -> Int .
 IStr = EP.IStr.
 App = MV.App. MQuit = MV.MQuit. ETick = MV.ETick. STick = MV.STick.
 
@@ -55,18 +56,19 @@ appSubs n = STick 1 :: Nil.
 appView tag n = (tag, (Nil, 0), 0).
 and2 a b = case a of True -> b | False -> False.
 
-runApp : Int -> String -> Int -> Int -> Int -> Int -> Unit .
-runApp ns tag scene life tester me =
-  go = receive me;                 # the launcher's word, after it recorded this program's grants
+runApp : Actor EP.Ns -> String -> Int -> Int -> Actor (Int, String) -> Self Int -> Unit .
+runApp ns tag scene life tester self =
+  go = receive self;
+  me = T.me self;                 # the launcher's word, after it recorded this program's grants
   case GX.attach me ns tag of
     Err e -> send tester (9, "attach {tag}: {e}") >> Unit
   | Ok ep -> runApp2 ns tag scene life tester me ep.
-runApp2 : Int -> String -> Int -> Int -> Int -> Int -> EC.Endpoint -> Unit .
+runApp2 : Actor EP.Ns -> String -> Int -> Int -> Actor (Int, String) -> Me -> EC.Endpoint -> Unit .
 runApp2 ns tag scene life tester me ep =
   (gfx, session) = EC.owner ep;
   clint = device "clint";
   mt = reg32 clint 49144;
-  cfg = { env = 0, mt = mt, tick = 2000, input = gfx, render = gfx };
+  cfg = { env = 0, mt = mt, tick = 2000, input = Some (GX.frames gfx), render = GX.frames gfx };
   r = MV.game me cfg (App appInit (appUpdate life) appSubs (appView scene));
   _ = EC.close me session;
   _ = send tester (9, "{tag} done");
@@ -74,25 +76,25 @@ runApp2 ns tag scene life tester me ep =
 
 # ---- the tester -----------------------------------------------------------
 # drain the draw reports queued so far: (draws of scene 1, draws of scene 2)
-drain : unsafe Int -> Int -> Int -> (Int, Int) .
+drain : unsafe Self (Int, Int) -> Int -> Int -> (Int, Int) .
 drain me a b = case receiveNow me of
     Ok m -> drainOne me a b m
   | Err e -> (a, b).
-drainOne : unsafe Int -> Int -> Int -> (Int, Int) -> (Int, Int) .
+drainOne : unsafe Self (Int, Int) -> Int -> Int -> (Int, Int) -> (Int, Int) .
 drainOne me a b m = case m of (k, x) ->
   case k == 7 of
     True -> drain me (case x == 1 of True -> a + 1 | False -> a) (case x == 2 of True -> b + 1 | False -> b)
   | False -> drain me a b.
 # wait for a lifecycle note (9, text), dropping draw reports meanwhile
-awaitNote : unsafe Int -> String .
+awaitNote : unsafe Self (Int, String) -> String .
 awaitNote me = case receive me of (k, x) ->
   case k == 9 of True -> "{x}" | False -> awaitNote me.
 # a window of w microseconds, then the counts
-window : unsafe Int -> Int -> (Int, Int) .
+window : unsafe Me -> Int -> (Int, Int) .
 window me us =
-  _ = drain me 0 0;
+  _ = drain (AC.answers me) 0 0;
   _ = Sys.sleepUs us;
-  drain me 0 0.
+  drain (AC.answers me) 0 0.
 
 expect : String -> Bool -> Bool .
 expect what ok = case ok of
@@ -104,10 +106,10 @@ focus me ns tag = case EP.writeOnce me ns "/services/graphics/focus" (IStr tag) 
   | Err e -> _ = print "gfxshare: focus {tag}: {e}"; False.
 
 # a program under its own pid, granted the display before it is told to go
-launch : Int -> Int -> String -> Int -> Int -> Int .
+launch : Me -> Actor EP.Ns -> String -> Int -> Int -> Actor Int .
 launch me ns tag scene life =
-  a = Sys.spawnApp (runApp ns tag scene life me);
-  _ = EP.grant me ns (Sys.pidOf a) (("/services/graphics", "rw") :: Nil);
+  a = Sys.spawnApp (runApp ns tag scene life (AC.answersTo me));
+  _ = EP.grant me ns (Sys.pidOf (T.any a)) (("/services/graphics", "rw") :: Nil);
   _ = send a 1;
   a.
 
@@ -121,10 +123,10 @@ coGo s sub i = case i + strlen sub > strlen s of
     | False -> coGo s sub (i + 1)).
 
 main =
-  me = myself 0;
+  me = myself Unit;
   ns = AC.spawnWith (AC.Dynamic 64) EP.namespace;
   _ = EP.register me ns "/" (AC.spawnWith (AC.Dynamic 64) (EP.lister ns));
-  g = AC.spawnWith (AC.Dynamic 64) (GX.service 960 600 (stub me) Nil);
+  g = AC.spawnWith (AC.Dynamic 64) (GX.service 960 600 (stub (AC.answersTo me)) Nil);
   _ = EP.register me ns "/services/graphics" g;
   # 1. a first, then b: a is focused
   a1 = launch me ns "a" 1 400;    # each program its own pid: the session is the program's
@@ -140,7 +142,7 @@ main =
   (a2, b2) = window me 100000;
   ok2 = expect "b focused: b drawn ({b2}), a not ({a2})" (and2 (b2 > 0) (a2 == 0));
   # 3. a ends and closes; b goes on
-  note = awaitNote me;
+  note = awaitNote (AC.answers me);
   (a3, b3) = window me 100000;
   ok3 = expect "a ended ({note}); b still drawn ({b3})" (and2 (EP.strEq note "a done") (b3 > 0));
   # 4. a again: a new session, undrawn until focused

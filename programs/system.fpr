@@ -43,23 +43,24 @@
 # mod-service URL; the app that asks for it never links the module's
 # name, only the (hash, fn) identity -- the FPRLive wire shape.
 TimeFmt   = use "mods/timefmt#b3:dccf5d0ace5b8be3838fa3eb26124614".
-SVCM      = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+SVCM      = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 SysAbi    = use "mods/sysabi".
-EP        = use "mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-EC        = use "mods/epclient#b3:715407ef0375e588ab1d1b4dbfbc8c56".
+EP        = use "mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EC        = use "mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
 SysEp     = use "mods/sysep".
 AppsEP    = use "mods/appsep".
-AC        = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC        = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T         = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 QAR       = use "mods/qar".
 Manifest  = use "mods/manifest".
 Core      = use "mods/coreutil".
 QaImg     = use "mods/qaimg".
-Net       = use "std/net#b3:3875d8b050bc7338acc0cf1483046e9d".
+Net       = use "std/net#b3:69e6b27f51f6800e90b05a979e66f640".
 Lifecycle = use "std/lifecycle".
 FS        = use "std/fs".
 Block     = use "std/block".
-Endpoint  = use "mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
-BlockEP   = use "mods/blockep#b3:bf6b0fe8587e6c8f5ca7e30c21d91e4c".
+Endpoint  = use "mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+BlockEP   = use "mods/blockep#b3:5bcc2fde7cd4faf67ec47a84744ede80".
 BlockIO   = use "std/blockio".
 UartM     = use "mods/uart".
 TimerM    = use "mods/timer".
@@ -80,7 +81,8 @@ IErr  = EP.IErr.
 # with the host tools (tools/qainfo.fpr) and held against the portable
 # host's C parser by (retired) tools/qainfo-parity.sh.  `lines` stays here for the
 # config reader below.
-Io4 = Type (Io4 con me clk st).
+# con: the boot console, the first uart (if there is one) and the namespace
+Io4 = Type (Io4 (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) Me clk st).
 
 # Foreign primitives implemented in loader/process.c: QAR2 flat-image placement
 # (verifying SHA hashes before allocating), pid reservation, and namespace binding.
@@ -98,9 +100,10 @@ Io4 = Type (Io4 con me clk st).
 # at 0); the placer puts it in a block from the buddy and moves it there
 # (docs/2026-10-01-PROCESS-IMAGES.md).  The pid is the launcher's, reserved
 # before placement so the namespace already holds the process's grants.
-Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String, String) -> (Int, String, Int) .
+# the third: the process's root actor, there when the first is 2 (shared)
+Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String, String) -> (Int, String, AnyActor) .
 Sys.reservePid : Unit -> Int .
-Sys.bindNs : Int -> Unit .
+Sys.bindNs : Actor EP.Ns -> Unit .
 
 # System.qa CONFIG + BOOTSTRAP
 #
@@ -142,7 +145,7 @@ board = ("con0", 10) :: Nil.
 #    (the launcher is not privileged; it asks for its perms like anyone)
 main : Unit .
 main =
-  me = myself 0;
+  me = myself Unit;
   cl = device "clint";
   clk = reg32 cl 49144;                  # CLINT mtime low word
 
@@ -165,8 +168,8 @@ main =
   block = Lifecycle.block lifecycle;
   _ = SysEp.claim me ns "/services/block" (AC.spawnWithOn diskHart (AC.Dynamic 64) (BlockEP.serve block));
   store = Lifecycle.files lifecycle;
-  _ = if store == 0 then Unit else Sys.bindStore store (SVCM.TimedRpc store 0 0 0 "" "");
-  st = {has = store != 0, act = store, uart = usvc, timer = tsvc, ns = ns};
+  _ = case store of None -> Unit | Some a -> Sys.bindStore a (SVCM.TimedRpc (AC.answersTo me) 0 0 0 "" "");
+  st = {act = store, uart = usvc, timer = tsvc, ns = ns};
   _ = SysEp.boot me ns usvc tsvc clk st;
   _ = SysEp.claim me ns "/apps" (AC.spawnWith (AC.Dynamic 64) (Endpoint.simple (AppsEP.images (qaImage st) appsText) EP.noWrite));
   _ = SysEp.claimUarts me ns uarts 0;   # /services/uart/<n>, one per device
@@ -178,7 +181,7 @@ main =
   _ = bootBeat io con;
   # The supervisor sees THIS host PID only after Files completed its initial
   # scan. An image entering its scheduler is not a readiness claim.
-  _ = if store == 0 then Unit else Sys.ready Unit;
+  _ = if store == None then Unit else Sys.ready Unit;
   startup = configGet systemConfig "startup";
   _ = putLn con (strcat "config: startup = " startup);
   _ = putLn con "";
@@ -196,7 +199,7 @@ main =
 launch : Io4 -> String -> Unit .
 launch io id = launchWith runBuiltin io id.
 
-launchWith : ((Int, Int) -> String -> Caps -> Unit) -> Io4 -> String -> Unit .
+launchWith : ((Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit) -> Io4 -> String -> Unit .
 launchWith onBuiltin io id =
   con = ioCon io;
   case qaFor io id of
@@ -205,7 +208,7 @@ launchWith onBuiltin io id =
       then putLn con (strcat "No such app: " id)
       else launchParsed onBuiltin io id qa (Manifest.parseQa qa).
 
-launchParsed : ((Int, Int) -> String -> Caps -> Unit) -> Io4 -> String -> String -> Result Manifest.Man String -> Unit .
+launchParsed : ((Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit) -> Io4 -> String -> String -> Result Manifest.Man String -> Unit .
 launchParsed onBuiltin io id qa pr =
   con = ioCon io;
   case pr of
@@ -213,13 +216,13 @@ launchParsed onBuiltin io id qa pr =
   | Ok m -> launchMan onBuiltin io qa m.
 
 # m = (aid, entry, req, opt, mode); ask required perms, gate, then run
-launchMan : ((Int, Int) -> String -> Caps -> Unit) -> Io4 -> String -> Manifest.Man -> Unit .
+launchMan : ((Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit) -> Io4 -> String -> Manifest.Man -> Unit .
 launchMan onBuiltin io qa m =
   case permsStored io (manId m) of
     Err why -> putLn (ioCon io) "Cannot read permission decisions: {why}"
   | Ok stored -> launchManStored onBuiltin io qa m stored.
 
-launchManStored : ((Int, Int) -> String -> Caps -> Unit) -> Io4 -> String -> Manifest.Man -> String -> Unit .
+launchManStored : ((Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit) -> Io4 -> String -> Manifest.Man -> String -> Unit .
 launchManStored onBuiltin io qa m stored =
   con = ioCon io;
   aid = manId m;
@@ -234,7 +237,7 @@ launchManStored onBuiltin io qa m stored =
 # Required granted: ask optionals, persist the decision set, assemble
 # caps, dispatch. (Persisting only on this path means a stored set
 # always describes a launch that actually happened.)
-launchGranted : ((Int, Int) -> String -> Caps -> Unit) -> Io4 -> String -> Manifest.Man -> String -> List Bool -> Unit .
+launchGranted : ((Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit) -> Io4 -> String -> Manifest.Man -> String -> List Bool -> Unit .
 launchGranted onBuiltin io qa m stored reqG =
   con = ioCon io;
   opt = manOpt m;
@@ -244,7 +247,7 @@ launchGranted onBuiltin io qa m stored reqG =
     Err why -> putLn con "Cannot persist permission decisions; launch refused: {why}"
   | Ok u -> launchPersisted onBuiltin io qa m reqG optG.
 
-launchPersisted : ((Int, Int) -> String -> Caps -> Unit) -> Io4 -> String -> Manifest.Man -> List Bool -> List Bool -> Unit .
+launchPersisted : ((Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit) -> Io4 -> String -> Manifest.Man -> List Bool -> List Bool -> Unit .
 launchPersisted onBuiltin io qa m reqG optG =
   con = ioCon io;
   opt = manOpt m;
@@ -263,7 +266,7 @@ launchPersisted onBuiltin io qa m reqG optG =
 # Sys.caps and enforces its own gate.  Same trust model as the
 # co-compiled path -- neither has an MMU behind it; both make the
 # grant the app's ONLY story about what it may touch.
-runEntry : ((Int, Int) -> String -> Caps -> Unit) -> (Int, Int) -> String -> Manifest.Man -> Caps -> Unit .
+runEntry : ((Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit) -> (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Manifest.Man -> Caps -> Unit .
 runEntry onBuiltin con qa m caps =
   if strEq (manMode m) "process"
     then Sys.bindApp (manId m) >> runProcess con qa caps
@@ -274,13 +277,13 @@ runEntry onBuiltin con qa m caps =
 # while there was a single process slot it could not share).  Everything
 # else is a loaded process.  Apps.entry/Apps.run and the genapps entry
 # table are deleted with it.
-runBuiltin : (Int, Int) -> String -> Caps -> Unit .
+runBuiltin : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit .
 runBuiltin con entry caps =
   if strEq entry "launcher_main"
     then runLauncher caps
     else putLn con (strcat entry ": not a builtin; ship it as loadMode = process").
 
-rejectNestedBuiltin : (Int, Int) -> String -> Caps -> Unit .
+rejectNestedBuiltin : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit .
 rejectNestedBuiltin con entry caps =
   if strEq entry "launcher_main"
     then putLn con "launcher is already running"
@@ -289,7 +292,7 @@ rejectNestedBuiltin con entry caps =
 # QAR2 container extraction and placement (loader/process.c): LOAD is sliced
 # and validated by mods/qaimg.fpr; IMAGE/RELOC/IMPORT go by (offset, length)
 # only, never as sliced Strings.
-runProcess : (Int, Int) -> String -> Caps -> Unit .
+runProcess : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit .
 runProcess con qa caps =
   case QAR.sectionBytes qa "LOAD" of
     Err e -> putLn con (strcat "No LOAD section in this .qa: " e)
@@ -299,14 +302,14 @@ runProcess con qa caps =
         Err e -> putLn con "process load failed: no RELOC section (an image linked for a fixed slot): rebuild it with sol tools/build-process-app.sol"
       | Ok rel -> runProcessAt con qa load r rel caps).
 
-runProcessAt : (Int, Int) -> String -> String -> (Int, Int) -> (Int, Int) -> Caps -> Unit .
+runProcessAt : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> String -> (Int, Int) -> (Int, Int) -> Caps -> Unit .
 runProcessAt con qa load r rel caps =
   (ipos, iln) = r;
   case QaImg.parse load of
     Err e -> putLn con (strcat "process load failed: " e)
   | Ok m -> runProcessChecked con qa load (QaImg.check m iln) ipos iln rel caps.
 
-runProcessChecked : (Int, Int) -> String -> String -> Result QaImg.Img String -> Int -> Int -> (Int, Int) -> Caps -> Unit .
+runProcessChecked : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> String -> Result QaImg.Img String -> Int -> Int -> (Int, Int) -> Caps -> Unit .
 runProcessChecked con qa load checked ioff iln rel caps =
   (rpos, rln) = rel;
   case checked of
@@ -315,7 +318,7 @@ runProcessChecked con qa load checked ioff iln rel caps =
       Err e -> putLn con "process load failed: {e}"
     | Ok imp -> (bpos, bln) = imp; runProcessVerified con qa load m (ioff :: iln :: rpos :: rln :: bpos :: bln :: Nil) caps.
 
-runProcessVerified : (Int, Int) -> String -> String -> QaImg.Img -> List Int -> Caps -> Unit .
+runProcessVerified : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> String -> QaImg.Img -> List Int -> Caps -> Unit .
 runProcessVerified con qa load m exts caps =
   nums = QaImg.nativeNums m load;
   runProcessLoaded con (placeGranted con qa exts nums (QaImg.sha m) (QaImg.relsha m) caps).
@@ -323,20 +326,20 @@ runProcessVerified con qa load m exts caps =
 # the process's pid is reserved first and its grants recorded in the
 # namespace under it, so an open from its first instruction on is judged
 # by what the user granted; the storage grant is scoped to its own stream
-placeGranted : (Int, Int) -> String -> List Int -> List Int -> String -> String -> Caps -> (Int, String, Int) .
+placeGranted : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> List Int -> List Int -> String -> String -> Caps -> (Int, String, AnyActor) .
 placeGranted con qa exts nums sha relsha caps =
   (u, ns) = con;
   pid = Sys.reservePid Unit;
   case EP.grant (capMe caps) ns pid (scopeGrants (capId caps) (capGranted caps)) of
     Ok n -> retractIfRefused (capMe caps) ns pid (Sys.placeImageAt qa exts nums (capsBlob caps) pid (sha, relsha))
-  | Err e -> (0, "process grants not recorded: {e}", 0).
+  | Err e -> (0, "process grants not recorded: {e}", T.anyMe (myself Unit)).
 
 # a placement refused after the grants were recorded would leave them in the
 # namespace for a pid that will never run (pids are never reused): record an
 # EMPTY grant set for it, which the namespace reads first.  (A true retraction
 # needs an NsUngrant message in mods/ep.fpr, which every pinned user of that
 # module would have to re-pin for; this is the same effect without the churn.)
-retractIfRefused : Int -> Int -> Int -> (Int, String, Int) -> (Int, String, Int) .
+retractIfRefused : Me -> Actor EP.Ns -> Int -> (Int, String, AnyActor) -> (Int, String, AnyActor) .
 retractIfRefused me ns pid res = case res of (ok, msg, root) ->
   if ok == 0
     then (case EP.grant me ns pid Nil of _ -> res)
@@ -350,7 +353,7 @@ scopeGrants id g = case g of
         then ("/services/storage/kv/{id}", m)
         else (u, m)) :: scopeGrants id r.
 
-runProcessLoaded : (Int, Int) -> (Int, String, Int) -> Unit .
+runProcessLoaded : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> (Int, String, AnyActor) -> Unit .
 runProcessLoaded con res =
   case res of (ok, msg, root) ->
     if ok == 1
@@ -366,17 +369,17 @@ runProcessLoaded con res =
 # taken for the exit, and a root that dies without answering is
 # "process failed: dead actor").  Its hart serves other actors
 # meanwhile -- including the process's.
-runProcessShared : (Int, Int) -> String -> Int -> Unit .
+runProcessShared : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> AnyActor -> Unit .
 runProcessShared con pidmsg root =
   _ = putLn con (strcat "launched shared (" (strcat pidmsg ")"));
-  me = myself 0;
-  case receiveFromRes me root of
+  me = myself Unit;
+  case receiveFromRes (AC.answers me) (T.untyped root) of
     Ok m -> processEnded con m
   | Err e -> putLn con (strcat "process failed: " e).
 
 # the root's own message: main's result as Ok text (an Err would be the
 # process's own report)
-processEnded : (Int, Int) -> _ -> Unit .
+processEnded : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> _ -> Unit .
 processEnded con m = case m of
     Ok s -> putLn con (strcat "process exited: " s)
   | Err e -> putLn con (strcat "process failed: " e).
@@ -436,12 +439,12 @@ askAllRem io stored isReq perms =
     (case EP.open me ns "/services/keyboard" "read" of
       Err why -> error "system: keyboard: {why}"
     | Ok keyboard ->
-        answers = promptDecisions io keyboard stored isReq perms;
+        answers = promptDecisions io (Some keyboard) stored isReq perms;
         _ = EP.close me keyboard;
         answers)
-  else promptDecisions io (0, 0) stored isReq perms.
+  else promptDecisions io None stored isReq perms.
 
-promptDecisions : Io4 -> (Int, Int) -> String -> Bool -> (perms : List (String, String) | measure perms) -> List Bool .
+promptDecisions : Io4 -> Option (Actor EP.Ep, Int) -> String -> Bool -> (perms : List (String, String) | measure perms) -> List Bool .
 promptDecisions io keyboard stored isReq perms = case perms of
     Nil -> Nil
   | (url, mode) :: rest ->
@@ -455,7 +458,7 @@ promptDecisions io keyboard stored isReq perms = case perms of
 # render one permission prompt and read y/n. `caps` here is the console +
 # reader actor needed for IO; the app-facing capability set is separate.
 # Returns True (grant) / False (deny).
-askPerm : Io4 -> (Int, Int) -> String -> String -> Bool .
+askPerm : Io4 -> Option (Actor EP.Ep, Int) -> String -> String -> Bool .
 askPerm io keyboard url mode =
   Io4 con me clk st0 = io;
   _ = puts con "  grant ";
@@ -463,7 +466,7 @@ askPerm io keyboard url mode =
   _ = puts con " (";
   _ = puts con mode;
   _ = puts con ") ? [y/N] ";
-  c = getcRes (EP.read me keyboard 0);
+  c = getcRes (case keyboard of Some key -> EP.read me key 0 | None -> Err "not open");
   _ = putc con c >> nl con;              # echo
   or2 (c == 121) (c == 89).              # 'y' or 'Y'
 
@@ -603,17 +606,17 @@ runLauncher caps =
   _ = launcher_main (Caps con me clk granted aid routes);
   closeAll me held.
 
-withEps : Int -> _ -> List (String, String) -> (_, List EC.Endpoint) .
+withEps : Me -> _ -> List (String, String) -> (_, List EC.Endpoint) .
 withEps me st granted =
   (disp, h1) = epOf me st.ns granted "/services/display" "write" Nil;
   (line, h2) = epOf me st.ns granted "/services/display/line" "write" h1;
   (kbd, h3) = epOf me st.ns granted "/services/keyboard" "read" h2;
   (poll, h4) = epOf me st.ns granted "/services/keyboard/poll" "read" h3;
   (clock, h5) = epOf me st.ns granted "/services/clock" "read" h4;
-  ({ has = st.has, act = st.act, uart = st.uart, timer = st.timer, ns = st.ns,
+  ({ act = st.act, uart = st.uart, timer = st.timer, ns = st.ns,
      disp = disp, line = line, kbd = kbd, poll = poll, clock = clock }, h5).
 # a route to url, its endpoint added to those the launch holds
-epOf : Int -> Int -> List (String, String) -> String -> String -> List EC.Endpoint -> (EC.Route, List EC.Endpoint) .
+epOf : Me -> Actor EP.Ns -> List (String, String) -> String -> String -> List EC.Endpoint -> (EC.Route, List EC.Endpoint) .
 epOf me ns granted url mode held = if EP.covered granted url mode
     then (case EC.open me ns url mode of
         Err e -> (EC.NoRoute, held)
@@ -623,7 +626,7 @@ heldRoute : (EC.Route, EC.Endpoint) -> List EC.Endpoint -> (EC.Route, List EC.En
 heldRoute pair held =
   (route, ep) = pair;
   (route, ep :: held).
-closeAll : Int -> (eps : List EC.Endpoint | measure eps) -> Unit .
+closeAll : Me -> (eps : List EC.Endpoint | measure eps) -> Unit .
 closeAll me eps = case eps of
     Nil -> Unit
   | ep :: rest -> _ = EC.close me ep; closeAll me rest.
@@ -965,13 +968,13 @@ appRowOne id sel slot w =
 # namespace: a key is a read of /services/keyboard, the endpoint UART.qa
 # pushes received bytes to.  System.qa touches no 16550 register.  The
 # driver is mods/uart.fpr, and this is its client like any app's.
-puts : (Int, Int) -> String -> Unit .
-puts con s = (u, ns) = con; SysEp.consoleWrite (myself 0) u s.
-putc : (Int, Int) -> Int -> Unit .
+puts : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Unit .
+puts con s = (u, ns) = con; SysEp.consoleWrite (myself Unit) u s.
+putc : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> Int -> Unit .
 putc con c = puts con (chr c).
-nl : (Int, Int) -> Unit .
+nl : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> Unit .
 nl con = puts con (strcat (chr 13) (chr 10)).
-putLn : (Int, Int) -> String -> Unit .
+putLn : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Unit .
 putLn con s = puts con s >> nl con.
 getcRes r = case r of
     Ok v -> (case v of IInt k -> k | o -> error "system: the keyboard answered without a key")
@@ -979,17 +982,17 @@ getcRes r = case r of
 
 # Boot helpers
 
-spawnUarts : Int -> (bd : List (String, Int) | measure bd) -> List Int .
+spawnUarts : Me -> (bd : List (String, Int) | measure bd) -> List (Actor (Actor UartM.URep, UartM.UMsg)) .
 spawnUarts me bd = case bd of
     Nil -> Nil
   | d :: r -> spawnUartOn me d :: spawnUarts me r.
-spawnUartOn : Int -> (String, Int) -> Int .
+spawnUartOn : Me -> (String, Int) -> Actor (Actor UartM.URep, UartM.UMsg) .
 spawnUartOn me d =
   (nm, irq) = d;
   spawnUart me nm irq.
-firstOf : List Int -> Int .
-firstOf l = case l of Nil -> 0 | u :: r -> u.
-spawnUart : Int -> String -> Int -> Int .
+firstOf : List a -> Option a .
+firstOf l = case l of Nil -> None | u :: r -> Some u.
+spawnUart : Me -> String -> Int -> Actor (Actor UartM.URep, UartM.UMsg) .
 spawnUart me nm irq =
   a = spawn (UartM.actorOn nm irq);
   r1 = uartCall me a UartM.UOpen;
@@ -999,12 +1002,12 @@ spawnUart me nm irq =
   a.
 # the send is checked and the wait answers: a UART service that refused
 # its configuration or ended is a named panic at boot, not a hang
-uartCall : Int -> Int -> _ -> Unit .
-uartCall me a msg = case send a (me, msg) of
+uartCall : Me -> Actor (Actor UartM.URep, UartM.UMsg) -> UartM.UMsg -> Unit .
+uartCall me a msg = case T.tell a (AC.answersTo me, msg) of
     Err e -> error "system: the UART service refused its configuration ({e})"
   | Ok u -> uartAwait me a.
-uartAwait : Int -> Int -> Unit .
-uartAwait me a = case receiveFromRes me a of
+uartAwait : Me -> Actor q -> Unit .
+uartAwait me a = case receiveFromRes (AC.answers me) a of
     Ok r -> drop r
   | Err e -> error "system: the UART service {e} before answering".
 
@@ -1012,24 +1015,23 @@ uartAwait me a = case receiveFromRes me a of
 # this one actor (the deadline interrupt itself is serviced by the
 # IRQ HART -- the last live hart, auxiliary by design); spawn it
 # THERE so the fire messages start life on the hart that drains them.
-spawnTimer : Unit -> Int .
-spawnTimer u =
-  if Sys.harts Unit > 1
+spawnTimer : Unit -> Option (Actor (Actor TimerM.TRep, TimerM.TMsg)) .
+spawnTimer u = Some (if Sys.harts Unit > 1
     then spawnOn (Sys.harts Unit - 1) TimerM.actor
-    else spawn TimerM.actor.
+    else spawn TimerM.actor).
 
-claimRoot : Int -> Int -> Int -> Unit .
+claimRoot : Me -> Actor EP.Ns -> Actor EP.Ep -> Unit .
 claimRoot me ns lst = case EP.register me ns "/" lst of
     Ok n -> Unit
   | Err e -> error "system: could not claim / ({e})".
 
 # System.qa's own persistent MVU in miniature: replay + append "sys/boots".
-bootBeat : Io4 -> (Int, Int) -> Unit .
+bootBeat : Io4 -> (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> Unit .
 bootBeat io con =
   if stHas (ioSt io)
     then bootBeat1 io con
     else putLn con "storage: offline (kv + /apps overrides offline)".
-bootBeat1 : Io4 -> (Int, Int) -> Unit .
+bootBeat1 : Io4 -> (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> Unit .
 bootBeat1 io con =
   r = storeRpc1 (ioMe io) (ioSt io) 3 "sys/boots" "";
   case r of
@@ -1060,7 +1062,7 @@ ioSt  (Io4 _ _ _ st) = st.
 
 # st is the RECORD {has, act, uart, timer} (see mods/svc.fpr): field
 # projections, so adding a service never ripples an arity change
-stHas st = st.has.
+stHas st = st.act != None.
 stAct st = st.act.
 stNs st = st.ns.
 stDisp st = st.disp.

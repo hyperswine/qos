@@ -35,6 +35,7 @@
 # numbers (they are host-dependent).
 profile extbase.
 
+T = use "std/typedactor".
 MV = use "std/mvu".
 
 MApp = MV.MApp.
@@ -78,64 +79,53 @@ statAvg s n = case n == 0 of True -> 0 | False -> s / n.
 
 # ---- the null render service (Rv protocol, headless + quiet) ---------------
 
-nullRender : unsafe Int -> a .
-nullRender me =
-  m = receive me;
-  (replyTo, q) = m;
-  nrMsg me replyTo q.
-nrMsg : unsafe Int -> Int -> Rv -> a .
-nrMsg me replyTo q = case q of
-    Dims u -> send replyTo (80, 24) >> nullRender me
-  | Render st vs sc fr -> send replyTo (1, 0) >> nullRender me
-  | Poll u -> send replyTo (0, 0, 0) >> nullRender me.
+nullRender : unsafe Self (Rv Int (List String)) -> a .
+nullRender me = case T.take me of
+    Dims to -> T.reply to (80, 24) >> nullRender me
+  | Render st vs sc fr to -> T.reply to (1, 0) >> nullRender me
+  | Poll to -> T.reply to (0, 0, 0) >> nullRender me.
 
 # ---- the null input service (Poll protocol: keyboard with no keys) ---------
 
-nullInput : unsafe Int -> a .
-nullInput me =
-  m = receive me;
-  (from, q) = m;
-  send from (0, 0, 0) >> nullInput me.
+nullInput : unsafe Self (Rv Int (List String)) -> a .
+nullInput me = case T.take me of
+    Poll to -> T.reply to (0, 0, 0) >> nullInput me
+  | other -> _ = T.unanswered other; nullInput me.
 
 # ---- the stamping input service: N presses, stamp AS the key code ----------
 # One kind-4 press per poll while the budget lasts (then kind 0
 # forever) -- a keyboard whose key-down instant IS the reply instant,
 # so update's stamp minus the code is the service->update latency.
 
-stampInput : unsafe Int -> Int -> a .
-stampInput left me =
-  m = receive me;
-  (from, q) = m;
-  siReply left from me.
-siReply : unsafe Int -> Int -> Int -> a .
-siReply left from me = case left == 0 of
-    True -> send from (0, 0, 0) >> stampInput 0 me
-  | False -> siStamp left from me.
-siStamp : unsafe Int -> Int -> Int -> a .
-siStamp left from me =
+stampInput : unsafe Int -> Self (Rv Int (List String)) -> a .
+stampInput left me = case T.take me of
+    Poll to -> (case left == 0 of
+        True -> T.reply to (0, 0, 0) >> stampInput 0 me
+      | False -> siStamp left to me)
+  | other -> _ = T.unanswered other; stampInput left me.
+siStamp : unsafe Int -> Reply (Int, Int, Int) -> Self (Rv Int (List String)) -> a .
+siStamp left to me =
   clint = device "clint";
   mt = reg32 clint 49144;
-  _ = send from (4, read mt, 1);
+  _ = T.reply to (4, read mt, 1);
   stampInput (left - 1) me.
 
 # ---- direct service-roundtrip probes (the drain/frame unit of work) --------
 
-pollRt : unsafe Int -> Int -> Int -> Int -> _ -> _ .
+pollRt : unsafe Me -> Actor (Rv Int (List String)) -> Int -> Int -> _ -> _ .
 pollRt me inp mt k st | k == 0 = st.
 pollRt me inp mt k st =
   t0 = read mt;
-  _ = send inp (me, Poll 0);
-  r = receiveFrom me inp;
+  r = T.call me inp Poll;
   t1 = read mt;
   _ = drop r;
   pollRt me inp mt (k - 1) (statAdd st (t1 - t0)).
 
-renderRt : unsafe Int -> Int -> Int -> Int -> _ -> _ .
+renderRt : unsafe Me -> Actor (Rv Int (List String)) -> Int -> Int -> _ -> _ .
 renderRt me rsvc mt k st | k == 0 = st.
 renderRt me rsvc mt k st =
   t0 = read mt;
-  _ = send rsvc (me, Render 0 ("x=1 y=2" :: "hud 60fps" :: Nil) 1 k);
-  r = receiveFrom me rsvc;
+  r = T.call me rsvc (Render 0 ("x=1 y=2" :: "hud 60fps" :: Nil) 1 k);
   t1 = read mt;
   _ = drop r;
   renderRt me rsvc mt (k - 1) (statAdd st (t1 - t0)).
@@ -168,7 +158,7 @@ lDone m =
   statShow "key->update" st.
 
 main =
-  me = myself 0;
+  me = myself Unit;
   clint = device "clint";
   mt = reg32 clint 49144;
   inp0 = spawn nullInput;
@@ -176,7 +166,7 @@ main =
   _ = print (statShow "input-poll rt" (pollRt me inp0 mt 1000 st0));
   _ = print (statShow "render rt" (renderRt me rsvc mt 500 st0));
   inp = spawn (stampInput nKEYS);
-  cfg = { env = mt, mt = mt, tick = 0, input = inp, render = rsvc };
+  cfg = { env = mt, mt = mt, tick = 0, input = Some inp, render = rsvc };
   tR0 = read mt;
   r = MV.run me cfg (MApp lInit lUpdate lSk lVw lVl lDone lSubs);
   tR1 = read mt;

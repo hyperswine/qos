@@ -1,6 +1,7 @@
 # Pointer protocol, empty/partial grids, page clamps and refusal behavior.
 #: expect guishell: HOLDS
 unsafe extbase.
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 S = use "../external/qos-guishell/src/guishell".
 I = use "../programs/mods/shellinput".
 QS = use "../programs/mods/qsys".
@@ -10,18 +11,19 @@ ST = use "../programs/mods/scrolltext".
 L = use "../programs/mods/shelllayout".
 AW = use "../programs/mods/appwire".
 S2 = use "../programs/mods/scene2d".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 check True = Unit.
 check False = error "guishell: invariant failed".
 logRows i | i >= 30 = Unit.
 logRows i = Sys.logAt 0 "scroll fixture {i}" >> logRows (i + 1).
 source events me =
-  (from, ask) = receive me;
-  _ = (case ask of MV.Poll _ -> Unit | _ -> error "guishell: the source expected Poll");
+  to = case T.take me of
+      MV.Poll asked -> asked
+    | other -> _ = T.unanswered other; error "guishell: the source expected Poll";
   case events of
-    Nil -> _ = send from (0, 0, 0); source Nil me
-  | e :: r -> _ = send from e; source r me.
-poll me a = MV.svcCall me a (MV.Poll 0).
+    Nil -> _ = T.reply to (0, 0, 0); source Nil me
+  | e :: r -> _ = T.reply to e; source r me.
+poll me a = MV.svcCall me a MV.Poll.
 # Idle ticks/motion keep the frame key; visible child changes invalidate it.
 idleTurns me env n m = if n == 0 then m else
   (next, _) = S.update me env MV.ETick m;
@@ -54,11 +56,13 @@ retention me env initial =
   _ = check (changed frame {frame | inner = AW.Frame 7 2 (S2.Box Nil Nil) ["changed"] "Ready"});
   Unit.
 main =
-  me = myself 0;
-  q = QS.Qsys 0 0 0 0 Nil;
+  me = myself Unit;
+  # no services: each has ended
+  q = QS.Qsys (spawn (fn self -> Unit)) None (spawn (fn self -> Unit)) (spawn (fn self -> Unit)) Nil;
   ts = S.cat S.shortcuts [S.Tile "bad" "bad" "refused" (0 - 100),
        S.Tile "x" "x" "refused" (0 - 100), S.Tile "last" "last" "refused" (0 - 100)];
-  env = (q, ts, 0, 0, 0);
+  # no services: the pane and session workers have ended
+  env = (q, ts, 0, spawn (fn self -> Unit), spawn (fn self -> Unit));
   m = S.init env;
   _ = retention me env m;
   p = S.page env m 100;
@@ -115,6 +119,6 @@ main =
   gone = spawn (fn self -> Unit);
   _ = Sys.sleepUs 20000;
   failedInput = spawn (S.input gone 960 600);
-  failed = AC.sendAwait me failedInput (me, MV.Poll 0);
+  failed = T.callWithin 1000 me failedInput MV.Poll;
   _ = check (case failed of Err why -> why == "dead actor" | Ok ev -> False);
   "guishell: HOLDS".

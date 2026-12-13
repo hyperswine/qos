@@ -16,40 +16,42 @@
 # Expected: "nativeimage: concurrent=both-intact linger=held-then-freed
 # images=0 memory=returned HOLDS"
 
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+T = use "std/typedactor".
+AC = use "std/actor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 QAR = use "../programs/mods/qar".
 QaImg = use "../programs/mods/qaimg".
 
-Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String, String) -> (Int, String, Int) .
+Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String, String) -> (Int, String, AnyActor) .
 Sys.reservePid : Unit -> Int .
 Sys.images : Int -> Int .
 Sys.arenaFree : Int -> Int .
 
 # (ok, msg, root) of one placement of the archive -- root is the process's
-# root actor, whose result the test waits for by sender -- or (0, why, 0)
+# root actor, whose result the test waits for by sender -- or (0, why, T.anyMe (myself Unit))
 # before placing
-place : String -> (Int, String, Int) .
+place : String -> (Int, String, AnyActor) .
 place qa = case QAR.sectionBytes qa "LOAD" of
-    Err e -> (0, "no LOAD: {e}", 0)
+    Err e -> (0, "no LOAD: {e}", T.anyMe (myself Unit))
   | Ok load -> place2 qa load.
-place2 : String -> String -> (Int, String, Int) .
+place2 : String -> String -> (Int, String, AnyActor) .
 place2 qa load = case QAR.extent qa "IMAGE" of
-    Err e -> (0, "no IMAGE: {e}", 0)
+    Err e -> (0, "no IMAGE: {e}", T.anyMe (myself Unit))
   | Ok r -> (case QAR.extent qa "RELOC" of
-      Err e -> (0, "no RELOC: {e}", 0)
+      Err e -> (0, "no RELOC: {e}", T.anyMe (myself Unit))
     | Ok rel -> place3 qa load r rel).
-place3 : String -> String -> (Int, Int) -> (Int, Int) -> (Int, String, Int) .
+place3 : String -> String -> (Int, Int) -> (Int, Int) -> (Int, String, AnyActor) .
 place3 qa load r rel =
   (ipos, iln) = r;
   (rpos, rln) = rel;
   case QaImg.parse load of
-    Err e -> (0, "bad LOAD: {e}", 0)
+    Err e -> (0, "bad LOAD: {e}", T.anyMe (myself Unit))
   | Ok m -> (case QaImg.check m iln of
-      Err e -> (0, "bad image: {e}", 0)
+      Err e -> (0, "bad image: {e}", T.anyMe (myself Unit))
     | Ok m2 -> Sys.placeImageAt qa (ipos :: iln :: rpos :: rln :: 0 :: 0 :: Nil) (QaImg.nativeNums m2 load) "CkSlow\n" (Sys.reservePid Unit) (QaImg.sha m2, QaImg.relsha m2)).
 
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   case FS.readLatest me fs "apps/CkSlow.qa" of
     Err e -> "nativeimage: no apps/CkSlow.qa on the disk ({e})"
@@ -65,12 +67,12 @@ intact s = strCmp s "slowproc: intact 36" == 0.
 # message slab (a 128 KiB buddy block) the process packed it into.  Keep the
 # text and drop the root, as prelude par2 does, so the memory check below
 # counts the loader's memory, not replies this actor still holds.
-result me root = case receiveFromRes me root of
+result me root = case receiveFromRes (AC.answers me) (T.untyped root) of
     Ok m -> r = keep (resultOf m); _ = drop m; r
   | Err e -> "failed: {e}".
 resultOf m = case m of Ok s -> s | Err e -> "failed: {e}".
 
-run : unsafe Int -> String -> String -> String .
+run : unsafe Me -> String -> String -> String .
 run me slow linger =
   imgs0 = Sys.images 0;
   free0 = Sys.arenaFree 0;
@@ -100,7 +102,7 @@ both a b = case intact a and intact b of
 
 # main has returned; its child still runs the image's code, so the image is
 # still there; once the child ends it goes
-lingerCheck : unsafe Int -> Int -> Int -> String .
+lingerCheck : unsafe Me -> AnyActor -> Int -> String .
 lingerCheck me root imgs0 =
   r = result me root;
   held = Sys.images 0 - imgs0;

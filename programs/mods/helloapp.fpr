@@ -10,6 +10,7 @@
 # here calls print: an app actor's output IS a message to a service.
 S2 = use "scene2d".
 AK = use "appkit".
+T = use "std/typedactor".
 Box = S2.Box. Lbl = S2.Lbl. Slot = S2.Slot.
 Row = S2.Row. Col = S2.Col. Pad = S2.Pad. Gap = S2.Gap.
 W = S2.W. H = S2.H. Grow = S2.Grow. Sc = S2.Sc.
@@ -24,17 +25,18 @@ appInit self env =
   0.
 
 helloChild env self =
-  helloGo self (AK.envLog env) (AK.envMt env) 1.
+  _ = helloLines (T.me self) (AK.envLog env) (AK.envMt env) 1;
+  receive self.
 # after the five lines: PARK (receive with no senders) -- the actor
 # stays alive and BLOCKED, which is exactly what the monitor should
 # attribute to hello.qa's sub-slot.  A real app actor would serve
 # requests here; the parked state is the honest minimum of that.
-helloGo self log mt i | i > 5 = receive self.
-helloGo self log mt i =
+helloLines self log mt i | i > 5 = Unit.
+helloLines self log mt i =
   _ = AK.logAdd self log "HELLO {i} FROM CHILD ACTOR";
   _ = helloWarn self log i;
   _ = AK.waitTicks mt (read mt) 4000;
-  helloGo self log mt (i + 1).
+  helloLines self log mt (i + 1).
 # one warn and one error through the same capability: the severity
 # axis exists to be exercised, not admired
 helloWarn self log i | i == 3 =

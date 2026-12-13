@@ -10,17 +10,17 @@
 
 Time = use "hostedtime".
 
-Sys.alive : Int -> Bool .
+Sys.alive : Actor q -> Bool .
 
 defaults = { maxTimers = 32, checkMs = 50 }.
 
-Chain 1 msg = Type (Empty | Armed Int Int msg Bool Int (Chain msg)).
+Chain 1 msg = Type (Empty | Armed Int Int msg Bool (Actor Unit) (Chain msg)).
 Pool 1 msg = Type (Pool Int Int (Chain msg)).
 
 open : (limit : Int | limit >= 1 and limit <= 1024) -> Pool msg .
 open limit = Pool limit 0 Empty.
 
-sync : (Int -> event) -> Int -> Int -> List (Int, msg) -> Pool msg -> (Result Unit String, Pool msg) .
+sync : (Int -> event) -> Actor event -> Int -> List (Int, msg) -> Pool msg -> (Result Unit String, Pool msg) .
 sync wake owner checkMs specs pool = case retain specs pool of
     (Err why, held) -> (Err why, held)
   | (Ok u, held) -> add wake owner checkMs specs held.
@@ -35,7 +35,7 @@ retain specs pool = Pool limit used chain = pool;
       (removed, retained) = trim specs chain;
       (Ok Unit, Pool limit (used - removed) retained).
 
-add : (Int -> event) -> Int -> Int -> (specs : List (Int, msg) | measure specs) -> Pool msg -> (Result Unit String, Pool msg) .
+add : (Int -> event) -> Actor event -> Int -> (specs : List (Int, msg) | measure specs) -> Pool msg -> (Result Unit String, Pool msg) .
 add wake owner checkMs specs pool = case specs of
     Nil -> (Ok Unit, pool)
   | (ms, msg) :: rest ->
@@ -49,7 +49,7 @@ add wake owner checkMs specs pool = case specs of
 # A timer's quota remains charged while its notification waits in the host.
 # After and Every share the quota; failure hands back the entire owner so
 # that the caller can release partial initialization before reporting it.
-arm : (Int -> event) -> Int -> Int -> Bool -> Int -> msg -> Pool msg -> (Result Unit String, Pool msg) .
+arm : (Int -> event) -> Actor event -> Int -> Bool -> Int -> msg -> Pool msg -> (Result Unit String, Pool msg) .
 arm wake owner checkMs repeating ms msg pool = Pool limit used chain = pool;
   if not (Time.validDelay ms) or (repeating and ms == 0) then
     (Err "timer duration is outside its checked range", Pool limit used chain)
@@ -147,7 +147,7 @@ chainTokens chain = case chain of
 # Only these loops are persistent. Waiting is a parked sleep; owner death
 # is checked at most checkMs of scheduled sleeping apart, including long
 # durations. Once a notification is queued, receiveFromRes watches death.
-worker : (Int -> event) -> Int -> Int -> Bool -> Int -> Int -> Int -> Unit .
+worker : (Int -> event) -> Actor event -> Int -> Bool -> Int -> Int -> Self Unit -> Unit .
 worker wake owner checkMs repeating ms token self =
   _ = Sys.loop Unit (fn state ->
     again = if not (waitOwner owner checkMs ms) then False else
@@ -160,7 +160,7 @@ worker wake owner checkMs repeating ms token self =
     (again, Unit));
   Unit.
 
-waitOwner : Int -> Int -> Int -> Bool .
+waitOwner : Actor event -> Int -> Int -> Bool .
 waitOwner owner checkMs left0 =
   case Sys.loop (False, left0) (fn st -> case st of (_, left) ->
     if not (Sys.alive owner) then (False, (False, left))

@@ -58,12 +58,12 @@ appDone count =
   "mvutick: final count={count}, arena {g}g/{mb}MB".
 
 main =
-  me = myself 0;
+  me = myself Unit;
   clint = device "clint";
   mt = reg32 clint 49144;
   render = spawn MV.textRender;
   # cfg is an open record: name what you provide, in any order, and
   # add app-private fields freely -- nothing downstream re-arities
-  cfg = { env = 0, mt = mt, tick = 30000, input = 0, render = render };
+  cfg = { env = 0, mt = mt, tick = 30000, input = None, render = render };
   app = MApp appInit appUpdate appSkey appView appVals appDone appSubs;
   MV.run me cfg app.

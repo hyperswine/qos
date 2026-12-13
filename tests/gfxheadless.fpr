@@ -2,6 +2,8 @@
 # with no KMS connector. Before gfx_present's glFlush, V3D grows one command
 # list until BO allocation fails. The owner stays on one OS worker throughout.
 unsafe program.
+
+AC = use "std/actor".
 Gfx = Type (Scene statics dynamics lights camera | Ent mesh pos yaw scale color).
 scene = Scene Nil
   (Ent "cube" (0, 0, 0) 300 (1000, 1000, 1000) (800, 300, 100) ::
@@ -18,9 +20,9 @@ worker boss me =
   _ = send boss (draws, rc);
   Unit.
 main =
-  me = myself 0;
-  a = spawnOn 0 (worker me);
-  (draws, rc) = receiveFrom me a;
+  me = myself Unit;
+  a = spawnOn 0 (worker (AC.answersTo me));
+  (draws, rc) = receiveFrom (AC.answers me) a;
   _ = if draws >= 10000 and rc == 0 then print "gfxheadless: 5000 frames HOLDS"
       else error "gfxheadless: draws={draws} snapshot={rc}";
   Unit.

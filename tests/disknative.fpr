@@ -1,5 +1,7 @@
 #: expect native disk: True True
 # Concurrent page transfers must serialize the shared DMA buffer.
+AC = use "std/actor".
+
 rounds : unsafe Int -> Int -> String -> Bool .
 rounds n page text = if n == 0 then True else
   d = device "blk";
@@ -7,14 +9,14 @@ rounds n page text = if n == 0 then True else
   read = blkRead d page;
   ok = substr read 0 (strlen text) == text;
   if ok then rounds (n - 1) page text else False.
-worker : unsafe Int -> Int -> Unit .
+worker : unsafe Actor Bool -> Self q -> Unit .
 worker boss self = _ = send boss (rounds 30 2 "worker-two"); Unit.
 main : Unit .
 main =
-  me = myself 0;
-  w = spawn (worker me);
+  me = myself Unit;
+  w = spawn (worker (AC.answersTo me));
   own = rounds 30 1 "root-one";
-  other = receiveFrom me w;
+  other = receiveFrom (AC.answers me) w;
   _ = print "native disk: {own} {other}";
   _ = drop other;
   Unit.

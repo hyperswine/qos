@@ -8,18 +8,19 @@
 # Clock capability remains the legacy MVU mtime handle for now.
 profile extbase.
 
-Endpoint = use "epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
-EP = use "ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-EC = use "epclient#b3:715407ef0375e588ab1d1b4dbfbc8c56".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+Endpoint = use "epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EC = use "epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 Lifecycle = use "std/lifecycle".
-BlockEP = use "blockep#b3:bf6b0fe8587e6c8f5ca7e30c21d91e4c".
+BlockEP = use "blockep#b3:5bcc2fde7cd4faf67ec47a84744ede80".
 Files = use "files".
 GX = use "graphics".
 GL = use "glsvc".
-Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 boot =
-  me = myself 0;
+  me = myself Unit;
   ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;
   _ = claim me ns "/" (AC.spawnWith (AC.Dynamic 64) (Endpoint.lister ns));
   lifecycle = case Lifecycle.start me of Ok ctx -> ctx | Err why -> error why;
@@ -32,22 +33,23 @@ boot =
 # unsafe: the graphics service (mods/graphics) is still an unproved receive loop
 withGraphics : unsafe _ -> Int -> Int -> _ .
 withGraphics hub w h =
-  me = myself 0;
+  me = myself Unit;
   # The GL context belongs to its creating OS thread, across mailbox waits.
   graphics = AC.spawnWithOn 0 (AC.Dynamic 64) (GX.service w h GL.glBackend Nil);
   _ = claim me hub.ns "/services/graphics" graphics;
   hub.
 
 # an owned session: the caller closes it (EC.close) when it is done
-graphics : _ -> String -> List (String, String) -> Int -> EC.Endpoint .
+graphics : _ -> String -> List (String, String) -> Me -> EC.Endpoint .
 graphics hub tag models me = case GX.attach me hub.ns tag of
     Err why -> error "graphics open {tag}: {why}"
   | Ok ep -> GX.meshes me ep models.
 
 # A root started by a supervisor waits until its grants have been recorded.
 launch me hub grants entry =
+  # its first message is the go; what it receives after that is its own
   a = Sys.spawnApp entry;
-  _ = case EP.grant me hub.ns (Sys.pidOf a) grants of Ok _ -> Unit | Err why -> error "app grants: {why}";
+  _ = case EP.grant me hub.ns (Sys.pidOf (T.any a)) grants of Ok _ -> Unit | Err why -> error "app grants: {why}";
   _ = case send a 1 of Ok _ -> Unit | Err why -> error "app launch: {why}";
   a.
 filesGrants prefix = ("/services/files/status", "read") :: ("/services/files/{prefix}", "rw") :: Nil.
@@ -57,5 +59,5 @@ filesGrants prefix = ("/services/files/status", "read") :: ("/services/files/{pr
 claim me ns url owner = case EP.register me ns url owner of
     Ok _ -> Unit
   | Err why -> error "service registration {url}: {why}".
-ready hub = if Lifecycle.files hub.lifecycle == 0 then Unit else Sys.ready Unit.
+ready hub = if Lifecycle.files hub.lifecycle == None then Unit else Sys.ready Unit.
 stop me hub = Lifecycle.stop me hub.lifecycle.

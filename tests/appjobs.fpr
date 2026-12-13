@@ -1,38 +1,35 @@
 #: expect appjobs: HOLDS
 unsafe program.
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 AJ = use "../programs/mods/appjobs".
 AW = use "../programs/mods/appwire".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 check True = Unit.
 check False = error "appjobs: invariant failed".
 # Test endpoint deliberately reads beyond the operation deadline, then
 # answers a fresh Close. Its open/read/close counts expose handle cleanup.
+# An untimed close (the jobs only send timed requests) reads a fixture's
+# counters, one decimal digit each.
 endpoint me = _ = Sys.loop (0, 0, 0) (epStep me); Unit.
 epStep me state =
   (opens, reads, closes) = state;
-  (from, id, request) = receive me;
-  case request of
-    EP.Open path mode -> _ = AC.reply (from, id) (EP.Opened 1); (True, (opens + 1, reads, closes))
-  | EP.Timed until (EP.Read h n) ->
+  case T.take me of
+    EP.Open path mode to -> _ = T.reply to (EP.Opened 1); (True, (opens + 1, reads, closes))
+  | EP.Timed until (EP.Read h n to) ->
       _ = Sys.sleepUs 550000;
-      _ = AC.reply (from, id) (Ok (EP.IStr "late")); (True, (opens, reads + 1, closes))
-  | EP.Timed until (EP.Close h) -> _ = AC.reply (from, id) (Ok 0); (True, (opens, reads, closes + 1))
-  | other -> _ = AC.reply (from, id) state; (True, state).
+      _ = T.reply to (Ok (EP.IStr "late")); (True, (opens, reads + 1, closes))
+  | EP.Timed until (EP.Close h to) -> _ = T.reply to (Ok 0); (True, (opens, reads, closes + 1))
+  | EP.Close h to -> _ = T.reply to (Ok (opens * 100 + reads * 10 + closes)); (True, state)
+  | other -> _ = EP.refuse "appjobs: unexpected request" other; (True, state).
 namespace owner me = _ = Sys.loop 0 (nsStep owner me); Unit.
-nsStep owner me state =
-  (from, id, request) = receive me;
-  case request of
-    EP.NsList path -> _ = AC.reply (from, id) (Ok "/one\n/two\n"); (True, state)
-  | EP.NsOpen path mode ->
-      next = Sys.nextId Unit;
-      _ = send owner (from, next, EP.Open path mode);
-      _ = AC.reply (from, id) (Ok (owner, next)); (True, state)
-  | other -> (True, state).
-refuser me =
-  (from, id, request) = receive me;
-  _ = AC.reply (from, id) (EP.Refused "read denied"); refuser me.
-silent me = _ = receive me; _ = Sys.sleepUs 3000000; Unit.
+nsStep owner me state = case T.take me of
+    EP.NsList path to -> _ = T.reply to (Ok "/one\n/two\n"); (True, state)
+  | EP.NsOpen path mode to -> _ = EP.forward owner path mode to; (True, state)
+  | other -> _ = T.unanswered other; (True, state).
+refuser me = _ = EP.refuse "read denied" (T.take me); refuser me.
+
+silent me = _ = T.unanswered (T.take me); _ = Sys.sleepUs 3000000; Unit.
 fetch me worker job =
   result = AC.callWithin 1500 me worker (AW.Read 0 job);
   case result of Ok (AW.Completed token value) -> value | other -> Err "bad worker reply".
@@ -40,127 +37,130 @@ repeat me worker 0 = Unit.
 repeat me worker n =
   _ = check (case fetch me worker AW.ListRoot of Ok (AW.Lines rows total) -> rows == ["/one", "/two"] | other -> False);
   repeat me worker (n - 1).
-adopt parent ns busy me =
-  worker = spawn (AJ.run me ns 0);
-  _ = if busy then send worker (me, Sys.nextId Unit, AW.Read 1 (AW.ReadPath "/slow")) else Ok Unit;
+adopt parent ns busy self =
+  me = T.me self;
+  worker = spawn (AJ.run me ns None);
+  _ = if busy then send worker (AC.answersTo me, Sys.nextId Unit, AW.Read 1 (AW.ReadPath "/slow")) else Ok Unit;
   _ = send parent worker;
-  _ = receive me; Unit.
+  _ = receive self; Unit.
 # First two Close attempts fail; the third confirms release. Subsequent
 # opens are refused so a successful cleanup followed by refusal stays Vacant.
 flaky me = _ = Sys.loop (0, 0) (flakyStep me); Unit.
 flakyStep me state =
   (opens, closes) = state;
-  (from, id, request) = receive me;
-  case request of
-    EP.Open path mode ->
-      _ = AC.reply (from, id) (if opens == 0 then EP.Opened 7 else EP.Refused "no new lease");
+  case T.take me of
+    EP.Open path mode to ->
+      _ = T.reply to (if opens == 0 then EP.Opened 7 else EP.Refused "no new lease");
       (True, (opens + 1, closes))
-  | EP.Timed until (EP.Read h n) -> _ = AC.reply (from, id) (Ok (EP.IStr "body")); (True, state)
-  | EP.Timed until (EP.Close h) ->
+  | EP.Timed until (EP.Read h n to) -> _ = T.reply to (Ok (EP.IStr "body")); (True, state)
+  | EP.Timed until (EP.Close h to) ->
       _ = check (h == 7);
-      _ = AC.reply (from, id) (if closes < 2 then Err "try close again" else Ok 0);
+      _ = T.reply to (if closes < 2 then Err "try close again" else Ok 0);
       (True, (opens, closes + 1))
-  | other -> _ = AC.reply (from, id) state; (True, state).
-# Consume opens without replying. A count query proves an uncertain worker
-# never sends another open while its original outcome is unknown.
+  | EP.Close h to -> _ = T.reply to (Ok (opens * 10 + closes)); (True, state)
+  | other -> _ = EP.refuse "appjobs: unexpected request" other; (True, state).
+
 unanswered me = _ = Sys.loop 0 (unansweredStep me); Unit.
-unansweredStep me count =
-  (from, id, request) = receive me;
-  case request of
-    EP.NsOpen path mode -> (True, count + 1)
-  | other -> _ = AC.reply (from, id) count; (True, count).
+unansweredStep me count = case T.take me of
+    EP.NsOpen path mode to -> _ = T.unanswered to; (True, count + 1)
+  | EP.NsList path to -> _ = T.reply to (Ok "{count}"); (True, count)
+  | other -> _ = T.unanswered other; (True, count).
+
 retained me worker actor = case AC.callWithin 200 me worker AW.Inspect of
-    Ok state -> state.held == (actor, 7) and state.uncertain == ""
+    Ok (AW.Holding state) -> state.held == Some (actor, 7) and state.uncertain == ""
   | other -> False.
 stateTransitions me =
   ep = spawn flaky;
   ns = spawn (namespace ep);
-  worker = spawn (AJ.run me ns 0);
+  worker = spawn (AJ.run me (Some ns) None);
   _ = check (case fetch me worker (AW.ReadPath "/held") of Err why -> True | other -> False);
   _ = check (retained me worker ep);
   _ = check (case fetch me worker (AW.WritePath "/held" "new") of Err why -> True | other -> False);
   _ = check (retained me worker ep);
-  _ = check (case AC.callWithin 200 me ep (EP.Close 0) of Ok counts -> counts == (1, 2) | other -> False);
+  _ = check (case T.callWithin 200 me ep (EP.Close 0) of Ok (Ok counts) -> counts == 12 | other -> False);
   _ = check (case fetch me worker (AW.ReadPath "/refused") of Err why -> why == "no new lease" | other -> False);
-  _ = check (case AC.callWithin 200 me worker AW.Inspect of Ok state -> state.held == (0, 0) and state.uncertain == "" | other -> False);
+  _ = check (case AC.callWithin 200 me worker AW.Inspect of Ok (AW.Holding state) -> state.held == None and state.uncertain == "" | other -> False);
   _ = check (case AC.callWithin 1500 me worker AW.Stop of Ok (AW.Stopped (Ok u)) -> True | other -> False);
-  _ = check (case AC.callWithin 200 me ep (EP.Close 0) of Ok counts -> counts == (2, 3) | other -> False);
+  _ = check (case T.callWithin 200 me ep (EP.Close 0) of Ok (Ok counts) -> counts == 23 | other -> False);
   _ = kill ep; _ = kill ns;
   missing = spawn unanswered;
-  blocked = spawn (AJ.run me missing 0);
+  blocked = spawn (AJ.run me (Some missing) None);
   _ = check (case fetch me blocked (AW.ReadPath "/unknown") of Err why -> True | other -> False);
-  _ = check (case AC.callWithin 200 me blocked AW.Inspect of Ok state -> state.held == (0, 0) and state.uncertain != "" | other -> False);
+  _ = check (case AC.callWithin 200 me blocked AW.Inspect of Ok (AW.Holding state) -> state.held == None and state.uncertain != "" | other -> False);
   _ = check (case fetch me blocked (AW.ReadPath "/again") of Err why -> True | other -> False);
   _ = check (case fetch me blocked (AW.WritePath "/again" "text") of Err why -> True | other -> False);
   _ = check (case fetch me blocked (AW.DeletePath "/again") of Err why -> True | other -> False);
   _ = check (case fetch me blocked AW.Clock of Ok (AW.Time n) -> True | other -> False);
-  _ = check (case AC.callWithin 200 me missing (EP.NsList "/") of Ok count -> count == 1 | other -> False);
+  _ = check (case T.callWithin 200 me missing (EP.NsList "/") of Ok (Ok count) -> count == "1" | other -> False);
   _ = check (case AC.callWithin 1500 me blocked AW.Stop of Ok (AW.Stopped (Err why)) -> True | other -> False);
   kill missing.
 # Two independent files, with deletion refused only for the safety copy.
 saveOwner me = _ = Sys.loop ("old", "") (saveStep me); Unit.
 saveStep me state =
   (target, copy) = state;
-  (from, id, request) = receive me;
-  case request of
-    EP.Open "/doc.~save" "delete" ->
-      _ = AC.reply (from, id) (EP.Refused "cleanup denied"); (True, state)
-  | EP.Open path mode ->
-      _ = AC.reply (from, id) (EP.Opened (if path == "/doc" then 1 else 2)); (True, state)
-  | EP.Timed until (EP.Write h (EP.IStr value)) ->
-      _ = AC.reply (from, id) (Ok (EP.IInt (strlen value)));
+  case T.take me of
+    EP.Open "/doc.~save" "delete" to ->
+      _ = T.reply to (EP.Refused "cleanup denied"); (True, state)
+  | EP.Open path mode to ->
+      _ = T.reply to (EP.Opened (if path == "/doc" then 1 else 2)); (True, state)
+  | EP.Timed until (EP.Write h (EP.IStr value) to) ->
+      _ = T.reply to (Ok (EP.IInt (strlen value)));
       (True, (if h == 1 then (value, copy) else (target, value)))
-  | EP.Timed until (EP.Read h n) ->
-      _ = AC.reply (from, id) (Ok (EP.IStr (if h == 1 then target else copy))); (True, state)
-  | EP.Timed until (EP.Close h) -> _ = AC.reply (from, id) (Ok 0); (True, state)
-  | other -> _ = AC.reply (from, id) state; (True, state).
+  | EP.Timed until (EP.Read h n to) ->
+      _ = T.reply to (Ok (EP.IStr (if h == 1 then target else copy))); (True, state)
+  | EP.Timed until (EP.Close h to) -> _ = T.reply to (Ok 0); (True, state)
+  # untimed: the test reading what each file holds
+  | EP.Read h n to ->
+      _ = T.reply to (Ok (EP.IStr (if h == 1 then target else copy))); (True, state)
+  | other -> _ = EP.refuse "appjobs: unexpected request" other; (True, state).
+
 saveCleanup me =
   owner = spawn saveOwner;
   ns = spawn (namespace owner);
-  worker = spawn (AJ.run me ns 0);
+  worker = spawn (AJ.run me (Some ns) None);
   result = fetch me worker (AW.SaveFile "/doc" "new");
   _ = check (case result of Ok (AW.Done note) -> strIndexOf "/doc.~save" note >= 0 and strIndexOf "cleanup denied" note >= 0 | other -> False);
-  _ = check (case AC.callWithin 200 me owner (EP.Close 0) of Ok contents -> contents == ("new", "new") | other -> False);
+  _ = check (case (T.callWithin 200 me owner (EP.Read 1 0), T.callWithin 200 me owner (EP.Read 2 0)) of (Ok (Ok target), Ok (Ok copy)) -> target == EP.IStr "new" and copy == EP.IStr "new" | other -> False);
   _ = check (case AC.callWithin 1500 me worker AW.Stop of Ok (AW.Stopped (Ok u)) -> True | other -> False);
   _ = kill ns; kill owner.
 main =
-  me = myself 0;
+  me = myself Unit;
   ep = spawn endpoint;
   ns = spawn (namespace ep);
-  worker = spawn (AJ.run me ns 0);
+  worker = spawn (AJ.run me (Some ns) None);
   _ = repeat me worker 32;
   start = AC.nowMs Unit;
   failed = fetch me worker (AW.ReadPath "/one");
   _ = check (case failed of Err why -> True | other -> False);
   _ = check (AC.nowMs Unit - start < 900);
-  counts = AC.callWithin 200 me ep (EP.Close 0);
-  _ = check (case counts of Ok (opens, reads, closes) -> opens == 1 and reads == 1 and closes == 1 | other -> False);
+  counts = T.callWithin 200 me ep (EP.Close 0);
+  _ = check (case counts of Ok (Ok seen) -> seen == 111 | other -> False);
   state = AC.callWithin 200 me worker AW.Inspect;
-  _ = check (case state of Ok s -> s.held == (0, 0) and s.uncertain == "" | other -> False);
+  _ = check (case state of Ok (AW.Holding s) -> s.held == None and s.uncertain == "" | other -> False);
   stopped = AC.callWithin 1500 me worker AW.Stop;
   _ = check (case stopped of Ok (AW.Stopped (Ok u)) -> True | other -> False);
   slow = spawn silent;
-  blocked = spawn (AJ.run me slow 0);
+  blocked = spawn (AJ.run me (Some slow) None);
   _ = check (case fetch me blocked (AW.ReadPath "/slow") of Err why -> True | other -> False);
   _ = check (case AC.callWithin 1500 me blocked AW.Stop of Ok (AW.Stopped (Err why)) -> True | other -> False);
   _ = kill slow; _ = kill ns; _ = kill ep;
   denied = spawn refuser;
   deniedNs = spawn (namespace denied);
-  deniedWorker = spawn (AJ.run me deniedNs 0);
+  deniedWorker = spawn (AJ.run me (Some deniedNs) None);
   _ = check (case fetch me deniedWorker (AW.ReadPath "/denied") of Err why -> why == "read denied" | other -> False);
   deniedState = AC.callWithin 200 me deniedWorker AW.Inspect;
-  _ = check (case deniedState of Ok s -> s.uncertain == "" and s.held == (0, 0) | other -> False);
+  _ = check (case deniedState of Ok (AW.Holding s) -> s.uncertain == "" and s.held == None | other -> False);
   _ = check (case fetch me deniedWorker (AW.ReadPath "/denied") of Err why -> why == "read denied" | other -> False);
   _ = check (case AC.callWithin 1500 me deniedWorker AW.Stop of Ok (AW.Stopped (Ok u)) -> True | other -> False);
   _ = kill deniedNs; _ = kill denied;
-  idleOwner = spawn (adopt me 0 False);
-  idleWorker = case receiveFromRes me idleOwner of Ok worker -> worker | Err why -> error why;
+  idleOwner = spawn (adopt (AC.answersTo me) None False);
+  idleWorker = case receiveFromRes (AC.answers me) idleOwner of Ok worker -> worker | Err why -> error why;
   _ = send idleOwner Unit;
   _ = Sys.sleepUs 30000;
   _ = check (not (Sys.alive idleWorker));
   slow2 = spawn silent;
-  busyOwner = spawn (adopt me slow2 True);
-  busyWorker = case receiveFromRes me busyOwner of Ok worker -> worker | Err why -> error why;
+  busyOwner = spawn (adopt (AC.answersTo me) (Some slow2) True);
+  busyWorker = case receiveFromRes (AC.answers me) busyOwner of Ok worker -> worker | Err why -> error why;
   _ = send busyOwner Unit;
   _ = Sys.sleepUs 800000;
   _ = check (not (Sys.alive busyWorker));

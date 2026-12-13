@@ -5,11 +5,13 @@ unsafe program.
 # process under one, and a 64-byte id gets its own whole store url (it
 # used to be cut at 100/120 bytes, so long ids sharing a prefix shared a
 # store).  (retired) tools/app-id-check.py builds and boots it.
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
-S = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+T = use "std/typedactor".
+AC = use "std/actor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+S = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 M = use "../programs/mods/manifest".
 NI = use "nativeimage".
-Sys.bindStore : Int -> S.Rpc -> Unit .
+Sys.bindStore : Actor S.Rpc -> S.Rpc -> Unit .
 Sys.bindApp : String -> Unit .
 refusedId qa = case M.parseQa qa of Err e -> e | Ok m -> "accepted {M.id m}".
 placed qa = (ok, why, root) = NI.place qa; ok == 2.
@@ -19,11 +21,11 @@ runAs me qa appId =
   (ok, why, root) = NI.place qa;
   case ok == 2 of True -> NI.result me root | False -> "refused: {why}".
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   good = case FS.readLatest me fs "apps/CkSlow.qa" of Ok s -> s | Err e -> error e;
   bad = case FS.readLatest me fs "apps/CkBad.qa" of Ok s -> s | Err e -> error e;
-  _ = Sys.bindStore fs (S.TimedRpc fs 0 0 0 "" "");
+  _ = Sys.bindStore fs (S.TimedRpc (AC.answersTo me) 0 0 0 "" "");
   parsed = refusedId bad;
   goodParsed = refusedId good;
   escaped = runAs me good "../escaped";

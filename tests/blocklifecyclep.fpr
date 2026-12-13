@@ -1,23 +1,27 @@
 # Delayed Portable read: control remains responsive, queued write never starts,
 # cancellation leaves the HAL worker to drain, and service drain stays closed.
-B = use "../std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
+T = use "std/typedactor".
+AC = use "std/actor".
+B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
 err why (Err text) = why == text.
 err why other = False.
-client boss svc me =
+# boss hears the token and the answer, each on its own address
+client tokens boss svc self =
+  me = T.me self;
   token = case B.submit me svc (B.Read 3) of Ok id -> id | Err why -> error why;
-  _ = send boss token;
+  _ = send tokens token;
   answer = B.await me svc token;
   _ = send boss answer; Unit.
-awaitActive : (n : Int | measure n) -> Int -> Int -> Bool .
+awaitActive : (n : Int | measure n) -> Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Bool .
 awaitActive n me svc = case B.call me svc B.Status of
     Ok (B.State 0 count True) -> True
   | other -> if n <= 0 then False else _ = Sys.sleepUs 1000; awaitActive (n - 1) me svc.
 main =
-  me = myself 0;
+  me = myself Unit;
   svc = B.serve me (device "blk");
   _ = B.call me svc (B.Write 3 "before");
-  reader = spawn (client me svc);
-  token = receiveFrom me reader;
+  reader = spawn (client (AC.answersTo me) (AC.answersTo me) svc);
+  token = receiveFrom (AC.answers me) reader;
   active = awaitActive 100 me svc;
   _ = Sys.sleepUs 10000;
   queued = case B.submit me svc (B.Write 3 "queued") of Ok id -> id | Err why -> error why;
@@ -25,8 +29,8 @@ main =
   drainId = case B.submit me svc B.Drain of Ok id -> id | Err why -> error why;
   responsive = case B.call me svc B.Status of Ok (B.State 1 0 True) -> True | other -> False;
   refused = err "block: draining" (B.call me svc (B.Write 3 "refused"));
-  stopped = case B.call me svc (B.CancelFor reader token) of Ok (B.Cancelled True) -> True | other -> False;
-  unknown = case receiveFromRes me reader of Ok answer -> err "block: request cancelled (outcome unknown)" answer | other -> False;
+  stopped = case B.call me svc (B.CancelFor (T.any reader) token) of Ok (B.Cancelled True) -> True | other -> False;
+  unknown = case receiveFromRes (AC.answers me) reader of Ok answer -> err "block: request cancelled (outcome unknown)" answer | other -> False;
   drained = case B.await me svc drainId of Ok B.Drained -> True | other -> False;
   closed = case B.call me svc B.Status of Ok (B.State 2 0 False) -> True | other -> False;
   _ = Sys.sleepUs 900000;

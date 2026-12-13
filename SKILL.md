@@ -159,9 +159,9 @@ R = use "std/result".
 S = use "std/string".
 
 main =
-  me = myself 0;
+  me = myself Unit;
   hub = Services.boot;
-  fs = FS.connect me hub.ns;
+  fs = case FS.connect me hub.ns of Some store -> store | None -> error "no files service";
   before = FS.readLatest me fs "store/count" |> R.withDefault "0";
   n = S.toInt before |> R.withDefault 0;
   saved = FS.append me fs "store/count" (str (n + 1));

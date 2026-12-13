@@ -5,8 +5,8 @@ FS = use "../std/fs".
 P = use "std/storageprotocol".
 C = use "std/storageclient".
 Q = use "../programs/mods/qsys".
-Endpoint = use "../programs/mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
 Jobs = use "../programs/mods/appjobs".
 AW = use "../programs/mods/appwire".
 Lease = use "../programs/mods/endpointstate".
@@ -19,9 +19,9 @@ refused _ = False.
 unsupported (Err why) = P.kind why == P.Unsupported and P.outcome why == P.NotStarted.
 unsupported _ = False.
 main =
-  me = myself 0;
+  me = myself Unit;
   ctx = ok (Lifecycle.start me);
-  fs = Lifecycle.files ctx;
+  fs = case Lifecycle.files ctx of Some a -> a | None -> error "no files service";
   _ = check (strIndexOf " v=2 " (ok (FS.stats me fs "")) >= 0);
   ns = spawn Endpoint.namespace;
   mgr = spawn (Q.filesMgr fs ns Nil);
@@ -31,12 +31,12 @@ main =
   _ = check (old == "" or old == "second");
   _ = check (refused (FS.snapshot me fs path));
   _ = check (refused (FS.replaceAt me fs path 0 "uncommitted"));
-  _ = check (unsupported (C.request me (C.Owner fs) (P.Replace path "uncommitted")));
-  _ = check (unsupported (C.request me (C.Owner fs) (P.ReplaceAt path 0 "uncommitted")));
+  _ = check (unsupported (C.request me (C.Owner (Some fs)) (P.Replace path "uncommitted")));
+  _ = check (unsupported (C.request me (C.Owner (Some fs)) (P.ReplaceAt path 0 "uncommitted")));
   _ = check (ok (FS.replay me fs path) == old);
-  (written, state) = Jobs.execute me ns fs (AW.SaveFile path "first") Lease.Vacant;
+  (written, state) = Jobs.execute me (Some ns) (Some fs) (AW.SaveFile path "first") Lease.Vacant;
   _ = ok written;
-  (again, done) = Jobs.execute me ns fs (AW.SaveFileIfUnchanged path "first" "second") state;
+  (again, done) = Jobs.execute me (Some ns) (Some fs) (AW.SaveFileIfUnchanged path "first" "second") state;
   _ = ok again;
   _ = Lease.ended done;
   _ = check (ok (FS.replay me fs path) == "second");

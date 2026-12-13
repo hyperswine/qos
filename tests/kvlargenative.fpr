@@ -3,17 +3,19 @@ unsafe program.
 # the real disk-backed storage actor; its replays pass the old 256 KiB
 # reply buffer, which the kernel trampoline used to truncate silently.
 # (retired) tools/kv-large-check.py builds and boots it.
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
-S = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+T = use "std/typedactor".
+AC = use "std/actor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+S = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 NI = use "nativeimage".
-Sys.bindStore : Int -> S.Rpc -> Unit .
+Sys.bindStore : Actor S.Rpc -> S.Rpc -> Unit .
 Sys.bindApp : String -> Unit .
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   qa = case FS.readLatest me fs "apps/CkSlow.qa" of Ok s -> s | Err e -> error e;
   _ = Sys.bindApp "CkSlow";
-  _ = Sys.bindStore fs (S.TimedRpc fs 0 0 0 "" "");
+  _ = Sys.bindStore fs (S.TimedRpc (AC.answersTo me) 0 0 0 "" "");
   (ok, why, root) = NI.place qa;
   _ = case ok == 2 of True -> Unit | False -> error "placement: {why}";
   r = NI.result me root;

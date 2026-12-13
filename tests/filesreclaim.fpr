@@ -1,27 +1,33 @@
 # One reclamation pass shares its deadline and stops after freeing a live slot.
 #: expect filesreclaim: HOLDS
 unsafe extbase.
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 QS = use "../programs/mods/qsys".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 check tag True = Unit.
 check tag False = error "filesreclaim: {tag}".
 stalled me = _ = Sys.sleepUs 10000000; Unit.
 gone me = Unit.
-file manager path me = QS.fileServe manager 0 path me (Ok "body") 1 Nil.
+file manager unused path me = QS.fileServe manager unused path me (Ok "body") 1 Nil.
 waitDead actor n = if not (Sys.alive actor) then True else
   if n <= 0 then False else _ = Sys.sleepUs 5000; waitDead actor (n - 1).
 # A busy actor consumes some of the pass's budget before refusing retirement.
-slowBusy me =
-  (from, id, q) = receive me;
-  _ = Sys.sleepUs 1200000;
-  _ = AC.reply (from, id) (Ok 0);
-  _ = Sys.sleepUs 10000000; Unit.
+# says it is busy, late: the retirement request is a write to handle -1
+slowBusy me = case T.take me of
+    EP.Timed until q -> slowAnswer q
+  | q -> slowAnswer q.
+slowAnswer q = case q of
+    EP.Write h v to ->
+      _ = Sys.sleepUs 1200000;
+      _ = T.reply to (Ok (EP.IInt 0));
+      _ = Sys.sleepUs 10000000; Unit
+  | other -> _ = T.unanswered other; error "filesreclaim: expected a retirement request".
 main =
-  me = myself 0;
+  me = myself Unit;
   a = spawn stalled;
   b = spawn stalled;
-  entries = [("/a", a), ("/b", b)];
+  entries = [("/a", Some a), ("/b", Some b)];
   start = AC.nowMs Unit;
   kept = QS.filesReclaim me entries;
   elapsed = AC.nowMs Unit - start;
@@ -33,23 +39,24 @@ main =
   # Dead entries already cost no live slot; skip them and find a live idle one.
   dead = spawn gone;
   _ = check "dead fixture" (waitDead dead 200);
-  busy = spawn (file me "/busy");
-  handle = case AC.call me busy (EP.Open "/busy" "read") of Ok (EP.Opened h) -> h | other -> error "busy open";
-  first = spawn (file me "/first");
-  spare = spawn (file me "/spare");
-  released = QS.filesReclaim me [("/known", 0), ("/dead", dead), ("/busy", busy), ("/first", first), ("/spare", spare)];
-  _ = check "stop after one live slot" (released == [("/known", 0), ("/dead", 0), ("/busy", busy), ("/first", 0), ("/spare", spare)]);
+  busy = spawn (file (Some (AC.answersTo me)) (AC.answersTo me) "/busy");
+  handle = case T.call me busy (EP.Open "/busy" "read") of Ok (EP.Opened h) -> h | other -> error "busy open";
+  first = spawn (file (Some (AC.answersTo me)) (AC.answersTo me) "/first");
+  spare = spawn (file (Some (AC.answersTo me)) (AC.answersTo me) "/spare");
+  released = QS.filesReclaim me [("/known", None), ("/dead", Some dead), ("/busy", Some busy), ("/first", Some first), ("/spare", Some spare)];
+  _ = check "stop after one live slot" (released == [("/known", None), ("/dead", None), ("/busy", Some busy), ("/first", None), ("/spare", Some spare)]);
   _ = check "idle actor retired" (waitDead first 200);
   _ = check "later actor untouched" (Sys.alive spare);
-  read = AC.callWithin 200 me busy (EP.Read handle 0);
+  # a lease is its opener's: T.callWithin would ask through a helper actor
+  read = T.callUntil (AC.nowMs Unit + 200) me busy (EP.Read handle 0);
   _ = check "live lease still works" (case read of Ok (Ok (EP.IStr text)) -> text == "body" | other -> False);
   _ = kill busy; _ = kill spare;
 
   # Do not renew the deadline after a refusal. The real idle actor must keep
   # the existing one-second retirement margin when the pass is nearly spent.
   slow = spawn slowBusy;
-  idle = spawn (file me "/idle");
-  late = QS.filesReclaim me [("/slow", slow), ("/idle", idle)];
-  _ = check "retirement margin uses original deadline" (late == [("/slow", slow), ("/idle", idle)] and Sys.alive idle);
+  idle = spawn (file (Some (AC.answersTo me)) (AC.answersTo me) "/idle");
+  late = QS.filesReclaim me [("/slow", Some slow), ("/idle", Some idle)];
+  _ = check "retirement margin uses original deadline" (late == [("/slow", Some slow), ("/idle", Some idle)] and Sys.alive idle);
   _ = kill slow; _ = kill idle;
   "filesreclaim: HOLDS".

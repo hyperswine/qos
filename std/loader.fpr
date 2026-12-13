@@ -25,7 +25,7 @@
 #   LLaunch id   read apps/<id>.qa, attach it through the same host
 #                gate, and RUN it: its `app me` export is spawned under
 #                a fresh pid (Sys.spawnApp), handed the launcher's
-#                handle as its first message, and its table is popped
+#                address (an AnyActor) as its first message, and its table is popped
 #                straight back out of the registry -- the registry is
 #                the module chain; an app is a process, not a binding.
 #                Answers Ok <actor>.  Apps are runtime state: nothing
@@ -41,47 +41,52 @@
 # std.livereload's contract; what this module adds is that the registry
 # being resolved against is itself REBUILT FROM THE DISK on boot.
 #
-#   me = myself 0;
+#   me = myself Unit;
 #   fs = FS.serve (device "blk");
 #   ld = serve fs;
 #   n  = expectOk (replay me ld);      # boot: the disk decides what's live
 #   _  = expectOk (load me ld "edit2");# a swap: one message, one record
 #   f  = bind "editLine";
 
-FS = use "fs#b3:42e130cde05df568c5ac3251f035b129".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+FS = use "fs#b3:106c058901611b2a7714255a8d119d56".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+Option = use "std/option".
+Wire = use "storage".
 Plug = use "../programs/mods/plug".
 Manifest = use "../programs/mods/manifest".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
 
-Sys.pidOf : Int -> Int .
+Sys.pidOf : AnyActor -> Int .
 
-LMsg = Type (LLoad id | LList u | LReplay u | LLaunch id).
+LMsg = Type (LLoad String (Reply (Result Int String)) | LList (Reply String) | LReplay (Reply (Result Int String))
+            | LLaunch String (Reply (Result AnyActor String))).
 
 # the loader; with the namespace, a launched app's manifest grants are
 # recorded under its pid before it is told who launched it (its first
 # message, which an app waits for before anything else)
-serve fs = serveWith fs 0.
+serve fs = serveWith fs None.
 serveWith fs ns = AC.spawnWith (AC.Dynamic 64) (loaderNs fs ns).
 
 # ---- Client API -------------------------------------------------------------
 
-# std/actor's correlated request/reply: a loader that refused the request
+# std/typedactor's request/reply: a loader that refused the request
 # or has ended is an Err, like any refusal of the loader's own
-load : Int -> Int -> String -> Result Int String .
-load me ld id = flat (AC.call me ld (LLoad id)).
+load : Me -> Actor LMsg -> String -> Result Int String .
+load me ld id = flat (T.call me ld (LLoad id)).
 
-replay : Int -> Int -> Result Int String .
-replay me ld = flat (AC.call me ld (LReplay 0)).
+replay : Me -> Actor LMsg -> Result Int String .
+replay me ld = flat (T.call me ld LReplay).
 
-list : Int -> Int -> String .
-list me ld = case AC.call me ld (LList 0) of
+list : Me -> Actor LMsg -> String .
+list me ld = case T.call me ld LList of
     Ok s -> s
   | Err e -> "(loader unavailable: {e})".
 
-# run an app image from the disk under its own pid: Ok <its root actor>
-launch : Int -> Int -> String -> Result Int String .
-launch me ld id = flat (AC.call me ld (LLaunch id)).
+# run an app image from the disk under its own pid: Ok <its root actor>. What
+# the app takes after its first message is its own (T.untyped names it).
+launch : Me -> Actor LMsg -> String -> Result AnyActor String .
+launch me ld id = flat (T.call me ld (LLaunch id)).
 
 # newest attached export wins; a miss is loud (the loader gated every load)
 bind : String -> _ .
@@ -99,158 +104,154 @@ flat r = case r of
 
 # Loop state: the attach CHAIN, newest first (ids only; table indices
 # are attach order, which replay reproduces exactly).
-loaderNs : Int -> Int -> Int -> Unit .
+loaderNs : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Self LMsg -> Unit .
 loaderNs fs ns me = lLoop fs ns me Nil.
 
-lLoop : Int -> Int -> Int -> List String -> Unit .
+lLoop : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Self LMsg -> List String -> Unit .
 lLoop fs ns me chain0 =
   _ = Sys.loop chain0 (fn chain ->
-    m = receive me;
-    (from, rid, q) = m;
-    (True, lServe fs ns me chain (from, rid) q));
+    (True, lServe fs ns (T.me me) chain (T.take me)));
   Unit.
 
-lServe : Int -> Int -> Int -> List String -> (Int, Int) -> LMsg -> List String .
-lServe fs ns me chain from q = case q of
-    LLoad id -> lLoad fs ns me chain from id 1
-  | LList u -> _ = AC.reply from (lRender chain ""); chain
-  | LReplay u -> lReplay fs ns me chain from
-  | LLaunch id -> lLaunch fs ns me chain from id.
+lServe : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> LMsg -> List String .
+lServe fs ns me chain q = case q of
+    LLoad id from -> lLoad fs ns me chain from id 1
+  | LList from -> _ = T.reply from (lRender chain ""); chain
+  | LReplay from -> lReplay fs ns me chain from
+  | LLaunch id from -> lLaunch fs ns me chain from id.
 
 # one launch: record -> the host gate -> its `app` export -> a fresh pid
-lLaunch : Int -> Int -> Int -> List String -> (Int, Int) -> String -> List String .
+lLaunch : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result AnyActor String) -> String -> List String .
 lLaunch fs ns me chain from id =
   r = FS.readLatest me fs "apps/{id}.qa";
   case r of
-    Err e -> _ = AC.reply from (Err "launch {id}: {e}"); chain
+    Err e -> _ = T.reply from (Err "launch {id}: {e}"); chain
   | Ok qa -> lLaunch2 fs ns me chain from id r qa.
 
-lLaunch2 : Int -> Int -> Int -> List String -> (Int, Int) -> String -> _ -> String -> List String .
+lLaunch2 : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result AnyActor String) -> String -> _ -> String -> List String .
 lLaunch2 fs ns me chain from id r qa =
   ar = Plug.attach qa;
   _ = drop r;                        # the image is in its window now
   case ar of
-    Err e -> _ = AC.reply from (Err "launch {id}: {e}"); chain
+    Err e -> _ = T.reply from (Err "launch {id}: {e}"); chain
   | Ok n -> lStart fs ns me chain from id (lGrants qa).
 
-lStart : Int -> Int -> Int -> List String -> (Int, Int) -> String -> List (String, String) -> List String .
+lStart : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result AnyActor String) -> String -> List (String, String) -> List String .
 lStart fs ns me chain from id gs =
   (ok, f) = Mod.findAt (Mod.plugs 0 - 1) "app";
   _ = Mod.detachLast Unit;           # the registry is the module chain; the
                                      # app's code stays in its window
   if ok == 1
     then lRun fs ns me chain from id gs f
-    else _ = AC.reply from (Err "launch {id}: no `app` export"); chain.
+    else _ = T.reply from (Err "launch {id}: no `app` export"); chain.
 
-lRun : Int -> Int -> Int -> List String -> (Int, Int) -> String -> List (String, String) -> _ -> List String .
+lRun : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result AnyActor String) -> String -> List (String, String) -> _ -> List String .
 lRun fs ns me chain from id gs f =
+  (launcher, to) = EP.caller from;
   h = Sys.spawnApp f;
-  _ = if ns == 0
-      then Ok 0
-      else EP.grant me ns (Sys.pidOf h) gs; # under its pid, before it is told anything
-  _ = AC.sendOrDie h (retActor from); # its first message: who launched it
-  _ = AC.reply from (Ok h);
+  _ = case ns of
+      None -> Ok 0
+    | Some a -> EP.grant me a (Sys.pidOf (T.any h)) gs; # under its pid, before it is told anything
+  _ = AC.sendOrDie h launcher; # its first message: who launched it
+  _ = T.reply to (Ok (T.any h));
   chain.
 
 # one load: record -> gates -> attach -> the new chain -> sys/live
-lLoad : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> List String .
+lLoad : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result Int String) -> String -> Int -> List String .
 lLoad fs ns me chain from id wm =
   r = FS.readLatest me fs "apps/{id}.qa";
   case r of
-    Err e -> _ = AC.reply from (Err "loader {id}: {e}"); chain
+    Err e -> _ = T.reply from (Err "loader {id}: {e}"); chain
   | Ok qa -> lAttach fs ns me chain from id 1 r qa wm.
 
-lAttach : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> _ -> String -> Int -> List String .
+lAttach : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result Int String) -> String -> Int -> _ -> String -> Int -> List String .
 lAttach fs ns me chain from id u r qa wm =
   before = Mod.plugs 0;
   ar = Plug.attach qa;
   _ = drop r;                        # the record's bytes are in the window now
   case ar of
-    Err e -> _ = AC.reply from (Err "loader {id}: {e}"); chain
+    Err e -> _ = T.reply from (Err "loader {id}: {e}"); chain
   | Ok n -> lGate fs ns me chain from id before wm.
 
-lGate : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> Int -> List String .
+lGate : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result Int String) -> String -> Int -> Int -> List String .
 lGate fs ns me chain from id before wm =
   if before == 0
     then lLive fs ns me chain from id wm      # first attachment: nothing to gate
     else lGate2 fs ns me chain from id before wm.
 
-lGate2 : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> Int -> List String .
+lGate2 : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result Int String) -> String -> Int -> Int -> List String .
 lGate2 fs ns me chain from id before wm =
   (ok, why) = Mod.compatAt (before - 1) before;
   if ok == 1
     then lLive fs ns me chain from id wm
     else lRefuse fs ns me chain from id why.
 
-lRefuse : Int -> Int -> Int -> List String -> (Int, Int) -> String -> String -> List String .
+lRefuse : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result Int String) -> String -> String -> List String .
 lRefuse fs ns me chain from id why =
   # a refused version must leave every binding as it was: detach the
   # just-attached table, do NOT touch sys/live
   _ = Mod.detachLast Unit;
-  _ = AC.reply from (Err "loader {id}: incompatible, refused: {why}");
+  _ = T.reply from (Err "loader {id}: incompatible, refused: {why}");
   chain.
 
 # The load is live only once sys/live says so: the reply and the new chain
 # follow the record.  An append that fails is a failed load -- the table is
 # detached, the chain stays as it was, and the caller hears why -- so the
 # log and the running set never disagree (a reboot replays exactly this).
-lLive : Int -> Int -> Int -> List String -> (Int, Int) -> String -> Int -> List String .
+lLive : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result Int String) -> String -> Int -> List String .
 lLive fs ns me chain from id wm =
   chain2 = id :: chain;
   case wm of
     1 -> lRecorded fs ns me chain from id chain2 (lManifest me fs chain2)
   | w -> lAdopt fs ns me from chain2.
 
-lRecorded : Int -> Int -> Int -> List String -> (Int, Int) -> String -> List String -> Result String String -> List String .
+lRecorded : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result Int String) -> String -> List String -> Result String String -> List String .
 lRecorded fs ns me chain from id chain2 h = case h of
     Ok u -> lAdopt fs ns me from chain2
   | Err e -> lUnrecorded fs ns me chain from id e.
 
-lAdopt : Int -> Int -> Int -> (Int, Int) -> List String -> List String .
+lAdopt : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> Reply (Result Int String) -> List String -> List String .
 lAdopt fs ns me from chain2 =
-  _ = AC.reply from (Ok (Mod.plugs 0 - 1));
+  _ = T.reply from (Ok (Mod.plugs 0 - 1));
   chain2.
 
-lUnrecorded : Int -> Int -> Int -> List String -> (Int, Int) -> String -> String -> List String .
+lUnrecorded : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result Int String) -> String -> String -> List String .
 lUnrecorded fs ns me chain from id e =
   _ = Mod.detachLast Unit;
-  _ = AC.reply from (Err "loader {id}: sys/live not recorded ({e}); the load was rolled back");
+  _ = T.reply from (Err "loader {id}: sys/live not recorded ({e}); the load was rolled back");
   chain.
 
-lManifest : Int -> Int -> List String -> Result String String .
+lManifest : Me -> Actor Wire.Rpc -> List String -> Result String String .
 lManifest me fs chain2 = FS.append me fs "sys/live" (lRenderNl (lRev chain2 Nil) "").
 
 # boot: read sys/live, re-attach the chain in order (each load passes
 # the same gates again -- replay is not a bypass)
-lReplay : Int -> Int -> Int -> List String -> (Int, Int) -> List String .
+lReplay : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result Int String) -> List String .
 lReplay fs ns me chain from =
   r = FS.readLatest me fs "sys/live";
   case r of
-    Err e -> _ = AC.reply from (if FS.missing e then Ok 0 else Err "boot replay failed: {e}"); chain
+    Err e -> _ = T.reply from (if FS.missing e then Ok 0 else Err "boot replay failed: {e}"); chain
   | Ok mf -> lRep fs ns me chain from (splitNl mf 0 0 Nil) 0.
 
-lRep : Int -> Int -> Int -> List String -> (Int, Int) -> (ids : List String | measure ids) -> Int -> List String .
+lRep : Actor Wire.Rpc -> Option (Actor EP.Ns) -> Me -> List String -> Reply (Result Int String) -> (ids : List String | measure ids) -> Int -> List String .
 lRep fs ns me chain from ids n = case ids of
-    Nil -> _ = AC.reply from (Ok n); chain
+    Nil -> _ = T.reply from (Ok n); chain
   | id :: rest ->
       r = FS.readLatest me fs "apps/{id}.qa";
       case r of
-        Err e -> _ = AC.reply from (Err "replay {id}: {e}"); chain
+        Err e -> _ = T.reply from (Err "replay {id}: {e}"); chain
       | Ok qa ->
           before = Mod.plugs 0;
           ar = Plug.attach qa;
           _ = drop r;
           case ar of
-            Err e -> _ = AC.reply from (Err "replay {id}: {e}"); chain
+            Err e -> _ = T.reply from (Err "replay {id}: {e}"); chain
           | Ok u ->
               if before == 0 then lRep fs ns me (id :: chain) from rest (n + 1)
               else
                 (ok, why) = Mod.compatAt (before - 1) before;
                 if ok == 1 then lRep fs ns me (id :: chain) from rest (n + 1)
-                else _ = Mod.detachLast Unit; _ = AC.reply from (Err "replay {id}: incompatible, refused: {why}"); chain.
-
-# the caller in a request's return address (from, id)
-retActor from = case from of (a, i) -> a.
+                else _ = Mod.detachLast Unit; _ = T.reply from (Err "replay {id}: incompatible, refused: {why}"); chain.
 
 # an app's grants: its manifest's required and optional permissions (no
 # prompt on this tier: installing the archive is the consent)

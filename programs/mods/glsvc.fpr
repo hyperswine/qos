@@ -17,7 +17,7 @@
 # A program that is alone (a test under Xvfb, a standalone game):
 #
 #   gl = spawnOn 0 (GL.serve 960 600 "game" models);
-#   cfg = { env = 0, mt = mt, tick = 160000, input = gl, render = gl };
+#   cfg = { env = 0, mt = mt, tick = 160000, input = Some (GX.frames gl), render = GX.frames gl };
 #   MV.game me cfg (App init update subs view)
 #
 # is a private Graphics.qa with this backend, and the program its one
@@ -37,13 +37,14 @@
 profile extbase.
 
 GX = use "graphics".
+EP = use "ep".
 
 # the backend: the walker's primitives, in the shape graphics.fpr draws with
 glBackend = { init = glInit, mesh = glMesh, render = glRenderWith, poll = glPoll, snap = glSavePpm }.
 
 # serve w h tag meshes: a private service, this program its one session
 # (tagged for its snapshots).  serveWith is the same without meshes.
-serve : unsafe Int -> Int -> String -> List (String, String) -> Int -> Unit .
+serve : unsafe Int -> Int -> String -> List (String, String) -> Self EP.Ep -> Unit .
 serve w h tag meshes me = GX.serviceAs w h glBackend meshes tag me.
 
 # ---- Helpers ----
@@ -53,5 +54,5 @@ glRenderWith scene ents dist = if dist == 0
     then glRender scene
     else glRenderUi scene ents dist.
 glPoll u = inputPoll 0.
-serveWith : unsafe Int -> Int -> String -> Int -> Unit .
+serveWith : unsafe Int -> Int -> String -> Self EP.Ep -> Unit .
 serveWith w h tag me = GX.serviceAs w h glBackend Nil tag me.

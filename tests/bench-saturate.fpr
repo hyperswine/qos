@@ -16,10 +16,13 @@
 
 unsafe program.
 
+T = use "std/typedactor".
+AC = use "std/actor".
+
 ponger self = case receive self of (who, n, pay) -> send who (n + 1) >> ponger self.
 
 go me p k acc = if k == 0 then acc else
-  _ = send p (me, k, 0);
+  _ = send p (T.address me, k, 0);
   r = receiveFrom me p;
   go me p (k - 1) (acc + r).
 
@@ -45,15 +48,15 @@ collect me k = if k == 0 then Unit else
     print "saturate: pair {idx} {ns} ns per round trip" >> collect me (k - 1).
 
 main =
-  me = myself 0;
+  me = myself Unit;
   n = 1000000;
-  _ = spawnOn (h 1) (worker me 1 (h 1) (ph 1) n);
-  _ = spawnOn (h 2) (worker me 2 (h 2) (ph 2) n);
-  _ = spawnOn (h 3) (worker me 3 (h 3) (ph 3) n);
-  _ = spawnOn (h 4) (worker me 4 (h 4) (ph 4) n);
-  _ = spawnOn (h 5) (worker me 5 (h 5) (ph 5) n);
-  _ = spawnOn (h 6) (worker me 6 (h 6) (ph 6) n);
-  _ = spawnOn (h 7) (worker me 7 (h 7) (ph 7) n);
-  _ = spawnOn (h 8) (worker me 8 (h 8) (ph 8) n);
-  _ = collect me 8;
+  _ = spawnOn (h 1) (worker (AC.answersTo me) 1 (h 1) (ph 1) n);
+  _ = spawnOn (h 2) (worker (AC.answersTo me) 2 (h 2) (ph 2) n);
+  _ = spawnOn (h 3) (worker (AC.answersTo me) 3 (h 3) (ph 3) n);
+  _ = spawnOn (h 4) (worker (AC.answersTo me) 4 (h 4) (ph 4) n);
+  _ = spawnOn (h 5) (worker (AC.answersTo me) 5 (h 5) (ph 5) n);
+  _ = spawnOn (h 6) (worker (AC.answersTo me) 6 (h 6) (ph 6) n);
+  _ = spawnOn (h 7) (worker (AC.answersTo me) 7 (h 7) (ph 7) n);
+  _ = spawnOn (h 8) (worker (AC.answersTo me) 8 (h 8) (ph 8) n);
+  _ = collect (AC.answers me) 8;
   Unit.

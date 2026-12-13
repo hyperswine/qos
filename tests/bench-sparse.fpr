@@ -13,22 +13,25 @@
 
 unsafe program.
 
+T = use "std/typedactor".
+AC = use "std/actor".
+
 ponger self = case receive self of (who, n, pay) -> send who (n + 1) >> ponger self.
 
 ping me p k n sum mx over = if k == 0 then
   print "sparse: mean {sum / n} ns max {mx} ns over-10us {over} of {n}"
 else
   t0 = Sys.mtime Unit;
-  _ = send p (me, k, 0);
+  _ = send p (T.address me, k, 0);
   r = receiveFrom me p;
   t1 = Sys.mtime Unit;
   ns = (t1 - t0) * 100;
   ping me p (k - 1) n (sum + ns) (if ns > mx then ns else mx) (if ns > 10000 then over + 1 else over).
 
 main =
-  me = myself 0;
+  me = myself Unit;
   p = spawnOn 1 ponger;
   _ = Sys.sleepUs 50000;
-  _ = ping me p 300 300 0 0 0;
+  _ = ping (AC.answers me) p 300 300 0 0 0;
   _ = kill p;
   Unit.

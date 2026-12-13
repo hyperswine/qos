@@ -1,19 +1,20 @@
 # Competing callers initialize one installed actor; losing candidates stay inert.
-N = use "../std/net#b3:3875d8b050bc7338acc0cf1483046e9d".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+N = use "../std/net#b3:69e6b27f51f6800e90b05a979e66f640".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 netOwner : Unit -> Int .
-client boss me =
-  _ = receive me;
-  owner = case N.start me of Ok a -> a | Err why -> error why;
+client boss self =
+  _ = receive self;
+  owner = case N.start (T.me self) of Ok a -> a | Err why -> error why;
   _ = send boss owner;
-  _ = receive me; Unit.
+  _ = receive self; Unit.
 main =
-  me = myself 0;
-  a = AC.spawnWithOn 0 (AC.Static 8) (client me);
-  b = AC.spawnWithOn (if Sys.harts Unit > 1 then 1 else 0) (AC.Static 8) (client me);
+  me = myself Unit;
+  a = AC.spawnWithOn 0 (AC.Static 8) (client (AC.answersTo me));
+  b = AC.spawnWithOn (if Sys.harts Unit > 1 then 1 else 0) (AC.Static 8) (client (AC.answersTo me));
   _ = send a 1; _ = send b 1;
-  aa = receiveFrom me a; bb = receiveFrom me b;
-  same = aa == bb and aa == netOwner Unit;
+  aa = receiveFrom (AC.answers me) a; bb = receiveFrom (AC.answers me) b;
+  same = aa == bb and T.toInt aa == netOwner Unit;
   responsive = case N.call me aa N.Poll of Ok (N.Peer 0) -> True | other -> False;
   _ = kill a; _ = kill b; _ = kill aa;
   "netactorstart: same={same} responsive={responsive} {if same and responsive then "HOLDS" else "FAILED"}".

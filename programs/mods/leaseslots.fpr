@@ -1,7 +1,7 @@
 # Intent: Deadline-aware endpoint owner backed by a 64-slot pruned binary trie
 # of leased handles.
 # Ownership: Used by endpoint services such as programs/mods/files.fpr; speaks
-# the ep.fpr wire protocol and uses std/actor for replies and monotonic time.
+# the ep.fpr wire protocol and uses std/actor for monotonic time.
 # Contract: Exports Slots, handleMax, and simpleUntil (blocking actor loop
 # dispatching EP.Open, EP.Timed, EP.Read, EP.Write, EP.Close with per-handle
 # 60s leases and incremental dead-client/expiry sweeping).
@@ -12,60 +12,56 @@
 # Deadline-aware endpoint owner. Six binary decisions select one of 64 slots.
 # A fresh handle carries its generation in its high bits.
 
-EP = use "ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 
-Sys.alive : Int -> Bool .
 
-Slots = Type (Empty | Branch Slots Slots | Occupied Int String Int Int).
+Slots = Type (Empty | Branch Slots Slots | Occupied Int String AnyActor Int).
 
 # The largest handle: the deprecated `intMax Unit` value (2^62 - 1), named
 # here so fprisc 0.18 can commit this module.
 handleMax = 4611686018427387903.
 
-simpleUntil : (Int -> Int -> Int -> String -> Result EP.IoV String) -> (Int -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String) -> Int -> Unit .
-simpleUntil rd wr me = _ = Sys.loop (Empty, 1, 0) (step rd wr me); Unit.
+simpleUntil : (Int -> Me -> AnyActor -> String -> Result EP.IoV String) -> (Int -> Me -> AnyActor -> String -> EP.IoV -> Result EP.IoV String) -> Self EP.Ep -> Unit .
+simpleUntil rd wr self = _ = Sys.loop (Empty, 1, 0) (step rd wr self); Unit.
 
 # ---- Helpers ----
 
-step rd wr me state =
+step rd wr self state =
   (slots, next, cursor) = state;
-  msg = receive me;
+  command = T.take self;
   # ONE clock read per request: the sweep, Open's lease, the Timed check and
   # an untimed operation's 10 s budget all use this `now`.
   now = AC.nowMs Unit;
   (live, following) = sweepCursor now slots slots cursor 0 64;
-  changed = case msg of
-    (client, id, command) -> dispatch rd wr me now live next (client, id) client command
-  | stale -> (live, next);
-  _ = drop msg;
-  (after, serial) = changed;
+  (after, serial) = dispatch rd wr (T.me self) now live next command;
   (True, (after, serial, following)).
 
-dispatch rd wr me now slots next ret client command = case command of
-    EP.Open url mode ->
+dispatch rd wr me now slots next command = case command of
+    EP.Open url mode to0 ->
+      (client, to) = EP.caller to0;
       h = if strlen url > 2048 then 0 else freeHandle slots next now 64;
       (case h == 0 of
-        True -> _ = AC.reply ret (EP.Refused "endpoint: handle budget exhausted"); (slots, next)
+        True -> _ = T.reply to (EP.Refused "endpoint: handle budget exhausted"); (slots, next)
       | False ->
           after = put slots (h % 64) 32 (Occupied h (strcat url "") client (now + 60000));
-          _ = AC.reply ret (EP.Opened h);
+          _ = T.reply to (EP.Opened h);
           (after, nextHandle h))
   | EP.Timed until q ->
-      if now >= until then
-      _ = AC.reply ret (Err "endpoint: deadline exceeded before execution"); (slots, next)
-      else operateAt rd wr me slots next ret client now until q
-  | other -> operateAt rd wr me slots next ret client now (now + 10000) other.
+      if now >= until then _ = EP.refuse EP.late q; (slots, next)
+      else operateAt rd wr me slots next now until q
+  | other -> operateAt rd wr me slots next now (now + 10000) other.
 
-operateAt rd wr me slots next ret client now until command = case command of
-    EP.Close h -> _ = AC.reply ret (Ok 0); (close slots h client, next)
-  | EP.Read h n -> url = access slots h client now;
-      _ = AC.reply ret (if url == "" then Err "no such handle" else rd until me client url);
+operateAt rd wr me slots next now until command = case command of
+    EP.Close h to0 -> (client, to) = EP.caller to0; _ = T.reply to (Ok 0); (close slots h client, next)
+  | EP.Read h n to0 -> (client, to) = EP.caller to0; url = access slots h client now;
+      _ = T.reply to (if url == "" then Err "no such handle" else rd until me client url);
       (slots, next)
-  | EP.Write h v -> url = access slots h client now;
-      _ = AC.reply ret (if url == "" then Err "no such handle" else wr until me client url v);
+  | EP.Write h v to0 -> (client, to) = EP.caller to0; url = access slots h client now;
+      _ = T.reply to (if url == "" then Err "no such handle" else wr until me client url v);
       (slots, next)
-  | other -> _ = AC.reply ret (Err "endpoint: invalid timed operation"); (slots, next).
+  | other -> _ = EP.refuse "endpoint: invalid timed operation" other; (slots, next).
 
 # An empty subtree covers a consecutive run of indices. Visit its successor
 # next turn; a later insertion into the skipped run is picked up on wrap.
@@ -77,7 +73,7 @@ sweepCursor now root node cursor base size = case node of
       if cursor < base + half then sweepCursor now root left cursor base half
       else sweepCursor now root right cursor (base + half) half
   | Occupied handle url client until ->
-      live = if now >= until or not (Sys.alive client) then clear root cursor 32 else root;
+      live = if now >= until or not (EP.live client) then clear root cursor 32 else root;
       (live, (cursor + 1) % 64).
 
 lookup : (slots : Slots | measure slots) -> Int -> Int -> Slots .
@@ -112,7 +108,7 @@ clear slots index width = case slots of
       else pruned left (clear right (index - width) (width / 2))
   | leaf -> Empty.
 
-expired now (Occupied h url client until) = now >= until or not (Sys.alive client).
+expired now (Occupied h url client until) = now >= until or not (EP.live client).
 expired now _ = False.
 
 sweep slots i now = if expired now (lookup slots i 32) then clear slots i 32 else slots.
@@ -142,17 +138,17 @@ freeHandle slots h now remaining = if h <= 0 or remaining <= 0 then 0 else
     if wrapped < 0 then 0 else h + (64 - start + wrapped).
 
 access slots h client now = case lookup slots (h % 64) 32 of
-    Occupied id url owner until -> if h == id and client == owner and now < until and Sys.alive owner then url else ""
+    Occupied id url owner until -> if h == id and T.same client owner and now < until and EP.live owner then url else ""
   | other -> "".
 
 close slots h client =
   (updated, changed) = closeBranch slots (h % 64) 32 h client;
   updated.
 
-closeBranch : (slots : Slots | measure slots) -> Int -> Int -> Int -> Int -> (Slots, Bool) .
+closeBranch : (slots : Slots | measure slots) -> Int -> Int -> Int -> AnyActor -> (Slots, Bool) .
 closeBranch slots index width h client = case slots of
     Empty -> (Empty, False)
-  | Occupied id url owner until -> if id == h and owner == client then (Empty, True) else (slots, False)
+  | Occupied id url owner until -> if id == h and T.same owner client then (Empty, True) else (slots, False)
   | Branch left right -> if index < width then
         (updated, changed) = closeBranch left index (width / 2) h client;
         if changed then (pruned updated right, True) else (slots, False)

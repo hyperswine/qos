@@ -1,9 +1,11 @@
 # Same-process ARC shares and movable roots retain pointer/ownership semantics.
-Sys.sendIntPair : Int -> Int -> Int -> Result Unit String .
-Sys.sendConcat : Int -> String -> String -> Result Unit String .
-Sys.alive : Int -> Bool .
-Sys.spawnInbox : Int -> Int -> Int -> (Int -> a) -> Result Int String .
+Sys.sendIntPair : Actor q -> Int -> Int -> Result Unit String .
+Sys.sendConcat : Actor q -> String -> String -> Result Unit String .
+Sys.alive : Actor q -> Bool .
+Sys.spawnInbox : Int -> Int -> Int -> (Self q -> a) -> Result (Actor q) String .
 Inbox.address : a -> Int .
+T = use "std/typedactor".
+AC = use "std/actor".
 S = use "std/string".
 ok (Ok value) = value.
 ok (Err why) = error why.
@@ -15,15 +17,20 @@ inspect boss me =
   _ = drop value;
   _ = send boss address;
   Unit.
+# the test's go-ahead is a number to an actor whose messages are text: it is
+# sent past the type and read by sender
+release actor = ok (send (T.untyped (T.any actor)) 0).
+released : Self String -> Actor a -> Int .
+released self boss = receiveFrom (AC.answers (T.me self)) boss.
 inspectAfterExit boss me =
-  _ = receiveFrom me boss;
+  _ = released me boss;
   value = receive me;
   address = Inbox.address value;
   _ = check (strlen value == 196608 and value == S.repeat 196608 "b") "payload changed after relay exit";
   _ = drop value;
   _ = send boss address;
   Unit.
-awaitExit : Int -> (n : Int | measure n) -> Unit .
+awaitExit : Actor q -> (n : Int | measure n) -> Unit .
 awaitExit actor n = if not (Sys.alive actor) then Unit else if n <= 0 then error "relay did not exit" else
   _ = Sys.sleepUs 1000; awaitExit actor (n - 1).
 build target me =
@@ -42,53 +49,53 @@ fillRemaining target boss me =
   ok (send boss 1).
 pairProducer target me = ok (send target (42, 0 - 17)).
 main =
-  me = myself 0;
+  me = myself Unit;
   start = Sys.mtime Unit;
   _ = Sys.sleepUs 10000;
   _ = check (Sys.mtime Unit - start >= 100000) "native process sleep bypassed the plane";
-  pairSender = spawn (pairProducer me);
+  pairSender = spawn (pairProducer (AC.answersTo me));
   _ = awaitExit pairSender 1000;
-  (left, right) = receiveFrom me pairSender;
+  (left, right) = receiveFrom (AC.answers me) pairSender;
   _ = check (left == 42 and right == 0 - 17) "packed pair lost after sender exit";
-  shared = ok (Sys.spawnInbox (0 - 1) 2 4194304 (inspect me));
+  shared = ok (Sys.spawnInbox (0 - 1) 2 4194304 (inspect (AC.answersTo me)));
   value = S.repeat 1000 "a";
   address = Inbox.address value;
   _ = ok (sendFrozen shared value);
-  got = receiveFrom me shared;
+  got = receiveFrom (AC.answers me) shared;
   _ = check (got == address and strlen value == 1000) "ARC share copied or consumed";
   _ = drop value;
-  destination = ok (Sys.spawnInbox (0 - 1) 2 4194304 (inspectAfterExit me));
-  mover = spawn (move destination me);
+  destination = ok (Sys.spawnInbox (0 - 1) 2 4194304 (inspectAfterExit (AC.answersTo me)));
+  mover = spawn (move destination (AC.answersTo me));
   _ = ok (send mover (S.repeat 196608 "b"));
-  old = receiveFrom me mover;
+  old = receiveFrom (AC.answers me) mover;
   _ = awaitExit mover 1000;
-  _ = ok (send destination 0);
-  fresh = receiveFrom me destination;
+  _ = release destination;
+  fresh = receiveFrom (AC.answers me) destination;
   _ = check (old == fresh) "linear move copied";
-  flat = spawn (inspectAfterExit me);
+  flat = spawn (inspectAfterExit (AC.answersTo me));
   builder = spawn (build flat);
   _ = awaitExit builder 1000;
-  _ = ok (send flat 0);
-  _ = receiveFrom me flat;
-  bounded = ok (Sys.spawnInbox (0 - 1) 2 262144 (inspectAfterExit me));
+  _ = release flat;
+  _ = receiveFrom (AC.answers me) flat;
+  bounded = ok (Sys.spawnInbox (0 - 1) 2 262144 (inspectAfterExit (AC.answersTo me)));
   piece = S.repeat 131072 "c";
   _ = case Sys.sendConcat bounded piece piece of Err "message too large" -> Unit | other -> error "concat byte budget";
   producer = spawn (build bounded);
   _ = awaitExit producer 1000;
-  _ = ok (send bounded 0);
-  _ = receiveFrom me bounded;
+  _ = release bounded;
+  _ = receiveFrom (AC.answers me) bounded;
   prepaid = ok (Sys.spawnInbox (0 - 1) 3 4194304 sleeping);
   _ = ok (send prepaid 1);
   _ = Sys.sleepUs 1000;
-  filler = spawn (fillRemaining prepaid me);
-  _ = receiveFrom me filler;
+  filler = spawn (fillRemaining prepaid (AC.answersTo me));
+  _ = receiveFrom (AC.answers me) filler;
   _ = kill prepaid;
   full = ok (Sys.spawnInbox (0 - 1) 1 4194304 sleeping);
   _ = ok (send full 1);
   _ = case Sys.sendConcat full "a" "b" of Err "mailbox full" -> Unit | other -> error "concat admission";
   _ = case Sys.sendIntPair full 1 2 of Err "mailbox full" -> Unit | other -> error "packed pair admission";
   blocked = S.repeat 1000 "c";
-  _ = case sendFrozen full blocked of Err "mailbox full" -> Unit | Err why -> error "inboxownership: share refusal: {why}" | Ok _ -> error "inboxownership: share unexpectedly admitted";
+  _ = case sendFrozen (T.untyped (T.any full)) blocked of Err "mailbox full" -> Unit | Err why -> error "inboxownership: share refusal: {why}" | Ok _ -> error "inboxownership: share unexpectedly admitted";
   _ = check (strlen blocked == 1000) "refusal consumed ARC owner";
   _ = drop blocked;
   _ = kill full;

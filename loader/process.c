@@ -33,10 +33,10 @@ typedef qos_shared_boot_t shared_boot_t;
 
 /* The native runtime ABI names struct layouts and the boot block, which
  * differ by word size, so the identity an image declares carries its width:
- * rv64 images declare FPR_NATIVE_ABI, rv32 images FPR_NATIVE_ABI plus
- * 500000000 (tools/native-abi.sol). A wrong-width image is refused here,
- * before any of its layout is read. */
-#define QOS_NATIVE_ABI_ID ((uw)FPR_NATIVE_ABI + (sizeof(uw) == 4 ? 500000000u : 0u))
+ * rv64 images declare FPR_NATIVE_ABI plus 1000 for each QOS_MESSAGE_ABI
+ * (shared_boot.h), rv32 images that plus 500000000 (tools/native-abi.sol).
+ * A wrong-width image is refused here, before any of its layout is read. */
+#define QOS_NATIVE_ABI_ID ((uw)FPR_NATIVE_ABI + 1000u * QOS_MESSAGE_ABI + (sizeof(uw) == 4 ? 500000000u : 0u))
 
 typedef struct {
   fpr_image_t im;     /* lo/hi: the whole buddy block; owner: this record */

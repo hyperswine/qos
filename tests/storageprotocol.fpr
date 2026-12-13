@@ -5,13 +5,13 @@ P = use "std/storageprotocol".
 List = use "std/list".
 Str = use "std/string".
 C = use "std/storageclient".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
-LegacyFS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
-B = use "std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
-S = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-Endpoint = use "../programs/mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+LegacyFS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+S = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
 Files = use "../programs/mods/files".
 QS = use "../programs/mods/qsys".
 check yes why = if yes then Unit else error "storageprotocol: {why}".
@@ -44,7 +44,7 @@ echo me =
   (ret, (until, (tag, key, bytes))) = S.requestFields (receive me);
   _ = P.reply ret (Ok "tag={tag} key={key} bytes={bytes}"); Unit.
 main =
-  me = myself 0;
+  me = myself Unit;
   _ = check (List.all codec [P.FilesOwner, P.Qlog, P.FilesAdapter]) "wire round trips";
   _ = check (roundtrip P.Qlog (P.AppendBulk "bulk") and roundtrip P.FilesOwner P.Quiesce and roundtrip P.FilesOwner P.Verify) "target specific round trips";
   _ = check (failed (P.encode P.FilesOwner (P.AppendBulk "bulk")) and failed (P.encode P.Qlog P.Quiesce) and failed (P.encode P.FilesAdapter P.Verify)) "tag 7 confusion";
@@ -57,61 +57,62 @@ main =
   _ = check (List.all lossless errors) "error text not lossless";
   _ = check (P.missing (case P.serverResult (Err "no such file") of Err why -> why | Ok _ -> P.classify "")) "a server's missing record is typed";
   _ = check (value (P.optional (P.serverResult (Err "no such file"))) == "" and failed (P.optional (P.serverResult (Err "no disk"))) and failed (P.optional (P.serverResult (Err "prefix no such file suffix")))) "missing-only fallback";
-  _ = check (errorKind (C.request me (C.Owner 0) (P.ReadLatest "k")) == P.DiskAbsent) "disk absence";
-  _ = check (errorKind (C.within (-1) me (C.Owner 0) (P.ReadLatest "k")) == P.BadDuration) "negative budget";
+  _ = check (errorKind (C.request me (C.Owner None) (P.ReadLatest "k")) == P.DiskAbsent) "disk absence";
+  _ = check (errorKind (C.within (-1) me (C.Owner None) (P.ReadLatest "k")) == P.BadDuration) "negative budget";
   _ = check (errorKind (P.encode P.FilesOwner (P.ReadLatest (Str.repeat 1025 "k"))) == P.KeyLimit) "typed key limit";
   _ = check (errorKind (P.encode P.FilesOwner (P.Append "k" (Str.repeat 4194305 "x"))) == P.PayloadLimit) "typed payload limit";
   spy = spawn echo;
-  _ = check (errorKind (C.request me (C.Owner spy) (P.AppendBulk "bulk")) == P.Unsupported) "bulk sent to owner";
-  _ = check (value (C.request me (C.Log spy) (P.AppendBulk "bulk")) == "tag=7 key= bytes=bulk") "wrong bulk envelope";
+  _ = check (errorKind (C.request me (C.Owner (Some spy)) (P.AppendBulk "bulk")) == P.Unsupported) "bulk sent to owner";
+  _ = check (value (C.request me (C.Log (Some spy)) (P.AppendBulk "bulk")) == "tag=7 key= bytes=bulk") "wrong bulk envelope";
   dead = spawn gone;
   _ = Sys.sleepUs 20000;
-  _ = check (errorKind (C.request me (C.Owner dead) (P.ReadLatest "k")) == P.DeadActor) "actor death";
+  _ = check (errorKind (C.request me (C.Owner (Some dead)) (P.ReadLatest "k")) == P.DeadActor) "actor death";
   stuck = spawn hung;
-  _ = check (unknown (C.within 20 me (C.Owner stuck) (P.Append "k" "unconfirmed"))) "mutation uncertainty lost";
+  _ = check (unknown (C.within 20 me (C.Owner (Some stuck)) (P.Append "k" "unconfirmed"))) "mutation uncertainty lost";
   _ = kill stuck;
   later = spawn (late True);
-  event = spawn (noise me);
-  _ = check (failed (C.within 10 me (C.Owner later) (P.ReadLatest "k"))) "late reply admitted";
-  _ = check (value (C.within 250 me (C.Owner later) (P.ReadLatest "k")) == "fresh" and receiveFrom me event == "unrelated") "correlation or unrelated traffic";
+  event = spawn (noise (AC.answersTo me));
+  _ = check (failed (C.within 10 me (C.Owner (Some later)) (P.ReadLatest "k"))) "late reply admitted";
+  _ = check (value (C.within 250 me (C.Owner (Some later)) (P.ReadLatest "k")) == "fresh" and receiveFrom (AC.answers me) event == "unrelated") "correlation or unrelated traffic";
   _ = kill later;
   block = B.serve me (device "blk");
   fs = ok (FS.startBlock me block);
-  _ = check (errorKind (C.request me (C.Owner fs) (P.ReadLatest "absent")) == P.MissingRecord) "real missing record";
-  _ = value (C.request me (C.Owner fs) (P.Append "typed/value" "a\0b"));
+  _ = check (errorKind (C.request me (C.Owner (Some fs)) (P.ReadLatest "absent")) == P.MissingRecord) "real missing record";
+  _ = value (C.request me (C.Owner (Some fs)) (P.Append "typed/value" "a\0b"));
   _ = check (ok (LegacyFS.readLatest me fs "typed/value") == "a\0b") "an older TimedRpc client cannot read a typed write";
-  _ = send fs (S.Rpc me 2 "typed/value" "untimed");
-  _ = check (value (C.request me (C.Owner fs) (P.Replay "typed/value")) == "a\0b") "the untimed V1 Rpc was served";
-  _ = value (C.request me (C.Owner fs) P.Verify);
+  _ = send fs (S.Rpc (AC.answersTo me) 2 "typed/value" "untimed");
+  _ = check (value (C.request me (C.Owner (Some fs)) (P.Replay "typed/value")) == "a\0b") "the untimed V1 Rpc was served";
+  _ = value (C.request me (C.Owner (Some fs)) P.Verify);
   ns = spawn Endpoint.namespace;
-  service = spawn (Files.serve fs);
+  service = spawn (Files.serve (Some fs));
   _ = ok (EP.register me ns "/services/files" service);
   schema = ok (EP.readOnce me ns "/services/files/schema");
   _ = check (case schema of EP.IStr text -> text == P.schema P.FilesAdapter | _ -> False) "live schema";
   _ = check (failed (EP.writeOnce me ns "/services/files/schema" (EP.IStr "version=3"))) "mutable ABI";
   adapter = FS.connect me ns;
+  typed = case adapter of Some a -> a | None -> error "unexpected failure: no adapter";
   _ = value (C.request me (C.Adapter adapter) (P.Append "typed/value" "adapter"));
   _ = check (value (C.request me (C.Adapter adapter) (P.ReadLatest "typed/value")) == "adapter") "typed namespace adapter";
   _ = value (C.request me (C.Adapter adapter) (P.Replace "typed/value" "whole"));
-  _ = check (value (C.request me (C.Owner fs) (P.Replay "typed/value")) == "whole") "replacement through namespace";
-  (generation, snapshot) = ok (FS.snapshot me adapter "typed/value");
+  _ = check (value (C.request me (C.Owner (Some fs)) (P.Replay "typed/value")) == "whole") "replacement through namespace";
+  (generation, snapshot) = ok (FS.snapshot me typed "typed/value");
   _ = check (value (C.request me (C.Adapter adapter) (P.Generation "typed/value")) == "{generation}") "namespace generation";
   _ = check (snapshot == "whole") "namespace snapshot";
   _ = value (C.request me (C.Adapter adapter) (P.ReplaceAt "typed/value" generation "next\nbytes"));
   _ = check (case C.request me (C.Adapter adapter) (P.ReplaceAt "typed/value" generation "stale") of
     Err why -> P.kind why == P.GenerationConflict and P.outcome why == P.NotStarted
   | Ok _ -> False) "namespace typed stale writer";
-  _ = check (case FS.replaceAt me adapter "typed/value" generation "stale" of Err why -> why == "storage generation conflict" | Ok _ -> False) "namespace stale writer";
-  _ = check (ok (FS.replay me adapter "typed/value") == "next\nbytes") "namespace conditional replay";
+  _ = check (case FS.replaceAt me typed "typed/value" generation "stale" of Err why -> why == "storage generation conflict" | Ok _ -> False) "namespace stale writer";
+  _ = check (ok (FS.replay me typed "typed/value") == "next\nbytes") "namespace conditional replay";
   _ = check (errorKind (C.request me (C.Adapter adapter) P.Quiesce) == P.Unsupported) "adapter quiesce";
-  _ = value (C.request me (C.Owner fs) (P.Delete "typed/value"));
-  _ = check (errorKind (C.request me (C.Owner fs) (P.ReadLatest "typed/value")) == P.MissingRecord) "delete";
-  _ = value (C.request me (C.Owner fs) P.Compact);
+  _ = value (C.request me (C.Owner (Some fs)) (P.Delete "typed/value"));
+  _ = check (errorKind (C.request me (C.Owner (Some fs)) (P.ReadLatest "typed/value")) == P.MissingRecord) "delete";
+  _ = value (C.request me (C.Owner (Some fs)) P.Compact);
   # Main's independent composition exposes the owner schema even diskless.
   q = QS.bootNoDisk me;
   QS.Qsys qns _ _ _ _ = q;
   _ = check (case ok (EP.readOnce me qns "/services/storage-schema") of EP.IStr text -> text == P.schema P.FilesOwner | _ -> False) "Main schema";
-  _ = value (C.request me (C.Owner fs) P.Quiesce);
-  _ = check (errorKind (C.request me (C.Owner fs) (P.Stats "")) == P.Offline) "quiesced owner restarted";
+  _ = value (C.request me (C.Owner (Some fs)) P.Quiesce);
+  _ = check (errorKind (C.request me (C.Owner (Some fs)) (P.Stats "")) == P.Offline) "quiesced owner restarted";
   _ = ok (FS.shutdown me fs block);
   "storageprotocol: HOLDS".

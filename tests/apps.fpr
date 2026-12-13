@@ -18,7 +18,8 @@
 
 unsafe program.
 
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+AC = use "std/actor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 LD = use "std/loader".
 
 Sys.images : Int -> Int .
@@ -40,15 +41,15 @@ reports me n a b =
   | False -> reports me (n - 1) a (pid, hp, r).
 
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   ld = LD.serve fs;
   _ = expectOk "replay" (LD.replay me ld);
   free0 = nth 1 (Sys.memInfo 0);
   ha = expectOk "launch appa" (LD.launch me ld "appa");
   hb = expectOk "launch appb" (LD.launch me ld "appb");
-  ((pa, ha2, ra), (pb, hb2, rb)) = reports me 2 (0, 0, 0) (0, 0, 0);
-  _ = settle me 200;
+  ((pa, ha2, ra), (pb, hb2, rb)) = reports (AC.answers me) 2 (0, 0, 0) (0, 0, 0);
+  _ = settle (AC.answers me) 200;
   imgs = Sys.images 0;
   free1 = nth 1 (Sys.memInfo 0);
   kept = free0 - free1;

@@ -8,7 +8,8 @@ profile extbase.
 
 CP = use "std/compile".
 P = use "std/qpublication".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 MV = use "std/mvu".
 
 # Initial creation for an app/editor that owns source strings. No registry writes.
@@ -25,8 +26,9 @@ published me publisher from package =
   info = {name = package.name, from = from, to = package.hash, version = package.version};
   case P.publish me publisher info package.qa of Err why -> Err why | Ok archive -> Ok info.
 
-watch : Int -> String -> String -> Int -> String -> Int -> Unit .
-watch publisher0 name0 known0 port0 lastError0 me =
+watch : Actor P.Request -> String -> String -> Actor (MV.PortQ MV.Ev) -> String -> Self a -> Unit .
+watch publisher0 name0 known0 port0 lastError0 self =
+  me = T.me self;
   _ = Sys.loop {publisher = publisher0, name = name0, known = known0, port = port0, why = lastError0} (fn cur ->
     _ = Sys.sleepUs 300000;
     step = poll me cur.publisher cur.name cur.known cur.port;
@@ -44,4 +46,4 @@ poll me publisher name known port = case CP.watchVersion name known of
 
 notify me publisher known port package = case published me publisher known package of
     Err why -> Err why
-  | Ok info -> _ = AC.sendOrDie port (MV.EReload (MV.copyReload info)); Ok info.to.
+  | Ok info -> _ = AC.sendOrDie port (MV.Put (MV.EReload (MV.copyReload info))); Ok info.to.

@@ -1,9 +1,9 @@
 # Routed page requests must not let Qlog continue a partial append with an
 # obsolete in-memory index. Restart rescans/rolls back on the same service.
-FS = use "../std/fs#b3:42e130cde05df568c5ac3251f035b129".
-B = use "../std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
-Native = use "../std/block#b3:9979b6bf4b6e6c7810b3ff7a17cdecc7".
-QL = use "../programs/mods/qlog#b3:4ee83841fd690741764145b09d9ff88b".
+FS = use "../std/fs#b3:106c058901611b2a7714255a8d119d56".
+B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+Native = use "../std/block#b3:ebc66870f9c022bc4ecc3872664289fe".
+QL = use "../programs/mods/qlog#b3:bca9a626a56e67d8faa92874098c0370".
 blkTestStallNth : Int -> Int .
 blkTestNow : Unit -> Int .
 ok r = case r of Ok v -> True | Err why -> False.
@@ -15,7 +15,7 @@ pending r = case r of Ok (QL.Meta h v w c d sw mr) -> w == 1 and c == 0 | Err wh
 page r = case r of Ok (B.Page bytes) -> bytes | other -> "error".
 main : unsafe String .
 main =
-  me = myself 0;
+  me = myself Unit;
   hart = if Sys.harts Unit > 1 then 1 else 0;
   block = Native.serveOn hart me (device "blk");
   _ = B.call me block (B.Configure (0, 100000, 20, 2));

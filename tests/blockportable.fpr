@@ -1,11 +1,11 @@
 # This contract exercises raw block-device and service operations.
-B = use "../std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
-FS = use "../std/fs#b3:42e130cde05df568c5ac3251f035b129".
+B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+FS = use "../std/fs#b3:106c058901611b2a7714255a8d119d56".
 text r = case r of Ok value -> value | Err why -> "error".
 unsupported r = case r of Err why -> why == "block: native budgets unsupported" | Ok v -> False.
 main : String .
 main =
-  me = myself 0;
+  me = myself Unit;
   block = B.serve me (device "blk");
   query = unsupported (B.call me block B.GetBudget);
   config = unsupported (B.call me block (B.Configure (0, 100000, 20, 2)));

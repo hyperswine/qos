@@ -37,23 +37,24 @@
 # url and its client, and each request is one function.
 # ============================================================================
 
-EP = use "ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-SP = use "std/storageprotocol#b3:32b56c0999c0a8d65ace5f8affade87e".
-Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
-UM = use "uart#b3:2073182c238800062748b052ab3d4bb2".
+EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+SP = use "std/storageprotocol#b3:82e5cde776fc9986ab9bed470e587eb9".
+Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+UM = use "uart#b3:5d4ffd58bd21b67b7634907076eb8f1c".
 TM = use "timer".
-Endpoint = use "epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+Endpoint = use "epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 
 IStr = EP.IStr. IInt = EP.IInt. IUnit = EP.IUnit. IFn = EP.IFn. IErr = EP.IErr.
 Open = EP.Open. Read = EP.Read. Write = EP.Write. Close = EP.Close.
 Opened = EP.Opened. Refused = EP.Refused.
 
 # ---- boot: every endpoint, claimed ------------------------------------------
-# usvc is UART.qa (opened, armed, shared by System.qa), tsvc Timer.qa, clk
-# the CLINT mtime register, st the services record {has, act, uart,
-# timer, ns}.
-boot : Int -> Int -> Int -> Int -> Int -> _ -> Unit .
+# usvc is UART.qa (opened, armed, shared by System.qa), tsvc Timer.qa (None:
+# the system has none), clk the CLINT mtime register, st the services record
+# {act, uart, timer, ns}, whose act is the storage actor.
+boot : Me -> Actor EP.Ns -> Option (Actor (Actor UM.URep, UM.UMsg)) -> Option (Actor (Actor TM.TRep, TM.TMsg)) -> Int -> _ -> Unit .
 boot me ns usvc tsvc clk st =
   _ = claim me ns "/services/display" (spawnD (Endpoint.simple EP.noRead (dispW usvc)));
   _ = claim me ns "/services/keyboard" (spawnD (keyboard usvc));
@@ -69,12 +70,12 @@ boot me ns usvc tsvc clk st =
 # /services/uart/<n> (device 0 is also /services/uart, the console's).
 # The board is a list of (device name, PLIC source); the actor is
 # mods/uart.fpr's, with its device and interrupt injected.
-claimUarts : Int -> Int -> (svcs : List Int | measure svcs) -> Int -> Unit .
+claimUarts : Me -> Actor EP.Ns -> (svcs : List (Actor (Actor UM.URep, UM.UMsg)) | measure svcs) -> Int -> Unit .
 claimUarts me ns svcs n = case svcs of
     Nil -> Unit
-  | u :: r -> claim me ns "/services/uart/{n}" (spawnD (Endpoint.simple (uartR u) (uartW u))) >> claimUarts me ns r (n + 1).
+  | u :: r -> claim me ns "/services/uart/{n}" (spawnD (Endpoint.simple (uartR (Some u)) (uartW (Some u)))) >> claimUarts me ns r (n + 1).
 
-claim : Int -> Int -> String -> Int -> Unit .
+claim : Me -> Actor EP.Ns -> String -> Actor EP.Ep -> Unit .
 claim me ns url a = case EP.register me ns url a of
     Ok n -> Unit
   | Err e -> error "system: could not claim {url}: {e}".
@@ -84,8 +85,8 @@ claim me ns url a = case EP.register me ns url a of
 # the budget cannot take (UOkI 0) waits for the drain (UFlush) and goes
 # again.  Console loss (no service, a service that ended) is not an
 # error here: the caller keeps running, as it would without a console.
-consoleWrite : Int -> Int -> String -> Unit .
-consoleWrite me u s = if u == 0
+consoleWrite : Me -> Option (Actor (Actor UM.URep, UM.UMsg)) -> String -> Unit .
+consoleWrite me u s = if u == None
     then Unit
     else
       n = strlen s;
@@ -100,9 +101,10 @@ consoleWrite me u s = if u == 0
       Unit.
 # A storage call for the String-valued system paths (kv, boot records). The
 # reply is typed (std/storageprotocol); these callers keep its text.
-storeCall : Int -> _ -> Int -> String -> String -> Result String String .
-storeCall me st tag url pay =
-  if st.has then SP.messageResult (SP.call Wire.defaultMs me (st.act) Wire.TimedRpc tag url pay) else Err "no disk".
+storeCall : Me -> _ -> Int -> String -> String -> Result String String .
+storeCall me st tag url pay = case st.act of
+    Some store -> SP.messageResult (SP.call Wire.defaultMs me store Wire.TimedRpc tag url pay)
+  | None -> Err "no disk".
 
 # ---- pins: "/pins/<n>" and "/pins/<n>/mode" ----------------------------------------
 # The HAL panics the kernel for a pin it does not have and for a write to an
@@ -126,14 +128,15 @@ pinNumber count s =
 
 # ---- Helpers ----
 
+spawnD : (Self q -> a) -> Actor q .
 spawnD f = AC.spawnWith (AC.Dynamic 64) f.
 
-dispW : Int -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
+dispW : Option (Actor (Actor UM.URep, UM.UMsg)) -> Me -> AnyActor -> String -> EP.IoV -> Result EP.IoV String .
 dispW usvc me client url v = case v of
     IStr s -> dispPut usvc me url s
   | o -> Err "/services/display wants IStr".
-dispPut : Int -> Int -> String -> String -> Result EP.IoV String .
-dispPut usvc me url s = if usvc == 0
+dispPut : Option (Actor (Actor UM.URep, UM.UMsg)) -> Me -> String -> String -> Result EP.IoV String .
+dispPut usvc me url s = if usvc == None
     then Err "no uart service"
     else
       _ = consoleWrite me usvc s;
@@ -148,7 +151,7 @@ dispPut usvc me url s = if usvc == 0
 clockR clk me client url = Ok (IInt (Sys.uptimeMs Unit)).
 
 # ---- modules: "/services/modules/<hash>/<fn>", a miss is data ------------------
-modR : Int -> Int -> String -> Result EP.IoV String .
+modR : Me -> AnyActor -> String -> Result EP.IoV String .
 modR me client url =
   h = EP.segAfter url 18;
   f = EP.segAfter url (18 + strlen h + 1);
@@ -161,13 +164,13 @@ modRes r = case r of (ok, f) ->
 # capability (svc.fpr's kvScope) or granted to its pid by the launcher
 # (system.fpr scopeGrants): naming another app's stream stays
 # structurally impossible for a routed caller.
-kvR : _ -> Int -> Int -> String -> Result EP.IoV String .
+kvR : _ -> Me -> AnyActor -> String -> Result EP.IoV String .
 kvR st me client url = kvOn st me url "" 3.
-kvW : _ -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
+kvW : _ -> Me -> AnyActor -> String -> EP.IoV -> Result EP.IoV String .
 kvW st me client url v = case v of
     IStr line -> kvOn st me url (strcat line (chr 10)) 2
   | o -> Err "/services/storage/kv wants IStr".
-kvOn : _ -> Int -> String -> String -> Int -> Result EP.IoV String .
+kvOn : _ -> Me -> String -> String -> Int -> Result EP.IoV String .
 kvOn st me url pay tag =
   id = EP.segAfter url 21;
   if strlen id == 0
@@ -176,12 +179,12 @@ kvOn st me url pay tag =
 kvRes r = case r of Ok s -> Ok (IStr s) | Err e -> Err e.
 
 # ---- uart: the service actor behind the url -----------------------------------
-uartR : Int -> Int -> Int -> String -> Result EP.IoV String .
+uartR : Option (Actor (Actor UM.URep, UM.UMsg)) -> Me -> AnyActor -> String -> Result EP.IoV String .
 uartR usvc me client url = case uartRpc me usvc UM.UGet of
     UM.UOkS s -> Ok (IStr (strcat s ""))
   | UM.UErr e -> Err e
   | o -> Err "/services/uart: protocol reply mismatch".
-uartW : Int -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
+uartW : Option (Actor (Actor UM.URep, UM.UMsg)) -> Me -> AnyActor -> String -> EP.IoV -> Result EP.IoV String .
 uartW usvc me client url v = case v of
     IStr s -> uartWRep (uartRpc me usvc (UM.UWrite s))
   | o -> Err "/services/uart wants IStr".
@@ -191,31 +194,33 @@ uartWRep r = case r of
   | o -> Err "/services/uart: protocol reply mismatch".
 # the send is checked and the wait answers: a UART service that refused or
 # ended is an Err to the caller, never a wait for a reply never accepted
-uartRpc : Int -> Int -> _ -> _ .
-uartRpc me usvc msg = if usvc == 0
-    then UM.UErr "no uart service"
-    else (case send usvc (me, msg) of
+uartRpc : Me -> Option (Actor (Actor UM.URep, UM.UMsg)) -> UM.UMsg -> UM.URep .
+uartRpc me service msg = case service of
+    None -> UM.UErr "no uart service"
+  | Some usvc -> (case send usvc (AC.answersTo me, msg) of
       Err e -> UM.UErr "the UART service refused the request ({e})"
     | Ok s -> uartAwait me usvc).
-uartAwait : Int -> Int -> _ .
-uartAwait me usvc = case receiveFromRes me usvc of
-    Ok r -> Wire.resultKept r
+uartAwait : Me -> Actor q -> UM.URep .
+uartAwait me usvc = case AC.awaitFrom me usvc of
+    Ok r -> r
   | Err e -> UM.UErr "the UART service {e} before answering".
 
 # ---- timer: TFire lands in the CLIENT's mailbox ----------------------------------
-timerW : Int -> Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
+timerW : Option (Actor (Actor TM.TRep, TM.TMsg)) -> Me -> AnyActor -> String -> EP.IoV -> Result EP.IoV String .
 timerW tsvc me client url v = case v of
     IInt ms -> timerArm tsvc client ms
   | o -> Err "/services/timer wants IInt".
-timerArm : Int -> Int -> Int -> Result EP.IoV String .
-timerArm tsvc client ms = if tsvc == 0
-    then Err "no timer service"
-    else (case send tsvc (client, TM.TAfter ms) of
+# The fire goes to the client's own mailbox: one that asks for it reads it by
+# its sender, the timer service.
+timerArm : Option (Actor (Actor TM.TRep, TM.TMsg)) -> AnyActor -> Int -> Result EP.IoV String .
+timerArm tsvc client ms = case tsvc of
+    None -> Err "no timer service"
+  | Some timer -> (case send timer (T.untyped client, TM.TAfter ms) of
       Ok u -> Ok IUnit
     | Err e -> Err "the timer service refused the request ({e})").
 pnBad : Int -> String -> Result Int String .
 pnBad count s = Err "'{s}' is not a pin of this board ({count} pins)".
-pinR : Int -> Int -> String -> Result EP.IoV String .
+pinR : Me -> AnyActor -> String -> Result EP.IoV String .
 pinR me client url =
   ns = EP.segAfter url 6;
   if EP.strEq (EP.segAfter url (6 + strlen ns + 1)) "mode"
@@ -223,7 +228,7 @@ pinR me client url =
     else (case pinNumber (Pin.count Unit) ns of
       Ok n -> Ok (IInt (Pin.read n))
     | Err e -> Err "/pins: {e}").
-pinW : Int -> Int -> String -> EP.IoV -> Result EP.IoV String .
+pinW : Me -> AnyActor -> String -> EP.IoV -> Result EP.IoV String .
 pinW me client url v = case v of
     IInt x -> pinSet url x
   | o -> Err "/pins wants IInt".
@@ -241,9 +246,9 @@ pinDone : Unit -> Result EP.IoV String .
 pinDone u = Ok IUnit.
 
 # ---- the keyboard: UART.qa's subscriber, a held read, cancelled by Close -----------
-# hs: (h, url, client); pend: (from, id, h) of the one held read (h 0:
-# none); rxq: bytes received and not yet taken, oldest first.  Bytes
-# arrive as URx pushes from the service (the receive interrupt, on
+# The state: hs, (h, url, client); the handle number to give next; the one held
+# read, (h, its Reply); and the bytes received and not yet taken, oldest first.
+# Bytes arrive as URx pushes from the service (the receive interrupt, on
 # native).  With a read held and the queue empty the actor also polls the
 # service (UGet, the Portable tier, which has no receive interrupt) every
 # 20 ms, and between polls waits in a deadline receive, so a request or a
@@ -252,104 +257,93 @@ pinDone u = Ok IUnit.
 # The pushes arrive through a SUBSCRIBER actor of the keyboard's own, not
 # straight from UART.qa: the service's replies to UGet and its URx pushes
 # would otherwise share one sender, and a push queued before a reply would
-# be read as the reply (receiveFromRes takes the next message FROM the
+# be read as the reply (awaitFrom takes the next message FROM the
 # service).  By sender they never mix.
-keyboard : Int -> Int -> Unit .
-keyboard usvc me =
-  _ = if usvc == 0
+Keys = Type (Keys (List (Int, String, AnyActor)) Int (Option (Int, T.Later (Result EP.IoV String))) String).
+
+keyboard : Option (Actor (Actor UM.URep, UM.UMsg)) -> Self EP.Ep -> Unit .
+keyboard usvc self =
+  _ = if usvc == None
       then UM.UOk
-      else uartRpc me usvc (UM.USub (spawnD (kbdSub me)));
-  _ = Sys.loop (Nil, 1, (0, 0, 0), "") (kTurn usvc me); Unit.
-# Pushes reach the keyboard shaped like a request from sender 0 (no actor
-# has id 0 as a client here), so the keyboard's turn reads one message type.
-kbdSub : Int -> Int -> Unit .
-kbdSub kbd me = _ = Sys.loop Unit (kbdSubTurn kbd me); Unit.
-kbdSubTurn : Int -> Int -> Unit -> (Bool, Unit) .
-kbdSubTurn kbd me u =
-  m = receive me;
-  _ = case m of UM.URx s -> send kbd (0, 0, EP.Write 0 (EP.IStr (strcat s "")));
+      else uartRpc (T.me self) usvc (UM.USub (spawnD (kbdSub (T.address self))));
+  _ = Sys.loop (Keys Nil 1 None "") (kTurn usvc self); Unit.
+# Pushes reach the keyboard shaped like a write, so its mailbox takes one type;
+# the Reply in one is from sender 0 (no actor has that address): nobody waits.
+kbdSub : Actor EP.Ep -> Self UM.URx -> Unit .
+kbdSub kbd self = _ = Sys.loop Unit (kbdSubTurn kbd self); Unit.
+kbdSubTurn : Actor EP.Ep -> Self UM.URx -> Unit -> (Bool, Unit) .
+kbdSubTurn kbd self u =
+  _ = case T.take self of UM.URx s -> T.tell kbd (EP.Write 0 (EP.IStr (strcat s "")) (T.now (T.Later 0 0 0)));
   (True, Unit).
 # One turn of Sys.loop per request, push or poll: the runtime rewinds the
 # turn's arena. As a hand-written recursion every poll's small allocations
 # stayed (about 23 KB/s while the launcher polled the keyboard).
-kTurn : Int -> Int -> (List (Int, String, Int), Int, (Int, Int, Int), String) -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
-kTurn usvc me s =
-  (hs, next, pend, rxq) = s;
-  (pf, pi, ph) = pend;
-  if ph == 0
-    then kTake usvc me hs next pend rxq (receive me)
-    else kServe usvc me hs next pend rxq.
+kTurn : Option (Actor (Actor UM.URep, UM.UMsg)) -> Self EP.Ep -> Keys -> (Bool, Keys) .
+kTurn usvc self st =
+  Keys hs next pend rxq = st;
+  (True, case pend of
+      None -> kTake usvc (T.me self) st (T.take self)
+    | Some held -> kServe usvc self hs next held rxq).
 # a held read: answer from the queue, else poll the service, else wait
-kServe : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
-kServe usvc me hs next pend rxq =
-  (pf, pi, ph) = pend;
-  q2 = if strlen rxq == 0
-      then kPollUart me usvc
-      else rxq;
-  if strlen q2 == 0
-    then kIdle usvc me hs next pend q2 (receiveNow me)
-    else AC.reply (pf, pi) (Ok (IInt (charAt q2 0))) >> (True, (hs, next, (0, 0, 0), (substr q2 1 (strlen q2 - 1)))).
-kPollUart : Int -> Int -> String .
-kPollUart me usvc = if usvc == 0
+kServe : Option (Actor (Actor UM.URep, UM.UMsg)) -> Self EP.Ep -> List (Int, String, AnyActor) -> Int -> (Int, T.Later (Result EP.IoV String)) -> String -> Keys .
+kServe usvc self hs next held rxq =
+  q2 = kQueued (T.me self) usvc rxq;
+  if strlen q2 == 0 then
+    # between polls of the service: a request, a push or a Close wakes the
+    # keyboard at once (a deadline receive, runtime/actors.c); the 20 ms
+    # deadline only paces the UGet poll the Portable tier needs
+    waiting = Keys hs next (Some held) "";
+    (case T.takeUntil self (Sys.uptimeMs Unit + 20) of
+        Some q -> kTake usvc (T.me self) waiting q
+      | None -> waiting)
+  else
+    (h, to) = held;
+    _ = T.reply (T.now to) (Ok (IInt (charAt q2 0)));
+    Keys hs next None (kRest q2).
+# the received bytes: those queued, or freshly polled ones
+kQueued : Me -> Option (Actor (Actor UM.URep, UM.UMsg)) -> String -> String .
+kQueued me usvc rxq = if strlen rxq > 0 then rxq else kPollUart me usvc.
+kRest q = substr q 1 (strlen q - 1).
+kPollUart : Me -> Option (Actor (Actor UM.URep, UM.UMsg)) -> String .
+kPollUart me usvc = if usvc == None
     then ""
     else (case uartRpc me usvc UM.UGet of
       UM.UOkS s -> strcat s ""
     | o -> "").
-kIdle : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> _ -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
-kIdle usvc me hs next pend rxq r = case r of
-    Ok m -> kTake usvc me hs next pend rxq m
-  | Err e -> kWait usvc me hs next pend rxq (Sys.receiveUntil me (Sys.uptimeMs Unit + 20)).
-# between polls of the service: a request, a push or a Close wakes the
-# keyboard at once (a deadline receive, hal/timed_receive.c); the 20 ms
-# deadline only paces the UGet poll the Portable tier needs
-kWait : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> _ -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
-kWait usvc me hs next pend rxq r = case r of
-    Ok m -> kTake usvc me hs next pend rxq m
-  | Err e -> (True, (hs, next, pend, rxq)).
-# a message: a request envelope, or the service's push
-kTake : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> _ -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
-kTake usvc me hs next pend rxq m = case m of
-    (from, id, q) -> if from == 0 then kPush usvc me hs next pend rxq q else kMsg usvc me hs next pend rxq (from, id) from q.
-kPush : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> EP.Ep -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
-kPush usvc me hs next pend rxq q = case q of
-    Write h v -> (case v of IStr s -> (True, (hs, next, pend, (strcat rxq s))) | other -> (True, (hs, next, pend, rxq)))
-  | other -> (True, (hs, next, pend, rxq)).
-kMsg : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> Int -> EP.Ep -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
-kMsg usvc me hs next pend rxq ret from q = case q of
-    EP.Timed until command -> AC.reply ret (Err "keyboard: timed reads require polling") >> (True, (hs, next, pend, rxq))
-  | Open url mode -> AC.reply ret (Opened next) >> (True, (((next, strcat url "", from) :: hs), (next + 1), pend, rxq))
-  | Read h n -> kRead usvc me hs next pend rxq ret h (EP.hFind hs h)
-  | Write h v -> AC.reply ret (Err "/services/keyboard is read-only") >> (True, (hs, next, pend, rxq))
-  | Close h -> kClose usvc me hs next pend rxq ret h.
-kRead : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> Int -> (String, Int) -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
-kRead usvc me hs next pend rxq ret h b =
-  (url, client) = b;
-  if strlen url == 0
-    then AC.reply ret (Err "no such handle") >> (True, (hs, next, pend, rxq))
-    else (if EP.strEq (EP.segAfter url 19) "poll"
-      then kPoll usvc me hs next pend rxq ret
-      else kHold usvc me hs next pend rxq ret h).
+# a message: a request, or the service's push (a write from sender 0)
+kTake : Option (Actor (Actor UM.URep, UM.UMsg)) -> Me -> Keys -> EP.Ep -> Keys .
+kTake usvc me st q =
+  Keys hs next pend rxq = st;
+  case q of
+    EP.Timed until command -> _ = EP.refuse "keyboard: timed reads require polling" command; st
+  | Open url mode to0 -> (from, to) = EP.caller to0; _ = T.reply to (Opened next); Keys ((next, strcat url "", from) :: hs) (next + 1) pend rxq
+  | Read h n to -> (case EP.hFind hs h of
+        None -> _ = T.reply to (Err "no such handle"); st
+      | Some (url, client) -> if EP.strEq (EP.segAfter url 19) "poll"
+          then kPoll usvc me st to
+          else kHold st h to)
+  | Write h v to0 ->
+      to = T.later to0;
+      T.Later from id holder = to;
+      if from == 0
+        then (case v of IStr s -> Keys hs next pend (strcat rxq s) | other -> st)
+        else _ = T.reply (T.now to) (Err "/services/keyboard is read-only"); st
+  | Close h to -> kClose st h to.
 # the nonblocking read: a queued byte, a freshly polled one, or 0
-kPoll : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
-kPoll usvc me hs next pend rxq ret =
-  q2 = if strlen rxq == 0
-      then kPollUart me usvc
-      else rxq;
+kPoll : Option (Actor (Actor UM.URep, UM.UMsg)) -> Me -> Keys -> Reply (Result EP.IoV String) -> Keys .
+kPoll usvc me (Keys hs next pend rxq) to =
+  q2 = kQueued me usvc rxq;
   if strlen q2 == 0
-    then AC.reply ret (Ok (IInt 0)) >> (True, (hs, next, pend, ""))
-    else AC.reply ret (Ok (IInt (charAt q2 0))) >> (True, (hs, next, pend, (substr q2 1 (strlen q2 - 1)))).
-kHold : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> Int -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
-kHold usvc me hs next pend rxq ret h =
-  (pf, pi, ph) = pend;
-  (rf, ri) = ret;
-  if ph != 0
-    then AC.reply ret (Err "busy: a read is already held") >> (True, (hs, next, pend, rxq))
-    else (True, (hs, next, (rf, ri, h), rxq)).
-kClose : Int -> Int -> List (Int, String, Int) -> Int -> (Int, Int, Int) -> String -> (Int, Int) -> Int -> (Bool, (List (Int, String, Int), Int, (Int, Int, Int), String)) .
-kClose usvc me hs next pend rxq ret h =
-  (pf, pi, ph) = pend;
-  _ = if ph == h
-      then AC.reply (pf, pi) (Err "closed")
-      else Ok Unit;
-  _ = AC.reply ret (Ok 0);
-  (True, ((EP.hRemove hs h), next, (if ph == h then (0, 0, 0) else pend), rxq)).
+    then _ = T.reply to (Ok (IInt 0)); Keys hs next pend ""
+    else _ = T.reply to (Ok (IInt (charAt q2 0))); Keys hs next pend (kRest q2).
+kHold : Keys -> Int -> Reply (Result EP.IoV String) -> Keys .
+kHold (Keys hs next pend rxq) h to = case pend of
+    Some held -> _ = T.reply to (Err "busy: a read is already held"); Keys hs next pend rxq
+  | None -> Keys hs next (Some (h, T.later to)) rxq.
+kClose : Keys -> Int -> Reply (Result Int String) -> Keys .
+kClose (Keys hs next pend rxq) h to =
+  left = case pend of
+      Some (held, read) when held == h -> _ = T.reply (T.now read) (Err "closed"); None
+    | other -> pend;
+  _ = T.reply to (Ok 0);
+  Keys (EP.hRemove hs h) next left rxq.

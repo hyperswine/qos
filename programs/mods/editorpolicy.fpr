@@ -7,11 +7,13 @@
 # boundary, so app-session bootstrap needs no additional fields or version.
 RP = use "runpolicy".
 FA = use "fileaccesspolicy".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-EP = use "ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
 ED = use "epclient".
-Endpoint = use "leaseslots#b3:541244cddeb7f9044df9e76374404745".
-Request = Type (GetRun Int | PutRun Int Int Int RP.RunPolicy | GetAccess Int | PutAccess Int Int Int FA.FileAccessPolicy).
+Endpoint = use "leaseslots#b3:60d006e85daafd0e011a8366c23447cb".
+Request = Type (GetRun Int (Reply (Result RP.Snapshot String)) | PutRun Int AnyActor Int RP.RunPolicy (Reply (Result RP.Snapshot String))
+               | GetAccess Int (Reply (Result FA.Snapshot String)) | PutAccess Int AnyActor Int FA.FileAccessPolicy (Reply (Result FA.Snapshot String))).
 start me ns =
   owner = spawn serve;
   adapter = spawn (Endpoint.simpleUntil (readPolicy owner) (writePolicy owner));
@@ -19,11 +21,11 @@ start me ns =
   _ = claim me ns FA.url adapter; _ = claim me ns FA.schemaUrl adapter;
   (owner, adapter).
 serve me = _ = Sys.loop {run = RP.Snapshot 0 RP.defaults, access = FA.Snapshot 0 FA.defaults} (step me); Unit.
-# Namespace zero explicitly selects standalone defaults for isolated models.
+# No namespace (None) explicitly selects standalone defaults for isolated models.
 # A configured namespace failure never falls back to a permissive policy.
-currentRun me ns = if ns == 0 then Ok (RP.Snapshot 0 RP.defaults) else
+currentRun me ns0 = case ns0 of None -> Ok (RP.Snapshot 0 RP.defaults) | Some ns ->
   case readText me ns RP.url of Err why -> Err why | Ok text -> RP.parse text.
-currentAccess me ns = if ns == 0 then Ok (FA.Snapshot 0 FA.defaults) else
+currentAccess me ns0 = case ns0 of None -> Ok (FA.Snapshot 0 FA.defaults) | Some ns ->
   case readText me ns FA.url of Err why -> Err why | Ok text -> FA.parse text.
 
 # ---- Helpers ----
@@ -31,17 +33,16 @@ currentAccess me ns = if ns == 0 then Ok (FA.Snapshot 0 FA.defaults) else
 controlMs = 250.
 claim me ns path adapter = case EP.register me ns path adapter of Ok u -> Unit | Err why -> error "editor policy registration: {why}".
 step me state =
-  (from, id, request) = receive me;
-  ret = (from, id);
+  request = T.take me;
   case request of
-    GetRun until -> _ = AC.reply ret (if AC.nowMs Unit >= until then Err "policy read expired" else Ok state.run); (True, state)
-  | GetAccess until -> _ = AC.reply ret (if AC.nowMs Unit >= until then Err "policy read expired" else Ok state.access); (True, state)
-  | PutRun until client expected p -> (case updateRun until client expected p state.run of
-      Err why -> _ = AC.reply ret (Err why); (True, state)
-    | Ok next -> _ = AC.reply ret (Ok next); (True, {state | run = next}))
-  | PutAccess until client expected p -> (case updateAccess until client expected p state.access of
-      Err why -> _ = AC.reply ret (Err why); (True, state)
-    | Ok next -> _ = AC.reply ret (Ok next); (True, {state | access = next})).
+    GetRun until to -> _ = T.reply to (if AC.nowMs Unit >= until then Err "policy read expired" else Ok state.run); (True, state)
+  | GetAccess until to -> _ = T.reply to (if AC.nowMs Unit >= until then Err "policy read expired" else Ok state.access); (True, state)
+  | PutRun until client expected p to -> (case updateRun until client expected p state.run of
+      Err why -> _ = T.reply to (Err why); (True, state)
+    | Ok next -> _ = T.reply to (Ok next); (True, {state | run = next}))
+  | PutAccess until client expected p to -> (case updateAccess until client expected p state.access of
+      Err why -> _ = T.reply to (Err why); (True, state)
+    | Ok next -> _ = T.reply to (Ok next); (True, {state | access = next})).
 checkUpdate client expected revision =
   if Sys.pidOf client != 0 then Err "updates are system-only"
   else if expected != revision then Err "stale revision; current revision={revision}"
@@ -55,9 +56,9 @@ updateAccess until client expected p snapshot = case checkUpdate client expected
   | Ok u -> case FA.validate p of Err why -> Err why
     | Ok valid -> if AC.nowMs Unit >= until then Err "policy update expired" else Ok (FA.Snapshot (expected + 1) valid).
 readPolicy owner until me client path =
-  if path == RP.url then answer RP.render (AC.callUntil until me owner (GetRun until))
-  else if path == RP.schemaUrl then answer runSchema (AC.callUntil until me owner (GetRun until))
-  else if path == FA.url then answer FA.render (AC.callUntil until me owner (GetAccess until))
+  if path == RP.url then answer RP.render (T.callUntil until me owner (GetRun until))
+  else if path == RP.schemaUrl then answer runSchema (T.callUntil until me owner (GetRun until))
+  else if path == FA.url then answer FA.render (T.callUntil until me owner (GetAccess until))
   else if path == FA.schemaUrl then Ok (EP.IStr "{FA.schema}controlMs={controlMs}; policy lookup and lease close share this deadline\n")
   else Err "no such editor-policy endpoint".
 runSchema snapshot = total = Sys.memTotal Unit;
@@ -66,9 +67,9 @@ runSchema snapshot = total = Sys.memTotal Unit;
 writePolicy owner until me client path value = case value of
     EP.IStr text ->
       if path == RP.url then (case RP.parse text of Err why -> Err why
-        | Ok (RP.Snapshot expected p) -> answer RP.render (AC.callUntil until me owner (PutRun until client expected p)))
+        | Ok (RP.Snapshot expected p) -> answer RP.render (T.callUntil until me owner (PutRun until client expected p)))
       else if path == FA.url then (case FA.parse text of Err why -> Err why
-        | Ok (FA.Snapshot expected p) -> answer FA.render (AC.callUntil until me owner (PutAccess until client expected p)))
+        | Ok (FA.Snapshot expected p) -> answer FA.render (T.callUntil until me owner (PutAccess until client expected p)))
       else Err "policy schema is read-only"
   | other -> Err "policy update wants IStr".
 answer render (Err why) = Err "editor policy: {why}; read revision before retrying".

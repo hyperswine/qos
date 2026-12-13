@@ -18,15 +18,15 @@
 
 unsafe program.
 
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-EC = use "../programs/mods/epclient#b3:715407ef0375e588ab1d1b4dbfbc8c56".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EC = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
 
-Sys.ns : Int -> Int .
+Sys.ns : Int -> Actor EP.Ns .
 Sys.caps : Int -> String .
 IStr = EP.IStr. IInt = EP.IInt.
 
 main =
-  me = myself 0;
+  me = myself Unit;
   ns = Sys.ns 0;
   id = firstLine (Sys.caps 0);
   d = case EP.writeOnce me ns "/services/display/line" (IStr "epproc: hello through the namespace") of
@@ -45,11 +45,11 @@ clockOk v = case v of
     IInt t -> (case t > 0 of True -> "ok" | False -> "zero")
   | o -> "wrong shape".
 
-kv : Int -> Int -> String -> String .
+kv : Me -> Actor EP.Ns -> String -> String .
 kv me ns id = case EC.open me ns "/services/storage/kv/{id}" "rw" of
     Err e -> e
   | Ok ep -> kv2 me ep.
-kv2 : Int -> EC.Endpoint -> String .
+kv2 : Me -> EC.Endpoint -> String .
 kv2 me ep =
   (w, written) = EC.write me ep (IStr "hello");
   (r, kept) = EC.read me written 0;

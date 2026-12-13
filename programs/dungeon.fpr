@@ -60,10 +60,11 @@
 #   ((retired) qos/tests-host/dungeon-check.py drives a scripted run)
 profile extbase.
 
+GX = use "mods/graphics".
 MV = use "std/mvu".
 Services = use "mods/services".
-EP = use "mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-EC = use "mods/epclient#b3:715407ef0375e588ab1d1b4dbfbc8c56".
+EP = use "mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EC = use "mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
 S2 = use "mods/scene2d".
 Fm = use "mods/fontm".
 Core = use "mods/coreutil".
@@ -147,10 +148,10 @@ main =
   run hub "dungeon" (App init update subs view).
 
 run hub tag app =
-  me = myself 0;
+  me = myself Unit;
   ep = Services.graphics hub tag Nil me;
   (graphics, session) = EC.owner ep;
-  cfg = {env = (me, 0), mt = hub.mt, tick = 160000, input = graphics, render = graphics};
+  cfg = {env = (me, 0), mt = hub.mt, tick = 160000, input = Some (GX.frames graphics), render = GX.frames graphics};
   result = MV.game me cfg app;
   _ = EC.close me session;
   _ = print "dungeon over";

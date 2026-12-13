@@ -32,14 +32,14 @@ Qsys = QS.Qsys.
 App  = QS.App.
 
 main =
-  me = myself 0;
+  me = myself Unit;
   q = QS.boot me;
   Qsys sys st vfs log apps = q;
   case QS.lenL apps == 0 of
     True -> "qsys: booted, but no apps on the disk (seed it first)"
   | False -> run me vfs log apps.
 
-run : unsafe Int -> Int -> Int -> List App -> String .
+run : unsafe _ -> _ -> _ -> List App -> String .
 run me vfs log apps =
   n = QS.lenL apps;
   ping = callAt apps "plugmini" "plugPing" 0;

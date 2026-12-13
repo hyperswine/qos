@@ -12,29 +12,33 @@
 
 unsafe program.
 
+T = use "std/typedactor".
+AC = use "std/actor".
+
 ponger self = case receive self of (who, n, pay) -> send who (n + 1) >> ponger self.
 
 go me p k acc = if k == 0 then acc else
-  _ = send p (me, k, 0);
+  _ = send p (T.address me, k, 0);
   r = receiveFrom me p;
   go me p (k - 1) (acc + r).
 
 countup acc n = if n == 0 then acc else countup (acc + 1) (n - 1).
 
+busy : Actor Int -> Int -> Self q -> Unit .
 busy main n self =
   t0 = Sys.mtime Unit;
-  acc = countup self n;
+  acc = countup 0 n;
   t1 = Sys.mtime Unit;
   _ = send main 1;
   print "unrelated: busy {(t1 - t0) * 100000 / n} ns per 1000 iters, acc {acc}".
 
 main =
-  me = myself 0;
+  me = myself Unit;
   p = spawnOn 1 ponger;
-  b = spawnOn 2 (busy me 100000000);
+  b = spawnOn 2 (busy (AC.answersTo me) 100000000);
   t0 = Sys.mtime Unit;
-  acc = go me p 1000000 0;
+  acc = go (AC.answers me) p 1000000 0;
   t1 = Sys.mtime Unit;
   _ = kill p;
-  _ = receive me;
+  _ = receive (AC.answers me);
   print "unrelated: ping {(t1 - t0) * 100 / 1000000} ns per round trip".

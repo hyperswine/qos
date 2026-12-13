@@ -42,8 +42,9 @@
 # crash across a checkout, a thousand receipts, delta-not-reshape edits).
 profile extbase.
 
+Wire = use "std/storage".
 MV = use "std/mvu".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 Services = use "mods/services".
 G  = use "std/view".
 FL = use "mods/fprlive".
@@ -81,7 +82,7 @@ seed =
 # ---- Entry & MVU -----------------------------------------------------------
 
 main =
-  me = myself 0;
+  me = myself Unit;
   hub = Services.boot;
   fs = FS.connect me hub.ns;
   FL.serve { env = (me, fs), css = cssAll } (App init update view subs).
@@ -184,10 +185,10 @@ applyW m w r = m.
 # A validated change: applied now, queued for the disk.
 commit m line = apply { m | pend = line :: m.pend, events = m.events + 1 } line.
 
-boot m me 0 =
+boot m me None =
   _ = print "[pos1] no disk: the shop lives in memory for this run";
   seed |> List.fold (fn l mm -> apply mm l) m.
-boot m me fs =
+boot m me (Some fs) =
   r = FS.replay me fs logUrl;
   m2 = replayed m r;
   _ = drop r;
@@ -195,7 +196,7 @@ boot m me fs =
     then seed |> List.fold (fn l mm -> commit mm l) m2
     else m2;
   _ = print "[pos1] log: {m3.events} lines, {pCount m3.cat} products, {List.len m3.sales} sales, revenue {money m3.revenue}";
-  flush (me, fs) { m3 | fsOn = 1 }.
+  flush (me, Some fs) { m3 | fsOn = 1 }.
 replayed m (Ok s) = Core.lines s |> List.fold (fn l mm -> apply { mm | events = mm.events + 1 } l) m.
 replayed m (Err e) = m.
 
@@ -205,17 +206,21 @@ flush env m = case m.pend of
     (me, fs) = env;
     _ = writeAll me fs (rev ls Nil);
     { m | pend = Nil }.
-writeAll : Int -> Int -> (ls : List String | measure ls) -> Int .
-writeAll me fs ls = if fs == 0 then 0 else case ls of
+writeAll : Me -> Option (Actor Wire.Rpc) -> List String -> Int .
+writeAll me fs ls = case fs of
+    None -> 0
+  | Some store -> writeTo me store ls.
+writeTo : Me -> Actor Wire.Rpc -> (ls : List String | measure ls) -> Int .
+writeTo me store ls = case ls of
     Nil -> 0
-  | l :: r -> h = FS.append me fs logUrl (l + "\n"); _ = drop h; writeAll me fs r.
+  | l :: r -> h = FS.append me store logUrl (l + "\n"); _ = drop h; writeTo me store r.
 
 # The log wins: fold the disk again and compare every product's stock.
 rebuild env m =
   (me, fs) = env;
   rebuildWith me fs m.
-rebuildWith me 0 m = (m, "no disk: nothing to rebuild from").
-rebuildWith me fs m =
+rebuildWith me None m = (m, "no disk: nothing to rebuild from").
+rebuildWith me (Some fs) m =
   r = FS.replay me fs logUrl;
   m2 = replayed initModel r;
   _ = drop r;

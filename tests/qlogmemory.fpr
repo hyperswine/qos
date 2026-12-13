@@ -1,7 +1,8 @@
 # Seeded by (retired) tools/qlog-memory-check.py. Use the real stable Files owner,
 # including its pinned Qlog interpreter, on a separate disk.
-FS = use "../std/fs#b3:42e130cde05df568c5ac3251f035b129".
-B = use "../std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
+Wire = use "../std/storage".
+FS = use "../std/fs#b3:106c058901611b2a7714255a8d119d56".
+B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
 must r = case r of Ok v -> v | Err why -> error "qlogmemory: {why}".
 check yes why = if yes then Unit else error "qlogmemory: {why}".
@@ -28,7 +29,7 @@ sample me fs tag key =
   _ = check (charAt value 0 == 0 and charAt value 4095 == 255 and charAt value 1048592 == 16) "blob bytes";
   _ = check (charAt value 4096 == 0 and charAt value 1048575 == 255) "page order";
   Unit.
-reads : unsafe Int -> Int -> Int -> Unit .
+reads : unsafe Me -> Actor Wire.Rpc -> Int -> Unit .
 reads me fs n = if n == 0 then Unit else
   _ = Sys.arena (fn u -> sample me fs (if n % 2 == 0 then 1 else 3) "seed/blob");
   reads me fs (n - 1).
@@ -44,7 +45,7 @@ mutate me fs n =
   _ = check (must (FS.replay me fs key) == "after-delete") "replay after tombstone";
   _ = must (FS.del me fs key);
   Unit.
-mutations : unsafe Int -> Int -> Int -> Unit .
+mutations : unsafe Me -> Actor Wire.Rpc -> Int -> Unit .
 mutations me fs n = if n == 0 then Unit else
   _ = Sys.arena (fn u -> mutate me fs n);
   mutations me fs (n - 1).
@@ -56,12 +57,12 @@ compactOnce me fs =
   _ = check (must (FS.readLatest me fs "seed/bulk") == "beta") "bulk latest";
   _ = check (must (FS.replay me fs "seed/bulk") == "alphabeta") "bulk replay";
   Unit.
-compactions : unsafe Int -> Int -> Int -> Unit .
+compactions : unsafe Me -> Actor Wire.Rpc -> Int -> Unit .
 compactions me fs n = if n == 0 then Unit else
   _ = Sys.arena (fn u -> compactOnce me fs);
   compactions me fs (n - 1).
 main =
-  me = myself 0;
+  me = myself Unit;
   block = B.serve me (device "blk");
   free0 = freeKiB Unit;
   fs = must (FS.startBlock me block);

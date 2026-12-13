@@ -2,11 +2,12 @@
 # are granted; no application opens the disk or owns a QLog actor.
 #: expect filessvc: HOLDS
 profile extbase.
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 Services = use "../programs/mods/services".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-EC = use "../programs/mods/epclient#b3:715407ef0375e588ab1d1b4dbfbc8c56".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EC = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 
 ok (Ok _) = True.
 ok (Err _) = False.
@@ -16,9 +17,13 @@ bytes (Ok text) = text.
 bytes (Err why) = error "unexpected file error: {why}".
 and2 a b = case a of True -> b | False -> False.
 
-app ns tester prefix other me =
-  _ = receive me;
-  client = FS.connect me ns;
+connected (Some store) = store.
+connected None = error "no files service".
+
+app ns tester prefix other self =
+  _ = receive self;
+  me = T.me self;
+  client = connected (FS.connect me ns);
   record = "{prefix}/log";
   w = FS.append me client record "hello\n";
   r = FS.readLatest me client record;
@@ -30,16 +35,16 @@ app ns tester prefix other me =
   Unit.
 
 main =
-  me = myself 0;
+  me = myself Unit;
   hub = Services.boot;
-  a = Services.launch me hub (Services.filesGrants "game") (app hub.ns me "game" "pos");
-  b = Services.launch me hub (Services.filesGrants "pos") (app hub.ns me "pos" "game");
-  first = receive me;
-  second = receive me;
+  a = Services.launch me hub (Services.filesGrants "game") (app hub.ns (AC.answersTo me) "game" "pos");
+  b = Services.launch me hub (Services.filesGrants "pos") (app hub.ns (AC.answersTo me) "pos" "game");
+  first = receive (AC.answers me);
+  second = receive (AC.answers me);
   (_, (ok1, length1)) = first;
   (_, (ok2, length2)) = second;
   _ = print "filessvc: replay lengths {length1} {length2}";
-  client = FS.connect me hub.ns;
+  client = connected (FS.connect me hub.ns);
   status = case EC.open me hub.ns "/services/files/status" "read" of Ok ep -> ep | Err why -> error why;
   (owner, opened) = EC.owner status;
   _ = kill owner;

@@ -1,9 +1,9 @@
 # Repeated UI-style listings must not retain request history in the owners.
-# The old pinned client also verifies that service changes preserve wire tags.
 #: expect epmemory: HOLDS
-EP = use "../programs/mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
-Wire = use "ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+EP = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+Wire = use "../programs/mods/ep".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
 must r = case r of Ok v -> v | Err e -> error "epmemory: {e}".
 check yes why = if yes then Unit else error "epmemory: {why}".
@@ -25,16 +25,16 @@ samples : unsafe _ -> Int -> Unit .
 samples ctx n = if n == 0 then Unit else
   _ = Sys.arena (fn u -> sample ctx);
   samples ctx (n - 1).
-child ns back me =
-  go = receiveFrom me back;
-  _ = drop go;
+child ns back self =
+  me = T.me self;
+  _ = receive self;
   endpoint = must (Wire.open me ns "/services/persistent" "read");
   text = Wire.text (Wire.read me endpoint 0);
   _ = must (Wire.close me endpoint);
   _ = send back text;
   0.
 main =
-  me = myself 0;
+  me = myself Unit;
   ns = AC.spawnWith (AC.Dynamic 64) EP.namespace;
   lst = AC.spawnWith (AC.Dynamic 64) (EP.lister ns);
   labelR = strcat "retained" "-reader";
@@ -43,8 +43,8 @@ main =
   _ = must (Wire.register me ns "/" lst);
   url = strcat "/services/" "persistent";
   _ = must (Wire.register me ns url svc);
-  granted = Sys.spawnApp (child ns me);
-  _ = Sys.arena (fn u -> must (Wire.grant me ns (Sys.pidOf granted)
+  granted = Sys.spawnApp (child ns (AC.answersTo me));
+  _ = Sys.arena (fn u -> must (Wire.grant me ns (Sys.pidOf (T.any granted))
     [(strcat "/services/" "persistent", strcat "r" "ead")]));
   listing = must (Wire.open me ns "/" "read");
   service = must (Wire.open me ns url "rw");
@@ -59,7 +59,7 @@ main =
   _ = check (arcGrowth < 16) "retained message roots: {arcGrowth}";
   _ = check (retained < 4096) "endpoint requests retain over 4 MiB";
   _ = send granted 1;
-  childReply = receiveFrom me granted;
+  childReply = receiveFrom (AC.answers me) granted;
   _ = check (childReply == "retained-reader:/services/persistent") "grant lost across tidy";
   _ = drop childReply;
   _ = must (Wire.write me service (Wire.IStr "unregister"));
@@ -67,4 +67,4 @@ main =
   _ = must (Wire.close me listing);
   _ = check (Wire.text (Wire.readOnce me ns "/") == "") "registered URL lost across tidy";
   _ = kill lst; _ = kill svc; _ = kill ns;
-  print "epmemory: HOLDS 20000 cycles; handles, grants, callbacks and pinned client survive".
+  print "epmemory: HOLDS 20000 cycles; handles, grants and callbacks survive".

@@ -1,5 +1,6 @@
 #: expect appsession: HOLDS
 unsafe program.
+TA = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 C = use "../programs/mods/clockapp".
 L = use "../programs/mods/logsapp".
 B = use "../programs/mods/browserapp".
@@ -12,32 +13,37 @@ AS = use "../programs/mods/appsession".
 AW = use "../programs/mods/appwire".
 AP = use "../programs/mods/appclient".
 S2 = use "../programs/mods/scene2d".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 RP = use "../programs/mods/runprog".
 PG = use "std/hosted".
+# an actor at whatever message type the test sends it: the bootstrap triple,
+# and the stale or foreign messages an app must refuse
+raw actor = TA.untyped (TA.any actor).
 check tag True = Unit.
 check tag False = error "appsession: {tag}".
 typeKeys Nil m = m.
 typeKeys (k :: rest) m = (next, cmds) = ED.update (AW.Key k) m; typeKeys rest next.
 ticks 0 m = (m, Nil).
 ticks n m = (next, cmds) = ED.update AW.Tick m; if n == 1 then (next, cmds) else ticks (n - 1) next.
-appMain : Int -> Unit .
+appMain : Self (Actor (Int, AW.Reply), Int, AW.Request) -> Unit .
 appMain me = C.run me.
 silent me = _ = receive me; _ = Sys.sleepUs 3000000; Unit.
 # a hosted program's stand-in: whatever the Editor tells its process actor goes back to the test
-standIn : unsafe Int -> Int -> Unit .
-standIn parent me = case receive me of
-    (from, id, RP.Tell x) -> _ = send parent x; standIn parent me
-  | other -> _ = drop other; standIn parent me.
-adopt parent me =
+standIn : unsafe Actor (PG.ToProgram Int) -> Self RP.Cmd -> Unit .
+standIn parent me = case TA.take me of
+    RP.Tell x -> _ = send parent x; standIn parent me
+  | other -> _ = TA.unanswered other; standIn parent me.
+adopt parent self =
+  me = TA.me self;
   app = spawn C.run;
-  _ = AC.callWithin 500 me app (AW.magic, AW, (7, (800, 480), (0, 0, 0, "")));
+  _ = AC.callWithin 500 me (raw app) (AW.magic, AW, (7, (800, 480), (None, None, None, "")));
   _ = send parent app;
-  _ = receive me; Unit.
-adoptClient parent me =
-  client = spawn (AP.run me 0 0 800 480);
+  _ = receive self; Unit.
+adoptClient parent self =
+  me = TA.me self;
+  client = spawn (AP.run me None None 800 480);
   _ = send parent client;
-  _ = receive me; Unit.
+  _ = receive self; Unit.
 main =
   (c, _) = C.init;
   (ready, _) = C.update (AW.Arrived 1 (Ok (AW.Time 123))) c;
@@ -50,9 +56,9 @@ main =
   (back, _) = B.update (AW.Key 14) reading;
   (late, _) = B.update (AW.Arrived reading.token (Ok (AW.Text "late"))) back;
   _ = check "check 3" (late.mode == 0 and late.lines == Nil and not late.busy);
-  me = myself 0;
+  me = myself Unit;
   app = spawn C.run;
-  boot = AC.callWithin 500 me app (AW.magic, AW, (1, (800, 480), (0, 0, 0, "")));
+  boot = AC.callWithin 500 me (raw app) (AW.magic, AW, (1, (800, 480), (None, None, None, "")));
   _ = check "check 4" (case boot of Ok (magic, schema, session) -> magic == AW.magic and schema == AW and session == 1 | other -> False);
   answer = AC.callWithin 500 me app (AW.Event 1 1 (AW.Key 30));
   _ = check "check 5" (case answer of Ok (AW.Frame session revision tree vals status) -> session == 1 and revision >= 2 | other -> False);
@@ -65,56 +71,56 @@ main =
   _ = Sys.sleepUs 10000;
   _ = check "check 9" (not (Sys.alive app));
   bad = spawn C.run;
-  refused = AC.callWithin 500 me bad ("wrong-version", AW, (2, (800, 480), (0, 0, 0)));
+  refused = AC.callWithin 500 me (raw bad) ("wrong-version", AW, (2, (800, 480), (0, 0, 0)));
   _ = check "check 10" (case refused of Ok (magic, schema, session) -> magic == "refused" and session == 0 | other -> False);
   legacy = spawn C.run;
-  legacyReply = AC.callWithin 500 me legacy ("qos.app-session/4", AW, (3, (800, 480), (0, 0, 0)));
+  legacyReply = AC.callWithin 500 me (raw legacy) ("qos.app-session/4", AW, (3, (800, 480), (0, 0, 0)));
   _ = check "old bootstrap refused before decoding new payload" (case legacyReply of Ok (magic, schema, sid) -> magic == "refused" | other -> False);
   managed = spawn C.run;
-  _ = AC.callWithin 500 me managed (AW.magic, AW, (3, (800, 480), (0, 0, 0, "")));
-  (live, frame) = AP.exchange me AW.Tick {AP.empty | actor = managed, session = 3};
+  _ = AC.callWithin 500 me (raw managed) (AW.magic, AW, (3, (800, 480), (None, None, None, "")));
+  (live, frame) = AP.exchange me AW.Tick {AP.empty | actor = Some (raw managed), session = 3};
   _ = check "client frame" (case frame of Ok (AW.Frame sid rev tree vals status) -> sid == 3 and rev > 0 | other -> False);
   (sized, resizedFrame) = AP.exchange me (AW.Resize 1280 640) live;
   _ = check "session resize reaches child view" (case resizedFrame of
     Ok (AW.Frame sid rev (S2.Box attrs kids) vals status) -> S2.wOf attrs == 1280 and S2.hOf attrs == 640
     | other -> False);
   (idle, left) = AP.leave me sized;
-  _ = check "client close" (case left of Ok (AW.Closed sid (Ok u)) -> idle.actor == 0 | other -> False);
+  _ = check "client close" (case left of Ok (AW.Closed sid (Ok u)) -> idle.actor == None | other -> False);
   _ = check "missing entry" (case AP.entry 99999 of Err why -> True | other -> False);
-  client = spawn (AP.run me 0 0 800 480);
+  client = spawn (AP.run me None None 800 480);
   _ = check "client rejection" (case AP.call me client (AP.Open 99999) of Err why -> True | other -> False);
-  _ = send client (0, AW.Refused "stale reply");
+  _ = send (raw client) (0, AW.Refused "stale reply");
   _ = check "parked client drains stale replies" (case AP.call me client AP.Inspect of Ok other -> True | Err why -> False);
   _ = check "client stop" (case AP.stop me client of Ok u -> True | other -> False);
   hung = spawn silent;
   start = AC.nowMs Unit;
-  (forced, failure) = AP.exchange me AW.Tick {AP.empty | actor = hung, session = 9};
-  _ = check "check 15" (case failure of Err why -> strlen why > 0 and forced.actor == 0 and forced.cleanup != "" and forced.failures == 1 | other -> False);
+  (forced, failure) = AP.exchange me AW.Tick {AP.empty | actor = Some (raw hung), session = 9};
+  _ = check "check 15" (case failure of Err why -> strlen why > 0 and forced.actor == None and forced.cleanup != "" and forced.failures == 1 | other -> False);
   _ = check "check 16" (AC.nowMs Unit - start < 2200 and not (Sys.alive hung));
-  (retryIdle, retryAnswer) = AP.launch 0 0 800 480 me 99999 forced;
+  (retryIdle, retryAnswer) = AP.launch None None 800 480 me 99999 forced;
   _ = check "retry reaches entry validation" (case retryAnswer of Err why -> why == "no app-session entry" and retryIdle.failures == 1 | other -> False);
-  (exhausted, deniedRetry) = AP.launch 0 0 800 480 me 99999 {forced | failures = 3};
+  (exhausted, deniedRetry) = AP.launch None None 800 480 me 99999 {forced | failures = 3};
   _ = check "bounded recovery" (case deniedRetry of Err why -> why == "app recovery budget exhausted; raise maxFailures or restart Main" | other -> False);
   notNegotiated = spawn silent;
-  (aborted, startupError) = AP.abortStartup {AP.empty | actor = notNegotiated} "wrong schema";
+  (aborted, startupError) = AP.abortStartup {AP.empty | actor = Some (raw notNegotiated)} "wrong schema";
   _ = check "bootstrap abort" (not (Sys.alive notNegotiated) and aborted.failures == 1 and aborted.cleanup != "");
   _ = check "retain primary cleanup" (AP.retain "first failure" "second failure" == "first failure; second failure");
   schemaBad = spawn C.run;
-  rejected = AC.callWithin 500 me schemaBad (AW.magic, "old-schema", (4, (800, 480), (0, 0, 0)));
+  rejected = AC.callWithin 500 me (raw schemaBad) (AW.magic, "old-schema", (4, (800, 480), (0, 0, 0)));
   _ = check "schema refused" (case rejected of Ok (magic, schema, sid) -> magic == "refused" | other -> False);
   slow = spawn silent;
   browser = spawn B.run;
-  _ = AC.callWithin 500 me browser (AW.magic, AW, (5, (800, 480), (slow, 0, 0, "")));
+  _ = AC.callWithin 500 me (raw browser) (AW.magic, AW, (5, (800, 480), (Some (raw slow), None, None, "")));
   closing = AC.callWithin 1500 me browser (AW.Close 5);
   _ = check "close during namespace read" (case closing of Ok (AW.Closed 5 (Ok u)) -> True | other -> False);
   _ = kill slow;
-  owner = spawn (adopt me);
-  orphan = case receiveFromRes me owner of Ok app -> app | Err why -> error why;
+  owner = spawn (adopt (AC.answersTo me));
+  orphan = case receiveFromRes (AC.answers me) owner of Ok app -> app | Err why -> error why;
   _ = send owner Unit;
   _ = Sys.sleepUs 50000;
   _ = check "app owner death" (not (Sys.alive orphan));
-  clientOwner = spawn (adoptClient me);
-  parkedClient = case receiveFromRes me clientOwner of Ok actor -> actor | Err why -> error why;
+  clientOwner = spawn (adoptClient (AC.answersTo me));
+  parkedClient = case receiveFromRes (AC.answers me) clientOwner of Ok actor -> actor | Err why -> error why;
   _ = Sys.sleepUs 10000;
   _ = send clientOwner Unit;
   _ = Sys.sleepUs 50000;
@@ -230,15 +236,15 @@ main =
     and not (ED.allowedPath "/home/../sys/files") and not (ED.allowedPath "/home/a/..") and not (ED.allowedPath "/tmp/x") and not (ED.allowedPath "/homework/x"));
   _ = check "program listings" (ED.allowedPrefix "/home" and ED.allowedPrefix "/home/notes" and not (ED.allowedPrefix "/")
     and not (ED.allowedPrefix "/home/..") and not (ED.allowedPrefix "/tmp"));
-  stand = spawn (standIn me);
-  hosting = {e9 | running = True, appRun = True, progFocus = True, proc = stand};
+  stand = spawn (standIn (AC.answersTo me));
+  hosting = {e9 | running = True, appRun = True, progFocus = True, proc = Some stand};
   (h1, hc1) = ED.heard [PG.Frame ["n 1", "ok"], PG.Ask 3 (PG.ReadReq "/home/x.txt"), PG.Ask 4 (PG.WriteReq "/home/.editor/session" "x")] hosting Nil;
   _ = check "program frame shown, a /home ask is a job" (h1.progView == ["n 1", "ok"] and (case hc1 of AW.Fetch tok (AW.ReadPath p) :: Nil -> p == "/home/x.txt" | other -> False));
-  _ = check "program refused at once" (case receiveFromRes me stand of Ok (PG.Answer 4 (PG.Failed why)) -> strIndexOf "refused by file access policy" why >= 0 | other -> False);
+  _ = check "program refused at once" (case receiveFromRes (AC.answers me) stand of Ok (PG.Answer 4 (PG.Failed why)) -> strIndexOf "refused by file access policy" why >= 0 | other -> False);
   (h2, _) = ED.update (AW.Arrived h1.token (Ok (AW.Text "hello"))) h1;
-  _ = check "program answered under its token" (case receiveFromRes me stand of Ok (PG.Answer 3 (PG.Text t)) -> t == "hello" | other -> False);
+  _ = check "program answered under its token" (case receiveFromRes (AC.answers me) stand of Ok (PG.Answer 3 (PG.Text t)) -> t == "hello" | other -> False);
   (h3, _) = ED.update (AW.Key 30) h2;
-  _ = check "program has the keys" (E.toText h3.buf == E.toText h2.buf and (case receiveFromRes me stand of Ok (PG.KeyIn k) -> k == 30 | other -> False));
+  _ = check "program has the keys" (E.toText h3.buf == E.toText h2.buf and (case receiveFromRes (AC.answers me) stand of Ok (PG.KeyIn k) -> k == 30 | other -> False));
   (h4, _) = ED.update (AW.Key 4036) h3;
   (h5, _) = ED.update (AW.Key 30) h4;
   _ = check "^J gives the keys back to the text" (not h4.progFocus and E.toText h5.buf != E.toText h4.buf);
@@ -248,7 +254,7 @@ main =
   (h8, _) = ED.update (AW.Arrived h6.token (Ok (AW.Lines ["/home/x.txt"] ""))) h7;
   _ = Sys.sleepUs 20000;
   _ = check "an ended program's answer is forgotten" (not (ED.pendingKind ES.ProgramRequest h7.pending) and not h8.running
-    and (case receiveFromNow me stand of Ok b -> _ = drop b; False | Err why -> why == "empty"));
+    and (case receiveFromNow (AC.answers me) stand of Ok b -> _ = drop b; False | Err why -> why == "empty"));
   _ = kill stand;
   (q0, _) = ED.init;
   (q1, _) = ED.update (AW.Arrived 1 (Ok (AW.Text "qed3\n11 1\n/home/y.fprhello\nworld"))) q0;

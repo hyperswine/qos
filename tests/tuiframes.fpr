@@ -21,6 +21,8 @@
 
 unsafe program.
 
+T = use "std/typedactor".
+AC = use "std/actor".
 TUI = use "mods/tui#b3:b4553a7a75cd88c68db40aa82abfdcff".
 
 frames = 300.
@@ -59,7 +61,7 @@ listsLoop w old n = case n > frames of
     True -> 0
   | False -> listsLoop w (TUI.frame w old (statusW n) (80, 24)) (n + 1).
 listsRun parent self =
-  c = wire self;
+  c = wire (T.address self);
   h0 = heapUsed Unit;
   _ = listsLoop (fn s -> send c s) (TUI.invalidBuf 80 24) 1;
   grew = heapUsed Unit - h0;
@@ -83,16 +85,16 @@ settle me k = case k <= 0 of
   | False -> Sys.sleepUs 1000 >> settle me (k - 1).
 
 main =
-  me = myself 0;
+  me = myself Unit;
   free0 = nth 1 (Sys.memInfo 0);
-  _ = spawn (fn self -> listsRun me self);
-  (grewL, bytesL, writesL) = receive me;
-  c2 = wire me;
+  _ = spawn (fn self -> listsRun (AC.answersTo me) self);
+  (grewL, bytesL, writesL) = receive (AC.answers me);
+  c2 = wire (AC.answersTo me);
   grewS = screenRun (fn s -> send c2 s) frames;
-  (bytesS, writesS) = totals me c2;
-  c3 = wire me;
+  (bytesS, writesS) = totals (AC.answers me) c2;
+  c3 = wire (AC.answersTo me);
   grewLong = screenRun (fn s -> send c3 s) long;
-  _ = totals me c3;
+  _ = totals (AC.answers me) c3;
   _ = settle me 20;
   free1 = nth 1 (Sys.memInfo 0);
   same = bytesL == bytesS and writesL == writesS and bytesS > 0;

@@ -1,0 +1,142 @@
+# Intent: Namespace endpoint adapter over the system-owned std/blockio actor
+# without exposing raw Device handles or lifecycle administration.
+# Ownership: Bridges ep.fpr namespace opens (/services/block/{capacity,status,
+# budget,pages/<n>}) to a blockio actor; explicit grants authorize raw pages.
+# Contract: Exports Handle and serve (actor loop handling EP.Open, EP.Read,
+# EP.Write, EP.Close with mode enforcement and dead-client handle cleanup).
+# Invariants: Rejects EP.Timed (clients must use direct timed blockio);
+# enforces handle ownership and read/write open modes; reclaims actor heap
+# per message via std/actor's boundary.
+#
+# Namespace adapter over the system-owned block protocol, with no Device handle.
+# Explicit grants authorize raw pages; no application gets such a grant by default.
+# Lifecycle administration stays with the direct protocol's creator.
+
+EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+
+Handle = Type (Handle Int String AnyActor String).
+
+serve : Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Self EP.Ep -> a .
+serve block self = loop block Nil self.
+
+# ---- Helpers ----
+
+loop : Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> List Handle -> Self EP.Ep -> a .
+loop block handles self =
+  _ = Sys.loop (block, handles) (fn st ->
+    (curBlock, curHandles) = st;
+    next = step curBlock curHandles (T.me self) (T.take self);
+    (True, AC.boundary (T.me self) (curBlock, next)));
+  error "blockep: loop exited".
+
+step : Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> List Handle -> Me -> EP.Ep -> List Handle .
+step block handles me q = case q of
+    EP.Timed until command -> _ = EP.refuse "block endpoint: use the timed block protocol" command; handles
+  | EP.Open url mode to0 -> (from, to) = EP.caller to0; opened handles from to (keep url) (keep mode)
+  | EP.Read h n to0 -> (from, to) = EP.caller to0;
+                   answered handles h (T.reply to (readHandle block me (find handles h from)))
+  | EP.Write h value0 to0 -> (from, to) = EP.caller to0; value = keep value0;
+                   answered handles h (T.reply to (writeHandle block me value (find handles h from)))
+  | EP.Close h to0 -> (from, to) = EP.caller to0; (case find handles h from of
+      Err why -> _ = T.reply to (Err why); handles
+    | Ok found -> _ = T.reply to (Ok 0); without handles h).
+
+opened : List Handle -> AnyActor -> Reply EP.OpenRep -> String -> String -> List Handle .
+opened handles from to url mode = if mode == "read" or mode == "write" or mode == "rw" then
+  h = Sys.nextId Unit;
+  case T.reply to (EP.Opened h) of
+    Ok u -> Handle h url from mode :: handles
+  | Err why -> handles
+  else _ = T.reply to (EP.Refused "block endpoint: invalid open mode"); handles.
+
+find : (hs : List Handle | measure hs) -> Int -> AnyActor -> Result (String, String) String .
+find hs h caller = case hs of
+    Nil -> Err "block endpoint: no such handle"
+  | Handle id url client mode :: rest ->
+      if id == h then if T.same client caller then Ok (url, mode) else Err "block endpoint: handle belongs to another client"
+      else find rest h caller.
+
+without : (hs : List Handle | measure hs) -> Int -> List Handle .
+without hs h = case hs of
+    Nil -> Nil
+  | Handle id url client mode :: rest -> if id == h then rest else Handle id url client mode :: without rest h.
+
+readHandle : Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Me -> Result (String, String) String -> Result EP.IoV String .
+readHandle block me found = case found of
+    Err why -> Err why
+  | Ok (url, mode) -> if mode == "read" or mode == "rw" then readAt block me url else Err "block endpoint: handle is write-only".
+
+writeHandle : Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Me -> EP.IoV -> Result (String, String) String -> Result EP.IoV String .
+writeHandle block me value found = case found of
+    Err why -> Err why
+  | Ok (url, mode) -> if mode == "write" or mode == "rw" then writeAt block me url value else Err "block endpoint: handle is read-only".
+
+answered : List Handle -> Int -> Result Unit String -> List Handle .
+answered handles h sent = case sent of
+    Ok u -> handles
+  | Err why -> if why == "dead actor" then without handles h else handles.
+
+readAt : Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Me -> String -> Result EP.IoV String .
+readAt block me url =
+  if EP.strEq url "/services/block/capacity" then pagesReply (B.call me block B.Capacity)
+  else if EP.strEq url "/services/block/status" then statusReply (B.call me block B.Status)
+  else if EP.strEq url "/services/block/budget" then budgetReply (B.call me block B.GetBudget)
+  else pageRead block me (pageNumber block me url).
+
+writeAt : Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Me -> String -> EP.IoV -> Result EP.IoV String .
+writeAt block me url value = case value of
+    EP.IStr bytes -> pageWrite block me bytes (pageNumber block me url)
+  | other -> Err "block endpoint: writes require bytes".
+
+pagesReply (Ok (B.Pages n)) = Ok (EP.IInt n).
+pagesReply (Err why) = Err why.
+pagesReply other = Err "block endpoint: invalid capacity reply".
+
+statusReply (Ok (B.State mode queued active)) = Ok (EP.IStr "mode={mode} queued={queued} active={active}").
+statusReply (Err why) = Err why.
+statusReply other = Err "block endpoint: invalid status reply".
+
+budgetReply (Ok (B.Budget policy)) = (version, us, probes, factor) = policy; Ok (EP.IStr "version={version} deadlineUs={us} resetProbes={probes} waitFactor={factor}").
+budgetReply (Err why) = Err why.
+budgetReply other = Err "block endpoint: invalid budget reply".
+
+pageRead block me number = case number of
+    Err why -> Err why
+  | Ok p -> pageReply (B.call me block (B.Read p)).
+
+pageReply (Ok (B.Page bytes)) = Ok (EP.IStr bytes).
+pageReply (Err why) = Err why.
+pageReply other = Err "block endpoint: invalid page reply".
+
+pageWrite block me bytes number = case number of
+    Err why -> Err why
+  | Ok p -> writtenReply (B.call me block (B.Write p bytes)).
+
+writtenReply (Ok (B.Written n)) = Ok (EP.IInt n).
+writtenReply (Err why) = Err why.
+writtenReply other = Err "block endpoint: invalid write reply".
+
+pageNumber : Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Me -> String -> Result Int String .
+pageNumber block me url = if EP.prefixOf "/services/block/pages" url and strlen url > 22 then
+    case B.capacity me block of
+      Err why -> Err why
+    | Ok pages -> if pages <= 0 then Err "block: page out of range" else parsePage url 22 0 (pages - 1)
+  else Err "block endpoint: unknown path".
+
+parsePage : String -> Int -> Int -> Int -> Result Int String .
+parsePage url index value limit =
+  len = strlen url;
+  (_, res) = Sys.loop (index, Ok value) (fn st ->
+    (curI, curRes) = st;
+    case curRes of
+        Err why -> (False, st)
+      | Ok curVal ->
+          if curI >= len then (False, st) else
+            digit = charAt url curI - 48;
+            if digit < 0 or digit > 9 then (False, (curI, Err "block endpoint: invalid page number"))
+            else if curVal > limit / 10 or (curVal == limit / 10 and digit > limit % 10) then (False, (curI, Err "block: page out of range"))
+            else (True, (curI + 1, Ok (curVal * 10 + digit))));
+  res.

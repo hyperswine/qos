@@ -1,8 +1,11 @@
 # Real placement gate: corrupted archives never reserve an image block.
+Wire = use "../std/storage".
+T = use "std/typedactor".
+AC = use "std/actor".
 FS = use "../std/fs".
 QAR = use "../programs/mods/qar".
 QI = use "../programs/mods/qaimg".
-Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String,String) -> (Int,String,Int).
+Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String,String) -> (Int,String,AnyActor).
 Sys.images : Int -> Int.
 Sys.testImageAllocs : Unit -> Int.
 
@@ -18,16 +21,16 @@ prepare qa =
   import = must "import" (QAR.optionalExtent qa "IMPORT");
   (i,n) = image; (r,rn) = reloc; (b,bn) = import;
   (i :: n :: r :: rn :: b :: bn :: Nil, QI.nativeNums m load, QI.sha m, QI.relsha m).
-checkBad : Int -> Int -> String -> String -> Bool.
+checkBad : Me -> Actor Wire.Rpc -> String -> String -> Bool.
 checkBad me fs id reason =
   qa = must "archive" (FS.readLatest me fs "apps/{id}.qa");
   (exts,nums,sha,relsha) = prepare qa;
   images = Sys.images 0; attempts = Sys.testImageAllocs Unit;
   (ok,why,root) = Sys.placeImageAt qa exts nums "CkVector\n" 0 (sha,relsha);
-  good = ok == 0 and why == reason and root == 0 and Sys.images 0 == images and Sys.testImageAllocs Unit == attempts;
+  good = ok == 0 and why == reason and T.toInt (T.untyped root) == 0 and Sys.images 0 == images and Sys.testImageAllocs Unit == attempts;
   _ = print "nativeintegrity: {id} refused={good}";
   good.
-result me root = case receiveFromRes me root of Ok m -> kept m | Err e -> "failed: {e}".
+result me root = case receiveFromRes (AC.answers me) (T.untyped root) of Ok m -> kept m | Err e -> "failed: {e}".
 kept : _ -> String .
 kept m = r = keep (case m of Ok s -> s | Err e -> "failed: {e}"); _ = drop m; r.
 settle : unsafe Int -> Bool.
@@ -35,7 +38,7 @@ settle n | Sys.images 0 == 0 = True.
 settle n | n <= 0 = False.
 settle n = Sys.sleepUs 20000 >> settle (n - 1).
 main =
-  me = myself 0; fs = FS.serve (device "blk");
+  me = myself Unit; fs = FS.serve (device "blk");
   image = checkBad me fs "BadImage" "IMAGE sha256 mismatch (corrupt archive or missing digest)";
   reloc = checkBad me fs "BadReloc" "RELOC sha256 mismatch (corrupt archive or missing digest)";
   import = checkBad me fs "BadImport" "RELOC sha256 mismatch (corrupt archive or missing digest)";

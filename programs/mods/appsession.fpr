@@ -10,22 +10,31 @@
 # compiler neither inlines them nor sees through them for the per-step work
 # bound. Installed SDK apps do not come through `run`; their generated adapter
 # (tools/desktop-adapter.fpr.in) calls the app's functions by name.
+S2 = use "scene2d".
 CP = use "apppolicy".
 AW = use "appwire".
 AJ = use "appjobs".
 L = use "shelllayout".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-Inbox = Type (Message (Int, Int) AW.Request | JobResult Int (Result AW.Snapshot String) | Idle | Gone).
-start me = case bootstrap (AC.nowMs Unit + CP.bootstrapReceiveMs) me of
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+Inbox = Type (Message (Actor (Int, AW.Reply), Int) AW.Request | JobResult Int (Result AW.Snapshot String) | Idle | Gone).
+# The app's actor reads its mailbox by sender: the parent's requests, and the
+# answers of its worker. `me` is the same actor, as the one that asks.
+start : Self (Actor (Int, AW.Reply), Int, AW.Request) -> Result _ String .
+start self =
+  me = T.me self;
+  case bootstrap (AC.nowMs Unit + CP.bootstrapReceiveMs) me of
     Err why -> Err why
   | Ok request -> begin me request.
-next me ctx = if not (Sys.alive ctx.parent) then Gone else case receiveFromNow me ctx.parent of
+next me ctx =
+  self = AC.answers me;
+  if not (Sys.alive ctx.parent) then Gone else case receiveFromNow self ctx.parent of
     Ok borrowed ->
       owned = keep borrowed;
       _ = drop borrowed;
       (from, id, request) = owned;
       Message (from, id) request
-  | Err why -> case receiveFromNow me ctx.worker of
+  | Err why -> case receiveFromNow (AC.answers me) ctx.worker of
       Ok borrowed ->
         owned = keep borrowed;
         _ = drop borrowed;
@@ -33,20 +42,20 @@ next me ctx = if not (Sys.alive ctx.parent) then Gone else case receiveFromNow m
     | Err why -> if Sys.alive ctx.parent then
         if Sys.alive ctx.worker then selfResult me else Gone
         else Gone.
-idle me = case Sys.waitInbox me (AC.nowMs Unit + idleMs) of
+idle me = case Sys.waitInbox (inbox me) (AC.nowMs Unit + idleMs) of
     2 -> Unit
   | other -> Sys.sleepUs (idleMs * 1000).
 valid ctx session sequence = session == ctx.session and sequence > ctx.sequence.
 advance ctx sequence = {ctx | revision = ctx.revision + 1, sequence = sequence}.
 resized ctx (AW.Resize w h) = if L.valid w h then {ctx | w = w, h = h} else ctx.
 resized ctx other = ctx.
-issue : Int -> {worker : Int | r} -> (cmds : List AW.Cmd | measure cmds) -> Unit .
+issue : Me -> {worker : Actor (Actor (Int, AW.Reply), Int, AW.Work) | r} -> (cmds : List AW.Cmd | measure cmds) -> Unit .
 issue me ctx cmds = case cmds of
     Nil -> Unit
   | AW.Fetch token job :: rest ->
-      _ = case send ctx.worker (me, Sys.nextId Unit, AW.Read token job) of
+      _ = case send ctx.worker (AC.answersTo me, Sys.nextId Unit, AW.Read token job) of
         Ok u -> Unit
-      | Err why -> _ = send me (token, AW.Completed token (Err "app worker: {why}")); Unit;
+      | Err why -> _ = send (AC.answersTo me) (token, AW.Completed token (Err "app worker: {why}")); Unit;
       issue me ctx rest.
 close me ctx ret session = if session != ctx.session then
     _ = AC.reply ret (AW.Refused "stale session"); True
@@ -59,7 +68,7 @@ closeWithin until stopMs me ctx ret session = if session == ctx.session
       False
     else _ = AC.reply ret (AW.Refused "stale session"); True.
 
-selfResult me = case receiveFromNow me me of
+selfResult me = case receiveFromNow (AC.answers me) (T.untyped (T.anyMe me)) of
     Ok borrowed ->
       owned = keep borrowed;
       _ = drop borrowed;
@@ -78,7 +87,10 @@ abandon me ctx = case finish me ctx of
 # The same contract as the SDK adapter: the commands of init and of the first
 # Resize are both issued, in that order, and the frame's status text is what
 # view answers (AW.status turns an AW.Phase into the usual text).
-run me initVal updateFn viewFn = case start me of
+run : Self (Actor (Int, AW.Reply), Int, AW.Request) -> (m, List AW.Cmd) -> (AW.Event -> m -> (m, List AW.Cmd)) -> ((Int, Int) -> m -> (S2.Sn, List String, String)) -> Unit .
+run self initVal updateFn viewFn =
+  me = T.me self;
+  case start self of
     Err why -> Unit
   | Ok ctx ->
       (initial, commands) = initVal;
@@ -89,10 +101,15 @@ run me initVal updateFn viewFn = case start me of
 
 # ---- Helpers ----
 
+# the mailbox as Sys.waitInbox names it
+inbox me = T.toInt (AC.answersTo me).
+
+# The startup request comes before both sides know they agree on the types:
+# primitive tuples, answered with one.
 begin me request =
   (parent, id, (magic, schema, payload)) = request;
   if magic != AW.magic or schema != AW then
-    _ = AC.reply (parent, id) ("refused", AW, 0); Err "startup refused"
+    _ = AC.reply (T.untyped (T.any parent), id) ("refused", AW, 0); Err "startup refused"
   else beginPayload me parent id payload.
 beginPayload me parent id payload =
   (session, (w, h), (ns, storage, policies, appId)) = payload;
@@ -100,10 +117,10 @@ beginPayload me parent id payload =
     then
       worker = spawn (AJ.runScoped policies appId me ns storage);
       ctx = {appId = appId, parent = parent, session = session, worker = worker, policies = policies, ns = ns, storage = storage, w = w, h = h, revision = 1, sequence = 0};
-      case AC.reply (parent, id) (AW.magic, AW, session) of
+      case AC.reply (T.untyped (T.any parent), id) (AW.magic, AW, session) of
         Err why -> _ = finish me ctx; Err "startup refused"
       | Ok u -> Ok ctx
-    else _ = AC.reply (parent, id) ("refused", AW, 0); Err "startup refused".
+    else _ = AC.reply (T.untyped (T.any parent), id) ("refused", AW, 0); Err "startup refused".
 # Nothing to do this turn: park until a message reaches the app's mailbox
 # or 16 ms pass (Sys.waitInbox, hal/timed_receive.c), so a request, input
 # or job result is handled the moment it arrives instead of up to 16 ms
@@ -130,10 +147,10 @@ finishWithin stopMs until me ctx =
 bootstrap deadline me =
   Sys.loop (Err "startup deadline exceeded") (fn _ ->
     if AC.nowMs Unit >= deadline then (False, Err "startup deadline exceeded") else
-    case receiveNow me of
+    case receiveNow (AC.answers me) of
       Ok borrowed -> owned = keep borrowed; _ = drop borrowed; (False, Ok owned)
     | Err why -> _ = bootWait deadline me; (True, Err "startup deadline exceeded")).
-bootWait deadline me = case Sys.waitInbox me deadline of
+bootWait deadline me = case Sys.waitInbox (inbox me) deadline of
     0 -> AC.napUntil deadline
   | other -> Unit.
 runStep me updateFn viewFn state =

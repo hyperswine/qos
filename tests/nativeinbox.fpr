@@ -1,9 +1,10 @@
 # Execute the real process image against actor plane ABI 3, then reclaim it.
 unsafe program.
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+AC = use "std/actor".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 NI = use "nativeimage".
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = FS.serve (device "blk");
   qa = case FS.readLatest me fs "apps/CkInbox.qa" of Ok bytes -> bytes | Err why -> error why;
   (ok, why, root) = NI.place qa;

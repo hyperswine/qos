@@ -7,25 +7,25 @@ ED = use "../programs/mods/editapp".
 Process = use "../programs/mods/runprog".
 PG = use "std/hosted".
 Compile = use "std/compile".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-Endpoint = use "../programs/mods/epservice#b3:35bf4e6661fd8fa53ea4ff236e7c30ec".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
 check what True = Unit.
 check what False = error "editorpolicyprocess: {what}".
 get what (Ok x) = x.
 get what (Err why) = error "editorpolicyprocess: {what}: {why}".
 # Wait until explicitly released, then exceed the actual confinement budget.
-source = "unsafe program.\nhog : unsafe Int -> List Int -> Int .\nhog n acc = hog (n + 1) (n :: acc).\nmain = _ = receive (myself 0); hog 0 Nil.".
+source = "unsafe program.\nA = use \"std/actor\".\nhog : unsafe Int -> List Int -> Int .\nhog n acc = hog (n + 1) (n :: acc).\nmain = _ = receive (A.answers (myself Unit)); hog 0 Nil.".
 drain m n = if not m.running then m else if n <= 0 then
     _ = ED.stopProgram m; error "editorpolicyprocess: child did not finish"
   else _ = Sys.sleepUs 5000; (next, _) = ED.poll m; drain next (n - 1).
 set me ns rev bytes = get "set" (EP.writeOnce me ns Policy.url (EP.IStr (Policy.encode rev (Policy.FixedBytes bytes)))).
 main =
-  me = myself 0;
+  me = myself Unit;
   ns = spawn Endpoint.namespace;
   (owner, adapter) = XP.start me ns;
   qa = get "compile package" (Compile.plugin 0 "edpolicychild" (Process.wrap source));
   (empty, _) = ED.init;
-  model = {empty | policyNamespace = ns};
+  model = {empty | policyNamespace = Some ns};
   _ = set me ns 0 33554432;
   first = ED.launch qa model;
   _ = check "first actual child admitted" (first.running and first.runAdmission == Policy.Admitted 1 33554432);

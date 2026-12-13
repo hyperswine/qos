@@ -26,7 +26,7 @@ typedef struct {
   uint64_t header_bytes, payload_bytes;
 } qos_blk_record_t;
 
-#define QOS_ABI_VERSION 24u /* v24: block operation 4 writes a padded record batch; v23: block operation 3 reads len consecutive pages; v22: the host's memory size (run budgets); v21: worker-backed compile (tag 7 retired); v20: app worker doorbells and timer parking; v19: explicit lifecycle; v18: tag 4 checks RELOC and IMPORT against LOAD's relsha */
+#define QOS_ABI_VERSION 25u /* v25: typed actor handles, the messages between an app and the services changed shape; v24: block operation 4 writes a padded record batch; v23: block operation 3 reads len consecutive pages; v22: the host's memory size (run budgets); v21: worker-backed compile (tag 7 retired); v20: app worker doorbells and timer parking; v19: explicit lifecycle; v18: tag 4 checks RELOC and IMPORT against LOAD's relsha */
 
 /* ---- the address plan (linux-x86-64) --------------------------------
  * The host is linked non-PIE (default 0x400000 text); the arena is a

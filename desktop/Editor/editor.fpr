@@ -5,8 +5,9 @@
 # Editor.qa: a minimalist text editor (programs/mods/editapp.fpr) with qsh worksheets.
 # Named FP-RISC documents can use the optional host compiler.
 A = use "../../programs/mods/editapp".
+AW = use "../../programs/mods/appwire".
 
-appMain : Int -> Unit .
+appMain : Self (Actor (Int, AW.Reply), Int, AW.Request) -> Unit .
 appMain me = A.run me.
 
 main = Unit.

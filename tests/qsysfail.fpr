@@ -31,16 +31,17 @@
 
 unsafe extbase.
 
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 QS = use "../programs/mods/qsys".
 AK = use "../programs/mods/appkit".
-EP = use "../programs/mods/ep#b3:dc884c05ba99378bd50c8f95aa6a5448".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-SVC = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+SVC = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 SP = use "std/storageprotocol".
 Rpc = SVC.Rpc.
 
 # storage whose replay answers `body` and whose append answers `ap`
-store : unsafe String -> Result String String -> Int -> a .
+store : unsafe String -> Result String String -> Self Rpc -> a .
 store body ap me =
   m = receive me;
   (ret, (until, (tag, url, pay))) = SVC.requestFields m;
@@ -62,7 +63,7 @@ stuck me = _ = Sys.sleepUs 3000000; Unit.
 
 pinger target me = send target "tick".
 
-fill : unsafe Int -> Int -> Unit .
+fill : unsafe Actor Int -> Int -> Unit .
 fill k n = case n == 0 of
     True -> Unit
   | False -> send k n >> fill k (n - 1).
@@ -73,13 +74,13 @@ expect what got want = case QS.strEq got want of
   | False -> _ = print "qsysfail: {what}: got [{got}] wanted [{want}]"; False.
 
 # a file actor over a fake store, claimed in a fresh namespace
-fileAt : Int -> Int -> Int -> String -> Unit .
+fileAt : Me -> Actor EP.Ns -> Actor Rpc -> String -> Unit .
 fileAt me ns st path =
   f = AC.spawnWith (AC.Dynamic 64) (QS.fileActor st path);
   case EP.register me ns path f of
     Ok n -> Unit
   | Err e -> error "qsysfail: claim {path}: {e}".
-fileAtR : Int -> Int -> Int -> String -> Int .
+fileAtR : Me -> Actor EP.Ns -> Actor Rpc -> String -> Actor EP.Ep .
 fileAtR me ns st path =
   f = AC.spawnWith (AC.Dynamic 64) (QS.fileActor st path);
   case EP.register me ns path f of
@@ -87,29 +88,29 @@ fileAtR me ns st path =
   | Err e -> error "qsysfail: claim {path}: {e}".
 # the production path: one file manager over the store, the path claimed
 # to it, so a retired file actor is respawned on the next open
-mgrAt : Int -> Int -> Int -> String -> Unit .
+mgrAt : Me -> Actor EP.Ns -> Actor Rpc -> String -> Unit .
 mgrAt me ns st path =
   mgr = spawn (QS.filesMgr st ns [path]);
   case EP.register me ns path mgr of
     Ok n -> Unit
   | Err e -> error "qsysfail: claim {path}: {e}".
-waitDead : unsafe Int -> Int -> Bool .
+waitDead : unsafe Actor q -> Int -> Bool .
 waitDead a n = if Sys.alive a then (if n <= 0 then False else _ = Sys.sleepUs 5000; waitDead a (n - 1)) else True.
 # a read through an endpoint owned by someone else, reported to the boss
-spyRead ep boss me = _ = send boss (EP.read me ep 0); Unit.
-holdMany : unsafe Int -> Int -> List String -> List (Int, Int) -> List (Int, Int) .
+spyRead ep boss self = _ = send boss (EP.read (T.me self) ep 0); Unit.
+holdMany : unsafe Me -> Actor EP.Ns -> List String -> List (Actor EP.Ep, Int) -> List (Actor EP.Ep, Int) .
 holdMany me ns paths acc = case paths of
     Nil -> acc
   | p :: rest -> (case EP.open me ns p "read" of Err why -> acc | Ok ep -> holdMany me ns rest (ep :: acc)).
-closeAll : unsafe Int -> List (Int, Int) -> Unit .
+closeAll : unsafe Me -> List (Actor EP.Ep, Int) -> Unit .
 closeAll me eps = case eps of
     Nil -> Unit
   | ep :: rest -> _ = EP.close me ep; closeAll me rest.
-ownersOf : unsafe List (Int, Int) -> List Int .
+ownersOf : unsafe List (Actor EP.Ep, Int) -> List (Actor EP.Ep) .
 ownersOf eps = case eps of
     Nil -> Nil
   | (o, h) :: rest -> o :: ownersOf rest.
-waitDeads : unsafe List Int -> Bool .
+waitDeads : unsafe List (Actor q) -> Bool .
 waitDeads actors = case actors of
     Nil -> True
   | a :: rest -> waitDead a 400 and waitDeads rest.
@@ -117,7 +118,7 @@ takeN : unsafe List a -> Int -> List a .
 takeN xs n = case xs of
     Nil -> Nil
   | x :: rest -> if n <= 0 then Nil else x :: takeN rest (n - 1).
-seqAll : unsafe Int -> Int -> List String -> Bool .
+seqAll : unsafe Me -> Actor EP.Ns -> List String -> Bool .
 seqAll me ns paths = case paths of
     Nil -> True
   | p :: rest -> (case EP.open me ns p "read" of
@@ -129,36 +130,36 @@ mpGo : unsafe String -> Int -> Int -> List String .
 mpGo pre i n = if i > n then Nil else "{pre}{i}" :: mpGo pre (i + 1) n.
 
 # opens a file and ends without closing it
-holder ns path boss me = _ = EP.open me ns path "read"; send boss 1.
+holder ns path boss self = _ = EP.open (T.me self) ns path "read"; send boss 1.
 # n open/read/close cycles; reports how many reads did not answer "abc"
-cycler ns path n boss me = send boss (cycles me ns path n 0).
-cycles : unsafe Int -> Int -> String -> Int -> Int -> Int .
+cycler ns path n boss self = send boss (cycles (T.me self) ns path n 0).
+cycles : unsafe Me -> Actor EP.Ns -> String -> Int -> Int -> Int .
 cycles me ns path n bad = if n <= 0 then bad else
   cycles me ns path (n - 1) (if QS.strEq (AK.vfsRead me ns path) "abc" then bad else bad + 1).
-spawnHolders : unsafe Int -> List String -> Int -> Unit .
+spawnHolders : unsafe Actor EP.Ns -> List String -> Actor Int -> Unit .
 spawnHolders ns paths boss = case paths of
     Nil -> Unit
   | p :: rest -> _ = spawn (holder ns p boss); spawnHolders ns rest boss.
-collectN : unsafe Int -> Int -> Int -> Int .
+collectN : unsafe Self Int -> Int -> Int -> Int .
 collectN me k acc = if k <= 0 then acc else collectN me (k - 1) (acc + receive me).
-spawnCyclers : unsafe Int -> String -> Int -> Int -> Int -> Unit .
+spawnCyclers : unsafe Actor EP.Ns -> String -> Int -> Int -> Actor Int -> Unit .
 spawnCyclers ns path k n boss = if k <= 0 then Unit else
   _ = spawn (cycler ns path n boss); spawnCyclers ns path (k - 1) n boss.
 # a namespace with one manager over /tmp and the given files
-mgrNs : Int -> Int -> List String -> (Int, Int) .
+mgrNs : Me -> Actor Rpc -> List String -> (Actor EP.Ns, Actor EP.Ep) .
 mgrNs me st known =
   ns = AC.spawnWith (AC.Dynamic 64) EP.namespace;
   mgr = spawn (QS.filesMgr st ns known);
   _ = (case EP.register me ns "/tmp" mgr of Ok n -> Unit | Err e -> error "qsysfail: claim /tmp: {e}");
   _ = QS.filesRegister me ns mgr known;
   (ns, mgr).
-liveOwner : Int -> Int -> String -> Int .
+liveOwner : Me -> Actor EP.Ns -> String -> Option (Actor EP.Ep) .
 liveOwner me ns path = case EP.open me ns path "read" of
-    Err why -> 0
-  | Ok ep -> (o, h) = ep; _ = EP.close me ep; o.
+    Err why -> None
+  | Ok ep -> (o, h) = ep; _ = EP.close me ep; Some o.
 
 main =
-  me = myself 0;
+  me = myself Unit;
   ns = AC.spawnWith (AC.Dynamic 64) EP.namespace;
   _ = EP.register me ns "/" (AC.spawnWith (AC.Dynamic 64) (EP.lister ns));
   # 1. a refused append
@@ -186,23 +187,23 @@ main =
   # 4. an ended service, directly and as the owner of a url
   g = spawn gone;
   _ = Sys.sleepUs 20000;
-  c4 = AC.call me g (EP.Read 1 0);
+  c4 = T.call me g (EP.Read 1 0);
   _ = EP.register me ns "/tmp/d" g;
   r4 = AK.vfsRead me ns "/tmp/d";
   ok4 = expect "call to ended service" "{c4}" "Err dead actor"
     and expect "open of an ended owner" r4 "/tmp/d: its owner dead actor";
   # 5. a full mailbox
   k = AC.spawnWith (AC.Static 8) stuck;
-  _ = fill k 8;
-  c5 = AC.call me k (EP.Read 1 0);
+  _ = fill (T.untyped (T.any k)) 8;
+  c5 = T.call me k (EP.Read 1 0);
   ok5 = expect "full mailbox" "{c5}" "Err mailbox full";
   # 6. an event from someone else, queued before the call
   st6 = spawn (store "note" (Ok "1"));
   _ = fileAt me ns st6 "/tmp/e";
-  _ = spawn (pinger me);
+  _ = spawn (pinger (AC.answersTo me));
   _ = Sys.sleepUs 20000;
   r6 = AK.vfsRead me ns "/tmp/e";
-  ev = receive me;
+  ev = receive (AC.answers me);
   ok6 = expect "reply with an event queued" r6 "note" and expect "the event" ev "tick";
   st7 = spawn (uncertainStore "abc");
   _ = mgrAt me ns st7 "/tmp/f";
@@ -221,8 +222,8 @@ main =
   ok8 = (case staleA of Err why -> QS.strEq why "no such handle" | Ok v -> False)
     and (case liveB of Ok v -> (case v of EP.IStr s -> QS.strEq s "abc" | other -> False) | Err why -> False);
   # 9. another client's handle is refused; the last close retires the actor
-  _ = spawn (spyRead epB me);
-  spyGot = receive me;
+  _ = spawn (spyRead epB (AC.answersTo me));
+  spyGot = receive (AC.answers me);
   ok9a = case spyGot of Err why -> QS.strEq why "no such handle" | Ok v -> False;
   _ = EP.close me epB;
   ok9 = ok9a and waitDead f8 400;
@@ -246,8 +247,8 @@ main =
   st12 = spawn (store "abc" (Ok "1"));
   known12 = mkPaths "/tmp/z" 65;
   (ns12, mgr12) = mgrNs me st12 known12;
-  _ = spawnHolders ns12 (takeN known12 64) me;
-  held12 = collectN me 64 0;
+  _ = spawnHolders ns12 (takeN known12 64) (AC.answersTo me);
+  held12 = collectN (AC.answers me) 64 0;
   _ = Sys.sleepUs 20000;
   extra12 = EP.open me ns12 "/tmp/z65" "read";
   ok12 = held12 == 64 and (case extra12 of Ok ep -> _ = EP.close me ep; True
@@ -255,10 +256,10 @@ main =
   # 13. concurrent open/close cycles on one file under one manager
   st13 = spawn (store "abc" (Ok "1"));
   (ns13, mgr13) = mgrNs me st13 ["/tmp/race"];
-  _ = spawnCyclers ns13 "/tmp/race" 4 50 me;
-  bad13 = collectN me 4 0;
+  _ = spawnCyclers ns13 "/tmp/race" 4 50 (AC.answersTo me);
+  bad13 = collectN (AC.answers me) 4 0;
   owner13 = liveOwner me ns13 "/tmp/race";
-  ok13 = bad13 == 0 and owner13 > 0 and waitDead owner13 400;
+  ok13 = bad13 == 0 and (case owner13 of Some owner -> waitDead owner 400 | None -> False);
   _ = (if bad13 == 0 then Unit else print "qsysfail: 13. {bad13} of 200 cycled reads did not answer");
   _ = print "qsysfail: 12={ok12} 13={ok13}";
   case ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9 and ok10 and ok11 and ok12 and ok13 of

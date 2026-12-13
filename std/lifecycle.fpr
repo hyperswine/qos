@@ -9,12 +9,16 @@
 # follows draining and, when Files exists, its final requested flush. Native
 # explicitly reports unsupported durability; an absent disk is drained only.
 
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-Net = use "std/net#b3:3875d8b050bc7338acc0cf1483046e9d".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
-IO = use "std/blockio#b3:edfaceb3951e25b5910bfa06b65c0c10".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+Net = use "std/net#b3:69e6b27f51f6800e90b05a979e66f640".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+IO = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
 
-Context = Type (Context Int Int Int Int).
+# the administrator, the network owner (None: offline), the block owner, and
+# Files (None: no disk)
+Context = Type (Context (Actor (Actor (Int, Result String String), Int, Request)) (Option (Actor (Actor (Int, Result Net.Reply String), Int, Net.Request))) (Actor (Actor (Int, Result IO.Reply String), Int, IO.Request)) (Option (Actor Wire.Rpc))).
 Request = Type (Stop).
 
 owner (Context admin net block files) = admin.
@@ -22,86 +26,88 @@ network (Context admin net block files) = net.
 block (Context admin net block files) = block.
 files (Context admin net block files) = files.
 
-start : Int -> Result Context String .
+start : Me -> Result Context String .
 start caller = startWith caller defaultBlock.
 
-startWith : Int -> (Int -> Int -> Device -> Int) -> Result Context String .
+startWith : Me -> (Int -> Me -> Device -> Actor (Actor (Int, Result IO.Reply String), Int, IO.Request)) -> Result Context String .
 startWith caller makeBlock =
   hart = if Sys.harts Unit > 1 then 1 else 0;
-  admin = AC.spawnWithOn hart (AC.Static 16) (actor caller hart makeBlock);
-  case receiveFromRes caller admin of
+  admin = AC.spawnWithOn hart (AC.Static 16) (actor (AC.answersTo caller) hart makeBlock);
+  case receiveFromRes (AC.answers caller) admin of
       Err why -> Err "lifecycle: startup failed: {why}"
     | Ok borrowed -> answer = keep borrowed; _ = drop borrowed; answer.
 
-stop : Int -> Context -> Result String String .
+stop : Me -> Context -> Result String String .
 stop caller ctx = _ = Sys.shutdownBegin Unit; case AC.callWithin 10000 caller (owner ctx) Stop of
     Ok answer -> answer
   | Err why -> Err "lifecycle: {why}".
 
 # ---- Helpers ----
 
-defaultBlock : Int -> Int -> Device -> Int .
+defaultBlock : Int -> Me -> Device -> Actor (Actor (Int, Result IO.Reply String), Int, IO.Request) .
 defaultBlock hart admin dev = IO.serveWithOn hart admin dev unsupported unsupported.
 
 unsupported q = Err "block: native budgets unsupported".
 
-actor : Int -> Int -> (Int -> Int -> Device -> Int) -> Int -> Unit .
-actor caller hart makeBlock me =
-  net = case Net.start me of Ok a -> a | Err why -> _ = Sys.logAt 2 "network: offline ({why})"; 0;
+actor : Actor (Result Context String) -> Int -> (Int -> Me -> Device -> Actor (Actor (Int, Result IO.Reply String), Int, IO.Request)) -> Self (Actor (Int, Result String String), Int, Request) -> Unit .
+actor caller hart makeBlock self =
+  me = T.me self;
+  net = case Net.start me of Ok a -> Some a | Err why -> _ = Sys.logAt 2 "network: offline ({why})"; None;
   dev = device "blk";
   disk = makeBlock hart me dev;
   ready = case IO.capacity me disk of
       Err why -> Err "block service startup: {why}"
-    | Ok pages -> if pages == 0 then Ok 0 else
+    | Ok pages -> if pages == 0 then Ok None else
         case FS.startBlockOn hart me disk of
-            Ok store -> Ok store
+            Ok store -> Ok (Some store)
           | Err why -> Err "storage startup failed: {why}";
   case ready of
       Err why ->
-        cleanup = finish (Context me net disk 0) me;
+        cleanup = finish (Context (T.address self) net disk None) me;
         failure = case cleanup of Ok value -> why | Err detail -> "{why}; startup cleanup failed: {detail}";
         _ = send caller (Err failure);
         Unit
     | Ok store ->
-        ctx = Context me net disk store;
+        ctx = Context (T.address self) net disk store;
         _ = send caller (Ok ctx);
-        loop ctx me.
+        loop ctx self.
 
-loop : Context -> Int -> Unit .
-loop ctx me = _ = Sys.loop ctx (loopTurn me); Unit.
+loop : Context -> Self (Actor (Int, Result String String), Int, Request) -> Unit .
+loop ctx self = _ = Sys.loop ctx (loopTurn self); Unit.
 
-loopTurn : Int -> Context -> (Bool, Context) .
-loopTurn me ctx =
+loopTurn : Self (Actor (Int, Result String String), Int, Request) -> Context -> (Bool, Context) .
+loopTurn self ctx =
   if Sys.shutdownRequested Unit != 0 then
-    answer = finish ctx me;
+    answer = finish ctx (T.me self);
     _ = Sys.shutdownComplete (case answer of Ok value -> 0 | Err why -> 1);
     (False, ctx)
-  else case Sys.receiveUntil me (Sys.uptimeMs Unit + 25) of
+  else case receiveUntil self (Sys.uptimeMs Unit + 25) of
       # a Stop wakes the turn at once; the 25 ms deadline only paces the
       # check of the host's shutdown flag, which arrives as no message
-      Err why -> (True, ctx)
-    | Ok borrowed ->
+      None -> (True, ctx)
+    | Some borrowed ->
         (caller, id, q) = keep borrowed; _ = drop borrowed;
-        answer = case q of Stop -> finish ctx me;
+        answer = case q of Stop -> finish ctx (T.me self);
         _ = AC.reply (caller, id) answer;
         (False, ctx).
 
-finish : Context -> Int -> Result String String .
+finish : Context -> Me -> Result String String .
 finish (Context admin net disk store) me =
   case AC.deadlineAfter 10000 of
     Err why -> Err why
   | Ok until -> finishUntil until (Context admin net disk store) me.
 
-finishUntil : Int -> Context -> Int -> Result String String .
+finishUntil : Int -> Context -> Me -> Result String String .
 finishUntil until (Context admin net disk store) me =
-  networkResult = if net == 0 then Ok "network offline" else
-    case Net.callUntil until me net Net.Stop of
+  networkResult = case net of
+    None -> Ok "network offline"
+  | Some owner -> case Net.callUntil until me owner Net.Stop of
         Ok Net.Stopped -> _ = Sys.logAt 3 "network: admission stopped"; Ok "network stopped"
       | Err why -> Err "network: stop failed: {why}"
       | Ok other -> Err "network: invalid stop reply";
-  storageResult = if store == 0 then drainOfflineUntil until me disk else FS.shutdownUntil until me store disk;
+  storageResult = case store of None -> drainOfflineUntil until me disk | Some fs -> FS.shutdownUntil until me fs disk;
   _ = case storageResult of
-      Ok value -> if store == 0 then Sys.logAt 3 "storage: {value}" else Sys.logAt 3 "storage: Files quiesced and block drained ({value})"
+      Ok value -> if store == None then Sys.logAt 3 "storage: {value}" else Sys.logAt 3 "storage: Files quiesced and block drained ({value})"
     | Err why -> Sys.logAt 2 "storage: shutdown failed: {why}";
   case storageResult of
       Err why -> Err why
@@ -109,13 +115,13 @@ finishUntil until (Context admin net disk store) me =
 
 # Even an optional absent disk has a live block owner to close. No device
 # flush is requested when Files was never established.
-drainOffline : Int -> Int -> Result String String .
+drainOffline : Me -> Actor (Actor (Int, Result IO.Reply String), Int, IO.Request) -> Result String String .
 drainOffline me disk = case IO.call me disk IO.Drain of
     Ok IO.Drained -> Ok "storage offline; block drained"
   | Err why -> Err "offline storage drain failed: {why}"
   | Ok other -> Err "offline storage drain returned an invalid reply".
 
-drainOfflineUntil : Int -> Int -> Int -> Result String String .
+drainOfflineUntil : Int -> Me -> Actor (Actor (Int, Result IO.Reply String), Int, IO.Request) -> Result String String .
 drainOfflineUntil until me disk = case IO.callUntil until me disk IO.Drain of
     Ok IO.Drained -> Ok "storage offline; block drained"
   | Err why -> Err "offline storage drain failed: {why}"

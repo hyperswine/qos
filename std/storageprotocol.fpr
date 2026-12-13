@@ -11,8 +11,8 @@
 # own diagnostics as text and types them once, in `reply`, as they leave;
 # clients (`call`, `callUntil`, std/storageclient) never parse error text.
 
-Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 
 StorageOp = Type (ReadLatest String | Append String String | Replay String | Delete String | Stats String | Compact | Quiesce | AppendBulk String | Verify | Replace String String | Generation String | Snapshot String | ReplaceAt String Int String).
 TargetKind = Type (FilesOwner | Qlog | FilesAdapter).
@@ -139,28 +139,28 @@ serverResult result = case result of
     Ok value -> Ok value
   | Err text -> Err (classify text).
 
-reply : (Int, Int, Bool) -> Result String String -> Result Unit String .
+reply : (Actor (Int, Result String StorageError), Int, Bool) -> Result String String -> Result Unit String .
 reply ret result = (from, id, correlated) = ret; AC.reply (from, id) (serverResult result).
 
 # Send one request and await its correlated reply. A request that never left
 # is NotStarted; a lost reply to a mutation is outcome-unknown.
-callRawUntil : Int -> Int -> Int -> (Int -> Int -> Int -> Int -> String -> String -> q) -> Int -> String -> String -> Result (Result String StorageError) StorageError .
+callRawUntil : Int -> Me -> Actor q -> (Actor (Int, Result String StorageError) -> Int -> Int -> Int -> String -> String -> q) -> Int -> String -> String -> Result (Result String StorageError) StorageError .
 callRawUntil until me target make tag key bytes = case validate key bytes of
     Err why -> Err why
   | Ok u -> id = Sys.nextId Unit;
       if Wire.expired until then Err (classify "storage service: deadline exceeded before admission") else
-      case send target (make me id until tag key bytes) of
+      case send target (make (AC.answersTo me) id until tag key bytes) of
           Err why -> Err (classify "storage service: {why}")
         | Ok sent -> case AC.awaitReplyUntil until me target id of
               Err why -> Err (classify "storage service: {Wire.uncertain tag why}")
             | Ok result -> Ok result.
 
-callUntil : Int -> Int -> Int -> (Int -> Int -> Int -> Int -> String -> String -> q) -> Int -> String -> String -> Result String StorageError .
+callUntil : Int -> Me -> Actor q -> (Actor (Int, Result String StorageError) -> Int -> Int -> Int -> String -> String -> q) -> Int -> String -> String -> Result String StorageError .
 callUntil until me target make tag key bytes = case callRawUntil until me target make tag key bytes of
     Err why -> Err why
   | Ok result -> result.
 
-call : Int -> Int -> Int -> (Int -> Int -> Int -> Int -> String -> String -> q) -> Int -> String -> String -> Result String StorageError .
+call : Int -> Me -> Actor q -> (Actor (Int, Result String StorageError) -> Int -> Int -> Int -> String -> String -> q) -> Int -> String -> String -> Result String StorageError .
 call ms me target make tag key bytes = case deadline ms of
     Err why -> Err why
   | Ok until -> callUntil until me target make tag key bytes.

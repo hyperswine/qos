@@ -2,7 +2,7 @@
 unsafe program.
 Q = use "../programs/mods/qlog".
 B = use "std/blockio".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 Str = use "std/string".
 # Return real page-sized payloads and require the exact sequence of block RPCs.
 pages parent expected me = case expected of
@@ -20,8 +20,8 @@ pages parent expected me = case expected of
           else error "unexpected range {start}, {count}"
       | other -> error "unexpected block request".
 main =
-  me = myself 0;
-  owner = spawn (pages me [11, 21, 11, 21, 21, 40, 11, 21, 11, 11, 11]);
+  me = myself Unit;
+  owner = spawn (pages (AC.answersTo me) [11, 21, 11, 21, 21, 40, 11, 21, 11, 11, 11]);
   source = Q.routed owner;
   idx = [Q.Ent "key" 10 4098 4095 2 Q.Uncached, Q.Ent "other" 30 1 0 1 Q.Uncached,
          Q.Ent "key" 30 16 8 0 Q.Uncached,
@@ -35,5 +35,5 @@ main =
   cachedLatest = Q.idxLatestE source reused "key";
   crossing = Q.entReadDisk source 10 4098 4095 2;
   digest = Q.hashPayload source 11 4098 7;
-  if digest == Q.hashStr (strcat (Str.repeat 4096 "A") "BB") and crossing == "AB" and cold == "ABBC" and warm == cold and cachedLatest == Ok "C" and range == strcat (Str.repeat 4096 "X") (Str.repeat 4096 "Y") and first == "prefixABBC" and second == "ABBC" and latest == Ok "C" and receiveFrom me owner
+  if digest == Q.hashStr (strcat (Str.repeat 4096 "A") "BB") and crossing == "AB" and cold == "ABBC" and warm == cold and cachedLatest == Ok "C" and range == strcat (Str.repeat 4096 "X") (Str.repeat 4096 "Y") and first == "prefixABBC" and second == "ABBC" and latest == Ok "C" and receiveFrom (AC.answers me) owner
     then "qlogreplayreads: HOLDS" else error "wrong replay or read count".

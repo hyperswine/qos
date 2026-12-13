@@ -5,7 +5,7 @@
 
 profile extbase.
 
-N = use "std/net#b3:3875d8b050bc7338acc0cf1483046e9d".
+N = use "std/net#b3:69e6b27f51f6800e90b05a979e66f640".
 # ============================================================================
 # fprlive.fpr -- FPRLive: LiveView over a real websocket, for FP-RISC apps
 # on the socket tier (qosp / virt).  The browser driver for a
@@ -56,7 +56,8 @@ MV = use "std/mvu".
 G  = use "std/view".
 LJ = use "std/livejs".
 Core = use "coreutil".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 
 STick = MV.STick.
 MQuit = MV.MQuit.
@@ -67,11 +68,13 @@ App = Type (App ini upd vw sbs).
 
 # ---- messages and states ----------------------------------------------------------------
 
-Msg = Type (Data b | Ask who | Join who | Hello sid m | Model m
+# One type for the register's mailbox and each connection's. Ask and Join name
+# the connection that is to be answered (Hello).
+Msg = Type (Data String | Ask (Actor Msg) | Join (Actor Msg) | Hello sid m | Model m
           | Ev sid msg arg | Gone sid | Tick | Bye).
-Rs = Type (Rs cfg app model sess nev ns).                  # the register
-As = Type (As reg port cfg app map k ltt mt tickMs).        # the acceptor
-Cs = Type (Cs reg port cfg app cid mode buf sid ls ld model). # one connection
+Rs = Type (Rs cfg app model (List (Int, Actor Msg)) Int Int).    # the register: sess nev ns
+As = Type (As (Actor Msg) port cfg app map k ltt mt tickMs). # the acceptor: reg, ...
+Cs = Type (Cs (Actor Msg) port cfg app cid mode buf sid ls ld model). # one connection: reg, ...
 
 # THE TURN BOUNDARY: each actor below runs under Sys.loop, one message (the
 # acceptor: one poll) a turn.  The turn's temporaries die with the turn's
@@ -80,14 +83,16 @@ Cs = Type (Cs reg port cfg app cid mode buf sid ls ld model). # one connection
 
 # ---- the register: the model's single writer (the main actor) ----------------------------
 
+# The server's own actor is the register: it and its connections speak Msg, so
+# its mailbox is named as one here.
 serve cfg app =
   App ini upd vw sbs = app;
-  me = myself 0;
-  nic = case N.start (myself 0) of Ok owner -> owner | Err why -> error why;
+  me = myself Unit;
+  nic = case N.start (myself Unit) of Ok owner -> owner | Err why -> error why;
   m0 = ini cfg.env;
   port = spawn MV.port;                        # connection actors queue their close here
-  acc = spawnAcc me port cfg app (tickMsOf (sbs m0));
-  final = Sys.loop (Rs cfg app m0 Nil 0 0) (regTurn me);
+  acc = spawnAcc (AC.answersTo me) port cfg app (tickMsOf (sbs m0));
+  final = Sys.loop (Rs cfg app m0 Nil 0 0) (regTurn (AC.answers me));
   regBye final.
 
 # ---- Helpers ----
@@ -392,9 +397,9 @@ spawnAcc reg port cfg app tickMs = case Sys.harts Unit > 1 of
     True -> AC.spawnWithOn 1 (AC.Dynamic 64) (acceptor reg port cfg app tickMs)
   | False -> AC.spawnWith (AC.Dynamic 64) (acceptor reg port cfg app tickMs).
 
-regTurn : Int -> Rs -> (Bool, Rs) .
+regTurn : Self Msg -> Rs -> (Bool, Rs) .
 regTurn me st = regMsg me st (receive me).
-regMsg : Int -> Rs -> Msg -> (Bool, Rs) .
+regMsg : Self Msg -> Rs -> Msg -> (Bool, Rs) .
 regMsg me st borrowed =
   m = keep borrowed;
   _ = drop borrowed;
@@ -419,25 +424,25 @@ regForget st sid =
   Rs cfg app model sess nev ns = st;
   Rs cfg app model (sDel sess sid) nev ns.
 # (accumulator loops: a thousand sessions must not mean a thousand frames)
-sDel : List (Int, Int) -> Int -> List (Int, Int) .
+sDel : List (Int, a) -> Int -> List (Int, a) .
 sDel sess sid = sDelGo sess sid Nil.
-sDelGo : (xs : List (Int, Int) | measure xs) -> Int -> List (Int, Int) -> List (Int, Int) .
+sDelGo : (xs : List (Int, a) | measure xs) -> Int -> List (Int, a) -> List (Int, a) .
 sDelGo xs sid acc = case xs of
     Nil -> acc
   | (i, a) :: r -> if i == sid then sDelGo r sid acc else sDelGo r sid ((i, a) :: acc).
-sLen : (xs : List (Int, Int) | measure xs) -> Int .
+sLen : (xs : List (Int, a) | measure xs) -> Int .
 sLen xs = case xs of
     Nil -> 0
   | e :: r -> 1 + sLen r.
 # one event through update, then the new model to EVERY session actor
-regEv : Int -> Rs -> Ev -> (Bool, Rs) .
+regEv : Self Msg -> Rs -> Ev -> (Bool, Rs) .
 regEv me st ev =
   Rs cfg app model sess nev ns = st;
   App ini upd vw sbs = app;
   (m2, cs) = upd cfg.env ev model;
   _ = broadcast sess (Model m2);
   regAfter me (Rs cfg app m2 sess (nev + 1) ns) (quitOf cs 0).
-regAfter : Int -> Rs -> Int -> (Bool, Rs) .
+regAfter : Self Msg -> Rs -> Int -> (Bool, Rs) .
 regAfter me st 1 = (False, st).
 regAfter me st q = (True, st).
 # shutdown: every session actor is told, and each says Gone once its
@@ -447,10 +452,10 @@ regAfter me st q = (True, st).
 regBye st =
   Rs cfg app model sess nev ns = st;
   _ = broadcast sess Bye;
-  _ = regDrain (sLen sess) (myself 0);
+  _ = regDrain (sLen sess) (AC.answers (myself Unit));
   _ = Sys.sleepUs 50000;
   "fprlive: server closed after {nev} event(s), {ns} session(s)".
-regDrain : Int -> Int -> Int .
+regDrain : Int -> Self Msg -> Int .
 regDrain n0 me =
   Sys.loop n0 (fn n ->
     if n <= 0 then (False, 0)
@@ -460,25 +465,26 @@ regDrain n0 me =
       case m of
         Gone sid -> (True, n - 1)
       | o -> (True, n))).
-broadcast : (xs : List (Int, Int) | measure xs) -> Msg -> Int .
+broadcast : (xs : List (Int, Actor Msg) | measure xs) -> Msg -> Int .
 broadcast xs m = case xs of
     Nil -> 0
   | (sid, a) :: r -> _ = send a m; broadcast r m.
 
 # ---- the acceptor: the only actor that polls, spawns, and closes sockets --------------------
 
-acceptor reg port cfg app tickMs me =
+acceptor reg port cfg app tickMs self =
+  me = T.me self;
   clint = device "clint";
   mt = reg32 clint 49144;
   _ = Sys.loop (As reg port cfg app Nil 0 (read mt) mt tickMs) (accTurn me);
   0.
 
-accTurn : Int -> As -> (Bool, As) .
+accTurn : Me -> As -> (Bool, As) .
 accTurn me st =
   As reg port cfg app map k ltt mt tickMs = st;
   map2 = closeAll map (drainPort me port);
   accPoll me (As reg port cfg app map2 k ltt mt tickMs) (N.poll 0).
-accPoll : Int -> As -> Int -> (Bool, As) .
+accPoll : Me -> As -> Int -> (Bool, As) .
 accPoll me st 0 = accIdle me st.
 accPoll me st cid =
   As reg port cfg app map k ltt mt tickMs = st;
@@ -488,27 +494,27 @@ accPoll me st cid =
   map3 = case strlen bytes == 0 of True -> mDel map2 cid | False -> map2;   # EOF: the slot is free
   accNext me (As reg port cfg app map3 (k + 1) ltt mt tickMs).
 # idle: a due tick for the register, else give the hart away for a moment
-accIdle : Int -> As -> (Bool, As) .
+accIdle : Me -> As -> (Bool, As) .
 accIdle me st =
   As reg port cfg app map k ltt mt tickMs = st;
   now = read mt;
   ltt2 = case and2 (tickMs > 0) (now - ltt >= tickMs * 10000) of
       True -> _ = send reg Tick; now
     | False -> ltt;
-  _ = yield me;
+  _ = T.pauseHere Unit;
   _ = Sys.sleepUs 100;
   accNext me (As reg port cfg app map (k + 1) ltt2 mt tickMs).
 # k counts polls since the last wrap (it spreads new peers over the harts)
-accNext : Int -> As -> (Bool, As) .
+accNext : Me -> As -> (Bool, As) .
 accNext me st =
   As reg port cfg app map k ltt mt tickMs = st;
   if k >= 64 then (True, As reg port cfg app map 0 ltt mt tickMs) else (True, st).
 
 # a connection's actor, spawned on first bytes; peers are spread over the
 # harts above 0 (the register is actor 0, on hart 0)
-actorFor : Int -> Int -> _ -> App -> List (Int, Int) -> Int -> Int -> (Int, List (Int, Int)) .
+actorFor : Actor Msg -> Actor (MV.PortQ Int) -> _ -> App -> List (Int, Actor Msg) -> Int -> Int -> (Actor Msg, List (Int, Actor Msg)) .
 actorFor reg port cfg app map cid k = afGo reg port cfg app map cid k map.
-afGo : Int -> Int -> _ -> App -> (xs : List (Int, Int) | measure xs) -> Int -> Int -> List (Int, Int) -> (Int, List (Int, Int)) .
+afGo : Actor Msg -> Actor (MV.PortQ Int) -> _ -> App -> (xs : List (Int, Actor Msg) | measure xs) -> Int -> Int -> List (Int, Actor Msg) -> (Actor Msg, List (Int, Actor Msg)) .
 afGo reg port cfg app xs cid k map = case xs of
     Nil ->
       a = AC.spawnWithOn (hartFor k) (AC.Dynamic 64) (conn reg port cfg app cid);
@@ -519,21 +525,14 @@ afGo reg port cfg app xs cid k map = case xs of
 hartFor k = case Sys.harts Unit > 1 of
     True -> 1 + k % (Sys.harts Unit - 1)
   | False -> 0.
-mDel : List (Int, Int) -> Int -> List (Int, Int) .
+mDel : List (Int, Actor Msg) -> Int -> List (Int, Actor Msg) .
 mDel map cid = sDelGo map cid Nil.
 # the close queue: connection actors post the cid they are done with
-drainPort : Int -> Int -> List Int .
-drainPort me port =
-  _ = send port (MV.PDrain me);
-  ms = receiveFrom me port;
-  cids = intsOf ms Nil;
-  _ = drop ms;
-  cids.
-intsOf : (xs : List _ | measure xs) -> List Int -> List Int .
-intsOf xs acc = case xs of
-    Nil -> acc
-  | c :: r -> intsOf r (c :: acc).
-closeAll : List (Int, Int) -> (xs : List Int | measure xs) -> List (Int, Int) .
+drainPort : Me -> Actor (MV.PortQ Int) -> List Int .
+drainPort me port = case T.call me port MV.PDrain of
+    Ok cids -> cids
+  | Err why -> error "fprlive: the close port: {why}".
+closeAll : List (Int, Actor Msg) -> (xs : List Int | measure xs) -> List (Int, Actor Msg) .
 closeAll map xs = case xs of
     Nil -> map
   | cid :: r -> _ = N.close cid; closeAll (mDel map cid) r.
@@ -545,9 +544,9 @@ conn reg port cfg app cid me =
   0.
 
 # one message a turn; (False, _) when the connection is over
-connTurn : Int -> Cs -> (Bool, Cs) .
+connTurn : Self Msg -> Cs -> (Bool, Cs) .
 connTurn me st = connMsg me st (receive me).
-connMsg : Int -> Cs -> Msg -> (Bool, Cs) .
+connMsg : Self Msg -> Cs -> Msg -> (Bool, Cs) .
 connMsg me st borrowed =
   m = keep borrowed;
   _ = drop borrowed;
@@ -559,12 +558,12 @@ connMsg me st borrowed =
 
 # bytes: append, then act by mode; an EMPTY read is the socket tier's
 # notice that the peer has gone (its slot is already free)
-connData : Int -> Cs -> String -> (Bool, Cs) .
+connData : Self Msg -> Cs -> String -> (Bool, Cs) .
 connData me st b | strlen b == 0 = connGone me st.
 connData me st b =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   connBytes me (Cs reg port cfg app cid mode (strcat buf b) sid ls ld model) mode.
-connBytes : Int -> Cs -> Int -> (Bool, Cs) .
+connBytes : Self Msg -> Cs -> Int -> (Bool, Cs) .
 connBytes me st 1 = connFrames me st.
 connBytes me st m =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
@@ -575,16 +574,16 @@ connGone me st =
 # done with the socket: the acceptor closes it and forgets the cid
 connDone me st =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
-  _ = send port cid;
+  _ = MV.post port cid;
   (False, st).
 
 # ---- HTTP: the page, the upgrade, or 404 ------------------------------------------------
 
-connHttp : Int -> Cs -> String -> Int -> (Bool, Cs) .
+connHttp : Self Msg -> Cs -> String -> Int -> (Bool, Cs) .
 connHttp me st req 0 | strlen req > 8000 = connHttpBad me st "431 Request Header Fields Too Large".
 connHttp me st req 0 = (True, st).                           # head still partial
 connHttp me st req he = connRoute me st req (method req) (path req).
-connRoute : Int -> Cs -> String -> String -> String -> (Bool, Cs) .
+connRoute : Self Msg -> Cs -> String -> String -> String -> (Bool, Cs) .
 connRoute me st req mth pth | and2 (G.strEq mth "GET") (G.strEq pth "/") = connPage me st.
 connRoute me st req mth pth | and2 (G.strEq mth "GET") (G.strEq pth "/ws") = connUpgrade me st (header req "Sec-WebSocket-Key") (bodyOf req (headEnd req)).
 connRoute me st req mth pth = connHttpBad me st "404 Not Found".
@@ -598,7 +597,7 @@ connHttpBad me st code =
 connPage me st =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   App ini upd vw sbs = app;
-  _ = send reg (Ask me);
+  _ = send reg (Ask (T.address me));
   h = receiveFrom me reg;
   (z, m0) = (case h of Hello z1 m1 -> (z1, m1) | _ -> error "fprlive: the register did not answer Hello to a page request");
   tree = vw 0 m0;
@@ -612,7 +611,7 @@ connUpgrade me st key rest | strlen key != 24 = connHttpBad me st "400 Bad Reque
 connUpgrade me st key rest =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   _ = N.write cid "HTTP/1.1 101 Switching Protocols{crlf}Upgrade: websocket{crlf}Connection: Upgrade{crlf}Sec-WebSocket-Accept: {acceptKey key}{crlf}{crlf}";
-  _ = send reg (Join me);
+  _ = send reg (Join (T.address me));
   h = receiveFrom me reg;
   (sid2, m0) = (case h of Hello s1 m1 -> (s1, m1) | _ -> error "fprlive: the register did not answer Hello to a join");
   st2 = pushOne (Cs reg port cfg app cid 1 rest sid2 ("<fresh>" :: Nil) Nil m0);   # never matches: full render
@@ -620,7 +619,7 @@ connUpgrade me st key rest =
 
 # ---- the model moved: render this session, ship a delta or a full render ----------------
 
-connModel : Int -> Cs -> _ -> (Bool, Cs) .
+connModel : Self Msg -> Cs -> _ -> (Bool, Cs) .
 connModel me st m2 =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   if mode == 1 then (True, pushOne (Cs reg port cfg app cid mode buf sid ls ld m2))
@@ -638,7 +637,7 @@ pushDelta cid dj = _ = N.write cid (wsFrame 1 "\{\"d\":{dj}}"); 0.
 
 # ---- websocket: drain every complete frame in the buffer --------------------------------
 
-connFrames : Int -> Cs -> (Bool, Cs) .
+connFrames : Self Msg -> Cs -> (Bool, Cs) .
 connFrames me st0 =
   Sys.loop (True, st0) (fn (_, st) ->
     Cs reg port cfg app cid mode buf sid ls ld model = st;

@@ -66,6 +66,6 @@ leadDigits s i k | charAt s i >= 48 and charAt s i <= 57 = leadDigits s (i + 1) 
 leadDigits s i k = i.
 turn me fs state = _ = command me fs (spectrePrompt Unit); (True,state).
 main =
-  me = myself 0;
+  me = myself Unit;
   fs = spawn (QL.actorWith (QL.direct (device "blk")));
   Sys.loop Unit (turn me fs).

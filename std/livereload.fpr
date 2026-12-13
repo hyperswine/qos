@@ -85,10 +85,11 @@
 #     prelude copy included): a swap replaces the closure atomically,
 #     and versions share nothing but the registry.
 
-QL = use "../programs/mods/qlog#b3:4ee83841fd690741764145b09d9ff88b".
+QL = use "../programs/mods/qlog#b3:bca9a626a56e67d8faa92874098c0370".
 Plug = use "../programs/mods/plug".
+T = use "std/typedactor".
 
-LRMsg = Type (LiveReload url).
+LRMsg = Type (LiveReload String).
 
 # ---- Supervisor side --------------------------------------------------------
 
@@ -106,10 +107,10 @@ load dsk head id =
   | Ok b -> loadAttach before b.
 
 # tell every worker to re-bind; workers answer nothing (fire-and-forget)
-broadcast : (workers : List Int | measure workers) -> String -> Unit .
+broadcast : (workers : List (Actor LRMsg) | measure workers) -> String -> Unit .
 broadcast workers url = case workers of
     Nil -> Unit
-  | w :: r -> send w (LiveReload url) >> broadcast r url.
+  | w :: r -> T.tell w (LiveReload url) >> broadcast r url.
 
 # ---- Worker side ------------------------------------------------------------
 

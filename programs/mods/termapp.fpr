@@ -33,11 +33,10 @@ L = use "shelllayout".
 ST = use "scrolltext".
 AK = use "appkit".
 S = use "std/string".
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 
-Opt = Type (Some AW.Job | None).
-
-init = ({preferences = Prefs.defaults, preferenceRevision = 0, preferenceAdapter = 0, preferencePersistence = PS.mode 0, input = "", out = ["qsh -- a small shell over the namespace; `help` lists the words", ""], hist = Nil, histAt = 0 - 1, draft = "",
+init = ({preferences = Prefs.defaults, preferenceRevision = 0, preferenceAdapter = None, preferencePersistence = PS.mode None, input = "", out = ["qsh -- a small shell over the namespace; `help` lists the words", ""], hist = Nil, histAt = 0 - 1, draft = "",
          cwd = "/home", vars = Nil, queue = Nil, stages = Nil, acc = Nil, target = "", running = False,
          token = 1, busy = False, phase = AW.Ready, w = 960, h = 530, full = 530, focused = True, down = False, capture = 0 - 1,
          wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False, follow = True}, Nil).
@@ -87,7 +86,9 @@ view vp m =
 lastLine m = case reverse m.out of Nil -> "" | l :: _ -> l.
 
 # This actor owns the child model. Transport and effects exchange data only.
-run me = case AS.start me of
+run self =
+  me = T.me self;
+  case AS.start self of
     Err why -> Unit
   | Ok ctx ->
       case PS.current (AC.nowMs Unit + PC.controlMs) me ctx.ns ctx.storage "terminal" of
@@ -343,8 +344,8 @@ step me state =
 preferenceText m = "{Prefs.encode m.preferenceRevision m.preferences}\npersistence={m.preferencePersistence}\ninputUsed={strlen m.input} draftUsed={strlen m.draft} outputUsed={count m.out} historyUsed={count m.hist} historyMaxBytes={longest m.hist}\n".
 longest : (xs : List String | measure xs) -> Int .
 longest xs = case xs of Nil -> 0 | line :: rest -> n = longest rest; if strlen line > n then strlen line else n.
-preferencesStep me ctx m = if m.preferenceAdapter == 0 then _ = AS.idle me; (True, (ctx, m)) else
-  case receiveFromNow me m.preferenceAdapter of
+preferencesStep me ctx m = case m.preferenceAdapter of None -> _ = AS.idle me; (True, (ctx, m)) | Some preferences ->
+  case receiveFromNow (AC.answers me) preferences of
     Err why -> _ = AS.idle me; (True, (ctx, m))
   | Ok borrowed ->
       (from, id, request) = PC.owned borrowed;

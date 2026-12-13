@@ -1,10 +1,11 @@
 unsafe program.
-N = use "../std/net#b3:3875d8b050bc7338acc0cf1483046e9d".
-FS = use "std/fs#b3:42e130cde05df568c5ac3251f035b129".
+AC = use "std/actor".
+N = use "../std/net#b3:69e6b27f51f6800e90b05a979e66f640".
+FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 NI = use "nativeimage".
 Sys.bindApp : String -> Unit .
 main =
-  me = myself 0;
+  me = myself Unit;
   owner = case N.start me of Ok a -> a | Err why -> error why;
   fs = FS.serve (device "blk");
   qa = case FS.readLatest me fs "apps/NetOwner.qa" of Ok bytes -> bytes | Err why -> error why;

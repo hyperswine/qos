@@ -8,35 +8,39 @@
 # has a separate global bound of 64. Administrator identity is cooperative
 # inside a trusted image; process authorization belongs to the namespace.
 
-AC = use "std/actor#b3:73500e8034eb79a75a74a6f5acaca336".
-Wire = use "std/storage#b3:10cebad1c45b3574738886b623e2b3c3".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 
-Sys.alive : Int -> Bool .
+Sys.alive : Actor q -> Bool .
 
-Request = Type (Timed Int Request | Capacity | Read Int | Write Int String | GetBudget | Configure (Int, Int, Int, Int) | Status | Cancel Int | CancelFor Int Int | Drain | Completed (Result Reply String) | Flush | ReadRange Int Int | WriteRecord Int String String).
+Request = Type (Timed Int Request | Capacity | Read Int | Write Int String | GetBudget | Configure (Int, Int, Int, Int) | Status | Cancel Int | CancelFor AnyActor Int | Drain | Completed (Result Reply String) | Flush | ReadRange Int Int | WriteRecord Int String String).
+# A request travels as (who hears the answer, its id, the request), and the
+# answer is (id, Result Reply String): the owner's relay posts its completions
+# the same way. The administrator is an address, to be compared.
 Reply = Type (Pages Int | Page String | Written Int | Budget (Int, Int, Int, Int) | State Int Int Bool | Cancelled Bool | Drained | Flushed Bool).
 
-serve : Int -> Device -> Int .
+serve : Me -> Device -> Actor (Actor (Int, Result Reply String), Int, Request) .
 serve admin dev = serveWith admin dev unsupported unsupported.
 
-serveWith : Int -> Device -> (Unit -> Result Reply String) -> ((Int, Int, Int, Int) -> Result Reply String) -> Int .
-serveWith admin dev query update = Wire.spawn 64 8388608 (actor (Context admin dev query update)).
+serveWith : Me -> Device -> (Unit -> Result Reply String) -> ((Int, Int, Int, Int) -> Result Reply String) -> Actor (Actor (Int, Result Reply String), Int, Request) .
+serveWith admin dev query update = Wire.spawn 64 8388608 (actor (Context (T.anyMe admin) dev query update)).
 
-serveWithOn : Int -> Int -> Device -> (Unit -> Result Reply String) -> ((Int, Int, Int, Int) -> Result Reply String) -> Int .
-serveWithOn hart admin dev query update = Wire.spawnOn hart 64 8388608 (actor (Context admin dev query update)).
+serveWithOn : Int -> Me -> Device -> (Unit -> Result Reply String) -> ((Int, Int, Int, Int) -> Result Reply String) -> Actor (Actor (Int, Result Reply String), Int, Request) .
+serveWithOn hart admin dev query update = Wire.spawnOn hart 64 8388608 (actor (Context (T.anyMe admin) dev query update)).
 
-submit : Int -> Int -> Request -> Result Int String .
+submit : Me -> Actor (Actor (Int, Result Reply String), Int, Request) -> Request -> Result Int String .
 submit me service q = case AC.deadlineAfter 10000 of Err why -> Err why | Ok until -> submitUntil until me service q.
 
 submitUntil until me service q = if AC.nowMs Unit >= until then Err "block: deadline exceeded before admission" else
-  id = Sys.nextId Unit; case send service (me, id, Timed until q) of Ok u -> Ok id | Err why -> Err "block service: {why}".
+  id = Sys.nextId Unit; case send service (AC.answersTo me, id, Timed until q) of Ok u -> Ok id | Err why -> Err "block service: {why}".
 
-await : Int -> Int -> Int -> Result Reply String .
+await : Me -> Actor q -> Int -> Result Reply String .
 await me service id = case AC.deadlineAfter 10000 of Err why -> Err why | Ok until -> awaitUntil until me service id.
 
 awaitUntil until me service id = flatten (AC.awaitReplyUntil until me service id).
 
-call : Int -> Int -> Request -> Result Reply String .
+call : Me -> Actor (Actor (Int, Result Reply String), Int, Request) -> Request -> Result Reply String .
 call me service q = callWithin 10000 me service q.
 
 callWithin ms me service q = case AC.deadlineAfter ms of
@@ -52,11 +56,18 @@ capacity me service = case call me service Capacity of
 
 # ---- Helpers ----
 
+# did this actor send it?
+sentBy who from = T.same who (T.any from).
+
 # State = admission mode (0 open, 1 draining, 2 drained), queued I/O, active.
-Context = Type (Context Int Device (Unit -> Result Reply String) ((Int, Int, Int, Int) -> Result Reply String)).
-Pending = Type (Pending Int Int Int Request).
-Active = Type (Idle Int Int Int | Running Int Int Int Int Bool Int Int | Offline).
-Mode = Type (Open | Closing Int Int | Closed).
+Context = Type (Context AnyActor Device (Unit -> Result Reply String) ((Int, Int, Int, Int) -> Result Reply String)).
+Pending = Type (Pending (Actor (Int, Result Reply String)) Int Int Request).
+# The helpers: what the worker is told (who to answer, the request's id, the
+# operation) and what the relay is told (which worker's answer to wait for).
+Worker = Type (Worker (Actor (Actor (Int, Result Reply String), Int, Request))).
+Relay = Type (Relay (Actor (Actor (Actor (Int, Result Reply String), Int, Request), Int))).
+Active = Type (Idle (Option Worker) (Option Relay) Int | Running (Actor (Int, Result Reply String)) Int Worker Relay Bool Int Int | Offline).
+Mode = Type (Open | Closing (Actor (Int, Result Reply String)) Int | Closed).
 Queue = Type (Queue (List Pending) (List Pending)).
 Owner = Type (Owner Active Queue Int Mode).
 Removal = Type (Absent | Removed (List Pending)).
@@ -66,13 +77,13 @@ unsupported q = Err "block: native budgets unsupported".
 flatten : Result (Result Reply String) String -> Result Reply String .
 flatten r = case r of Ok reply -> reply | Err why -> Err "block service: {why}".
 
-actor : Context -> Int -> Unit .
-actor ctx me = _ = Sys.loop (ctx, Owner (Idle 0 0 16) (Queue Nil Nil) 0 Open) (blockStep me); Unit.
+actor : Context -> Self (Actor (Int, Result Reply String), Int, Request) -> Unit .
+actor ctx me = _ = Sys.loop (ctx, Owner (Idle None None 16) (Queue Nil Nil) 0 Open) (blockStep me); Unit.
 
-loop : Context -> Owner -> Int -> Unit .
+loop : Context -> Owner -> Self (Actor (Int, Result Reply String), Int, Request) -> Unit .
 loop ctx state me = _ = Sys.loop (ctx, state) (blockStep me); Unit.
 
-blockStep : Int -> (Context, Owner) -> (Bool, (Context, Owner)) .
+blockStep : Self (Actor (Int, Result Reply String), Int, Request) -> (Context, Owner) -> (Bool, (Context, Owner)) .
 blockStep me (ctx, state) =
   ready = advance ctx state me;
   next = case ready of
@@ -82,7 +93,7 @@ blockStep me (ctx, state) =
     | other -> (case receiveNow me of Err why -> ready | Ok message -> handleMessage ctx ready me message);
   (True, (ctx, next)).
 
-handleMessage : Context -> Owner -> Int -> (Int, Int, Request) -> Owner .
+handleMessage : Context -> Owner -> Self (Actor (Int, Result Reply String), Int, Request) -> (Actor (Int, Result Reply String), Int, Request) -> Owner .
 handleMessage ctx ready me borrowed =
   (from, id, q) = borrowed;
   handled = case q of
@@ -93,15 +104,15 @@ handleMessage ctx ready me borrowed =
   handled.
 
 # Return the next owner state directly so successful receives need no extra Result.
-pollActive : Context -> Owner -> Int -> Int -> Owner .
+pollActive : Context -> Owner -> Self (Actor (Int, Result Reply String), Int, Request) -> Int -> Owner .
 pollActive ctx ready me until =
   Sys.loop ready (fn cur -> case receiveNow me of
       Ok message -> (False, handleMessage ctx cur me message)
     | Err why -> if AC.nowMs Unit >= until then (False, cur) else
-        _ = if blkWaitInbox me until == 0 then Sys.sleepUs 100 else Unit;
+        _ = if blkWaitInbox (T.toInt (T.address me)) until == 0 then Sys.sleepUs 100 else Unit;
         if AC.nowMs Unit >= until then (False, cur) else (True, cur)).
 
-handleUntil : Int -> Context -> Owner -> Int -> Int -> Int -> (q : Request | measure q) -> Owner .
+handleUntil : Int -> Context -> Owner -> Self (Actor (Int, Result Reply String), Int, Request) -> Actor (Int, Result Reply String) -> Int -> (q : Request | measure q) -> Owner .
 handleUntil until ctx state me from id q =
   if AC.nowMs Unit >= until then respond state from id (Err "block: deadline exceeded before I/O") else
   case q of
@@ -119,10 +130,10 @@ failPending xs = case xs of
   | Pending from id until q :: rest ->
       _ = AC.reply (from, id) (Err "block: helper restart budget exhausted"); failPending rest.
 
-again : (Context, Owner) -> Int -> Unit .
+again : (Context, Owner) -> Self (Actor (Int, Result Reply String), Int, Request) -> Unit .
 again pair me = (ctx, state) = pair; loop ctx state me.
 
-advance : Context -> Owner -> Int -> Owner .
+advance : Context -> Owner -> Self (Actor (Int, Result Reply String), Int, Request) -> Owner .
 advance ctx state0 me =
   Sys.loop state0 (fn cur -> case cur of
       Owner Offline queue count mode ->
@@ -141,10 +152,9 @@ advance ctx state0 me =
           | _ -> (True, Owner (Idle worker relay remaining) (Queue (reversePending back Nil) Nil) count mode)))
     | Owner (Running from id worker relay cancelled until remaining) queue count mode ->
         if AC.nowMs Unit < until then (False, cur) else
-          _ = kill worker;
-          _ = kill relay;
+          _ = stopHelpers (Some worker) (Some relay);
           _ = AC.reply (from, id) (Err "block: deadline exceeded (outcome unknown)");
-          (True, Owner (Idle 0 0 remaining) queue count mode)).
+          (True, Owner (Idle None None remaining) queue count mode)).
 
 drained me worker relay remaining mode = case mode of
     Closing from id -> _ = AC.reply (from, id) (Ok Drained); Owner (Idle worker relay remaining) (Queue Nil Nil) 0 Closed
@@ -153,43 +163,60 @@ drained me worker relay remaining mode = case mode of
 # Keep one worker and one relay across successful I/O. Actor identities are
 # immortal, so spawning these per request would grow the global ledger forever.
 # A cancelled/failed worker is replaced only after its relay reports completion.
-start : Context -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Request -> Active .
+start : Context -> Option Worker -> Option Relay -> Int -> Self (Actor (Int, Result Reply String), Int, Request) -> Actor (Int, Result Reply String) -> Int -> Int -> Request -> Active .
 start ctx oldWorker oldRelay remaining me from id until q =
-  reuse = oldWorker != 0 and oldRelay != 0 and Sys.alive oldWorker and Sys.alive oldRelay;
+  reuse = workerAlive oldWorker and relayAlive oldRelay;
   if not reuse and remaining == 0 then
-    _ = if oldWorker == 0 then Unit else _ = kill oldWorker; Unit;
-    _ = if oldRelay == 0 then Unit else _ = kill oldRelay; Unit;
+    _ = stopHelpers oldWorker oldRelay;
     _ = AC.reply (from, id) (Err "block: helper restart budget exhausted");
     Offline
   else startAdmitted ctx oldWorker oldRelay (remaining - (if reuse then 0 else 1)) me from id until q.
 
-# This kind of nested style is a bit awkward and against style guides, should use monadic |>? instead
-startAdmitted : Context -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Request -> Active .
-startAdmitted (Context admin dev query update) oldWorker oldRelay remaining me from id until q =
-  case helper oldWorker (io me dev) of
-    Err why -> _ = if oldRelay == 0 then Unit else _ = kill oldRelay; Unit;
-      _ = AC.reply (from, id) (Err "block: helper admission failed: {why}"); Offline
-  | Ok worker -> case helper oldRelay (completion me) of
-      Err why -> _ = kill worker; _ = AC.reply (from, id) (Err "block: helper admission failed: {why}"); Offline
-    | Ok relay -> case send relay (worker, id) of
-        Err why -> helperFailed worker relay from id why
-      | Ok u -> case send worker (relay, id, q) of
-          Err why -> helperFailed worker relay from id why
-        | Ok v -> Running from id worker relay False until remaining.
+workerAlive helper = case helper of Some (Worker a) -> Sys.alive a | None -> False.
+relayAlive helper = case helper of Some (Relay a) -> Sys.alive a | None -> False.
+stopHelpers : Option Worker -> Option Relay -> Unit .
+stopHelpers worker relay =
+  _ = case worker of Some (Worker a) -> kill a | None -> Unit;
+  case relay of Some (Relay a) -> kill a | None -> Unit.
 
-helper prior entry = if prior != 0 and Sys.alive prior then Ok prior else
-  Wire.spawnResult (hartId 0) 2 262144 entry.
+# This kind of nested style is a bit awkward and against style guides, should use monadic |>? instead
+startAdmitted : Context -> Option Worker -> Option Relay -> Int -> Self (Actor (Int, Result Reply String), Int, Request) -> Actor (Int, Result Reply String) -> Int -> Int -> Request -> Active .
+startAdmitted (Context admin dev query update) oldWorker oldRelay remaining me from id until q =
+  owner = AC.answersTo (T.me me);
+  case workerFor oldWorker owner dev of
+    Err why -> _ = stopHelpers None oldRelay;
+      _ = AC.reply (from, id) (Err "block: helper admission failed: {why}"); Offline
+  | Ok (Worker worker) -> case relayFor oldRelay owner of
+      Err why -> _ = kill worker; _ = AC.reply (from, id) (Err "block: helper admission failed: {why}"); Offline
+    | Ok (Relay relay) -> case send relay (worker, id) of
+        Err why -> helperFailed (Worker worker) (Relay relay) from id why
+      | Ok u -> case send worker (byAnotherType relay, id, q) of
+          Err why -> helperFailed (Worker worker) (Relay relay) from id why
+        | Ok v -> Running from id (Worker worker) (Relay relay) False until remaining.
+
+# The relay is sent its command by the owner and the (id, result) by the worker,
+# and takes each by sender: one address, under two types.
+byAnotherType a = T.untyped (T.any a).
+
+workerFor : Option Worker -> Actor (Actor (Int, Result Reply String), Int, Request) -> Device -> Result Worker String .
+workerFor prior owner dev = if workerAlive prior then kept prior else
+  case Wire.spawnResult (hartId 0) 2 262144 (io owner dev) of Ok a -> Ok (Worker a) | Err why -> Err why.
+relayFor : Option Relay -> Actor (Actor (Int, Result Reply String), Int, Request) -> Result Relay String .
+relayFor prior owner = if relayAlive prior then kept prior else
+  case Wire.spawnResult (hartId 0) 2 262144 (completion owner) of Ok a -> Ok (Relay a) | Err why -> Err why.
+kept prior = case prior of Some helper -> Ok helper | None -> Err "no helper".
 
 helperFailed worker relay from id why =
-  _ = kill worker; _ = kill relay;
+  _ = stopHelpers (Some worker) (Some relay);
   _ = AC.reply (from, id) (Err "block: helper command refused: {why}"); Offline.
 
 # The owner is the only command sender. Each turn watches this request's
 # worker, so its death remains an explicit Result. The token rejects stale
 # completions after cancellation. Idle helpers end when their owner ends.
-completion : Int -> Int -> Unit .
-completion owner0 me =
-  _ = Sys.loop owner0 (fn owner -> case receiveFromRes me owner of
+completion : Actor (Actor (Int, Result Reply String), Int, Request) -> Self (Actor (Actor (Int, Result Reply String), Int, Request), Int) -> Unit .
+completion owner0 self =
+  me = T.me self;
+  _ = Sys.loop owner0 (fn owner -> case receiveFromRes self owner of
       Err why -> (False, owner)
     | Ok message ->
         (worker, token) = message;
@@ -200,56 +227,56 @@ completion owner0 me =
 
 # A worker reply remains borrowed until the next receive. Send it to the
 # owner before dropping the envelope, including any mailbox-full retries.
-relayWorkerReply : Int -> Int -> Int -> Int -> Bool .
+relayWorkerReply : Actor (Actor (Int, Result Reply String), Int, Request) -> Me -> Actor q -> Int -> Bool .
 relayWorkerReply owner me worker token =
-  Sys.loop False (fn _ -> case receiveFromRes me worker of
-      Err why -> (False, AC.sendSure me owner (me, token, Completed (Err "block device: {why}")))
+  Sys.loop False (fn _ -> case receiveFromRes (AC.answers me) worker of
+      Err why -> (False, AC.sendSure me owner (AC.answersTo me, token, Completed (Err "block device: {why}")))
     | Ok envelope ->
         (rid, result) = envelope;
         if rid != token then
           _ = drop envelope;
           (True, False)
         else
-          sent = AC.sendSure me owner (me, token, Completed result);
+          sent = AC.sendSure me owner (AC.answersTo me, token, Completed result);
           _ = drop envelope;
           (False, sent)).
 
 flattenIO : Result (Result Reply String) String -> Result Reply String .
 flattenIO r = case r of Ok reply -> reply | Err why -> Err "block device: {why}".
 
-handle : Context -> Owner -> Int -> Int -> Int -> Request -> Owner .
+handle : Context -> Owner -> Self (Actor (Int, Result Reply String), Int, Request) -> Actor (Int, Result Reply String) -> Int -> Request -> Owner .
 handle ctx state me from id q = case q of
     Completed result -> finish state from id result
   | Capacity -> (Context admin dev query update) = ctx; respond state from id (Ok (Pages (blkPages dev)))
   | GetBudget -> (Context admin dev query update) = ctx; respond state from id (query Unit)
   | Configure policy -> (Context admin dev query update) = ctx;
-                        respond state from id (if from == admin then update policy else Err "block: configuration requires administrator")
+                        respond state from id (if sentBy admin from then update policy else Err "block: configuration requires administrator")
   | Status -> respond state from id (status state)
-  | Cancel target -> cancel state from id from target
+  | Cancel target -> cancel state from id (T.any from) target
   | CancelFor caller target -> (Context admin dev query update) = ctx;
-                               if from == admin then cancel state from id caller target else respond state from id (Err "block: cancellation requires administrator")
+                               if sentBy admin from then cancel state from id caller target else respond state from id (Err "block: cancellation requires administrator")
   | Drain -> (Context admin dev query update) = ctx;
-             if from == admin then drain state from id else respond state from id (Err "block: drain requires administrator")
+             if sentBy admin from then drain state from id else respond state from id (Err "block: drain requires administrator")
   | Flush -> flushRequest ctx state me from id
   | other -> admit ctx state me from id other.
 
 # After Drain, only the administrator may submit a final barrier. No page
 # operation can be admitted behind it; Closed remains the admission mode.
-flushRequest : Context -> Owner -> Int -> Int -> Int -> Owner .
+flushRequest : Context -> Owner -> Self (Actor (Int, Result Reply String), Int, Request) -> Actor (Int, Result Reply String) -> Int -> Owner .
 flushRequest ctx state me from id = flushRequestUntil (AC.nowMs Unit + 10000) ctx state me from id.
 
-flushRequestUntil : Int -> Context -> Owner -> Int -> Int -> Int -> Owner .
+flushRequestUntil : Int -> Context -> Owner -> Self (Actor (Int, Result Reply String), Int, Request) -> Actor (Int, Result Reply String) -> Int -> Owner .
 flushRequestUntil until ctx state me from id = case state of Owner active queue count mode ->
   case mode of
     Closed -> (Context admin dev query update) = ctx;
-              if from != admin then respond state from id (Err "block: closed flush requires administrator")
+              if not (sentBy admin from) then respond state from id (Err "block: closed flush requires administrator")
               else closedFlushUntil until ctx state me from id
   | other -> admitUntil until ctx state me from id Flush.
 
-closedFlush : Context -> Owner -> Int -> Int -> Int -> Owner .
+closedFlush : Context -> Owner -> Self (Actor (Int, Result Reply String), Int, Request) -> Actor (Int, Result Reply String) -> Int -> Owner .
 closedFlush ctx state me from id = closedFlushUntil (AC.nowMs Unit + 10000) ctx state me from id.
 
-closedFlushUntil : Int -> Context -> Owner -> Int -> Int -> Int -> Owner .
+closedFlushUntil : Int -> Context -> Owner -> Self (Actor (Int, Result Reply String), Int, Request) -> Actor (Int, Result Reply String) -> Int -> Owner .
 closedFlushUntil until ctx (Owner (Idle worker relay remaining) queue count Closed) me from id = Owner (start ctx worker relay remaining me from id until Flush) queue count Closed.
 closedFlushUntil until ctx state me from id = respond state from id (Err "block: flush already active").
 
@@ -261,16 +288,16 @@ modeId Open = 0.
 modeId (Closing from id) = 1.
 modeId Closed = 2.
 
-admit : Context -> Owner -> Int -> Int -> Int -> Request -> Owner .
+admit : Context -> Owner -> Self (Actor (Int, Result Reply String), Int, Request) -> Actor (Int, Result Reply String) -> Int -> Request -> Owner .
 admit ctx state me from id q = admitUntil (AC.nowMs Unit + 10000) ctx state me from id q.
 
-admitUntil : Int -> Context -> Owner -> Int -> Int -> Int -> Request -> Owner .
+admitUntil : Int -> Context -> Owner -> Self (Actor (Int, Result Reply String), Int, Request) -> Actor (Int, Result Reply String) -> Int -> Request -> Owner .
 admitUntil until ctx state me from id q = case state of Owner active queue count mode ->
   case mode of
     Open -> if isOffline active then respond state from id (Err "block: helper restart budget exhausted") else if count >= 64 then respond state from id (Err "block: queue full") else enqueueUntil until ctx active queue count me from id q
   | other -> respond state from id (Err "block: draining").
 
-enqueueUntil : Int -> Context -> Active -> Queue -> Int -> Int -> Int -> Int -> Request -> Owner .
+enqueueUntil : Int -> Context -> Active -> Queue -> Int -> Self (Actor (Int, Result Reply String), Int, Request) -> Actor (Int, Result Reply String) -> Int -> Request -> Owner .
 enqueueUntil until ctx (Idle worker relay remaining) queue count me from id q = Owner (start ctx worker relay remaining me from id until q) queue count Open.
 enqueueUntil until ctx active (Queue front back) count me from id q = Owner active (Queue front (Pending from id until (keep q) :: back)) (count + 1) Open.
 
@@ -287,31 +314,33 @@ push xs item = case xs of
     Nil -> item :: Nil
   | head :: rest -> head :: push rest item.
 
-finish : Owner -> Int -> Int -> Result Reply String -> Owner .
+finish : Owner -> Actor (Int, Result Reply String) -> Int -> Result Reply String -> Owner .
 finish state sender token result = case state of Owner active queue count mode ->
   case active of
     Idle worker relay remaining -> state
   | Offline -> state
   | Running from id worker relay cancelled until remaining ->
-      if sender == relay and token == id then
+      if isRelay relay sender and token == id then
         _ = AC.reply (from, id) (if cancelled then Err "block: request cancelled (outcome unknown)" else result);
-        Owner (Idle worker relay remaining) queue count mode
+        Owner (Idle (Some worker) (Some relay) remaining) queue count mode
       else
         state.
 
-cancel : Owner -> Int -> Int -> Int -> Int -> Owner .
+isRelay (Relay a) sender = sentBy (T.any a) sender.
+
+cancel : Owner -> Actor (Int, Result Reply String) -> Int -> AnyActor -> Int -> Owner .
 cancel state from id caller target = case state of Owner active queue count mode ->
   case active of
     Running owner token worker relay cancelled until remaining ->
-      if owner == caller and token == target then
-        _ = kill worker;
+      if sentBy caller owner and token == target then
+        _ = stopHelpers (Some worker) None;
         respond (Owner (Running owner token worker relay True until remaining) queue count mode) from id (Ok (Cancelled True))
       else
         cancelQueued state from id caller target
   | Idle worker relay remaining -> cancelQueued state from id caller target
   | Offline -> cancelQueued state from id caller target.
 
-cancelQueued : Owner -> Int -> Int -> Int -> Int -> Owner .
+cancelQueued : Owner -> Actor (Int, Result Reply String) -> Int -> AnyActor -> Int -> Owner .
 cancelQueued state from id caller target = case state of Owner active (Queue front back) count mode ->
   case removePending front caller target of
       Removed rest -> respond (Owner active (Queue rest back) (count - 1) mode) from id (Ok (Cancelled True))
@@ -320,7 +349,7 @@ cancelQueued state from id caller target = case state of Owner active (Queue fro
         | Removed rest -> respond (Owner active (Queue front rest) (count - 1) mode) from id (Ok (Cancelled True))).
 
 # The back is newest first. Inspect older entries before choosing a matching token.
-removeOldestBack : (xs : List Pending | measure xs) -> Int -> Int -> Removal .
+removeOldestBack : (xs : List Pending | measure xs) -> AnyActor -> Int -> Removal .
 removeOldestBack xs caller target = case xs of
     Nil -> Absent
   | entry :: rest ->
@@ -328,24 +357,24 @@ removeOldestBack xs caller target = case xs of
           Removed tail -> Removed (entry :: tail)
         | Absent ->
             Pending from id until q = entry;
-            if from == caller and id == target then
+            if sentBy caller from and id == target then
               _ = AC.reply (from, id) (Err "block: request cancelled before I/O");
               Removed rest
             else Absent.
 
-removePending : (xs : List Pending | measure xs) -> Int -> Int -> Removal .
+removePending : (xs : List Pending | measure xs) -> AnyActor -> Int -> Removal .
 removePending xs caller target = case xs of
     Nil -> Absent
   | entry :: rest ->
       Pending from id until q = entry;
-      if from == caller and id == target then
+      if sentBy caller from and id == target then
         _ = AC.reply (from, id) (Err "block: request cancelled before I/O");
         Removed rest
       else case removePending rest caller target of
           Absent -> Absent
         | Removed tail -> Removed (entry :: tail).
 
-remove : List Pending -> Int -> Int -> (Bool, List Pending) .
+remove : List Pending -> AnyActor -> Int -> (Bool, List Pending) .
 remove queue caller target = case removePending queue caller target of
     Absent -> (False, queue)
   | Removed rest -> (True, rest).
@@ -356,11 +385,12 @@ drain state from id = case state of Owner active queue count mode ->
   | Closed -> respond state from id (Ok Drained)
   | other -> respond state from id (Err "block: already draining").
 
-io : Int -> Device -> Int -> Unit .
-io owner0 dev0 me =
+io : Actor (Actor (Int, Result Reply String), Int, Request) -> Device -> Self (Actor (Int, Result Reply String), Int, Request) -> Unit .
+io owner0 dev0 self =
+  me = T.me self;
   _ = Sys.loop (owner0, dev0) (fn pair ->
     (owner, dev) = pair;
-    case receiveFromRes me owner of
+    case receiveFromRes self owner of
         Err why -> (False, pair)
       | Ok message ->
           (relay, rid, borrowed) = message;

@@ -1,8 +1,9 @@
 # Intent: Desktop Disk app entry point (`programs/mods/diskapp.fpr`).
 # Exposes a single `appMain` entry; all subsequent communication is versioned data.
 A = use "../../programs/mods/diskapp".
+AW = use "../../programs/mods/appwire".
 
-appMain : Int -> Unit .
+appMain : Self (Actor (Int, AW.Reply), Int, AW.Request) -> Unit .
 appMain me = A.run me.
 
 main = Unit.

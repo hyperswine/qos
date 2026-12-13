@@ -1,5 +1,6 @@
 #: expect shelllayout: HOLDS
 unsafe extbase.
+T = use "std/typedactor".
 S = use "../external/qos-guishell/src/guishell".
 L = use "../programs/mods/shelllayout".
 I = use "../programs/mods/shellinput".
@@ -12,7 +13,9 @@ AW = use "../programs/mods/appwire".
 AP = use "../programs/mods/appclient".
 check tag True = Unit.
 check tag False = error "shelllayout: {tag}".
-env = (QS.Qsys 0 0 0 0 Nil, S.cat S.shortcuts [S.Tile "a" "A" "" (0 - 100), S.Tile "b" "B" "" (0 - 100), S.Tile "c" "C" "" (0 - 100), S.Tile "d" "D" "" (0 - 100)], 0, 0, 0).
+# no service is called here: every handle is this actor, at the type it needs
+no = T.untyped (T.anyMe (myself Unit)).
+env = (QS.Qsys no None no no Nil, S.cat S.shortcuts [S.Tile "a" "A" "" (0 - 100), S.Tile "b" "B" "" (0 - 100), S.Tile "c" "C" "" (0 - 100), S.Tile "d" "D" "" (0 - 100)], 0, no, no).
 slots l page total n = if n >= l.capacity then Unit else
   r = L.tile l n; index = page * l.capacity + n;
   expected = if index < total then L.Tile index else L.None;
@@ -60,7 +63,7 @@ viewport w h =
   startDrag = S.pointerEvent env 1 (pane.x + 6) (pane.y + pane.h - 10) loaded;
   panned = S.pointerEvent env 0 (pane.x + 6) pane.y startDrag;
   _ = check "content drag pans cached rows" (if ST.limitWith ready.metrics (ST.count ready.rows) > 0 then panned.pane.scroll > 0 else panned.pane.scroll == 0);
-  _ = S.view (myself 0) env (1, 1) loaded;
+  _ = S.view (myself Unit) env (1, 1) loaded;
   Unit.
 main =
   _ = viewport 320 480; _ = viewport 640 480; _ = viewport 960 600;
