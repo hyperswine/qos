@@ -15,7 +15,7 @@ check tag True = Unit.
 check tag False = error "shelllayout: {tag}".
 # no service is called here: every handle is this actor, at the type it needs
 no = T.untyped (T.anyMe (myself Unit)).
-env = (QS.Qsys no None no no Nil, S.cat S.shortcuts [S.Tile "a" "A" "" (0 - 100), S.Tile "b" "B" "" (0 - 100), S.Tile "c" "C" "" (0 - 100), S.Tile "d" "D" "" (0 - 100)], 0, no, no).
+env = (QS.Qsys no None no no Nil, S.cat S.shortcuts [S.Tile "a" "A" "" (0 - 100), S.Tile "b" "B" "" (0 - 100), S.Tile "c" "C" "" (0 - 100), S.Tile "d" "D" "" (0 - 100), S.Tile "e" "E" "" (0 - 100)], 0, no, no).
 slots l page total n = if n >= l.capacity then Unit else
   r = L.tile l n; index = page * l.capacity + n;
   expected = if index < total then L.Tile index else L.None;
@@ -25,11 +25,12 @@ slots l page total n = if n >= l.capacity then Unit else
   slots l page total (n + 1).
 viewport w h =
   m = S.resize env w h (S.init env); l = m.layout;
-  _ = slots l 0 8 0;
-  _ = slots l (L.pages l 8 - 1) 8 0;
-  selected = S.select env m 7;
+  (_, tiles, _, _, _) = env; total = S.count tiles; last = total - 1;
+  _ = slots l 0 total 0;
+  _ = slots l (L.pages l total - 1) total 0;
+  selected = S.select env m last;
   narrower = S.resize env 640 480 selected;
-  _ = check "resize preserves selected tile" (narrower.selected == 7 and narrower.page == 7 / narrower.layout.capacity);
+  _ = check "resize preserves selected tile" (narrower.selected == last and narrower.page == last / narrower.layout.capacity);
   home = S.key env 1 m;
   _ = check "Home does not capture a frame" (home.snap == m.snap);
   r = L.tile l 0;
@@ -51,7 +52,7 @@ viewport w h =
   _ = check "pagination retains focus" (pagedControl.focus == L.Next);
   reversed = S.key env 1015 tabbed;
   _ = check "shift tab" (reversed.focus == L.Tile m.selected);
-  logs = S.openTile env {m | selected = 2};
+  logs = S.openTile env {m | selected = 1};
   rows = "first\nsecond\nthird\nfourth\nfifth\nsixth\nseventh\neighth\nninth\ntenth\neleventh\ntwelfth\n";
   (ready, _) = PN.update (PN.Complete logs.pane.generation 2 (Ok rows)) logs.pane;
   loaded = {logs | pane = ready, commands = Nil};
