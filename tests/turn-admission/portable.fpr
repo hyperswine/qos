@@ -1,0 +1,22 @@
+profile extbase.
+Counter = use "counter".
+T = use "std/typedactor".
+# One request and one reply in flight. Refusal preserves state.
+worker boss self =
+  _ = Sys.loop 0 (fn state ->
+    delta = receiveFrom self boss;
+    if delta < 0 then (False, state)
+    else if delta > 255 then _ = send boss (0 - 1); (True, state)
+    else next = Counter.turn state delta; _ = send boss next; (True, next));
+  Unit.
+request self actor delta =
+  _ = send actor delta;
+  receiveFrom self actor.
+main = T.withMailbox (fn self ->
+  a = spawn (worker (T.address self));
+  first = request self a 10;
+  refused = request self a 256;
+  next = request self a 23;
+  last = request self a 250;
+  _ = send a (0 - 1);
+  print "counter: {first} {refused} {next} {last}").

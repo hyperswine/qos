@@ -1,0 +1,7 @@
+# Append to counter.fpr for the closed RV32 harness.
+runSlot : Int -> Int .
+dispatch : Int -> Int .
+dispatch slot = runSlot slot.
+roundBoth : Int -> Int .
+roundBoth first = _ = runSlot first; runSlot 1.
+main = roundBoth 0.

@@ -1,0 +1,5 @@
+profile builtin.
+# A one-byte delta, a saturated byte of persistent state and one byte of
+# output. The returned byte becomes both state and reply.
+turn : (state : Int | state >= 0 and state < 256) -> (delta : Int | delta >= 0 and delta < 256) -> Int .
+turn state delta = if state + delta > 255 then 255 else state + delta.
