@@ -243,6 +243,10 @@ static void vb_write_record(void *st, uint64_t page, const uint8_t *hdr, uint32_
 
 static int vb_flush(void *st) {
   (void)st;
+#ifdef QOS_BLK_TEST_NO_FLUSH
+  /* Exercise buffered owners even when QEMU offers VIRTIO_BLK_F_FLUSH. */
+  return 1;
+#endif
   blk_lock();
   if (!blk_can_flush) { blk_unlock(); return 1; }
   blk_rw(0, 0, BLK_T_FLUSH);

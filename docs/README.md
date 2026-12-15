@@ -234,6 +234,7 @@ Source-adjacent READMEs under `tools/` stay beside the tools they explain.
 - [QOS cleanup backlog (6 December)](2026-12-06-QOS-CLEANUP-BACKLOG.md): working note. Survey items with paths and counts (blanket `unsafe`, compatibility layers, pin sprawl, stale references, small items), the decisions taken, and which cleanup PR (A-E) addresses each.
 - [HAL table generation plan (6 December)](2026-12-06-HAL-TABLE-GENERATION-PLAN.md): plan only. Generating `qos_hal_t`'s device members from the driver declarations; options, the recommended order and the Mac and Pi checks. A versioned ABI change, so no code yet.
 - [Pi 4B Main on HDMI and resource check (7 December)](2026-12-07-PI-MAIN-RESOURCE-CHECK.md): owner-confirmed display, app launches, CPU, memory, I/O and remaining boot issues.
+- [Functional qsh proposal (15 December)](2026-12-15-QSH-FUNCTIONAL-SHELL-PROPOSAL.md) covers pure pipelines, explicit system operations, scoped grants and shared Terminal, Editor and WASI semantics.
 - [qsh to wasm32 WASI on Portable (7 December)](2026-12-07-QSH-WASM32-WASI.md): compiler, bounded FP-RISC interpreter host and Mac/Pi execution parity.
 
 Pages that were added without an index entry (indexed 6 December 2026):

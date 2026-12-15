@@ -19,8 +19,8 @@ Event = Type (Key Int | Tick | Resize Int Int | Pointer Int Int Int | Wheel Int 
 # Compile is the host compiler (Sys.compile: a profile and the source; the
 # worker parks while it runs, holding no hart): the Editor's build and run.
 Job = Type (Clock | Logs Int | ListRoot | ReadPath String | Disk | WritePath String String | AppendPath String String | DeletePath String
-          | SaveFile String String | Compile String String | StoreRead String | StoreWrite String String | StoreRemove String | SaveFileIfUnchanged String String String | SaveRecovery String String).
-Snapshot = Type (Time Int | Lines (List String) String | Text String | Done String | StoreMissing | StoreValue String | StoreSaved | StoreRemoved).
+          | SaveFile String String | Compile String String | StoreRead String | StoreWrite String String | StoreRemove String | SaveFileIfUnchanged String String String | SaveRecovery String String | SaveDocument String String | ReadDocument String | SaveRevision String String String).
+Snapshot = Type (Time Int | Lines (List String) String | Text String | Done String | StoreMissing | StoreValue String | StoreSaved | StoreRemoved | Document String String | Saved String String).
 Cmd = Type (Fetch Int Job).
 Request = Type (Event Int Int Event | Close Int | CloseWith Int Int Int).
 Reply = Type (Frame Int Int S2.Sn (List String) String | Closed Int (Result Unit String) | Refused String | Completed Int (Result Snapshot String) | Stopped (Result Unit String)

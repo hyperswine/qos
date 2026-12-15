@@ -158,7 +158,8 @@ LastEnt = Type (NoEnt | LastEnt Ent).
 # supplies the already-created service through actorWith instead.
 # Single-writer metadata cache: avoids re-reading superblock page(s) and
 # pageCount on every append/replace while preserving disk error detection.
-MetaCache = Type (CacheNone | CacheV2 Meta | CacheV3 Seal Int).
+MetaCache = Type (CacheNone | CacheV2 Meta | CacheV3 Seal Int Revisions).
+Revisions = Type (Revisions Int (List (String, Int))).
 pgsz = 4096.
 # 31-polynomial over the payload bytes mod 1e9+7, pinned to nonzero so
 # that "0" can mean "v1 header, no hash stored".  mkdisk.sol computes
@@ -1636,13 +1637,13 @@ loadCache dev =
   primary = pageRead dev 0;
   if np < 3 then (case legacyParse primary np of Ok m -> CacheV2 m | Err why -> stop why)
   else case chooseSeal (sealParse primary np) (sealParse (pageRead dev (np - 1)) np) of
-      Ok seal -> CacheV3 seal np
+      Ok seal -> CacheV3 seal np (initialRevisions seal)
     | Err why -> (case legacyParse primary np of Ok m -> CacheV2 m | Err invalid -> stop invalid).
 wrGoCached dev head hdr s pl np cache =
   loaded = case cache of CacheNone -> loadCache dev | other -> other;
   case loaded of
     CacheNone -> stop "invalid metadata"
-  | CacheV3 seal pages ->
+  | CacheV3 seal pages revs ->
       Meta h v w c d sw mr = sealMeta seal;
       end = head + 1 + np;
       if head != h then Err "stale log head"
@@ -1652,7 +1653,7 @@ wrGoCached dev head hdr s pl np cache =
         _ = writeRecordPages dev head hdr s pl;
         _ = durableFlush dev;
         nextSeal = publishNextSealNp dev (Meta end v 0 1 d sw mr) 0 seal pages;
-        Ok (end, CacheV3 nextSeal pages)
+        Ok (end, CacheV3 nextSeal pages revs)
   | CacheV2 m ->
       Meta h v w c d sw mr = m;
       end = head + 1 + np;
@@ -1679,7 +1680,7 @@ writeCountedPackCached dev head pay pl count cache =
   np = ceilDiv pl pgsz;
   hdr = hdrLineH "QBLK" np pl "{count}" (hashStr pay);
   wrGoCached dev head hdr pay pl np cache.
-appendPairCached dev head firstKey firstPay secondKey secondPay seal pages =
+appendPairCached dev head firstKey firstPay secondKey secondPay seal pages revs =
   Meta h v w c d sw mr = sealMeta seal;
   firstSize = strlen firstPay;
   secondSize = strlen secondPay;
@@ -1697,9 +1698,9 @@ appendPairCached dev head firstKey firstPay secondKey secondPay seal pages =
       _ = writePairPages dev head firstHeader firstPay firstPages secondHeader secondPay secondPages;
       _ = durableFlush dev;
       nextSeal = publishNextSealNp dev (Meta end v 0 1 d sw mr) 0 seal pages;
-      Ok (second, end, CacheV3 nextSeal pages)
+      Ok (second, end, CacheV3 nextSeal pages revs)
   else Err "pair admission refused".
-replaceSealedCached dev head url pay seal pages =
+replaceSealedCached dev head url pay seal pages revs =
   Meta h v w c d sw mr = sealMeta seal;
   pl = strlen pay;
   np = ceilDiv pl pgsz;
@@ -1716,21 +1717,21 @@ replaceSealedCached dev head url pay seal pages =
         _ = writePairPages dev head del "" 0 rec pay np;
         _ = durableFlush dev;
         nextSeal = publishNextSealNp dev (Meta end v 0 1 d sw mr) 0 seal pages;
-        Ok (end, CacheV3 nextSeal pages)
+        Ok (end, CacheV3 nextSeal pages revs)
       else Err "superblock generation exhausted"
     else Err "invalid record fields".
 replaceCached dev head url pay cache =
   loaded = case cache of CacheNone -> loadCache dev | other -> other;
   case loaded of
     CacheNone -> stop "invalid metadata"
-  | CacheV3 seal pages -> replaceSealedCached dev head url pay seal pages
+  | CacheV3 seal pages revs -> replaceSealedCached dev head url pay seal pages revs
   | CacheV2 m -> Err "replace requires durable v3 storage".
 actorStart dev me =
   head = Sys.arena (fn u -> ensure dev);
   (cache, idx) = Sys.arena (fn u ->
     c = loadCache dev;
     entries = case c of
-        CacheV3 seal pages -> (case verifiedScan True dev head of Err why -> stop why | Ok (count, es) -> es)
+        CacheV3 seal pages revs -> (case verifiedScan True dev head of Err why -> stop why | Ok (count, es) -> es)
       | _ -> scanEntriesRev dev head 1 Nil;
     (c, entries));
   # Reclaim boot temporaries before publishing the first reply. Thereafter
@@ -1749,8 +1750,8 @@ aAgain me initial =
           (True, T.tidy me next)
       | stale -> _ = drop borrowed; (True, fresh));
   stop "qlog: actor loop exited".
-usesRequestKey tag = tag == 1 or tag == 2 or tag == 3 or tag == 4 or tag == 5 or tag == 9 or tag == 10 or tag == 11.
-usesRequestPayload tag = tag == 2 or tag == 7 or tag == 9 or tag == 11 or tag == 13.
+usesRequestKey tag = tag == 1 or tag == 2 or tag == 3 or tag == 4 or tag == 5 or tag == 9 or tag == 10 or tag == 11 or tag == 12 or tag == 15.
+usesRequestPayload tag = tag == 2 or tag == 7 or tag == 9 or tag == 11 or tag == 13 or tag == 15.
 aTimed dev me head idx cache tidy message ret until tag url pay =
   if Wire.expired until then
     _ = drop message;
@@ -1779,8 +1780,8 @@ queueAfter dev me head idx cache tidy first until key bytes queued second due op
   pair = if op == 2 and not (Wire.expired (minI until due)) then case checked of
       Err why -> Err why
     | Ok u -> (case cache of
-        CacheV3 seal pages -> appendPairCached shared head key bytes nextKey nextPay seal pages
-      | CacheNone -> (case loadCache shared of CacheV3 seal pages -> appendPairCached shared head key bytes nextKey nextPay seal pages | _ -> Err "requires durable v3")
+        CacheV3 seal pages revs -> appendPairCached shared head key bytes nextKey nextPay seal pages revs
+      | CacheNone -> (case loadCache shared of CacheV3 seal pages revs -> appendPairCached shared head key bytes nextKey nextPay seal pages revs | _ -> Err "requires durable v3")
       | CacheV2 m -> Err "requires durable v3")
     else Err "separate requests";
   case pair of
@@ -1788,12 +1789,12 @@ queueAfter dev me head idx cache tidy first until key bytes queued second due op
       updated = ordinaryEntry nextKey mid nextPay :: ordinaryEntry key head bytes :: idx;
       _ = P.reply first (Ok "");
       _ = P.reply second (Ok "");
-      (((dev, end, updated), cache2), tidy)
+      (((dev, end, updated), changed nextKey (changed key cache2)), tidy)
   | Err ignored ->
       result = appendCached (withDeadline dev until) head "QREC" key bytes cache;
       (newHead, updated, cache2) = case result of
           Err why -> P.reply first (Err why) >> (head, idx, cache)
-        | Ok (end, c2) -> P.reply first (Ok "") >> (end, ordinaryEntry key head bytes :: idx, c2);
+        | Ok (end, c2) -> P.reply first (Ok "") >> (end, ordinaryEntry key head bytes :: idx, changed key c2);
       if Wire.expired due then P.reply second (Err "storage: deadline exceeded before execution") >> (((dev, newHead, updated), cache2), tidy)
       else case checked of
           Err why -> P.reply second (Err why) >> (((dev, newHead, updated), cache2), tidy)
@@ -1815,30 +1816,81 @@ aServe dev me head idx cache tidy replyTo tag url pay =
   | 3 -> aReplay dev me head idx cache tidy replyTo url
   | 4 -> aAppend dev me head idx cache tidy replyTo "QDEL" url ""
   | 5 -> P.reply replyTo (Ok (aStatsCached dev head idx url cache)) >> (((dev, head, idx), cache), tidy)
-  | 6 -> aCompact dev me head tidy replyTo
+  | 6 -> aCompact dev me head cache tidy replyTo
   | 7 -> aAppendBulk dev me head idx cache tidy replyTo pay
   | 13 -> aAppendBulk dev me head idx cache tidy replyTo pay
   | 8 -> P.reply replyTo (verifyLog dev head)               >> (((dev, head, idx), cache), tidy)
   | 9 -> aReplace dev me head idx cache tidy replyTo url pay
-  | 12 -> P.reply replyTo (saveGenerationCached dev cache) >> (((dev, head, idx), cache), tidy)
+  | 15 -> P.reply replyTo (rangeRead dev idx cache url pay) >> (((dev, head, idx), cache), tidy)
+  | 12 -> P.reply replyTo (saveGenerationCached dev cache url) >> (((dev, head, idx), cache), tidy)
   | 10 -> P.reply replyTo (snapshotNewestCached dev idx url cache) >> (((dev, head, idx), cache), tidy)
   | 11 -> (case transactionSealCached dev cache of
       Err why -> P.reply replyTo (Err why) >> (((dev, head, idx), cache), tidy)
-    | Ok (seal, pages) -> (case payloadAtSeal seal pay of
+    | Ok (seal, pages, revs) -> (case payloadAtRevision (fileRevision revs url) pay of
         Err why -> P.reply replyTo (Err why) >> (((dev, head, idx), cache), tidy)
-      | Ok bytes -> replaceReply dev me head idx cache tidy replyTo url bytes (replaceSealedCached dev head url bytes seal pages)))
+      | Ok bytes -> replaceReply dev me head idx cache tidy replyTo url bytes (replaceSealedCached dev head url bytes seal pages revs)))
   | _ -> P.reply replyTo (Err "storage: unknown request tag") >> (((dev, head, idx), cache), tidy).
-# Snapshot and conditional replacement share the durable log-wide generation.
-# The sole writer processes validation and publication in the same turn.
-# A save handle needs only the current token. Buffered images explicitly
-# opt into their legacy truncate-on-open contract.
+# Each owner starts at the durable seal. Remember the last successful
+# publication per changed path, including deletes. Reopening may conservatively
+# expire an old token, but no later seal can resurrect a stale one.
+initialRevisions (Seal m g stage) = Revisions g Nil.
+fileRevision (Revisions base entries) key = findRevision entries key base.
+findRevision : (entries : List (String, Int) | measure entries) -> String -> Int -> Int .
+findRevision entries key base = case entries of
+    Nil -> base
+  | (k,g) :: more -> if strEq k key then g else findRevision more key base.
+forgetRevision : (entries : List (String, Int) | measure entries) -> String -> List (String, Int) .
+forgetRevision entries key = case entries of
+    Nil -> Nil
+  | (k,g) :: more -> if strEq k key then more else (k,g) :: forgetRevision more key.
+changed key (CacheV3 seal pages (Revisions base entries)) =
+  Seal m generation stage = seal;
+  CacheV3 seal pages (Revisions base ((key,generation) :: forgetRevision entries key)).
+changed key cache = cache.
+changedPack : Int -> (entries : List Ent | measure entries) -> MetaCache -> MetaCache .
+changedPack page entries cache = case entries of
+    Nil -> cache
+  | (Ent k p pl off len body) :: more -> if p == page then changedPack page more (changed k cache) else cache.
+preserveRevisions (CacheV3 old n revs) (CacheV3 seal pages fresh) = CacheV3 seal pages revs.
+preserveRevisions old fresh = fresh.
+
+# Tag 15 reads an explicit byte interval at one revision. Walk metadata
+# newest first, pulling only intersecting payload pages, never replaying.
+fileSize : (idx : List Ent | measure idx) -> String -> Int -> Int .
+fileSize idx key size = case idx of
+    Nil -> size
+  | (Ent k p pl off len body) :: more -> fileSize more key (if strEq k key then size + len else size).
+rangeParts : PageSource -> (idx : List Ent | measure idx) -> String -> Int -> Int -> Int -> List String -> String .
+rangeParts dev idx key lo hi end parts = if end <= lo then strJoin "" parts else case idx of
+    Nil -> strJoin "" parts
+  | (Ent k p pl off len body) :: more ->
+      if not (strEq k key) then rangeParts dev more key lo hi end parts else
+      start = end - len;
+      skip = if lo > start then lo - start else 0;
+      take = minI end hi - start - skip;
+      next = if take <= 0 then parts else
+        piece = case body of
+            Cached bytes -> substr bytes skip take
+          | PackedBody bytes -> substr bytes (off + skip) take
+          | Uncached -> entReadDisk dev p pl (off + skip) take;
+        piece :: parts;
+      rangeParts dev more key lo hi start next.
+rangeRead dev idx cache key frame = case transactionSealCached dev cache of
+    Err why -> Err why
+  | Ok (seal, pages, revs) -> case Core.lines frame of
+      token :: pos :: count :: Nil -> (case (Core.parseNat pos, Core.parseNat count) of
+          (Ok offset, Ok size) -> if size < 1 or size > 65536 then Err "invalid read size"
+            else if token != "{fileRevision revs key}" then Err "storage generation conflict"
+            else Ok (rangeParts dev idx key offset (offset + size) (fileSize idx key 0) Nil)
+        | _ -> Err "invalid range")
+    | _ -> Err "invalid range".
 saveGeneration dev = case latestSeal dev of
     Ok (Seal m generation stage) -> Ok "{generation}"
   | Err why -> (case legacyMeta dev of Ok m -> Ok "buffered" | Err invalid -> Err invalid).
-saveGenerationCached dev cache =
+saveGenerationCached dev cache url =
   _ = pageProbe dev;
   case cache of
-      CacheV3 (Seal m generation stage) pages -> Ok "{generation}"
+      CacheV3 (Seal m generation stage) pages revs -> Ok "{fileRevision revs url}"
     | CacheV2 m -> Ok "buffered"
     | CacheNone -> saveGeneration dev.
 # A valid buffered disk cannot issue durable generation tokens. Distinguish
@@ -1851,9 +1903,9 @@ transactionSeal dev = case latestSeal dev of
 transactionSealCached dev cache =
   _ = pageProbe dev;
   case cache of
-      CacheV3 seal pages -> Ok (seal, pages)
+      CacheV3 seal pages revs -> Ok (seal, pages, revs)
     | CacheV2 legacy -> Err "storage generations require durable v3 storage"
-    | CacheNone -> (case loadCache dev of CacheV3 seal pages -> Ok (seal, pages) | CacheV2 legacy -> Err "storage generations require durable v3 storage" | CacheNone -> Err "invalid metadata").
+    | CacheNone -> (case loadCache dev of CacheV3 seal pages revs -> Ok (seal, pages, revs) | CacheV2 legacy -> Err "storage generations require durable v3 storage" | CacheNone -> Err "invalid metadata").
 latestNewest : PageSource -> (idx : List Ent | measure idx) -> String -> Result String String .
 latestNewest dev idx url = case idx of
     Nil -> Err "no such file"
@@ -1867,8 +1919,8 @@ snapshotNewest dev idx url = case transactionSeal dev of
       Ok bytes.
 snapshotNewestCached dev idx url cache = case transactionSealCached dev cache of
     Err why -> Err why
-  | Ok (Seal m generation stage, pages) ->
-      (bytes, kept) = replayFill False True "{generation}\n" dev idx idx url Nil Nil 0 (0 - 1) "";
+  | Ok (Seal m generation stage, pages, revs) ->
+      (bytes, kept) = replayFill False True "{fileRevision revs url}\n" dev idx idx url Nil Nil 0 (0 - 1) "";
       Ok bytes.
 snapshotReplay dev idx url = case transactionSeal dev of
     Err why -> Err why
@@ -1876,6 +1928,8 @@ snapshotReplay dev idx url = case transactionSeal dev of
 checkedPayload dev pay = case transactionSeal dev of Err why -> Err why | Ok seal -> payloadAtSeal seal pay.
 payloadAtSeal seal pay =
   Seal m generation stage = seal;
+  payloadAtRevision generation pay.
+payloadAtRevision generation pay =
   split = generationLineEnd pay 0 (minI 11 (strlen pay));
   if split < 1 then Err "invalid generation frame"
   else if generationMatches pay (split - 1) generation then Ok (substr pay (split + 1) (strlen pay - split - 1))
@@ -1914,7 +1968,7 @@ aStats dev head idx url = aStats2 head idx url (metaOr dev head).
 aStatsCached dev head idx url cache =
   _ = pageProbe dev;
   case cache of
-      CacheV3 seal pages -> aStats2 head idx url (sealMeta seal)
+      CacheV3 seal pages revs -> aStats2 head idx url (sealMeta seal)
     | CacheV2 m -> aStats2 head idx url m
     | CacheNone -> aStats dev head idx url.
 aStats2 head idx url m =
@@ -1934,7 +1988,7 @@ aAppendOk dev me head idx cache tidy replyTo tag url pay h2 =
            True -> dropUrlE idx url
          | False -> Ent url head size 0 size (cacheable pay) :: idx;
   _ = P.reply replyTo (Ok "");
-  (((dev, h2, idx2), cache), tidy).
+  (((dev, h2, idx2), changed url cache), tidy).
 aAppendBulk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppendBulk dev me head idx cache tidy replyTo pay =
   pl = strlen pay;
@@ -1948,9 +2002,9 @@ aAppendBulkOk dev me head idx cache tidy replyTo pay h2 =
   # Parsed keys belong to the storage actor.
   idx2 = packedEntriesRev pay head (strlen pay) 0 (strlen pay) idx;
   _ = P.reply replyTo (Ok "");
-  (((dev, h2, idx2), cache), tidy).
-aCompact : PageSource -> Self Wire.Rpc -> Int -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
-aCompact dev me head tidy replyTo =
+  (((dev, h2, idx2), changedPack head idx2 cache), tidy).
+aCompact : PageSource -> Self Wire.Rpc -> Int -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aCompact dev me head cache tidy replyTo =
   case compactRes dev head of
     Err why -> P.reply replyTo (Err why) >> (((dev, head, scanEntriesRev dev head 1 Nil), CacheNone), tidy)
-  | Ok h2 -> P.reply replyTo (Ok "compacted head={h2}") >> (((dev, h2, scanEntriesRev dev h2 1 Nil), loadCache dev), tidy).
+  | Ok h2 -> P.reply replyTo (Ok "compacted head={h2}") >> (((dev, h2, scanEntriesRev dev h2 1 Nil), preserveRevisions cache (loadCache dev)), tidy).

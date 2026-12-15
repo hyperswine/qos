@@ -18,15 +18,13 @@ disjointWrites me fs =
   _ = must (FS.rpc me fs 9 "left-key" "old-left");
   _ = must (FS.rpc me fs 9 "right-key" "old-right");
   (generation, _) = must (FS.snapshot me fs "left-key");
+  (rightRev, _) = must (FS.snapshot me fs "right-key");
   a = spawn (fn self -> send (AC.answersTo me) (contender fs "left-key" generation "new-left" self));
-  b = spawn (fn self -> send (AC.answersTo me) (contender fs "right-key" generation "new-right" self));
+  b = spawn (fn self -> send (AC.answersTo me) (contender fs "right-key" rightRev "new-right" self));
   left = receiveFrom (AC.answers me) a;
   right = receiveFrom (AC.answers me) b;
-  _ = check (left + right == 1);
-  loser = if left == 1 then "right-key" else "left-key";
-  (fresh, previous) = must (FS.snapshot me fs loser);
-  _ = check (fresh == generation + 1 and previous == (if left == 1 then "old-right" else "old-left"));
-  _ = must (FS.replaceAt me fs loser fresh (if left == 1 then "new-right" else "new-left"));
+  _ = check (left + right == 2);
+  _ = check (winner (FS.replaceAt me fs "left-key" generation "stale") == 0);
   check (must (FS.replay me fs "left-key") == "new-left" and must (FS.replay me fs "right-key") == "new-right").
 observeUntilNew me fs old new remaining =
   value = must (FS.replay me fs "visible");
@@ -105,10 +103,28 @@ main =
   _ = check (firstWon + secondWon == 1);
   (fresh, actual) = must (FS.snapshot me fs "contested");
   _ = check (actual == (if firstWon == 1 then "left" else "right"));
-  _ = check (winner (FS.replaceAt me fs "other" generation "stale") == 0);
+  (old, _) = must (FS.snapshot me fs "other");
+  _ = must (FS.del me fs "other");
+  _ = must (FS.append me fs "other" "keep");
+  _ = check (winner (FS.replaceAt me fs "other" old "stale") == 0);
   _ = check (must (FS.readLatest me fs "other") == "keep");
   _ = must (FS.replaceAt me fs "contested" fresh "final\nbytes");
   _ = check (must (FS.replay me fs "contested") == "final\nbytes");
+  _ = must (FS.rpc me fs 9 "stream" "abc");
+  _ = must (FS.append me fs "stream" "de");
+  (r, _) = must (FS.snapshot me fs "stream");
+  _ = check (must (FS.readAt me fs "stream" r 0 2) == "ab");
+  _ = check (must (FS.readAt me fs "stream" r 2 2) == "cd");
+  _ = check (must (FS.readAt me fs "stream" r 4 2) == "e");
+  _ = check (must (FS.readAt me fs "stream" r 5 2) == "");
+  _ = must (FS.append me fs "stream" "!");
+  _ = check (winner (FS.readAt me fs "stream" r 0 1) == 0);
+  _ = must (FS.rpc me fs 9 "uncached" (strcat (Str.repeat 4095 "x") (strcat "yz" (Str.repeat 8192 "a"))));
+  big = parseInt (must (FS.rpc me fs 12 "uncached" ""));
+  _ = check (must (FS.readAt me fs "uncached" big 4095 2) == "yz");
+  _ = check (case FS.readAt me fs "uncached" big 0 65537 of Err why -> True | _ -> False);
+  _ = must (FS.compact me fs);
+  _ = check (must (FS.readAt me fs "uncached" big 4094 4) == "xyza");
   _ = disjointWrites me fs;
   _ = visibleReplacement me fs;
   "qlogreplace: HOLDS".

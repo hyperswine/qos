@@ -32,3 +32,39 @@ The compact reader accepts the compiler's declaration layout, four i32 locals, o
 - Mac Portable refusal checks covered a truncated section, a changed import, stack underflow, an out-of-bounds iovec, the wrong file descriptor and a looping guest exhausting fuel. Only successful commands publish stdout.
 
 The next useful extension is one scoped namespace read, shared by Terminal and Editor with the same explicit grant, deadline and cancellation behavior. Compare its byte output and errors with direct qsh before adding general file writes or evaluating a larger guest runtime.
+
+## Checkout verification, 15 December 2026
+
+The host entry now declares its unsafe call to the Wasm interpreter.
+Rebuilding the demo and runner with the sibling FP-RISC checkout on macOS
+arm64 and running on a fresh Portable v25 disk produced the four expected
+lines. The FP-RISC command decoder and VM checks passed separately.
+
+For a first namespace read, have the host resolve a single granted input
+into the existing bounded stdin stream. Keep guest imports unchanged.
+Compare the direct and compiled forms on empty input, trailing newlines,
+UTF-8, an over-limit file, denied access, deadline and cancellation.
+Publish stdout only on success. The same runner can then serve Terminal
+and Editor.
+
+## Current qsh syntax
+
+As of 15 December, Terminal, the Editor worksheet and the WASI compiler
+share a parser. Unquoted spaces and tabs separate arguments. Semicolons
+and newlines end commands. A pipe separates stages. Single and double
+quotes preserve separators and empty arguments. Backslash quotes the
+following byte outside single quotes. Neither quotes nor escapes span lines.
+Only a bare `$name` expands, with each result line becoming one argument.
+Quoted dollar signs stay literal. Expansion cannot introduce a command name.
+
+```qsh
+let title = echo 'hello | qsh; π'
+echo $title | grep "qsh;"
+```
+
+The parser checks the whole submission for syntax, known words, variables
+and statically decidable argument counts before dispatch. Dynamic arguments
+are checked again before their pipeline runs. A failure stops the queue
+and leaves a failed assignment's previous binding intact. Completed jobs
+are not rolled back. Worksheet analysis runs no jobs and can continue
+annotating later rows after an error. See [qshparity](../tests/qshparity.fpr).

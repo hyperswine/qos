@@ -13,20 +13,21 @@ annotations lines = rows Nil lines.
 
 # ---- Helpers ----
 
-sessionWord w = L.any (fn x -> x == w)
-  ["ls","cat","write","append","touch","mkdir","rm","help","pwd","cd","history","vars","ps","logs","uptime","clear"].
 stage input words = case words of
-    Nil -> input
+    Nil -> Invalid "empty pipeline stage"
   | w :: args -> case input of
       Invalid why -> Invalid why
-    | other -> if sessionWord w then Runtime else case Q.textStage w args (case input of Known xs -> xs | _ -> Nil) of
+    | other -> case Q.validate words of
+        Err why -> Invalid why
+      | Ok u -> if Q.sessionWord w then Runtime else case Q.textStage w args (case input of Known xs -> xs | _ -> Nil) of
         Err why -> Invalid why
       | Ok xs -> if input == Runtime and w != "echo" then Runtime else Known xs.
 variable : String -> (vars : List (String, Value) | measure vars) -> Value .
 variable name vars = case vars of
-    Nil -> Known Nil
+    Nil -> Invalid "unknown variable: {name}"
   | (key,v) :: rest -> if key == name then v else variable name rest.
-expand vars w = if S.startsWith "$" w and strlen w > 1 then variable (substr w 1 (strlen w - 1)) vars else Known [w].
+expand vars (Q.Variable key) = variable key vars.
+expand vars (Q.Literal w) = Known [w].
 # Bound constant propagation, including repeated expansion of an earlier binding.
 bounded xs = if L.fold (fn n x -> n + 1 + strlen x) 0 xs > 2048 then Runtime else Known xs.
 join a b = case (a,b) of
@@ -34,20 +35,23 @@ join a b = case (a,b) of
   | (_,Invalid why) -> Invalid why
   | (Known xs,Known ys) -> bounded (L.append xs ys)
   | _ -> Runtime.
-pipeline vars input raw = case L.fold join (Known Nil) (L.map (expand vars) (Q.words raw)) of
+pipeline vars input raw = case L.fold join (Known Nil) (L.map (expand vars) raw) of
     Known ws -> stage input ws
   | unknown -> case input of Invalid why -> input | _ -> unknown.
 describe (Invalid why) = "error: {why}".
 describe Runtime = "List String (at run time)".
 describe (Known xs) = rendered = strJoin ", " (L.map quote xs); "List String = [{rendered}]".
 quote x = escaped = S.replace "\"" "\\\"" (S.replace "\\" "\\\\" x); "\"{escaped}\"".
-command (vars,notes) cmd = if Q.words cmd == Nil then (vars,notes) else
-  (name,body) = Q.letForm cmd;
-  value = L.fold (pipeline vars) (Known Nil) (S.split "|" body);
-  ((if name == "" then vars else (name,value) :: vars), describe value :: notes).
+command (vars,notes,True) cmd = (vars,notes,True).
+command (vars,notes,False) (Q.Command name stages) =
+  value = L.fold (pipeline vars) (Known Nil) stages;
+  case value of
+    Invalid why -> (vars,describe value :: notes,True)
+  | _ -> ((if name == "" then vars else (name,value) :: vars), describe value :: notes,False).
 rows : _ -> (zs : List String | measure zs) -> List String .
 rows vars zs = case zs of
     Nil -> Nil
-  | line :: rest ->
-      (next,notes) = L.fold command (vars,Nil) (Q.commands line);
-      strJoin " ; " (L.reverse notes) :: rows next rest.
+  | line :: rest -> case Q.checked line vars of
+      Err why -> "error: {why}" :: rows vars rest
+    | Ok cmds -> (next,notes,failed) = L.fold command (vars,Nil,False) cmds;
+        strJoin " ; " (L.reverse notes) :: rows next rest.

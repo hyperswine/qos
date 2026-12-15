@@ -1,19 +1,121 @@
-# Intent: Pure syntax parser and pipeline text stages for Terminal's qsh language.
-# Owns: space-delimited word splitting, variable expansion, let-form parsing, and sort/uniq stages.
-# Contract: exports commands, words, letForm, parse, textStage, sort, and uniq.
-# Invariant: expands variables before dropping empty pipeline stages.
-
-# Terminal splits words on ASCII space. Expand variables before dropping empty stages.
+# Shared qsh frontend. Only a bare $name splices lines. Quotes and escapes
+# produce data, including empty arguments. Expansion never re-enters lexing.
 L = use "std/list".
 S = use "std/string".
 Ord = use "std/order".
-commands line = S.split ";" line.
-words line = L.filter (fn w -> strlen w > 0) (S.split " " line).
-letForm cmd = case words cmd of
-    "let" :: name :: "=" :: rest -> (name, strJoin " " rest)
-  | _ -> ("", cmd).
-parse body vars = L.filter (fn stage -> not (L.isEmpty stage))
-  (L.map (fn stage -> L.concatMap (expand vars) (words stage)) (S.split "|" body)).
+Arg = Type (Literal String | Variable String).
+Token = Type (Word Arg | Pipe | End).
+Command = Type (Command String (List (List Arg))).
+
+# Scan bytes without decoding and re-encoding UTF-8. Collect fragments in
+# reverse to avoid repeatedly copying the prefix of a long argument.
+flush fragments quoted tokens =
+  if fragments == Nil and not quoted then tokens else
+    w = strJoin "" (L.reverse fragments);
+    arg = if not quoted and strlen w > 1 and charAt w 0 == 36 then Variable (substr w 1 (strlen w - 1)) else Literal w;
+    Word arg :: tokens.
+scan line (quote,escaped,quoted,frags,tokens) i =
+  c = charAt line i;
+  if escaped then (quote,False,True,substr line i 1 :: frags,tokens)
+  else if c == 92 and quote != 39 then (quote,True,True,frags,tokens)
+  else if quote != 0 then
+    (if c == quote then (0,False,True,frags,tokens) else (quote,False,True,substr line i 1 :: frags,tokens))
+  else if c == 39 or c == 34 then (c,False,True,frags,tokens)
+  else if c == 32 or c == 9 or c == 13 or c == 59 or c == 124 then
+    done = flush frags quoted tokens;
+    (0,False,False,Nil,if c == 59 then End :: done else if c == 124 then Pipe :: done else done)
+  else (0,False,quoted,substr line i 1 :: frags,tokens).
+lex line =
+  (q,escape,quoted,parts,tokens) = L.foldRange (scan line) (0,False,False,Nil,Nil) 0 (strlen line - 1);
+  if escape then Err "trailing escape" else if q != 0 then Err "unclosed quote"
+  else Ok (L.reverse (End :: flush parts quoted tokens)).
+binding stages = case stages of
+    (Literal "let" :: Literal name :: Literal "=" :: first :: args) :: more ->
+      if name == "" or S.startsWith "$" name or S.contains " " name then Err "invalid variable name"
+      else Ok (Command name ((first :: args) :: more))
+  | (Literal "let" :: _) :: _ -> Err "let <name> = pipeline"
+  | _ -> Ok (Command "" stages).
+collect (Err why) token = Err why.
+collect (Ok (args,stages,cmds)) token = case token of
+    Word arg -> Ok (arg :: args,stages,cmds)
+  | Pipe -> if args == Nil then Err "empty pipeline stage" else Ok (Nil,L.reverse args :: stages,cmds)
+  | End -> if args == Nil then (if stages == Nil then Ok (Nil,Nil,cmds) else Err "empty pipeline stage") else
+      case binding (L.reverse (L.reverse args :: stages)) of
+        Err why -> Err why
+      | Ok cmd -> Ok (Nil,Nil,cmd :: cmds).
+commands src = case L.fold addLine (Ok Nil) (S.split "\n" src) of
+    Err why -> Err why
+  | Ok groups -> Ok (L.concat (L.reverse groups)).
+addLine (Err why) line = Err why.
+addLine (Ok groups) line = case parseLine line of
+    Err why -> Err why
+  | Ok cmds -> Ok (cmds :: groups).
+parseLine line = case lex line of
+    Err why -> Err why
+  | Ok tokens -> case L.fold collect (Ok (Nil,Nil,Nil)) tokens of
+      Err why -> Err why
+    | Ok (_,_,cmds) -> Ok (L.reverse cmds).
+lookup : String -> (vars : List (String, List String) | measure vars) -> Result (List String) String .
+lookup key vars = case vars of
+    Nil -> Err "unknown variable: {key}"
+  | (name,value) :: rest -> if key == name then Ok value else lookup key rest.
+expand vars (Err why) arg = Err why.
+expand vars (Ok rev) (Literal w) = Ok (w :: rev).
+expand vars (Ok rev) (Variable key) = case lookup key vars of
+    Err why -> Err why
+  | Ok lines -> Ok (L.fold (fn acc line -> line :: acc) rev lines).
+sessionWord w = L.any (fn x -> x == w)
+  ["ls","cat","write","append","touch","mkdir","rm","help","pwd","cd","history","vars","ps","logs","uptime","clear"].
+# Validate all statically known stages before the first job. A dynamic
+# argument can expand to several words, so check arity again at execution.
+checkArg names (Err why) arg = Err why.
+checkArg names (Ok dynamic) (Literal _) = Ok dynamic.
+checkArg names (Ok dynamic) (Variable key) =
+  if L.any (fn x -> x == key) names then Ok True else Err "unknown variable: {key}".
+literal (Literal s) = s.
+literal _ = "".
+checkStage names (Err why) args = Err why.
+checkStage names (Ok u) args = case args of
+    Literal word :: rest -> (case L.fold (checkArg names) (Ok False) rest of
+        Err why -> Err why
+      | Ok False -> arity word (L.map literal rest)
+      | Ok True -> if sessionWord word or textWord word then Ok Unit else Err "{word}: no such word (help)")
+  | _ -> Err "expected a command name".
+checkCommand (Err why) cmd = Err why.
+checkCommand (Ok names) (Command name stages) = case L.fold (checkStage names) (Ok Unit) stages of
+    Err why -> Err why
+  | Ok u -> Ok (if name == "" then names else name :: names).
+checked line vars = case commands line of
+    Err why -> Err why
+  | Ok cmds -> case L.fold checkCommand (Ok (L.map (fn (key,_) -> key) vars)) cmds of
+      Err why -> Err why
+    | Ok names -> Ok cmds.
+textWord w = L.any (fn name -> name == w) ["echo","grep","head","tail","count","sort","rev","nl","uniq"].
+arity w args = case w of
+    "echo" -> Ok Unit
+  | "ls" -> if L.length args <= 1 then Ok Unit else Err "ls: one path at most"
+  | "cd" -> if L.length args <= 1 then Ok Unit else Err "cd <path>"
+  | "grep" -> if L.length args == 1 then Ok Unit else Err "grep <text>"
+  | "logs" -> (case args of Nil -> Ok Unit | [s] -> if L.any (fn x -> x == s) ["n","w","e","h"] then Ok Unit else Err "logs [n|w|e|h]" | _ -> Err "logs [n|w|e|h]")
+  | _ -> if w == "head" or w == "tail" then (case args of
+        Nil -> Ok Unit
+      | [s] -> if strlen s > 0 and leadDigits s 0 (strlen s) == strlen s and leadInt s > 0 then Ok Unit else Err "{w} [positive count]"
+      | _ -> Err "{w} [positive count]")
+    else if w == "write" or w == "append" then (case args of p :: _ when p != "" -> Ok Unit | _ -> Err "{w} <path> [text] (or pipe text in)")
+    else if w == "cat" or w == "touch" or w == "mkdir" or w == "rm" then (case args of [p] when p != "" -> Ok Unit | _ -> Err "{w} <path>")
+    else if sessionWord w or textWord w then
+      (if args == Nil then Ok Unit else Err "{w}: no arguments expected")
+    else Err "{w}: no such word (help)".
+validate Nil = Err "empty pipeline stage".
+validate (w :: args) = arity w args.
+resolve vars (Err why) stage = Err why.
+resolve vars (Ok rev) stage = case L.fold (expand vars) (Ok Nil) stage of
+    Err why -> Err why
+  | Ok xs -> ws = L.reverse xs; case validate ws of Err why -> Err why | Ok u -> Ok (ws :: rev).
+parse (Command name stages) vars = case L.fold (resolve vars) (Ok Nil) stages of
+    Err why -> Err why
+  | Ok rev -> Ok (name,L.reverse rev).
+
 sort lines = L.sortWith Ord.string lines.
 uniq lines = case lines of
     Nil -> Nil
@@ -34,13 +136,6 @@ textStage word args input = case word of
   | _ -> Err "{word}: no such word (help)".
 
 # ---- Helpers ----
-
-lookup : String -> (vars : List (String, List String) | measure vars) -> List String .
-lookup key vars = case vars of
-    Nil -> Nil
-  | (name, value) :: rest -> if key == name then value else lookup key rest.
-expand vars w = if strlen w > 1 and charAt w 0 == 36 then lookup (substr w 1 (strlen w - 1)) vars else [w].
-
 # The decimal digits at the start of s, as a number (none: 0). The prelude's
 # parseInt reads a whole integer and stops the program on any other text
 # (fprisc docs/2026-12-02-INT-EXACT-SURFACE.md); these callers read a number

@@ -28,7 +28,7 @@
 # diagnostic text (P.messageResult).  Binary payloads are first-class --
 # records are length-carried end to end.
 
-QL = use "../programs/mods/qlog#b3:bca9a626a56e67d8faa92874098c0370".
+QL = use "../programs/mods/qlog#b3:7f1ea961bfd361139544fbc75f378726".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
@@ -119,8 +119,11 @@ stats me fs url = rpc me fs 5 url "".
 compact : Me -> Actor Wire.Rpc -> Result String String .
 compact me fs = rpc me fs 6 "" "".
 
-# One durable image-wide generation covers each replay snapshot. Any
-# intervening commit can conflict, including a write to another key.
+# Durable owner only. Empty bytes mean EOF. Advance by the byte length,
+# retaining the same revision until EOF or a conflict.
+readAt me fs key revision offset count = rpc me fs 15 key "{revision}\n{offset}\n{count}".
+readAtUntil until me fs key revision offset count = rpcUntil until me fs 15 key "{revision}\n{offset}\n{count}".
+# A revision belongs to its path. Restart can conservatively expire it.
 snapshot me fs key = case rpc me fs 10 key "" of
     Err why -> Err why
   | Ok frame -> split = strIndexOf "\n" frame;

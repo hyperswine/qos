@@ -14,8 +14,8 @@ Output = Type (Text String | Stdin | CountStdin).
 
 command state cmd =
   (vars, lines) = state;
-  (name, body) = Q.letForm cmd;
-  stages = Q.parse body vars;
+  Q.parse cmd vars |> R.andThen (fn parsed -> evaluate vars lines parsed).
+evaluate vars lines (name,stages) =
   if name == "" and stages == [["cat", "/dev/stdin"]] then Ok (vars, Stdin :: lines) else
   if name == "" and stages == [["cat", "/dev/stdin"],["count"]] then Ok (vars, CountStdin :: lines) else
     L.fold (fn result ws -> result |> R.andThen (fn input -> stage input ws)) (Ok Nil) stages
@@ -47,9 +47,9 @@ emit actions =
     data = strJoin "" (L.map hexByte (S.codes (strJoin "" (L.reverse parts))));
     Ok "(module\n(import \"wasi_snapshot_preview1\" \"fd_write\" (func (param i32 i32 i32 i32) (result i32)))\n(import \"wasi_snapshot_preview1\" \"fd_read\" (func (param i32 i32 i32 i32) (result i32)))\n(memory 1 1)\n(export \"memory\" (memory 0))\n(func (export \"_start\") (local i32 i32 i32 i32) {strJoin " " (L.reverse code)})\n(data (i32.const 1040) \"{data}\"))\n".
 compile src = if strlen src > 4096 then Err "source exceeds 4096 bytes" else
-  cmds = L.concatMap Q.commands (S.lines src);
-  L.fold (fn result cmd -> result |> R.andThen (fn st -> command st cmd)) (Ok (Nil,Nil)) cmds
-    |> R.andThen (fn st -> (_,lines) = st; emit lines).
+  Q.checked src Nil |> R.andThen (fn cmds ->
+    L.fold (fn result cmd -> result |> R.andThen (fn st -> command st cmd)) (Ok (Nil,Nil)) cmds
+      |> R.andThen (fn st -> (_,lines) = st; emit lines)).
 main = case P.args Unit of
     [src, out] -> (case F.readText src |> R.andThen compile |> R.andThen (F.writeText out) of
         Ok _ -> Unit | Err why -> P.fail 1 why)

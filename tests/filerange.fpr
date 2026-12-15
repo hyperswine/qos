@@ -1,0 +1,34 @@
+unsafe extbase.
+T = use "std/typedactor".
+AC = use "std/actor".
+FS = use "../std/fs".
+Q = use "../programs/mods/qsys".
+EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+must (Ok x) = x.
+must (Err why) = error why.
+check True = Unit.
+check False = error "range mismatch".
+open me a = case must (T.call me a (EP.Open "stream" "read-range")) of EP.Opened h -> h | EP.Refused why -> error why | _ -> error "redirect".
+main =
+  me = myself Unit;
+  fs = FS.serve (device "blk");
+  _ = must (FS.rpc me fs 9 "stream" "abcde");
+  a = T.start (Q.fileActor fs "stream");
+  h = open me a;
+  read = fn n -> must (T.call me a (EP.Read h n));
+  _ = check (case read 0 of Err _ -> True | _ -> False);
+  _ = check (must (read 2) == EP.IStr "ab");
+  _ = check (must (must (T.call me a (fn to -> EP.Timed (AC.nowMs Unit + 2000) (EP.Read h 2 to)))) == EP.IStr "cd");
+  _ = check (must (read 2) == EP.IStr "e");
+  _ = check (must (read 2) == EP.IStr "");
+  _ = must (FS.rpc me fs 9 "stream" "é");
+  _ = check (read 2 == Err "storage generation conflict");
+  second = open me a;
+  one = fn u -> case must (must (T.call me a (EP.Read second 1))) of EP.IStr s -> s | _ -> error "bytes";
+  x = one Unit;
+  y = one Unit;
+  _ = check (strlen x == 1 and strcat x y == "é");
+  _ = must (FS.rpc me fs 9 "stream" "");
+  empty = open me a;
+  _ = check (must (must (T.call me a (EP.Read empty 1))) == EP.IStr "");
+  "filerange: HOLDS".

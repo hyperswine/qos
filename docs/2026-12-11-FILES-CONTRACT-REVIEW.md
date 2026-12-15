@@ -4,6 +4,45 @@ Date: 11 December 2026. Kind: design review and proposed acceptance tests.
 Reviewed QOS main [`689d36c`](https://github.com/hyperswine/qos/commit/689d36c38585dff1d7def93fdc9aa5a1daf37f9e).
 This page does not change the API or qualify a backend.
 
+## Implementation update, 15 December 2026
+
+The findings below describe the reviewed revision. QLog v35 and Files v16.1
+now use path-specific revisions for snapshot, generation and replace-at.
+The disk seal still orders publications. An owner remembers the last seal
+for each changed key, including deletes and packed writes. Compaction keeps
+these revisions. A new owner starts from the recovered seal, so it can
+conservatively reject an old token after restart. This costs one entry per
+distinct changed path during the lifetime of the owner. Compare a token
+only against the same path and owner that issued it.
+
+Editor opens a document with its revision and uses that revision on save.
+The storage actor checks and publishes in one turn. A stale save leaves the
+editor dirty and the attempted bytes in the existing `.~save` path.
+The `qed4` recovery record preserves the token with the original and edited
+bytes. Older `qed2` records retain their byte comparison against a fresh
+snapshot. Buffered storage refuses conditional replacement. Explicit
+unconditional saves still use the legacy buffered write path. The safety
+copy is shared per path and can be replaced by a later save attempt.
+
+Open a file with `read-range` to obtain a read-only cursor at byte zero.
+Read 1 to 65,536 bytes per request. A successful empty reply means EOF.
+Timed and plain reads advance by the returned byte length. An intervening
+write to the file returns a conflict. Reassemble bytes before decoding UTF-8.
+Ordinary `read` handles still return whole text. The low-level owner operation
+is `FS.readAt me fs key revision offset count` (wire tag 15). It scans the
+resident index twice and reads only intersecting payload pages plus the
+owner's health probe. Payload buffering is proportional to the requested
+range plus page rounding. Index traversal still scales with record count.
+Buffered disks decline range opens. Directory paging remains proposed.
+
+Regression fixtures cover competing writers, delete and recreate, compaction
+and an uncached page boundary in [qlogreplace](../tests/qlogreplace.fpr),
+byte cursors in [filerange](../tests/filerange.fpr), stale editor saves and
+restart in [preferencespersistent](../tests/preferencespersistent.fpr),
+and recovery in [editorstate](../tests/editorstate.fpr).
+[Native buffered saves](../tests/nativesave.fpr) use a seeded virtio disk
+with `-DQOS_BLK_TEST_NO_FLUSH` to exercise a device that lacks flush.
+
 ## Recommendation
 
 Keep the URL namespace and the MVU job model. Make the Files service own what

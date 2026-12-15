@@ -179,7 +179,7 @@ main =
   _ = check "editor save asks where" (e6.mode == ES.SaveAsPrompt and e6.query == "/home/" and cmds6 == Nil);
   e7 = typeKeys [45, 52, 33, 25, 19] e6;
   (e8, cmds8) = ED.update (AW.Key 28) e7;
-  _ = check "editor save is the safe job" (case cmds8 of AW.Fetch tok (AW.SaveFile p t) :: Nil -> p == "/home/x.fpr" and t == "ab" | other -> False);
+  _ = check "editor save is the safe job" (case cmds8 of AW.Fetch tok (AW.SaveDocument p t) :: Nil -> p == "/home/x.fpr" and t == "ab" | other -> False);
   (e9, _) = ED.update (AW.Arrived e8.token (Ok (AW.Done "saved"))) e8;
   _ = check "editor saved" (not (ED.dirty e9) and e9.path == "/home/x.fpr");
   broken = {e9 | buf = E.fromText "main = 6 * 7.\nx = ."};

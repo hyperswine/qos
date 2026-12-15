@@ -69,9 +69,10 @@ update other m = (m, Nil).
 submit line m | strlen (trim line) == 0 = (m, Nil).
 submit line m | m.running = (say ["(busy: a command is still running)"] m, Nil).
 submit line m =
-  cmds = Qsh.commands line;
-  next = say ["$ {line}"] {m | hist = take (Prefs.historyEntries m.preferences) (line :: m.hist), queue = cmds};
-  runQueue next.
+  next = say ["$ {line}"] {m | hist = take (Prefs.historyEntries m.preferences) (line :: m.hist), queue = Nil};
+  case Qsh.checked line m.vars of
+    Err why -> (failedLine why next, Nil)
+  | Ok cmds -> runQueue {next | queue = cmds}.
 
 # ---- the model's output and the view --------------------------------------------
 say lines m = kept = append m.out lines; n = count kept;
@@ -126,18 +127,17 @@ dropGo s i = if i < 0 then "" else if charAt s i >= 128 and charAt s i < 192 the
 
 # Drive queued commands and pure pipeline stages iteratively until either the
 # queue is empty or an async job is issued.
-runQueue m0 =
-  (_, res) = Sys.loop (True, (Nil, m0, Nil)) (fn (starting, (input, m, cmds)) ->
+failedLine why m = say ["error: {why}"] {m | running = False, queue = Nil, stages = Nil, target = "", acc = Nil}.
+runQueue m = drive True Nil m.
+advance input m = drive False input m.
+drive start input0 m0 =
+  (_, res) = Sys.loop (start, (input0, m0, Nil)) (fn (starting, (input, m, cmds)) ->
     if starting then
       case m.queue of
         Nil -> (False, (False, (Nil, {m | running = False}, Nil)))
-      | cmd :: rest ->
-          t = trim cmd;
-          if strlen t == 0 then (True, (True, (Nil, {m | queue = rest, running = True}, Nil)))
-          else
-            (target, body) = Qsh.letForm t;
-            stages = Qsh.parse body m.vars;
-            (True, (False, (Nil, {m | queue = rest, running = True, stages = stages, target = target, acc = Nil}, Nil)))
+      | cmd :: rest -> (case Qsh.parse cmd m.vars of
+          Err why -> (False, (False, (Nil, failedLine why m, Nil)))
+        | Ok (target, stages) -> (True, (False, (Nil, {m | queue = rest, running = True, stages = stages, target = target, acc = Nil}, Nil))))
     else
       case m.stages of
         Nil ->
@@ -151,38 +151,8 @@ runQueue m0 =
               (False, (False, (input, m2, c2)))
           | Ok None -> (case pure word args input m of
               Ok (lines, next) -> (True, (False, (lines, {next | stages = rest}, Nil)))
-            | Err why -> (True, (False, (["error: {why}"], {m | stages = Nil}, Nil))))
-          | Err why -> (True, (False, (["error: {why}"], {m | stages = Nil}, Nil))));
-  (_, mFinal, cFinal) = res;
-  (mFinal, cFinal).
-
-advance input0 m0 =
-  (_, res) = Sys.loop (False, (input0, m0, Nil)) (fn (starting, (input, m, cmds)) ->
-    if starting then
-      case m.queue of
-        Nil -> (False, (False, (Nil, {m | running = False}, Nil)))
-      | cmd :: rest ->
-          t = trim cmd;
-          if strlen t == 0 then (True, (True, (Nil, {m | queue = rest, running = True}, Nil)))
-          else
-            (target, body) = Qsh.letForm t;
-            stages = Qsh.parse body m.vars;
-            (True, (False, (Nil, {m | queue = rest, running = True, stages = stages, target = target, acc = Nil}, Nil)))
-    else
-      case m.stages of
-        Nil ->
-          shown = if strlen m.target == 0 then say input m else {m | vars = (m.target, input) :: without m.target m.vars};
-          (True, (True, (Nil, {shown | target = ""}, Nil)))
-      | stage :: rest -> case stage of
-          Nil -> (True, (False, (input, {m | stages = rest}, Nil)))
-        | word :: args -> case job word args input m of
-            Ok (Some j) ->
-              (m2, c2) = fetch j {m | stages = rest, acc = stage};
-              (False, (False, (input, m2, c2)))
-          | Ok None -> (case pure word args input m of
-              Ok (lines, next) -> (True, (False, (lines, {next | stages = rest}, Nil)))
-            | Err why -> (True, (False, (["error: {why}"], {m | stages = Nil}, Nil))))
-          | Err why -> (True, (False, (["error: {why}"], {m | stages = Nil}, Nil))));
+            | Err why -> (False, (False, (Nil, failedLine why m, Nil))))
+          | Err why -> (False, (False, (Nil, failedLine why m, Nil))));
   (_, mFinal, cFinal) = res;
   (mFinal, cFinal).
 
@@ -191,8 +161,8 @@ arrived result m = case result of
     Ok (AW.Lines lines label) -> advance (fromListing lines m) m
   | Ok (AW.Text text) -> advance (ST.lines text) m
   | Ok (AW.Done note) -> advance [note] m
-  | Err why -> advance ["error: {why}"] {m | stages = Nil}
-  | other -> advance ["error: unexpected result"] {m | stages = Nil}.
+  | Err why -> (failedLine why m, Nil)
+  | other -> (failedLine "unexpected result" m, Nil).
 # the listing came back as every url: `ls` keeps what is under its prefix
 # (`acc` holds the words of the stage that asked)
 fromListing lines m = case m.acc of

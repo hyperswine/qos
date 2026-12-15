@@ -104,8 +104,11 @@ main =
   fs = get (FS.startBlock me block);
   QS.Qsys ns _ _ _ _ = QS.bootWire me (Some fs) Nil;
   path = "/home/save-probe";
-  (savedOld, state) = Jobs.execute me (Some ns) (Some fs) (AW.SaveFile path "previous") Lease.Vacant;
-  _ = get savedOld;
+  (savedOld, state) = Jobs.execute me (Some ns) (Some fs) (AW.SaveDocument path "previous") Lease.Vacant;
+  oldToken = case get savedOld of AW.Saved token note -> token | _ -> error "missing revision";
+  _ = get (FS.rpc me fs 9 path "previous");
+  (aba, afterABA) = Jobs.execute me (Some ns) (Some fs) (AW.SaveRevision path oldToken "wrong") state;
+  _ = check (case aba of Err why -> strIndexOf "file changed since open" why >= 0 | _ -> False) "identical replacement accepted stale token";
   pending = get (EP.open me ns path "save");
   _ = check (text (get (EP.readOnce me ns path)) == "previous") "opening save changed visible file";
   _ = get (FS.append me fs path "-external");
@@ -118,10 +121,12 @@ main =
   _ = check (text (get (EP.readOnce me ns path)) == "newer") "winning write lost";
   _ = get (EP.close me competing);
   _ = get (EP.close me pending);
-  (conflicted, retryState) = Jobs.execute me (Some ns) (Some fs) (AW.SaveFileIfUnchanged path "previous" "my edit") state;
+  (conflicted, retryState) = Jobs.execute me (Some ns) (Some fs) (AW.SaveFileIfUnchanged path "previous" "my edit") afterABA;
   _ = check (case conflicted of Err why -> strIndexOf "file changed since open" why >= 0 | _ -> False) "stale editor baseline accepted";
   _ = check (get (FS.replay me fs path) == "newer" and get (FS.replay me fs (strcat path ".~save")) == "my edit") "conflict lost target or recovery copy";
-  (savedNew, done) = Jobs.execute me (Some ns) (Some fs) (AW.SaveFileIfUnchanged path "newer" "replacement") retryState;
+  (doc, lease) = Jobs.execute me (Some ns) (Some fs) (AW.ReadDocument path) retryState;
+  rev = case get doc of AW.Document token "newer" -> token | _ -> error "missing document";
+  (savedNew, done) = Jobs.execute me (Some ns) (Some fs) (AW.SaveRevision path rev "replacement") lease;
   _ = get savedNew;
   _ = Lease.ended done;
   _ = check (get (FS.replay me fs path) == "replacement") "editor save did not replace replay";

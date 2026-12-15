@@ -81,7 +81,7 @@ writeText ns storage until me path text = if strlen text > Wire.maxPayloadBytes 
 migrate until me ns (Editor old) (Editor proposed) recovery =
   path = E.recoveryPath (E.preferences proposed);
   if path == E.recoveryPath (E.preferences old) then Ok Unit else
-  if not (SP.prefix "qed2\n" recovery or SP.prefix "qed3\n" recovery) then Err "changing recoveryPath requires the current Editor recovery snapshot" else
+  if not (SP.prefix "qed2\n" recovery or SP.prefix "qed3\n" recovery or SP.prefix "qed4\n" recovery) then Err "changing recoveryPath requires the current Editor recovery snapshot" else
   id = Sys.nextId Unit;
   worker = spawn (copyRecovery until (AC.answersTo me) id ns path recovery);
   result = EP.flat (AC.awaitReplyUntil until me worker id);
@@ -98,7 +98,7 @@ copyRecovery until owner id ns path recovery self =
         Err why -> Err "recovery migration: {why}"
       | Ok u -> Ok Unit;
   _ = AC.reply (owner, id) result; Unit.
-schema = "type=PersistentPreferences version=1\nrecords=sys/preferences/v1/editor,sys/preferences/v1/terminal\nformat=qos-preferences-1 newline canonical typed snapshot\nread=current durable snapshot; missing record alone selects defaults\nwrite=system-only; next durable revision; optional newline and current qed2 recovery snapshot for Editor path migration\ncommit=one whole append-only settings record; never delete the previous snapshot\nconcurrency=serialized compare-and-write; stale sessions must restart to load newer defaults\nrecovery=write destination before selecting it; retain old path; failed updates may leave a destination copy\nerrors=malformed/unavailable records refuse startup and updates; timeout may have committed, inspect before retry\ncontrolMs={PC.controlMs}; each load or save transport bound\ndurability=storage acknowledgement; clean shutdown flush where supported; no power-loss guarantee\n".
+schema = "type=PersistentPreferences version=1\nrecords=sys/preferences/v1/editor,sys/preferences/v1/terminal\nformat=qos-preferences-1 newline canonical typed snapshot\nread=current durable snapshot; missing record alone selects defaults\nwrite=system-only; next durable revision; optional newline and current Editor recovery snapshot for Editor path migration\ncommit=one whole append-only settings record; never delete the previous snapshot\nconcurrency=serialized compare-and-write; stale sessions must restart to load newer defaults\nrecovery=write destination before selecting it; retain old path; failed updates may leave a destination copy\nerrors=malformed/unavailable records refuse startup and updates; timeout may have committed, inspect before retry\ncontrolMs={PC.controlMs}; each load or save transport bound\ndurability=storage acknowledgement; clean shutdown flush where supported; no power-loss guarantee\n".
 # The last revision: 2^62 - 1, the value of the `intMax` builtin fprisc v1.0
 # removed (Int is exact; this keeps revisions one word).
 revisionMax = 4611686018427387903.

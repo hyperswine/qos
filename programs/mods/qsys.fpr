@@ -101,7 +101,7 @@ Qsys = Type (Qsys (Actor EP.Ns) (Option (Actor Wire.Rpc)) (Actor EP.Ns) (Actor A
 # body is re-read from storage on the next open -- so closed files free
 # the manager's 64-live-actor budget instead of holding it until reboot.
 
-FileSt = Type (FileSt String (Result String String) Int (List (Int, AnyActor, Int)) AC.Tidy).
+FileSt = Type (FileSt String (Result String String) Int (List (Int, AnyActor, Int, Int)) AC.Tidy).
 # the storage owner, the namespace, the policy and its revision, and the policy's
 # endpoint actor (None: there is none), whose reads and writes are the policy's
 FilesCtx = Type (FilesCtx (Actor Wire.Rpc) (Actor EP.Ns) FP.Policy Int (Option (Actor EP.Ep)) AC.Tidy).
@@ -132,7 +132,7 @@ logActor self =
 
 fileActor st path me = fileActorOf None st path me.
 # the same from a given body, next handle and leases (tests start a loaded file)
-fileServe : Option (Actor EP.Ep) -> Actor Wire.Rpc -> String -> Self EP.Ep -> Result String String -> Int -> List (Int, AnyActor, Int) -> Unit .
+fileServe : Option (Actor EP.Ep) -> Actor Wire.Rpc -> String -> Self EP.Ep -> Result String String -> Int -> List (Int, AnyActor, Int, Int) -> Unit .
 fileServe mgr st path me body next hs =
   _ = Sys.loop (FileSt path body next hs AC.tidySmall) (fileStep mgr st me);
   Unit.
@@ -331,7 +331,7 @@ fileStep mgr st self fs =
 # the leases of clients that have ended go; when that empties the list, the
 # manager hears this actor is idle (so a client that died without Close
 # does not hold the file's slot for ever)
-fileSwept : Option (Actor EP.Ep) -> Self EP.Ep -> List (Int, AnyActor, Int) -> List (Int, AnyActor, Int) .
+fileSwept : Option (Actor EP.Ep) -> Self EP.Ep -> List (Int, AnyActor, Int, Int) -> List (Int, AnyActor, Int, Int) .
 fileSwept mgr me hs = live = sweepDead hs;
   _ = (case hs of Nil -> Unit | h :: rest -> (case live of Nil -> fileIdle mgr me | k :: more -> Unit));
   live.
@@ -343,29 +343,29 @@ fileIdle mgr self = case mgr of None -> Unit | Some a -> _ = spawn (fileIdleNote
 # asks, and nobody waits for an answer (id 0).
 fileIdleNote : Actor EP.Ep -> AnyActor -> Self a -> Unit .
 fileIdleNote mgr file me = case T.tell mgr (Close (0 - 1) (T.now (T.Later (T.toInt (T.untyped file)) 0 (T.toInt mgr)))) of Ok u -> Unit | Err e -> Unit.
-hOwner : (hs : List (Int, AnyActor, Int) | measure hs) -> Int -> Option AnyActor .
+hOwner : (hs : List (Int, AnyActor, Int, Int) | measure hs) -> Int -> Option AnyActor .
 hOwner hs h = case hs of
     Nil -> None
-  | (k, c, whole) :: rest -> if k == h then Some c else hOwner rest h.
-saveGeneration : (hs : List (Int, AnyActor, Int) | measure hs) -> Int -> Int .
+  | (k, c, whole, pos) :: rest -> if k == h then Some c else hOwner rest h.
+saveGeneration : (hs : List (Int, AnyActor, Int, Int) | measure hs) -> Int -> Int .
 saveGeneration hs h = case hs of
     Nil -> 0 - 1
-  | (k, c, whole) :: rest -> if k == h then whole else saveGeneration rest h.
-hDrop2 : (hs : List (Int, AnyActor, Int) | measure hs) -> Int -> AnyActor -> List (Int, AnyActor, Int) .
+  | (k, c, whole, pos) :: rest -> if k == h then whole else saveGeneration rest h.
+hDrop2 : (hs : List (Int, AnyActor, Int, Int) | measure hs) -> Int -> AnyActor -> List (Int, AnyActor, Int, Int) .
 hDrop2 hs h c = case hs of
     Nil -> Nil
-  | (k, o, whole) :: rest -> if k == h and T.same o c then hDrop2 rest h c else (k, o, whole) :: hDrop2 rest h c.
-sweepDead : (hs : List (Int, AnyActor, Int) | measure hs) -> List (Int, AnyActor, Int) .
+  | (k, o, whole, pos) :: rest -> if k == h and T.same o c then hDrop2 rest h c else (k, o, whole, pos) :: hDrop2 rest h c.
+sweepDead : (hs : List (Int, AnyActor, Int, Int) | measure hs) -> List (Int, AnyActor, Int, Int) .
 sweepDead hs = case hs of
     Nil -> Nil
-  | (k, c, whole) :: rest -> if EP.live c then (k, c, whole) :: sweepDead rest else sweepDead rest.
+  | (k, c, whole, pos) :: rest -> if EP.live c then (k, c, whole, pos) :: sweepDead rest else sweepDead rest.
 # no live handles left.  A file actor of its own (no manager) ends here and
 # frees its slot.  One a manager spawned must NOT end on its own: the
 # manager may already have handed it the next Open, which would then never
 # be answered.  It tells the manager it is idle and keeps serving; the
 # manager, which forwards every Open, asks it to retire (fileRetireAsk)
 # while no Open can be in flight.
-fileRetire : Option (Actor EP.Ep) -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int) -> AC.Tidy -> (Bool, FileSt) .
+fileRetire : Option (Actor EP.Ep) -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int, Int) -> AC.Tidy -> (Bool, FileSt) .
 fileRetire mgr path me body next hs tidy = case hs of
     Nil -> (if mgr != None then _ = fileIdle mgr (AC.answers me); (True, FileSt path body next hs tidy) else (False, FileSt path body next hs tidy))
   | h :: rest -> (True, FileSt path body next hs tidy).
@@ -376,7 +376,7 @@ fileRetire mgr path me body next hs tidy = case hs of
 # forwarded nothing since; anything else answers "busy" (0).  A forged
 # request can at most retire an idle actor (clients are not authenticated:
 # see filesMgr).
-fileRetires : Int -> Option (Actor EP.Ep) -> List (Int, AnyActor, Int) -> AnyActor -> Int -> Bool .
+fileRetires : Int -> Option (Actor EP.Ep) -> List (Int, AnyActor, Int, Int) -> AnyActor -> Int -> Bool .
 fileRetires margin mgr hs sender until =
   idle = case hs of Nil -> True | h :: rest -> False;
   managed = case mgr of None -> False | Some a -> T.same sender (T.any a);
@@ -392,23 +392,26 @@ unwrapWithin hasLim lim q = case q of
     EP.Timed until cmd -> unwrapWithin True (if hasLim and lim < until then lim else until) cmd
   | cmd -> (hasLim, lim, cmd).
 holds hs h sender = case hOwner hs h of None -> False | Some c -> T.same c sender.
-fileMsg : Option (Actor EP.Ep) -> Actor Wire.Rpc -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int) -> AC.Tidy -> EP.Ep -> (Bool, FileSt) .
+fileMsg : Option (Actor EP.Ep) -> Actor Wire.Rpc -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int, Int) -> AC.Tidy -> EP.Ep -> (Bool, FileSt) .
 fileMsg mgr st path me body next hs tidy q0 =
   (hasLim, until, q) = unwrapTimed q0;
   if hasLim then fileTimed mgr until st path me body next hs tidy q
   else filePlain mgr st path me body next hs tidy q.
-filePlain : Option (Actor EP.Ep) -> Actor Wire.Rpc -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int) -> AC.Tidy -> EP.Ep -> (Bool, FileSt) .
+filePlain : Option (Actor EP.Ep) -> Actor Wire.Rpc -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int, Int) -> AC.Tidy -> EP.Ep -> (Bool, FileSt) .
 filePlain mgr st path me body next hs tidy q = case q of
     Open url mode to0 -> (sender, to) = EP.caller to0;
-      if strEq mode "replace" then fileTruncate st path me body next hs tidy to sender
+      if mode == "read-range" then openRange st path me body next hs tidy to sender
+      else if mode == "document" then _ = T.reply to (Opened next); (True, FileSt path body (next + 1) ((next, sender, 0 - 1, 0 - 2) :: hs) tidy)
+      else if strEq mode "replace" then fileTruncate st path me body next hs tidy to sender
       else if strEq mode "snapshot-save" then fileSnapshotOpen st path me body next hs tidy to sender
       else if strEq mode "save" then fileSaveOpen st path me body next hs tidy to sender
-      else _ = T.reply to (Opened next); (True, FileSt path body (next + 1) ((next, sender, 0 - 1) :: hs) tidy)
+      else _ = T.reply to (Opened next); (True, FileSt path body (next + 1) ((next, sender, 0 - 1, 0 - 1) :: hs) tidy)
   | Read h n to0 -> (sender, to) = EP.caller to0;
       if not (holds hs h sender) then _ = T.reply to (Err "no such handle"); fileRetire mgr path me body next hs tidy
-      else loaded = fileLoaded st path me body; _ = T.reply to (fileText path loaded); (True, FileSt path loaded next hs tidy)
+      else readHandle 0 st path me body next hs tidy h n to
   | Write h v to0 -> (sender, to) = EP.caller to0;
       if not (holds hs h sender) then _ = T.reply to (Err "no such handle"); fileRetire mgr path me body next hs tidy
+      else if handlePosition hs h != 0 - 1 then _ = T.reply to (Err "read-only handle"); (True, FileSt path body next hs tidy)
       else generation = saveGeneration hs h; if generation >= 0 then (case v of IStr text -> fileReplaced path body next hs tidy to text (storage me st (SP.ReplaceAt path generation text))
         | other -> _ = T.reply to (Err "file save requires bytes"); (True, FileSt path body next hs tidy))
       else fileWr st path me (fileLoaded st path me body) next hs tidy to v
@@ -416,11 +419,40 @@ filePlain mgr st path me body next hs tidy q = case q of
       if h < 0 then (True, FileSt path body next hs tidy)
       else fileRetire mgr path me body next (hDrop2 hs h sender) tidy
   | other -> _ = T.unanswered other; (True, FileSt path body next hs tidy).
+# Fourth lease field: nonnegative byte cursor, -1 ordinary, -2 document.
+handlePosition : (hs : List (Int, AnyActor, Int, Int) | measure hs) -> Int -> Int .
+handlePosition hs h = case hs of
+    Nil -> 0 - 1
+  | (k,c,g,pos) :: rest -> if k == h then pos else handlePosition rest h.
+advanceCursor : (hs : List (Int, AnyActor, Int, Int) | measure hs) -> Int -> Int -> List (Int, AnyActor, Int, Int) .
+advanceCursor hs h n = case hs of
+    Nil -> Nil
+  | (k,c,g,pos) :: rest -> if k == h then (k,c,g,pos + n) :: rest else (k,c,g,pos) :: advanceCursor rest h n.
+openRange st path me body next hs tidy to sender = case storage me st (SP.Generation path) of
+    Err why -> _ = T.reply to (Refused why); (True, FileSt path body next hs tidy)
+  | Ok token -> g = leadInt token;
+      if token != "{g}" then _ = T.reply to (Refused "bounded reads require durable v3 storage"); (True, FileSt path body next hs tidy)
+      else _ = T.reply to (Opened next); (True, FileSt path body (next + 1) ((next,sender,g,0) :: hs) tidy).
+readHandle until st path me body next hs tidy h n to =
+  pos = handlePosition hs h;
+  g = saveGeneration hs h;
+  if pos >= 0 then
+    answer = if until == 0 then FS.readAt me st path g pos n else FS.readAtUntil until me st path g pos n;
+    (case answer of
+        Err why -> _ = T.reply to (Err why); (True, FileSt path body next hs tidy)
+      | Ok bytes -> _ = T.reply to (Ok (IStr bytes)); (True, FileSt path body next (advanceCursor hs h (strlen bytes)) tidy))
+  else if pos == 0 - 2 then
+    answer = if until == 0 then storage me st (SP.Snapshot path) else storageUntil until me st (SP.Snapshot path);
+    _ = T.reply to (case answer of Ok frame -> Ok (IStr frame) | Err why -> Err why);
+    (True, FileSt path body next hs tidy)
+  else if n == 0 - 1 and g >= 0 then _ = T.reply to (Ok (IInt g)); (True, FileSt path body next hs tidy)
+  else loaded = if until == 0 then fileLoaded st path me body else fileLoadedUntil until st path me body;
+    _ = T.reply to (fileText path loaded); (True, FileSt path loaded next hs tidy).
 # Refresh from the durable owner even if this file actor has cached bytes.
 # Its captured generation guards the subsequent write on this handle.
 fileSnapshotOpen st path me body next hs tidy to sender = case FS.snapshot me st path of
     Err why -> _ = T.reply to (Refused why); (True, FileSt path body next hs tidy)
-  | Ok (generation, bytes) -> _ = T.reply to (Opened next); (True, FileSt path (Ok bytes) (next + 1) ((next, sender, generation) :: hs) tidy).
+  | Ok (generation, bytes) -> _ = T.reply to (Opened next); (True, FileSt path (Ok bytes) (next + 1) ((next, sender, generation, 0 - 1) :: hs) tidy).
 # Buffered Qlog images retain the original save protocol. Decide before
 # admitting the handle, so an uncertain replacement is never retried.
 fileSaveOpen st path me body next hs tidy to sender = case storage me st (SP.Generation path) of
@@ -429,17 +461,17 @@ fileSaveOpen st path me body next hs tidy to sender = case storage me st (SP.Gen
       else generation = leadInt token;
         if generation < 0 or generation > 1000000000 or token != "{generation}" then
           _ = T.reply to (Refused "invalid save generation"); (True, FileSt path body next hs tidy)
-        else _ = T.reply to (Opened next); (True, FileSt path body (next + 1) ((next, sender, generation) :: hs) tidy).
+        else _ = T.reply to (Opened next); (True, FileSt path body (next + 1) ((next, sender, generation, 0 - 1) :: hs) tidy).
 fileReplaced path body next hs tidy to text answer = case answer of
     Ok u -> _ = T.reply to (Ok (IInt (strlen text))); (True, FileSt path (Ok (strcat text "")) next hs tidy)
   | Err why -> _ = T.reply to (Err "write failed: {why}"); (True, FileSt path (Err "reload after replacement: {why}") next hs tidy).
 # open "replace": the file is emptied now (its records tombstoned), and what
 # the handle writes is its whole text -- open(2)'s O_TRUNC
-fileTruncate : Actor Wire.Rpc -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int) -> AC.Tidy -> Reply EP.OpenRep -> AnyActor -> (Bool, FileSt) .
+fileTruncate : Actor Wire.Rpc -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int, Int) -> AC.Tidy -> Reply EP.OpenRep -> AnyActor -> (Bool, FileSt) .
 fileTruncate st path me body next hs tidy to sender = case storage me st (SP.Delete path) of
-    Ok u -> _ = T.reply to (Opened next); (True, FileSt path (Ok "") (next + 1) ((next, sender, 0 - 1) :: hs) tidy)
+    Ok u -> _ = T.reply to (Opened next); (True, FileSt path (Ok "") (next + 1) ((next, sender, 0 - 1, 0 - 1) :: hs) tidy)
   | Err why -> _ = T.reply to (Refused "replace {path}: {why}"); (True, FileSt path body next hs tidy).
-fileTimed : Option (Actor EP.Ep) -> Int -> Actor Wire.Rpc -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int) -> AC.Tidy -> EP.Ep -> (Bool, FileSt) .
+fileTimed : Option (Actor EP.Ep) -> Int -> Actor Wire.Rpc -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int, Int) -> AC.Tidy -> EP.Ep -> (Bool, FileSt) .
 fileTimed mgr until st path me body next hs tidy q =
   if AC.nowMs Unit >= until then _ = EP.refuse EP.late q; (True, FileSt path body next hs tidy) else
   case q of
@@ -451,9 +483,10 @@ fileTimed mgr until st path me body next hs tidy q =
         else filePlain mgr st path me body next hs tidy (Write h (IInt margin) to0)
     | Read h n to0 -> (sender, to) = EP.caller to0;
         if not (holds hs h sender) then _ = T.reply to (Err "no such handle"); fileRetire mgr path me body next hs tidy
-        else loaded = fileLoadedUntil until st path me body; _ = T.reply to (fileText path loaded); (True, FileSt path loaded next hs tidy)
+        else readHandle until st path me body next hs tidy h n to
     | Write h (IStr text) to0 -> (sender, to) = EP.caller to0;
         if not (holds hs h sender) then _ = T.reply to (Err "no such handle"); fileRetire mgr path me body next hs tidy
+        else if handlePosition hs h != 0 - 1 then _ = T.reply to (Err "read-only handle"); (True, FileSt path body next hs tidy)
         else generation = saveGeneration hs h; if generation >= 0 then fileReplaced path body next hs tidy to text (storageUntil until me st (SP.ReplaceAt path generation text))
         else loaded = fileLoadedUntil until st path me body; (case loaded of
         Err why -> _ = T.reply to (Err "write failed: {path} could not be read ({why})"); (True, FileSt path loaded next hs tidy)
@@ -469,15 +502,15 @@ fileText : String -> Result String String -> Result EP.IoV String .
 fileText path body = case body of
     Ok b -> Ok (IStr b)          # an empty file reads as "", like any other text
   | Err e -> Err "read failed: {path} ({e})".
-fileWr : Actor Wire.Rpc -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int) -> AC.Tidy -> Reply (Result EP.IoV String) -> EP.IoV -> (Bool, FileSt) .
+fileWr : Actor Wire.Rpc -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int, Int) -> AC.Tidy -> Reply (Result EP.IoV String) -> EP.IoV -> (Bool, FileSt) .
 fileWr st path me body next hs tidy to v = case v of
     IStr text -> fileWr1 st path me body next hs tidy to text
   | o -> _ = T.reply to (Err "write failed: {path} wants IStr"); (True, FileSt path body next hs tidy).
-fileWr1 : Actor Wire.Rpc -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int) -> AC.Tidy -> Reply (Result EP.IoV String) -> String -> (Bool, FileSt) .
+fileWr1 : Actor Wire.Rpc -> String -> Me -> Result String String -> Int -> List (Int, AnyActor, Int, Int) -> AC.Tidy -> Reply (Result EP.IoV String) -> String -> (Bool, FileSt) .
 fileWr1 st path me body next hs tidy to text = case body of
     Err e -> _ = T.reply to (Err "write failed: {path} could not be read ({e})"); (True, FileSt path body next hs tidy)
   | Ok b -> fileWr2 path b next hs tidy to text (storage me st (SP.Append path text)).
-fileWr2 : String -> String -> Int -> List (Int, AnyActor, Int) -> AC.Tidy -> Reply (Result EP.IoV String) -> String -> Result String String -> (Bool, FileSt) .
+fileWr2 : String -> String -> Int -> List (Int, AnyActor, Int, Int) -> AC.Tidy -> Reply (Result EP.IoV String) -> String -> Result String String -> (Bool, FileSt) .
 fileWr2 path b next hs tidy to text r = case r of
     Ok u -> _ = T.reply to (Ok (IInt (strlen text))); (True, FileSt path (Ok (strcat b text)) next hs tidy)
   | Err e -> _ = T.reply to (Err "write failed: {e}"); (True, FileSt path
@@ -625,7 +658,7 @@ filesOpen ctx me act to url mode =
       Some a -> if deleting then filesDelete ctx me act to url actor else filesHand ctx act to url mode a
     | None -> if deleting then filesDelete ctx me act to url None else filesSpawn ctx me act to url mode)
   | None ->
-      if not (strEq mode "read") and not deleting then filesMake ctx me act to url mode
+      if mode != "read" and mode != "read-range" and mode != "document" and mode != "snapshot-save" and not deleting then filesMake ctx me act to url mode
       else if filesStored st me url then
         # a file older than the record: adopt it, then serve this open
         _ = Sys.logAt 0 "system: adopting {url}";
