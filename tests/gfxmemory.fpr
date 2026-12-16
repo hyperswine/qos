@@ -3,7 +3,7 @@
 unsafe extbase.
 EP = use "../programs/mods/ep".
 GX = use "../programs/mods/graphics".
-MV = use "std/mvu".
+MV = use "std/gameframe".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
 init label w h = (w, h).

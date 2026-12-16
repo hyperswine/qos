@@ -1,6 +1,6 @@
 # Intent: Development live-reload bridge from `std/compile` source watches to
 # durable QOS publications (`std/qpublication`) and owned MVU event ports
-# (`std/mvu`). Exposes one-shot `publishSource` and polling watcher `watchFrom`.
+# (`std/gameframe`). Exposes one-shot `publishSource` and polling watcher `watchFrom`.
 #
 # Explicit development bridge: daemon source watch -> durable QOS publication
 # -> owned MVU event port. Register NAME=FILE with (retired) qos.py run --watch-module.
@@ -10,7 +10,7 @@ CP = use "std/compile".
 P = use "std/qpublication".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-MV = use "std/mvu".
+MV = use "std/gameframe".
 
 # Initial creation for an app/editor that owns source strings. No registry writes.
 publishSource me publisher name from source = case CP.publication name source of

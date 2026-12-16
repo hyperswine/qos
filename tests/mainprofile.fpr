@@ -2,7 +2,7 @@
 # records timestamps. No production key bindings or view behavior change.
 unsafe extbase.
 Shell = use "../external/qos-guishell/src/guishell".
-MV = use "std/mvu".
+MV = use "std/gameframe".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 init env = (Shell.init env, (0, 0, 0)).
 update me env ev (model, (serial, key, received)) =

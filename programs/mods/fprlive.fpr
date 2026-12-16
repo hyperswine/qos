@@ -1,4 +1,4 @@
-# Intent: FPRLive — LiveView server over a real WebSocket transport for std/mvu apps.
+# Intent: FPRLive — LiveView server over a real WebSocket transport for std/gameframe apps.
 # Owns: HTTP upgrade handshake, WebSocket framing, session loop, DOM diff/patch delivery, and tick/event routing.
 # Contract: exports App, EMsg, EGone, and serve.
 # Neighbors: std/net.fpr, programs/mods/liveview.fpr, programs/mods/livejs.fpr.
@@ -52,7 +52,7 @@ N = use "std/net#b3:69e6b27f51f6800e90b05a979e66f640".
 # Frames above 4096 bytes are refused (1009).
 # ============================================================================
 
-MV = use "std/mvu".
+MV = use "std/gameframe".
 G  = use "std/view".
 LJ = use "std/livejs".
 Core = use "coreutil".

@@ -1,4 +1,4 @@
-# Intent: Browser-based LiveView HTTP/SSE driver for std/mvu applications.
+# Intent: Browser-based LiveView HTTP/SSE driver for std/gameframe applications.
 # Owns: HTTP server loop, HTML/JS page serving, event POST handling, and view push updates.
 # Contract: exports server.
 # Neighbors: std/net.fpr, programs/mods/fprlive.fpr, programs/mods/livejs.fpr.
@@ -56,7 +56,7 @@ N = use "std/net#b3:69e6b27f51f6800e90b05a979e66f640".
 # in-flight request, closes, and returns the run's result string.
 # ============================================================================
 
-MV = use "std/mvu".
+MV = use "std/gameframe".
 G  = use "std/view".
 LJ = use "livejs".
 

@@ -2,7 +2,7 @@
 # The normal Main profile keeps its usual update callback and key behavior.
 unsafe extbase.
 Shell = use "../external/qos-guishell/src/guishell".
-MV = use "std/mvu".
+MV = use "std/gameframe".
 probe me env (MV.EKey 88) model =
   ledger = Sys.memInfo 0;
   roots = Debug.arcLive 0;

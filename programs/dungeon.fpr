@@ -1,5 +1,5 @@
 # Intent: MVU 3D+2D shell for the turn-based dungeon crawler on QOS (`qosp-gl`).
-# Owns graphics/input wiring (`Services.withGraphics`, `std/mvu`), 3D scene
+# Owns the application setup (`Mvu.run`, `Run.driver`), 3D scene
 # construction, 2D HUD rendering (`mods/scene2d`), and stdout transcripts.
 # All game state transitions, BFS enemy pathing, combat stances, and goal
 # evaluation live in `programs/mods/dungeonrules.fpr`.
@@ -60,7 +60,7 @@
 #   ((retired) qos/tests-host/dungeon-check.py drives a scripted run)
 profile extbase.
 
-Mvu = use "std/mvucore".
+Mvu = use "std/mvu".
 Game = use "std/game".
 Run = use "mods/gamerun".
 Dungeon = use "mods/dungeonapp".

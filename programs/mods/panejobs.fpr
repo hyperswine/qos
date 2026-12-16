@@ -11,7 +11,7 @@ PN = use "panemvu".
 EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-MV = use "std/mvu".
+MV = use "std/gameframe".
 # Completed names its worker: only the current one's answer counts. Its busy
 # worker is `worker`; None: there is none to reuse.
 Work = Type (Execute PN.Cmd | Completed (Actor (Int, Int)) Int Int (Result String String) | Inspect (Reply Pane) | Stop (Reply Unit)).
