@@ -26,12 +26,9 @@ profile extbase.
 
 T = use "std/typedactor".
 MV = use "std/mvu".
+Game = use "std/game".
+Core = use "std/mvucore".
 
-App = MV.App.
-MQuit = MV.MQuit.
-EKey = MV.EKey.
-EResize = MV.EResize.
-SKeys = MV.SKeys.
 Rv = MV.Rv.
 Render = MV.Render.
 Dims = MV.Dims.
@@ -41,37 +38,21 @@ Poll = MV.Poll.
 
 M = Type (M x w h).
 
-gInit env = M 0 0 0.
-
-gUpdate env ev m = case ev of
-    EKey k -> gKey k m
-  | EResize w h -> gSize w h m
-  | e -> (m, Nil).
-gKey k m =
-  M x w h = m;
-  case k == 105 of
-    True -> (M (x + 1) w h, Nil)
-  | False -> case k == 106 of
-      True -> (M (x - 1) w h, Nil)
-    | False -> case k == 16 of
-        True -> (m, MQuit :: Nil)
-      | False -> (m, Nil).
-gSize w h m =
-  M x ow oh = m;
-  (M x w h, Nil).
-
-gSubs m = SKeys :: Nil.
-
-gView m =
-  M x w h = m;
-  "x={x} vp={w}x{h}" :: Nil.
+Msg = Type (Pressed Int | Size Int Int).
+gInit flags = (M 0 0 0,Game.none).
+gUpdate (Size w h) (M x oldW oldH) = (M x w h,Game.none).
+gUpdate (Pressed k) (M x w h) =
+  dx = if k == 105 then 1 else if k == 106 then 0 - 1 else 0;
+  (M (x + dx) w h, if k == 16 then Game.quit else Game.none).
+gSubs m = [Game.keys (fn k -> Some (Pressed k)),Game.resized Size].
+gView (M x w h) = Game.layers ["x={x} vp={w}x{h}"] Nil.
 
 # ---- the scripted input service (the Poll protocol) ------------------------
 # script entries: a key code = one kind-4 press; 0 = end of this
 # frame's batch (the kind-0 reply the drain stops on); an exhausted
 # script answers kind 0 forever.
 
-feed : unsafe List Int -> Self (Rv (List String) Int) -> a .
+feed : unsafe List Int -> Self (Rv Int (List String, List String, Int)) -> a .
 feed script me = case T.take me of
     Poll to -> (case script of
         Nil -> T.reply to (0, 0, 0) >> feed Nil me
@@ -85,12 +66,12 @@ feed script me = case T.take me of
 # frame, the scene (view's output, computed in the worker) printed as
 # the observable draw.
 
-gameRender : unsafe Self (Rv (List String) Int) -> a .
+gameRender : unsafe Self (Rv Int (List String, List String, Int)) -> a .
 gameRender me = case T.take me of
     Dims to -> T.reply to (32, 8) >> gameRender me
-  | Render st vs sc fr to -> grFrame me vs fr to
+  | Render st (lines, overlay, snap) sc fr to -> grFrame me lines fr to
   | Poll to -> T.reply to (0, 0, 0) >> gameRender me.
-grFrame : unsafe Self (Rv (List String) Int) -> List String -> Int -> Reply (Int, Int) -> a .
+grFrame : unsafe Self (Rv Int (List String, List String, Int)) -> List String -> Int -> Reply (Int, Int) -> a .
 grFrame me vs fr to =
   _ = grDraw vs fr;
   _ = T.reply to (1, grBytes vs 0);
@@ -112,5 +93,7 @@ main =
   mt = reg32 clint 49144;
   render = spawn gameRender;
   inp = spawn (feed (105 :: 0 :: 105 :: 0 :: 106 :: 0 :: 16 :: 0 :: Nil));
-  cfg = { env = 0, mt = mt, tick = 5000, input = Some inp, render = render };
-  MV.game me cfg (App gInit gUpdate gSubs gView).
+  cfg = { env = (me,None,None), mt = mt, tick = 5000, input = Some inp, render = render };
+  silent = fn name volume -> 0;
+  Core.run (Game.driver {frame = cfg,flags = Unit,sound = silent,music = silent})
+    (Game.app gInit gUpdate gSubs gView).
