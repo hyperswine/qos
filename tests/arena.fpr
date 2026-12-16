@@ -11,6 +11,7 @@ unsafe program.
 build 0 acc = acc.
 build n acc = build (n - 1) ("row {n}" :: acc).
 
+nth Nil _ = error "arena: index outside scratch list".
 nth (x :: r) 0 = x.
 nth (x :: r) i = nth r (i - 1).
 

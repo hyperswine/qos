@@ -2,6 +2,7 @@ unsafe program.
 TA = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 ED = use "../programs/mods/editapp".
 TM = use "../programs/mods/termapp".
+Qsh = use "../programs/mods/qshsyntax".
 E = use "../programs/mods/editbuf".
 State = use "../programs/mods/editorstate".
 P = use "../programs/mods/editorpreferences".
@@ -84,7 +85,7 @@ main =
   (saveDoc, _) = ED.save {rich | path = "/home/document"};
   _ = check "document save pins preference switch" (failed (ED.applyPreferences custom saveDoc));
   (terminal, _) = TM.init;
-  filled = {terminal | input = "hi", draft = "draft", hist = ["hi", "a long old command"], histAt = 1, out = ["old", "middle", "new"], running = True, queue = ["echo queued"], stages = [["cat", "/home/file"]]};
+  filled = {terminal | input = "hi", draft = "draft", hist = ["hi", "a long old command"], histAt = 1, out = ["old", "middle", "new"], running = True, queue = get (Qsh.checked "echo queued" terminal.vars), stages = [["cat", "/home/file"]]};
   tp = T.Preferences 5 2 1 H.KeepNewest;
   short = get (TM.applyPreferences tp filled);
   _ = check "Terminal retains newest and admitted work" (short.hist == ["hi"] and short.out == ["middle", "new"] and short.input == "hi" and short.draft == "draft" and short.histAt == (0 - 1) and short.queue == filled.queue and short.stages == filled.stages and short.running);

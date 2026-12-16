@@ -7,8 +7,8 @@ parseOk r = case r of
     Err e -> error "coreutil: valid parse failed"
   | Ok n -> case n == 42 of
       False -> error "coreutil: valid parse changed"
-    | True -> parseBad (C.parseNat "12x").
-parseBad r = case r of
+    | True -> rejectMalformedNat (C.parseNat "12x").
+rejectMalformedNat r = case r of
     Ok n -> error "coreutil: invalid parse accepted"
   | Err e -> parseBounds Unit.
 parseBounds u = case C.parseNat "{C.natMax}" of

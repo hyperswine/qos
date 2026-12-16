@@ -13,7 +13,7 @@ metadata r = case r of Ok (B.Page bytes) -> QL.sbMeta bytes | Err why -> Err why
 headOf r = case r of Ok (QL.Meta h v w c d sw mr) -> h | Err why -> -1.
 pending r = case r of Ok (QL.Meta h v w c d sw mr) -> w == 1 and c == 0 | Err why -> False.
 page r = case r of Ok (B.Page bytes) -> bytes | other -> "error".
-main : unsafe String .
+main : String .
 main =
   me = myself Unit;
   hart = if Sys.harts Unit > 1 then 1 else 0;

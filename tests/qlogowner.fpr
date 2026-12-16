@@ -10,7 +10,7 @@ blkTestNow : Unit -> Int .
 ok r = case r of Ok v -> True | Err why -> False.
 text r = case r of Ok v -> v | Err why -> why.
 failed r = case r of Err why -> True | Ok v -> False.
-main : unsafe String .
+main : String .
 main =
   me = myself Unit;
   hart = if Sys.harts Unit > 1 then 1 else 0;

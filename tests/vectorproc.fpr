@@ -14,5 +14,5 @@ main =
   _ = sendLinear echo (AC.answersTo me,rows);
   back = receiveRows (AC.answers me);
   (r,b2) = Vector.Lin.at 0 back; _ = Vector.Lin.free b2;
-  (s,w) = Vector.Lin.fold (step 2) 1 (Vector.Lin.iota 10); _ = Vector.Lin.free w;
+  (s,w) = Vector.Lin.fold (step 2) 1 (Vector.Lin.Experimental.iota 10); _ = Vector.Lin.free w;
   "vectorproc: generic={x} nested={r.p.x},{r.p.y},{r.n} fold={s}".

@@ -3,8 +3,6 @@
 # to its committed version (.fpr/versions.db) and content blob (.fpr/store).
 # A hash is b3: and 32 hex digits (BLAKE3).
 # spec  version  hash  pinned-by
-mods/ep v9.0 b3:01d3e211d8f1afa6001aa287264cea51 programs/dungeon.fpr
-mods/epclient v10.0 b3:45ce275e9f8c9229a8e6d192724445ea programs/dungeon.fpr
 std/actor - b3:1588dbe73147c053430de5e049a7e715 programs/mods/appclient.fpr
 std/typedactor - b3:ac75a630c9a62d924a0fa4cd973a1311 programs/mods/appclient.fpr
 ep v9.0 b3:01d3e211d8f1afa6001aa287264cea51 programs/mods/appjobs.fpr
@@ -118,7 +116,7 @@ std/typedactor - b3:ac75a630c9a62d924a0fa4cd973a1311 programs/system.fpr
 std/net v9.0 b3:69e6b27f51f6800e90b05a979e66f640 programs/system.fpr
 mods/epservice v10.0 b3:e0775e5705f1aa0927edffaf9cc82824 programs/system.fpr
 mods/blockep v14.0 b3:5bcc2fde7cd4faf67ec47a84744ede80 programs/system.fpr
-mods/tui v6.0 b3:b4553a7a75cd88c68db40aa82abfdcff programs/system.fpr
+mods/tui v7.0 b3:29cd05b738d57e2506f10b1fa37b4389 programs/system.fpr
 std/blockio v14.0 b3:5e6972311ffb6cd5c94f5c5231968f27 std/block.fpr
 std/actor - b3:1588dbe73147c053430de5e049a7e715 std/blockio.fpr
 std/typedactor - b3:ac75a630c9a62d924a0fa4cd973a1311 std/blockio.fpr
@@ -252,6 +250,7 @@ std/actor - b3:1588dbe73147c053430de5e049a7e715 tests/filessvc.fpr
 std/fs v16.0 b3:106c058901611b2a7714255a8d119d56 tests/filessvc.fpr
 ../programs/mods/ep v9.0 b3:01d3e211d8f1afa6001aa287264cea51 tests/fsbench.fpr
 ../programs/mods/ep v9.0 b3:01d3e211d8f1afa6001aa287264cea51 tests/gfxapps.fpr
+../programs/mods/epclient v10.0 b3:45ce275e9f8c9229a8e6d192724445ea tests/gfxapps.fpr
 std/actor - b3:1588dbe73147c053430de5e049a7e715 tests/gfxapps.fpr
 std/fs v16.0 b3:106c058901611b2a7714255a8d119d56 tests/gfxapps.fpr
 std/actor - b3:1588dbe73147c053430de5e049a7e715 tests/gfxmemory.fpr
@@ -394,7 +393,7 @@ std/actor - b3:1588dbe73147c053430de5e049a7e715 tests/svcurl.fpr
 std/fs v16.0 b3:106c058901611b2a7714255a8d119d56 tests/sysdisk.fpr
 ../programs/mods/ep v9.0 b3:01d3e211d8f1afa6001aa287264cea51 tests/timerroute.fpr
 std/actor - b3:1588dbe73147c053430de5e049a7e715 tests/timerroute.fpr
-mods/tui v6.0 b3:b4553a7a75cd88c68db40aa82abfdcff tests/tuiframes.fpr
+mods/tui v7.0 b3:29cd05b738d57e2506f10b1fa37b4389 tests/tuiframes.fpr
 std/typedactor - b3:ac75a630c9a62d924a0fa4cd973a1311 tests/uartroute.fpr
 ../programs/mods/ep v9.0 b3:01d3e211d8f1afa6001aa287264cea51 tests/uartroute.fpr
 std/actor - b3:1588dbe73147c053430de5e049a7e715 tests/uartroute.fpr

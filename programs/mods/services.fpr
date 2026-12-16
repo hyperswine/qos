@@ -31,11 +31,13 @@ boot =
   clk = reg32 (device "clint") 49144;
   {ns = ns, mt = clk, lifecycle = lifecycle}.
 # unsafe: the graphics service (mods/graphics) is still an unproved receive loop
+# Both boot paths must create and resume the GL owner on hart zero.
+startGraphics : unsafe Int -> Int -> Actor EP.Ep .
+startGraphics w h = AC.spawnWithOn 0 (AC.Dynamic 64) (GX.service w h GL.glBackend Nil).
 withGraphics : unsafe _ -> Int -> Int -> _ .
 withGraphics hub w h =
   me = myself Unit;
-  # The GL context belongs to its creating OS thread, across mailbox waits.
-  graphics = AC.spawnWithOn 0 (AC.Dynamic 64) (GX.service w h GL.glBackend Nil);
+  graphics = startGraphics w h;
   _ = claim me hub.ns "/services/graphics" graphics;
   hub.
 
