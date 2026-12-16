@@ -76,6 +76,10 @@ After cloning QOS, run `git submodule update --init` before building the Main
 profile or staging the Portable SDK. Make shell changes in the standalone
 repository first, then advance the submodule pin and test the Main build.
 
+See the [QOS brand kit](assets/brand/README.md) and
+[Main GUI shell HUD intent](docs/2026-12-14-MAIN-GUI-SHELL-HUD-INTENT.md)
+for the proposed desktop, mobile, and embedded visual direction.
+
 The ELF reader, relocation rules and QAR2 writer used by `tools/qos` and the
 Sol packaging tools (`tools/qa-pack.sol`, `mkimports.sol`, `mkexports.sol`)
 are the [`elfqar`](https://github.com/hyperswine/elfqar) package, pinned in
