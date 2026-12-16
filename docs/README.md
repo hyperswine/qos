@@ -272,3 +272,7 @@ Pages that were added without an index entry (indexed 6 December 2026):
 ## 13 December
 
 - [Typed actor handles in QOS and the shell](2026-12-13-TYPED-ACTOR-HANDLES.md): requests that carry their own Reply, which timed call to use, why older app images are refused, and the new module versions.
+
+## 15 December
+
+- [QOS architectural constitution and review](2026-12-15-QOS-ARCHITECTURAL-CONSTITUTION.md) records the intent to build on actors, URL-addressed files and `.qa` packages, with seven steps and an independent service test.
