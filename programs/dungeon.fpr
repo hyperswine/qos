@@ -60,22 +60,14 @@
 #   ((retired) qos/tests-host/dungeon-check.py drives a scripted run)
 profile extbase.
 
-GX = use "mods/graphics".
-MV = use "std/mvu".
-Services = use "mods/services".
-EP = use "mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
-EC = use "mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+Mvu = use "std/mvucore".
+Game = use "std/game".
+Run = use "mods/gamerun".
+Dungeon = use "mods/dungeonapp".
 S2 = use "mods/scene2d".
 Fm = use "mods/fontm".
 Core = use "mods/coreutil".
 R = use "mods/dungeonrules".
-
-App = MV.App.
-MQuit = MV.MQuit.
-ETick = MV.ETick.
-EKey = MV.EKey.
-STick = MV.STick.
-SKeys = MV.SKeys.
 
 Gfx = Type (Scene statics dynamics lights camera
           | Ent mesh pos yaw scale color).
@@ -120,7 +112,6 @@ Armed = R.Armed.
 Untouchable = R.Untouchable.
 Aura = R.Aura.
 
-initModel = R.initModel.
 goal0 = R.goal0.
 cell = R.cell.
 scTitle = R.scTitle.
@@ -137,50 +128,15 @@ atOf obs x y = R.atOf obs x y.
 hasKind ks k = R.hasKind ks k.
 countKind obs k = R.countKind obs k.
 dxOf d = R.dxOf d.
-tickOf m = R.tick m.
 
 # ---- Entry point & assembled MVU app ----------------------------------------
 
-# unsafe: starts the graphics service (Services.withGraphics)
-main : unsafe _ .
 main =
-  hub = Services.withGraphics Services.boot uiW uiH;
-  run hub "dungeon" (App init update subs view).
+  config = {name = "dungeon", width = uiW, height = uiH, meshes = Nil,
+            frame = 160000, flags = Unit, sound = Run.silent, storage = False};
+  Mvu.run (Run.driver config) (Dungeon.app view).
 
-run hub tag app =
-  me = myself Unit;
-  ep = Services.graphics hub tag Nil me;
-  (graphics, session) = EC.owner ep;
-  cfg = {env = (me, 0), mt = hub.mt, tick = 160000, input = Some (GX.frames graphics), render = GX.frames graphics};
-  result = MV.game me cfg app;
-  _ = EC.close me session;
-  _ = print "dungeon over";
-  result.
-
-init env = initModel.
-
-# The rules are silent; the shell prints a line whenever the recorded message
-# changes (also serving as the headless transcript) and issues MQuit on exit.
-
-# the only command this game issues is the one that ends it.  The rules
-# are silent; the SHELL is what speaks, printing a line whenever the
-# recorded message changes -- which is also the headless transcript.
-update env ev m =
-  m2 = step ev m;
-  m3 = announce m m2;
-  case m3.quit of
-    1 -> (m3, MQuit :: Nil)
-  | q -> (m3, Nil).
-
-step ETick m = tickOf m.
-step (EKey k) m = R.enqueue m k.
-step ev m = m.
-
-subs m = STick R.tickMs :: SKeys :: Nil.
-
-view m = (scene m, ui m, m.snap).
-
-# ---- 3D board rendering -----------------------------------------------------
+view m = Game.layers (scene m) (ui m).
 
 scene m =
   es0 = groundEnts m Nil;
@@ -366,22 +322,6 @@ slotRow m inv n = case inv of
 slotBox n s c =
   Box (Row :: Pad 6 :: Gap 6 :: Mid :: Round 8 :: Bg (44, 46, 66) :: Nil)
       (t n dim 14 :: t s c 16 :: Nil).
-
-# ---- Helpers ----------------------------------------------------------------
-
-announce m m2 | Core.strEq m.msg m2.msg = m2.
-announce m m2 | Core.strEq m2.msg "" = m2.
-announce m m2 =
-  _ = print "[dungeon] {m2.msg}";
-  overLine m2.
-
-overLine m | m.screen == scWon =
-  _ = print "[dungeon] WON in {m.turn} turns: {m.took} treasure, {lenOf m.ens} enemies left";
-  m.
-overLine m | m.screen == scLost =
-  _ = print "[dungeon] DIED on turn {m.turn}";
-  m.
-overLine m = m.
 
 # ---- the 3D board ------------------------------------------------------------------------
 # One cell is `cell` world units (mods/dungeonrules); the board is

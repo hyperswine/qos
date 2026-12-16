@@ -41,6 +41,7 @@
 # what a cue is made of here.
 profile extbase.
 
+Mvu = use "std/mvucore".
 G = use "std/game".
 # the pure parts both runners share; found on FPR_PATH (programs/ here,
 # native/ in a project that vendors this runner)
@@ -53,13 +54,16 @@ silent name variation = GC.silent name variation.
 # one voice of the host's sound tier (hal/unix/snd_raw.h)
 tone wave f0 f1 ms vol delay = H.tone wave f0 f1 ms vol delay.
 
-run config app =
+driver config = Mvu.driver (launch config).
+run config app = Mvu.run (driver config) app.
+launch config (Mvu.App iniFn updFn subFn viewFn) =
+  app = Mvu.App iniFn updFn subFn viewFn;
   _ = H.init config.width config.height;
   _ = loadMeshes config.meshes;
   dir = Program.envOr "data/{config.name}-native" "FPR_GAME_DATA";
   _ = (if config.storage then H.mkdirs dir else Unit);
   (m, es) = G.start app config.flags;
-  w0 = perform config app dir es { game = m, snap = 0, shot = 0, over = False, jobs = Nil, last = H.nowMs Unit };
+  w0 = perform config app dir es { game = m, snap = 0, shot = 0, over = False, pending = Nil, jobs = Nil, last = H.nowMs Unit };
   _ = Sys.loop w0 (frame config app dir);
   _ = print "{config.name} over";
   0.
@@ -78,7 +82,9 @@ loadMeshes ms = case ms of
 frame config app dir w =
   if w.over then (False, w) else
     began = H.nowMs Unit;
-    w1 = inputs config app dir w 64;
+    (due,waiting) = G.ready began w.pending;
+    awake = deliver config app dir { w | pending = waiting } due;
+    w1 = inputs config app dir awake 64;
     w2 = ticks config app dir w1 began catchUp;
     w3 = jobs config app dir w2;
     w4 = draw config app w3;
@@ -121,6 +127,13 @@ ticks config app dir w now n =
   else if n <= 0 then { w | last = now }
   else ticks config app dir (taken config app dir { w | last = w.last + period } (Taken (G.Elapsed period))) now (n - 1).
 
+deliver : _ -> _ -> String -> _ -> (due : List _ | measure due) -> _ .
+deliver config app dir w due = case due of
+    Nil -> w
+  | (at,work) :: rest -> if w.over then w else
+      (model,es) = G.apply app (work Unit) w.game;
+      deliver config app dir (perform config app dir es { w | game = model }) rest.
+
 jobs config app dir w = case w.jobs of
     Nil -> w
   | s :: more -> (if w.over then w else
@@ -155,6 +168,10 @@ perform config app dir es0 w0 =
         res = (if config.storage then stored dir task else Err G.noStorage);
         (case G.apply app (toMsg res) w.game of (m2, es2) ->
           (True, (appendEffects es2 more, { w | game = m2 })))
+    | G.EAfter ms msg :: more ->
+        (True, (more, { w | pending = G.schedule (H.nowMs Unit) ms (fn _ -> msg) w.pending }))
+    | G.ERun work :: more ->
+        (True, (more, { w | pending = G.schedule (H.nowMs Unit) 0 work w.pending }))
     | G.ELatest key rev job onResult :: more ->
         (True, (more, { w | jobs = G.submitJob key rev job onResult w.jobs }))
     | G.ECancel key :: more ->

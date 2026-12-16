@@ -1,0 +1,22 @@
+# The same inputs, rules and effects for the graphics and headless drivers.
+Game = use "std/game".
+R = use "dungeonrules".
+Core = use "coreutil".
+
+Msg = Type (Tick | Press Int).
+app view = Game.app init update subs view.
+init flags = (R.initModel, Game.none).
+subs m = [Game.tick R.tickMs Tick, Game.keys (fn k -> Some (Press k))].
+update msg m =
+  next = case msg of Tick -> R.tick m | Press k -> R.enqueue m k;
+  capture = if next.snap != m.snap then Game.capture else Game.none;
+  quit = if next.quit == 1 then Game.quit else Game.none;
+  (next, Game.batch [announce m next, capture, quit]).
+
+announce m next =
+  if Core.strEq m.msg next.msg or Core.strEq next.msg "" then Game.none
+  else Game.batch [Game.log "[dungeon] {next.msg}", overLine next].
+overLine m | m.screen == R.scWon =
+  Game.log "[dungeon] WON in {m.turn} turns: {m.took} treasure, {R.lenOf m.ens} enemies left".
+overLine m | m.screen == R.scLost = Game.log "[dungeon] DIED on turn {m.turn}".
+overLine m = Game.none.

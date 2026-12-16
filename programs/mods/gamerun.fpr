@@ -48,6 +48,7 @@ profile extbase.
 AC = use "std/actor".
 T = use "std/typedactor".
 GX = use "mods/graphics".
+Mvu = use "std/mvucore".
 G = use "std/game".
 GC = use "gameclock".
 MV = use "std/mvu".
@@ -61,7 +62,10 @@ silent name variation = GC.silent name variation.
 
 # the runner's own state around the game's model: the capture counter the
 # renderer watches, and whether init already asked to quit
-run config app =
+driver config = Mvu.driver (launch config).
+run config app = Mvu.run (driver config) app.
+launch config (Mvu.App iniFn updFn subFn viewFn) =
+  app = Mvu.App iniFn updFn subFn viewFn;
   hub = Services.withGraphics Services.boot config.width config.height;
   me = myself Unit;
   ep = Services.graphics hub config.name config.meshes me;
@@ -102,11 +106,25 @@ storageStep self state =
 portOf (me, worker, port) = port.
 
 ini config app env = case G.start app config.flags of (m, es) ->
-  (case perform config app env es { game = m, snap = 0, over = False, jobs = Nil, tasks = Nil, nextId = 1, port = portOf env } Nil of (w, cs) -> w).
+  (case perform config app env es { game = m, snap = 0, over = False, pending = Nil, jobs = Nil, tasks = Nil, nextId = 1, port = portOf env } Nil of (w, cs) -> w).
 
 upd config app env ev w | w.over = (w, MV.MQuit :: Nil).
 upd config app env (MV.EMsg tag arg) w = deliverTask config app env tag arg w.
-upd config app env ev w = case input app w ev of
+upd config app env MV.ETick w =
+  (due,waiting) = G.ready (Sys.uptimeMs Unit) w.pending;
+  (awake,cs) = deliver config app env { w | pending = waiting } due;
+  if awake.over then (awake,cs) else dispatch config app env MV.ETick awake.
+upd config app env ev w = dispatch config app env ev w.
+
+deliver : _ -> _ -> _ -> _ -> (due : List _ | measure due) -> _ .
+deliver config app env w due = case due of
+    Nil -> (w,Nil)
+  | (at,work) :: rest ->
+      (model,es) = G.apply app (work Unit) w.game;
+      (next,cs) = perform config app env es { w | game = model } Nil;
+      if next.over then (next,cs) else deliver config app env next rest.
+
+dispatch config app env ev w = case input app w ev of
     Nothing -> stepPendingJobs config app env w
   | Taken i -> (case G.step app i w.game of (m2, es) ->
       (case perform config app env es { w | game = m2 } Nil of (w2, cs2) ->
@@ -153,7 +171,7 @@ clock ps = GC.clock ps.
 sbs app w =
   ss = G.subscriptions app w.game;
   period = clock (G.periods ss);
-  ticks = (if period > 0 then MV.STick period :: Nil else Nil);
+  ticks = (if period > 0 then MV.STick period :: Nil else case (w.pending,w.jobs) of (Nil,Nil) -> Nil | _ -> [MV.STick 1]);
   base = (if G.wantsKeys ss then MV.SKeys :: ticks else ticks);
   case w.port of Some port -> MV.SPort port :: base | None -> base.
 
@@ -184,6 +202,10 @@ perform config app env es0 w0 cs0 =
             id = w.nextId;
             _ = AC.sendSure me a (id, task);
             (True, (more, { w | tasks = (id, toMsg) :: w.tasks, nextId = id + 1 }, cs))))
+    | G.EAfter ms msg :: more ->
+        (True, (more, { w | pending = G.schedule (Sys.uptimeMs Unit) ms (fn _ -> msg) w.pending }, cs))
+    | G.ERun work :: more ->
+        (True, (more, { w | pending = G.schedule (Sys.uptimeMs Unit) 0 work w.pending }, cs))
     | G.ELatest key rev job onResult :: more ->
         (True, (more, { w | jobs = G.submitJob key rev job onResult w.jobs }, cs))
     | G.ECancel key :: more ->

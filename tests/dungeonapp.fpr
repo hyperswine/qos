@@ -1,0 +1,20 @@
+# Match every input against the previous shell's direct rule calls.
+profile extbase.
+D = use "../programs/mods/dungeonapp".
+R = use "../programs/mods/dungeonrules".
+G = use "std/game".
+L = use "std/list".
+app = D.app (fn m -> G.layers m Nil).
+compare state input =
+  (old,current) = state;
+  expected = case input of G.Key k -> R.enqueue old k | G.Elapsed ms -> R.tick old | _ -> old;
+  (actual,es) = G.step app input current;
+  if expected != actual then error "Dungeon: model changed"
+  else if G.captures es != actual.snap - old.snap then error "Dungeon: capture changed"
+  else if G.asksQuit es != (actual.quit == 1) then error "Dungeon: quit changed"
+  else (expected,actual).
+main =
+  (first,es) = G.start app Unit;
+  script = L.concatMap (fn k -> [G.Key k,G.Elapsed R.tickMs]) [28,103,106,108,105,25,16];
+  (expected,model) = L.fold compare (R.initModel,first) script;
+  print (model.snap,model.quit,model.ms).
