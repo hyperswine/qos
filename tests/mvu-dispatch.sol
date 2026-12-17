@@ -55,7 +55,7 @@ entry path =
     (last,count,prior) = List.fold countLine ("",0,[]) lines;
     rows = finish last count prior;
     case List.filter (fn row -> (name,n) = row; name == "main") rows of
-        [row] -> (name,n) = row; print "Dungeon main has {n} static QA64 fallback sites"
+        [row] -> (name,n) = row; if n == 0 then print "Dungeon main has zero static QA64 fallback sites" else error "Indirect Dungeon launch in main ({n} fallback sites)"
       | _ -> error "Expected one Dungeon main routine".
 
 >! case args Unit of
