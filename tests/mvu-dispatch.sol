@@ -1,18 +1,50 @@
-# Inspect a full Dungeon --remarks log. This checks the named callback
-# boundaries. A standalone unit can still contain indirect calls.
-hot = ["ini","upd","sbs","vw","launch","frameApp","dispatch","stepInput","applyMsg",
-       "loopM","loopEvents","updateOne","renderWorker","drawFrame","planFrame"].
-driverLine line = Str.contains "/std/game.fpr:" line or Str.contains "/std/gameframe.fpr:" line or Str.contains "/mods/gamerun.fpr:" line.
-isHot line = List.any (fn name -> Str.contains " in {name}@" line) hot.
+# Inspect a complete Dungeon --remarks log. A generic unit can contain
+# indirect calls even when no specialization attempt was reported.
+hot = ["init","update","subs","view","ini","upd","sbs","vw","launch","frameApp",
+       "dispatch","stepInput","applyMsg","loopM","loopEvents","liveBatch",
+       "liveStep","updateOne","renderWorker","drawFrame","planFrame","gUpd","gVl"].
+driverLine line = List.any (fn path -> Str.contains path line)
+  ["std/game.fpr:","std/gameframe.fpr:","mods/gamerun.fpr:","mods/dungeonapp.fpr:","programs/dungeon.fpr:"].
+isHot line = List.any (fn name -> Str.contains " in {name}@" line or Str.contains " in {name}:" line) hot.
 check path =
   text = readPath path;
-  if not (Str.contains "/std/game.fpr:" text and Str.contains "/std/gameframe.fpr:" text and Str.contains "linearity OK" text) then
-    error "Expected a complete game and frame compiler report"
+  required = ["std/game.fpr:","std/gameframe.fpr:","programs/dungeon.fpr:","linearity OK",
+              "typed-ir-backend: loopM@","typed-ir-backend: loopEvents@","typed-ir-backend: renderWorker@",
+              "typed-ir-backend: applyMsg@","typed-ir-backend: vw@","typed-ir-backend: sbs@"];
+  missing = List.filter (fn need -> not (Str.contains need text)) required;
+  if missing != [] then error "Incomplete Dungeon compiler report. Missing {missing}"
   else
-    dynamic = List.filter (fn line -> driverLine line and Str.contains "<dynamic>" line) (Str.lines text);
+    dynamic = List.filter (fn line -> Str.contains "<dynamic>" line and driverLine line) (Str.lines text);
     found = List.filter isHot dynamic;
     if found != [] then error (Str.join "\n" found)
-    else print "MVU callback boundaries clear. Other dynamic helper remarks: {List.len dynamic}".
+    else print "No dynamic remarks at named MVU boundaries. Other driver and app helper remarks: {List.len dynamic}".
+# QA64 native emits one fpr_applyN fallback per unresolved application
+# alongside its fast indirect branches. These are static sites, not samples.
+routine line = case Str.words line of
+    "#" :: "fn" :: ident :: _ -> (case Str.split 64 ident of first :: _ -> first | [] -> "")
+  | _ -> "".
+finish name count rows = if List.has name hot then (name,count) :: rows else rows.
+countLine state line =
+  (name,count,rows) = state;
+  if Str.startsWith "# fn " line then (routine line,0,finish name count rows)
+  else if Str.trim line == "bl fpr_applyN" then (name,count + 1,rows) else state.
+unitSites path =
+  text = readPath path;
+  if Str.contains "# fn loopEvents@" text or Str.contains "# fn applyMsg@" text then
+    (name,count,rows) = List.fold countLine ("",0,[]) (Str.lines text);
+    finish name count rows
+  else [].
+assembly manifest =
+  paths = List.filter (fn path -> path != "") (Str.lines (readPath manifest));
+  rows = List.concat (List.map unitSites paths);
+  names = List.map (fn row -> (name,n) = row; name) rows;
+  if not (List.has "loopEvents" names and List.has "applyMsg" names and List.has "vw" names) then
+    error "Missing QA64 frame or application code"
+  else
+    _ = List.map (fn row -> (name,n) = row; print "{name} {n}") rows;
+    print "Static QA64 callback fallback sites in the named frame and game functions".
+
 >! case args Unit of
     [path] -> check path
-  | _ -> error "usage: sol tests/mvu-dispatch.sol REMARKS".
+  | [path,manifest] -> _ = check path; assembly manifest
+  | _ -> error "usage: sol tests/mvu-dispatch.sol REMARKS [QA64.s.units]".
