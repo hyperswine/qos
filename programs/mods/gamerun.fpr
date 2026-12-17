@@ -1,21 +1,20 @@
 # Intent: Game.run runner for std/game apps inside QOS.
-# Owns: graphics/audio/storage actor wiring, frame loop, and input/save bridging.
-# Contract: exports run and silent.
+# Owns: graphics, audio and storage service wiring and lifetime.
+# Contract: exports driver, run and silent.
 # Neighbors: programs/mods/gameclock.fpr, programs/mods/graphics.fpr, programs/mods/services.fpr.
 
 # mods/gamerun.fpr -- Game.run for QOS: the runner of a std/game app.
 #
 #   Game = use "std/game".
 #   Run = use "mods/gamerun".
-#   main = Run.run { name = "dungeon", width = 960, height = 600, meshes = Nil,
-#                    frame = 160000, flags = 0, sound = Run.silent }
+#   Mvu = use "std/mvucore".
+#   main = Mvu.run (Run.driver { name = "dungeon", width = 960, height = 600, meshes = Nil,
+#                    frame = 160000, flags = 0, sound = Run.silent, storage = False })
 #                  (Game.app init update subs view)
 #
 # The game is four pure functions over its own Model and Msg (std/game.fpr).
-# This module is everything else: it opens the graphics session, turns the
-# platform's events into the game's messages through the decoders `subs model`
-# gives, performs what update asked for (once, in order, after the model
-# changed), draws `view model`, and closes the session when the game quits.
+# This adapter opens and closes the session. Game.driver handles input,
+# effects and each frame using the supplied services.
 #
 # config
 #   name     the session's tag, and the word in the closing line
@@ -59,11 +58,12 @@ FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 
 silent name variation = GC.silent name variation.
 
-# the runner's own state around the game's model: the capture counter the
-# renderer watches, and whether init already asked to quit
+# Both entry points share the same session lifetime.
 driver config = Mvu.driver (launch config).
+launch config (Mvu.App initFn updateFn subsFn viewFn) =
+  sessionFor config initFn updateFn subsFn viewFn.
 run config app = Mvu.run (driver config) app.
-launch config app =
+sessionFor config initFn updateFn subsFn viewFn =
   hub = Services.withGraphics Services.boot config.width config.height;
   me = myself Unit;
   ep = Services.graphics hub config.name config.meshes me;
@@ -76,7 +76,7 @@ launch config app =
         results = AC.spawnWith (AC.Dynamic 64) MV.port;
         (Some (AC.spawnWith (AC.Dynamic 64) (storageWorker fs results)), Some results);
   cfg = {env = (me, worker, port), mt = hub.mt, tick = config.frame, input = Some (GX.frames graphics), render = GX.frames graphics};
-  result = Mvu.run (G.driver {frame = cfg, flags = config.flags, sound = config.sound, music = sndMusic}) app;
+  result = G.launchWith {frame = cfg, flags = config.flags, sound = config.sound, music = sndMusic} initFn updateFn subsFn viewFn;
   _ = (case worker of Some a -> kill a | None -> Unit);
   _ = (case port of Some a -> kill a | None -> Unit);
   _ = EC.close me session;

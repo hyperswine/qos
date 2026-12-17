@@ -15,29 +15,29 @@ junk n = case n == 0 of True -> Nil | False -> n :: junk (n - 1).
 length xs = case xs of Nil -> 0 | _ :: rest -> 1 + length rest.
 overflow boss self = _ = length (junk 1000); send boss False >> Unit.
 share value boss self = _ = sendFrozen boss value; Unit.
-require (Ok a) = a.
-require (Err why) = error why.
+requireSpawn (Ok a) = a.
+requireSpawn (Err why) = error why.
 refused (Err _) = True.
 refused _ = False.
 main =
   me = myself Unit;
   pid = myPid 0;
-  invalid = refused (A.spawnWithHeap 0 (worker me));
-  denied = refused (A.spawnWithHeap 1099511627776 (worker me));
-  a = require (A.spawnWithHeap 131072 (worker me));
-  (local, childPid) = receiveFrom me a;
-  _ = receiveFromRes me a;
-  b = require (A.spawnWithHeap 128 (overflow me));
-  overrun = case receiveFromRes me b of Err why -> substr why 0 10 == "dead actor" | _ -> False;
-  c = require (A.spawnWithHeap 131072 (worker me));
-  (next, _) = receiveFrom me c;
-  _ = receiveFromRes me c;
-  s = require (A.spawnWithHeap 131072 (share (20, 22) me));
-  value = receiveFrom me s;
-  _ = receiveFromRes me s;
+  invalid = refused (A.spawnWithHeap 0 (worker (A.answersTo me)));
+  denied = refused (A.spawnWithHeap 1099511627776 (worker (A.answersTo me)));
+  a = requireSpawn (A.spawnWithHeap 131072 (worker (A.answersTo me)));
+  (local, childPid) = receiveFrom (A.answers me) a;
+  _ = receiveFromRes (A.answers me) a;
+  b = requireSpawn (A.spawnWithHeap 128 (overflow (A.answersTo me)));
+  overrun = case receiveFromRes (A.answers me) b of Err why -> substr why 0 10 == "dead actor" | _ -> False;
+  c = requireSpawn (A.spawnWithHeap 131072 (worker (A.answersTo me)));
+  (next, _) = receiveFrom (A.answers me) c;
+  _ = receiveFromRes (A.answers me) c;
+  s = requireSpawn (A.spawnWithHeap 131072 (share (20, 22) (A.answersTo me)));
+  value = receiveFrom (A.answers me) s;
+  _ = receiveFromRes (A.answers me) s;
   (x, y) = value;
   escaped = x + y;
   _ = drop value;
-  _ = receiveNow me;
+  _ = receiveNow (A.answers me);
   samePid = pid > 0 and childPid == pid;
   "memoryproc: invalid={invalid} denied={denied} local={local} pid={samePid} overrun={overrun} next={next} escaped={escaped}".

@@ -28,8 +28,8 @@
 ../std/storage.fpr
 # Reviewed Files endpoint lease owner and deadline-aware callback loop.
 ../programs/mods/epservice.fpr
-# The Portable composition root. Its one unsafe function, withGraphics, says
-# so in its signature (the graphics service is an unproved receive loop);
+# The Portable composition root. Its unsafe graphics setup functions say
+# so in their signatures (the graphics service is an unproved receive loop);
 # with FPR_SAFETY_NO_TRUST=1 the module checks clean as a root. Trusted so a
 # safe std/game app (mods/gamerun's caller) is not tainted by the platform's
 # service loop, as std/mvu's loops do not taint an MVU app.

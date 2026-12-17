@@ -22,7 +22,7 @@ writer : Actor Unit -> Int -> String -> Self Unit -> Unit .
 writer boss p text self = send boss (blkWrite (dsk 0) p text) >> Unit.
 outcome r = case r of Ok v -> "Ok {v}" | Err e -> "Err {e}".
 
-main : unsafe String .
+main : String .
 main =
   me = myself Unit;
   block = B.serve me (dsk 0);

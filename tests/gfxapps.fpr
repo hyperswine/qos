@@ -7,6 +7,10 @@ unsafe extbase.
 Services = use "../programs/mods/services".
 EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
 DG = use "../programs/dungeon".
+D = use "../programs/mods/dungeonapp".
+G = use "std/game".
+GX = use "../programs/mods/graphics".
+EC = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
 MV = use "std/mvu".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
@@ -14,20 +18,29 @@ FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
 Note = Type (Ready String (Actor (MV.PortQ (String, String))) | Viewed String | Ended String | Pressed String Int).
 and2 a b = case a of True -> b | False -> False.
 
-dungeonUpdate tester tag env (MV.EMsg "quit" _) m = (m, MV.MQuit :: Nil).
-dungeonUpdate tester tag env (MV.EKey key) m = _ = send tester (Pressed tag key); DG.update env (MV.EKey key) m.
-dungeonUpdate tester tag env ev m = DG.update env ev m.
-dungeonSubs port m = MV.SPort port :: DG.subs m.
-dungeonView tester tag m =
+observe tester tag port (MV.App init update subs view) =
+  MV.App init (dungeonUpdate tester tag update) (fn w -> MV.SPort port :: subs w)
+    (dungeonView tester tag view).
+observe tester tag port _ = error "expected a game frame application".
+dungeonUpdate tester tag update env (MV.EMsg "quit" _) m = (m, MV.MQuit :: Nil).
+dungeonUpdate tester tag update env (MV.EKey key) m = _ = send tester (Pressed tag key); update env (MV.EKey key) m.
+dungeonUpdate tester tag update env ev m = update env ev m.
+dungeonView tester tag view m =
   _ = send tester (Viewed tag);
-  (scene, ui, snap) = DG.view m;
+  (scene, ui, snap) = view m;
   (scene, ui, snap + 1).
 
-dungeon hub tester tag me =
-  _ = receive me;
+dungeon hub tester tag self =
+  _ = receive self; me = myself Unit;
   port = spawn MV.port;
   _ = send tester (Ready tag port);
-  result = DG.run hub tag (MV.App DG.init (dungeonUpdate tester tag) (dungeonSubs port) (dungeonView tester tag));
+  (graphics,session) = EC.owner (Services.graphics hub tag Nil me);
+  cfg = {env = (me,None,None), mt = hub.mt, tick = 160000, input = Some (GX.frames graphics), render = GX.frames graphics};
+  silent = fn name volume -> 0;
+  app = G.frameApp {frame = cfg, flags = Unit, sound = silent, music = silent} (D.app DG.view);
+  result = MV.game me cfg (observe tester tag port app);
+  _ = EC.close me session;
+  _ = kill port;
   _ = send tester (Ended tag);
   Unit.
 

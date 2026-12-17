@@ -64,8 +64,7 @@ Slots = use "leaseslots#b3:60d006e85daafd0e011a8366c23447cb".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
 IO = use "std/blockio".
-GX = use "graphics".
-GL = use "glsvc".
+Services = use "services".
 Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
 FP = use "filepolicy".
 Preferences = use "preferencestore".
@@ -799,7 +798,7 @@ bootWireSizedBlock w h me st apps block =
   # EGL contexts stay current on the creating OS thread. Pin the owner
   # to hart 0 so waking it on another worker cannot strand that binding.
   _ = if glHas 0 == 1
-      then claim me ns "/services/graphics" (AC.spawnWithOn 0 (AC.Dynamic 64) (GX.service w h GL.glBackend Nil))
+      then claim me ns "/services/graphics" (Services.startGraphics w h)
       else Unit;
   _ = claimApps me ns appsA apps;
   _ = case st of None -> Unit | Some store -> bootDiskUrls me ns store;
