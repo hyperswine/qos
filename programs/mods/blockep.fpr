@@ -12,10 +12,10 @@
 # Explicit grants authorize raw pages; no application gets such a grant by default.
 # Lifecycle administration stays with the direct protocol's creator.
 
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
 
 Handle = Type (Handle Int String AnyActor String).
 
@@ -120,7 +120,7 @@ writtenReply (Err why) = Err why.
 writtenReply other = Err "block endpoint: invalid write reply".
 
 pageNumber : Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Me -> String -> Result Int String .
-pageNumber block me url = if EP.prefixOf "/services/block/pages" url and strlen url > 22 then
+pageNumber block me url = if EP.prefixOf "/services/block/pages" url and String.len url > 22 then
     case B.capacity me block of
       Err why -> Err why
     | Ok pages -> if pages <= 0 then Err "block: page out of range" else parsePage url 22 0 (pages - 1)
@@ -128,14 +128,14 @@ pageNumber block me url = if EP.prefixOf "/services/block/pages" url and strlen 
 
 parsePage : String -> Int -> Int -> Int -> Result Int String .
 parsePage url index value limit =
-  len = strlen url;
+  len = String.len url;
   (_, res) = Sys.loop (index, Ok value) (fn st ->
     (curI, curRes) = st;
     case curRes of
         Err why -> (False, st)
       | Ok curVal ->
           if curI >= len then (False, st) else
-            digit = charAt url curI - 48;
+            digit = String.at url curI - 48;
             if digit < 0 or digit > 9 then (False, (curI, Err "block endpoint: invalid page number"))
             else if curVal > limit / 10 or (curVal == limit / 10 and digit > limit % 10) then (False, (curI, Err "block: page out of range"))
             else (True, (curI + 1, Ok (curVal * 10 + digit))));

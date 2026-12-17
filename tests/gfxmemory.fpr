@@ -10,7 +10,7 @@ init label w h = (w, h).
 mesh label name text = 0.
 render label scene ents dist =
   _ = if label == "retained-backend" then Unit else error "backend capture lost";
-  (strlen label, 0).
+  (String.len label, 0).
 poll label u = (0, 0, 0).
 snap label path = 0.
 backend label = {init = init label, mesh = mesh label, render = render label,
@@ -25,7 +25,7 @@ frames me g n = if n == 0 then 0 else
   frames me g (n - 1).
 main =
   me = myself Unit;
-  label = strcat "retained" "-backend";
+  label = String.cat "retained" "-backend";
   g = AC.spawnWith (AC.Dynamic 64) (GX.service 960 600 (backend label) Nil);
   dims = MV.svcCall me (GX.frames g) MV.Dims;
   _ = drop dims;

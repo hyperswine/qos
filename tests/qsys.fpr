@@ -50,11 +50,11 @@ run me vfs log apps =
     True -> Unit
   | False -> error "qsys write: {wrote}";
   body = AK.vfsRead me vfs "/tmp/note.txt";
-  boots = strlen body / 3;
+  boots = String.len body / 3;
   paths = QS.lenL (AK.vfsList me vfs);
   _ = AK.logAdd me log "qsys test: boot #{boots} complete";
   ids = QS.appIds apps;
-  nb = strlen body;
+  nb = String.len body;
   lg = Sys.logSeq 0;
   img = imageMagic (AppsEP.read me vfs "plugmini");
   "qsys: boot #{boots}; {n} apps [{ids}]; ping={ping}; hello={hi}; 21+21={dbl}; note={nb}B; {paths} paths; logs={lg}; image={img}".
@@ -63,7 +63,7 @@ run me vfs log apps =
 imageMagic : Result String String -> String .
 imageMagic r = case r of
     Err e -> "({e})"
-  | Ok b -> (case strlen b < 4 of True -> "(short)" | False -> substr b 0 4).
+  | Ok b -> (case String.len b < 4 of True -> "(short)" | False -> String.sub b 0 4).
 
 # resolve export `nm` in the app whose manifest id is `aid`, call it
 tblOf : unsafe List App -> String -> Int .

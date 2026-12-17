@@ -22,8 +22,8 @@ not1 a = case a of True -> False | False -> True.
 pad2 n = if n < 10 then "0{n}" else "{n}".
 
 strEq : String -> String -> Bool .
-strEq a b = case strlen a == strlen b of
-    True -> strEqGo a b 0 (strlen a)
+strEq a b = case String.len a == String.len b of
+    True -> strEqGo a b 0 (String.len a)
   | False -> False.
 
 # Plain prefix test, the same answer as std/string.startsWith (an empty prefix
@@ -32,24 +32,24 @@ strEq a b = case strlen a == strlen b of
 # std/string.fpr imports option/order unpinned, so pinning it pulls in copies
 # that `fpr commit` then refuses.
 startsWith : String -> String -> Bool .
-startsWith p s = case strlen p > strlen s of
+startsWith p s = case String.len p > String.len s of
     True -> False
-  | False -> startsWithGo p s 0 (strlen p).
+  | False -> startsWithGo p s 0 (String.len p).
 startsWithGo : String -> String -> Int -> (rem : Int | measure rem) -> Bool .
 startsWithGo p s i rem = if rem <= 0 then True
-  else if charAt p i == charAt s i then startsWithGo p s (i + 1) (rem - 1)
+  else if String.at p i == String.at s i then startsWithGo p s (i + 1) (rem - 1)
   else False.
 
 # Split on newlines, omitting empty lines.
 lines : String -> List String .
-lines s = linesGo s 0 (strlen s) "".
+lines s = linesGo s 0 (String.len s) "".
 
 # Read a space/newline-delimited token at 0-based i (n = the end, exclusive),
 # returning the next byte index.
 wordAt : String -> Int -> Int -> (String, Int) .
 wordAt s i n =
   end = wordEnd s i n;
-  (substr s i (end - i), if end < n then end + 1 else end).
+  (String.sub s i (end - i), if end < n then end + 1 else end).
 
 # Strict natural-number parsing for format boundaries. Int is exact (it never
 # wraps or traps), so the bound below is a format rule, not overflow
@@ -60,9 +60,9 @@ wordAt s i n =
 natMax = 4611686018427387903.
 
 parseNat : String -> Result Int String .
-parseNat s = case strlen s == 0 of
+parseNat s = case String.len s == 0 of
     True -> Err "empty natural number"
-  | False -> parseNatGo s 0 (strlen s) 0.
+  | False -> parseNatGo s 0 (String.len s) 0.
 
 # Compatibility parser: consume the leading digit run, returning zero when
 # there are no leading digits. Existing format readers use this behavior.
@@ -70,7 +70,7 @@ parseDigits : String -> Int .
 parseDigits s = parseDigitsAt s 0.
 
 parseDigitsAt : String -> Int -> Int .
-parseDigitsAt s i = parseDigitsGo s i (strlen s) 0.
+parseDigitsAt s i = parseDigitsGo s i (String.len s) 0.
 
 listAppend : (xs : List a | measure xs) -> List a -> List a .
 listAppend xs ys = case xs of Nil -> ys | x :: rest -> x :: listAppend rest ys.
@@ -79,7 +79,7 @@ listLen : (xs : List a | measure xs) -> Int .
 listLen xs = case xs of Nil -> 0 | _ :: rest -> 1 + listLen rest.
 
 # Concatenate many strings in O(n log n) bytes of garbage: pairwise
-# passes instead of one growing accumulator (a per-piece `strcat acc x`
+# passes instead of one growing accumulator (a per-piece `String.cat acc x`
 # copies the whole prefix every time -- quadratic in the total length,
 # which a long-lived pool pays for as its high-water mark).
 # (accumulator loops throughout: a list as long as a receipt log must
@@ -105,7 +105,7 @@ strEqGo a b i n =
   (_, ok) = Sys.loop (i, True) (fn st ->
     (cur, _) = st;
     if cur >= n then (False, (cur, True))
-    else if charAt a cur == charAt b cur then (True, (cur + 1, True))
+    else if String.at a cur == String.at b cur then (True, (cur + 1, True))
     else (False, (cur, False)));
   ok.
 
@@ -114,31 +114,31 @@ linesGo s i n acc =
   (_, curAcc, rev) = Sys.loop (i, acc, Nil) (fn st ->
     (curI, curA, curRev) = st;
     if curI >= n then (False, st) else
-      c = charAt s curI;
+      c = String.at s curI;
       if c == 10 then
-        nextRev = if strlen curA == 0 then curRev else curA :: curRev;
+        nextRev = if String.len curA == 0 then curRev else curA :: curRev;
         (True, (curI + 1, "", nextRev))
-      else (True, (curI + 1, strcat curA (chr c), curRev)));
-  fin = if strlen curAcc == 0 then rev else curAcc :: rev;
+      else (True, (curI + 1, String.cat curA (String.fromCode c), curRev)));
+  fin = if String.len curAcc == 0 then rev else curAcc :: rev;
   revS fin Nil.
 
 linesCh : String -> Int -> Int -> String -> Int -> List String .
 linesCh s i n acc c = case c == 10 of
     True -> linesNl s i n acc
-  | False -> linesGo s (i + 1) n (strcat acc (chr c)).
+  | False -> linesGo s (i + 1) n (String.cat acc (String.fromCode c)).
 
 linesNl : String -> Int -> Int -> String -> List String .
-linesNl s i n acc = case strlen acc == 0 of
+linesNl s i n acc = case String.len acc == 0 of
     True -> linesGo s (i + 1) n ""
   | False -> acc :: linesGo s (i + 1) n "".
 
-linesEnd acc = case strlen acc == 0 of True -> Nil | False -> acc :: Nil.
+linesEnd acc = case String.len acc == 0 of True -> Nil | False -> acc :: Nil.
 
 wordEnd : String -> Int -> Int -> Int .
 wordEnd s i n =
   Sys.loop i (fn cur ->
     if cur >= n then (False, cur) else
-      c = charAt s cur;
+      c = String.at s cur;
       if c == 32 or c == 10 then (False, cur) else (True, cur + 1)).
 
 wordGo : String -> Int -> Int -> String -> (String, Int) .
@@ -146,15 +146,15 @@ wordGo s i n acc =
   (outI, outAcc) = Sys.loop (i, acc) (fn st ->
     (curI, curAcc) = st;
     if curI >= n then (False, st) else
-      c = charAt s curI;
+      c = String.at s curI;
       if or2 (c == 32) (c == 10) then (False, (curI + 1, curAcc))
-      else (True, (curI + 1, strcat curAcc (chr c))));
+      else (True, (curI + 1, String.cat curAcc (String.fromCode c))));
   (outAcc, outI).
 
 wordCh : String -> Int -> Int -> String -> Int -> (String, Int) .
 wordCh s i n acc c = case or2 (c == 32) (c == 10) of
     True -> (acc, i + 1)
-  | False -> wordGo s (i + 1) n (strcat acc (chr c)).
+  | False -> wordGo s (i + 1) n (String.cat acc (String.fromCode c)).
 
 parseNatGo : String -> Int -> Int -> Int -> Result Int String .
 parseNatGo s i n acc =
@@ -164,7 +164,7 @@ parseNatGo s i n acc =
         Err why -> (False, st)
       | Ok curAcc ->
           if curI >= n then (False, st) else
-            c = charAt s curI;
+            c = String.at s curI;
             if and2 (c >= 48) (c <= 57) then
               if curAcc <= (natMax - (c - 48)) / 10 then (True, (curI + 1, Ok (curAcc * 10 + (c - 48))))
               else (False, (curI, Err "natural number overflow"))
@@ -183,7 +183,7 @@ parseDigitsGo s i n acc =
   (_, out) = Sys.loop (i, acc) (fn st ->
     (curI, curAcc) = st;
     if curI >= n then (False, st) else
-      c = charAt s curI;
+      c = String.at s curI;
       if and2 (c >= 48) (c <= 57) then (True, (curI + 1, curAcc * 10 + (c - 48)))
       else (False, st));
   out.
@@ -198,7 +198,7 @@ concatPairs xs acc =
   (_, outAcc) = Sys.loop (xs, acc) (fn st ->
     (cur, curAcc) = st;
     case cur of
-        a :: b :: r -> (True, (r, strcat a b :: curAcc))
+        a :: b :: r -> (True, (r, String.cat a b :: curAcc))
       | a :: Nil -> (False, (Nil, a :: curAcc))
       | Nil -> (False, (Nil, curAcc)));
   revS outAcc Nil.

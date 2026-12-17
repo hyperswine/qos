@@ -18,9 +18,9 @@ main =
   man = "id = \"demo\"\nname = \"Demo\"\n";
   load = "base 0\n";
   image = "abc";
-  loadOff = strlen man;
-  imageOff = loadOff + strlen load;
-  qa = "QAR2\nMANIFEST 0 {strlen man}\nLOAD {loadOff} {strlen load}\nIMAGE {imageOff} {strlen image}\n\n{man}{load}{image}";
+  loadOff = String.len man;
+  imageOff = loadOff + String.len load;
+  qa = "QAR2\nMANIFEST 0 {String.len man}\nLOAD {loadOff} {String.len load}\nIMAGE {imageOff} {String.len image}\n\n{man}{load}{image}";
   _ = expectBytes (QAR.manifestOf qa) man "qar: manifest changed";
   _ = expectBytes (QAR.sectionBytes qa "LOAD") load "qar: load changed";
   _ = expectBytes (QAR.sectionBytes qa "IMAGE") image "qar: image changed";

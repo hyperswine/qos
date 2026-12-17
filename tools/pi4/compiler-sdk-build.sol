@@ -21,7 +21,7 @@ build qos fpr compiler sol kind qr fr work output scratch limit daemon arch glib
 
 query argv =
   ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec argv "" [] "" 0));
-  if code == 0 then Str.trim out else error "SDK command failed: {argv}: {err}".
+  if code == 0 then String.trim out else error "SDK command failed: {argv}: {err}".
 invoke argv = case Proc.streamNow (ProcessSpec argv "" [] "" 0) of
     Ok 0 -> Unit | failed -> error "SDK command failed: {argv}: {failed}".
 strings text = List.map (fn value -> unwrap (J.text value)) (unwrap (J.parse text |>? J.items)).

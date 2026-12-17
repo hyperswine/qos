@@ -14,8 +14,8 @@ showI : Int -> String .
 showI n =
   (_, out) = Sys.loop (n, "") (fn pair ->
     (k, acc) = pair;
-    if k < 10 then (False, (0, strcat (chr (48 + k)) acc))
-    else (True, (k / 10, strcat (chr (48 + k - (k / 10) * 10)) acc)));
+    if k < 10 then (False, (0, String.cat (String.fromCode (48 + k)) acc))
+    else (True, (k / 10, String.cat (String.fromCode (48 + k - (k / 10) * 10)) acc)));
   out.
 
-pad2 n = case n < 10 of True -> strcat "0" (showI n) | False -> showI n.
+pad2 n = case n < 10 of True -> String.cat "0" (showI n) | False -> showI n.

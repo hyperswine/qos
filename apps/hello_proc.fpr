@@ -30,7 +30,7 @@ lfC = 10.
 
 # does any "url mode" line match?
 hasGrant : unsafe String -> String -> String -> Bool .
-hasGrant s url mode = hgGo s 0 (strlen s) (url + " " + mode).
+hasGrant s url mode = hgGo s 0 (String.len s) (url + " " + mode).
 
 hgGo : unsafe String -> Int -> Int -> String -> Bool .
 hgGo s i n want =
@@ -45,11 +45,11 @@ hgLine s i n want e =
     else hgGo s (e + 1) n want.
 
 lineEnd : unsafe String -> Int -> Int -> Int .
-lineEnd s i n = if i >= n then n else if charAt s i == lfC then i else lineEnd s (i + 1) n.
+lineEnd s i n = if i >= n then n else if String.at s i == lfC then i else lineEnd s (i + 1) n.
 
 lineEq : unsafe String -> Int -> Int -> String -> Bool .
 lineEq s i j want =
-  if (j - i + 1) == strlen want
+  if (j - i + 1) == String.len want
     then leGo s i j want 0
     else False.
 
@@ -57,7 +57,7 @@ leGo : unsafe String -> Int -> Int -> String -> Int -> Bool .
 leGo s i j want k =
   if i > j
     then True
-    else if charAt s i == charAt want k
+    else if String.at s i == String.at want k
       then leGo s (i + 1) j want (k + 1)
       else False.
 

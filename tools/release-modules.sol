@@ -32,24 +32,24 @@ run argv =
 
 # ---- Helpers ----
 
-quoted line = case Str.split 34 line of _ :: name :: _ -> [name] | _ -> [].
+quoted line = case String.split 34 line of _ :: name :: _ -> [name] | _ -> [].
 listed : (lines : List String | measure lines) -> List String .
 listed lines = case lines of
     [] -> []
-  | line :: rest -> if Str.startsWith "]" line then [] else List.append (quoted line) (listed rest).
+  | line :: rest -> if String.startsWith "]" line then [] else List.append (quoted line) (listed rest).
 section : (lines : List String | measure lines) -> List String .
 section lines = case lines of
     [] -> []
-  | line :: rest -> if Str.startsWith "modules" line then listed rest else section rest.
+  | line :: rest -> if String.startsWith "modules" line then listed rest else section rest.
 modules : String -> List String .
-modules root = section (List.map Str.trim (Str.lines (readPath "{root}/release.toml"))).
+modules root = section (List.map String.trim (String.lines (readPath "{root}/release.toml"))).
 fprEnv root fpr = [("FPRISC_ROOT",fpr),("FPR_HOME",root),("FPR_PATH","{root}/programs:{fpr}"),("FPR_FOREIGN","{root}/core/foreign.fpr")].
 # One module: Ok summary line, or Err with fpr's own refusal text.
 commitOne root fpr m =
   ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec ["{fpr}/fpr","commit",m] root (fprEnv root fpr) "" 600000));
-  outcome = List.filter (fn l -> Str.contains "committed " l or Str.contains "no-op" l) (Str.lines out);
+  outcome = List.filter (fn l -> String.contains "committed " l or String.contains "no-op" l) (String.lines out);
   if code == 0 then Ok (case List.rev outcome of l :: _ -> l | [] -> "committed")
-  else Err (Str.join "\n" (List.filter (fn l -> not (Str.contains "resolved from .fpr store" l)) (List.append (Str.lines out) (Str.lines err)))).
+  else Err (String.join "\n" (List.filter (fn l -> not (String.contains "resolved from .fpr store" l)) (List.append (String.lines out) (String.lines err)))).
 reportOne pair = (m, r) = pair; case r of
     Ok line -> print "ok   {m}: {line}"
   | Err why -> print "FAIL {m}:\n{why}".

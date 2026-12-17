@@ -12,9 +12,9 @@
 # Deadline-aware endpoint owner. Six binary decisions select one of 64 slots.
 # A fresh handle carries its generation in its high bits.
 
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 
 
 Slots = Type (Empty | Branch Slots Slots | Occupied Int String AnyActor Int).
@@ -41,11 +41,11 @@ step rd wr self state =
 dispatch rd wr me now slots next command = case command of
     EP.Open url mode to0 ->
       (client, to) = EP.caller to0;
-      h = if strlen url > 2048 then 0 else freeHandle slots next now 64;
+      h = if String.len url > 2048 then 0 else freeHandle slots next now 64;
       (case h == 0 of
         True -> _ = T.reply to (EP.Refused "endpoint: handle budget exhausted"); (slots, next)
       | False ->
-          after = put slots (h % 64) 32 (Occupied h (strcat url "") client (now + 60000));
+          after = put slots (h % 64) 32 (Occupied h (String.cat url "") client (now + 60000));
           _ = T.reply to (EP.Opened h);
           (after, nextHandle h))
   | EP.Timed until q ->

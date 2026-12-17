@@ -2,7 +2,7 @@
 unsafe extbase.
 T = use "std/typedactor".
 AC = use "std/actor".
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
 P = use "std/qpublication".
 D = use "std/devreload".
 CP = use "std/compile".
@@ -10,7 +10,7 @@ LR = use "std/mvureload".
 Plug = use "../programs/mods/plug".
 MV = use "std/gameframe".
 S = use "std/string".
-SVC = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+SVC = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 SP = use "std/storageprotocol".
 Sys.alive : Actor q -> Bool .
 ok r = case r of Ok x -> x | Err why -> error why.

@@ -52,10 +52,10 @@
 # ============================================================================
 profile extbase.
 
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
-EC = use "epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+EC = use "epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 MV = use "std/gameframe".
 
 Open = EP.Open. Read = EP.Read. Write = EP.Write. Close = EP.Close.
@@ -81,7 +81,7 @@ service w h be meshes me = loop me (Gs w h be Nil 0 1 0 Nil meshes Nil AC.tidySm
 # the same, with a tag waiting for the first program admitted on its frames
 # (mods/glsvc.fpr's `serve`: one program alone, its snapshots named)
 serviceAs : unsafe Int -> Int -> _ -> List (String, String) -> String -> Self EP.Ep -> Unit .
-serviceAs w h be meshes tag me = loop me (Gs w h be (Ses (0 - 1) 0 (strcat tag "") 0 None :: Nil) 0 1 0 Nil meshes Nil AC.tidySmall).
+serviceAs w h be meshes tag me = loop me (Gs w h be (Ses (0 - 1) 0 (String.cat tag "") 0 None :: Nil) 0 1 0 Nil meshes Nil AC.tidySmall).
 
 # ---- a program's side ---------------------------------------------------------------
 # open a session: the service actor to hand std.MVU as input and render
@@ -153,7 +153,7 @@ epOpen st to from tag =
 # a new session; the first one is focused
 admit st to from tag =
   Gs w h be ses focus next inited ctl meshes notes tidy = st;
-  t = if strlen tag == 0 then "app{next}" else strcat tag "";
+  t = if String.len tag == 0 then "app{next}" else String.cat tag "";
   f2 = if focus == 0 then next else focus;
   _ = T.reply to (Opened next);
   Gs w h be (Ses (Sys.pidOf from) next t 0 (Some from) :: ses) f2 (next + 1) inited ctl meshes (liveNotes notes) tidy.
@@ -171,7 +171,7 @@ listing ses focus acc = case ses of
     Nil -> acc
   | Ses pd h t sn ow :: r ->
       line = "{h} {t}{case h == focus of True -> " *" | False -> ""}";
-      listing r focus (if strlen acc == 0 then line else "{line}\n{acc}").
+      listing r focus (if String.len acc == 0 then line else "{line}\n{acc}").
 
 epWrite st to h v =
   Gs w hh be ses focus next inited ctl meshes notes tidy = st;
@@ -198,13 +198,13 @@ meshAdd st to nt =
   Gs w hh be ses focus next inited ctl meshes notes tidy = st;
   (name, text) = nt;
   if inited == 0
-    then T.reply to (Ok (IInt 0)) >> Gs w hh be ses focus next inited ctl ((strcat name "", strcat text "") :: meshes) notes tidy
+    then T.reply to (Ok (IInt 0)) >> Gs w hh be ses focus next inited ctl ((String.cat name "", String.cat text "") :: meshes) notes tidy
     else T.reply to (Ok (IInt (be.mesh name text))) >> st.
 splitName s =
-  n = strlen s;
+  n = String.len s;
   (_, res) = Sys.loop (0, (s, "")) (fn (i, _) ->
     if i >= n then (False, (i, (s, "")))
-    else if charAt s i == 10 then (False, (i, (substr s 0 i, substr s (i + 1) (n - i - 1))))
+    else if String.at s i == 10 then (False, (i, (String.sub s 0 i, String.sub s (i + 1) (n - i - 1))))
     else (True, (i + 1, (s, ""))));
   res.
 

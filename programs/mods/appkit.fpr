@@ -8,8 +8,8 @@
 # carries its Reply.  Ok r, or Err when the request was
 # refused or the service ended before answering; never an unrelated
 # message read as the reply.
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 Core = use "coreutil".
 # ============================================================================
 # appkit.fpr -- the SHARED vocabulary between pshell and its app plugins.
@@ -132,7 +132,7 @@ keyChar 1009 = "*". keyChar 1010 = "(".
 keyChar 1012 = "_". keyChar 1013 = "+". keyChar 1026 = "{". keyChar 1027 = "}".
 keyChar 1039 = ":". keyChar 1040 = "\"". keyChar 1041 = "~". keyChar 1043 = "|".
 keyChar 1051 = "<". keyChar 1052 = ">". keyChar 1053 = "?".
-keyChar c | c < 0 = chr (0 - c).    # stdin literal (the tty tier)
+keyChar c | c < 0 = String.fromCode (0 - c).    # stdin literal (the tty tier)
 keyChar c = "".
 pad2 n = Core.pad2 n.
 
@@ -149,14 +149,14 @@ withKind : (l : List String | measure l) -> List (String, Int) .
 withKind l = case l of Nil -> Nil | u :: r -> (u, 0) :: withKind r.
 lnGo : String -> Int -> Int -> List String -> List String .
 lnGo s i st acc =
-  n = strlen s;
+  n = String.len s;
   (_, _, outAcc) = Sys.loop (i, st, acc) (fn state ->
     (curI, curSt, curAcc) = state;
     if curI >= n then (False, (curI, curSt, lnSeg s curSt curI curAcc))
-    else if charAt s curI == 10 then (True, (curI + 1, curI + 1, lnSeg s curSt curI curAcc))
+    else if String.at s curI == 10 then (True, (curI + 1, curI + 1, lnSeg s curSt curI curAcc))
     else (True, (curI + 1, curSt, curAcc)));
   lnRev outAcc Nil.
-lnSeg s st i acc = if i > st then substr s st (i - st) :: acc else acc.
+lnSeg s st i acc = if i > st then String.sub s st (i - st) :: acc else acc.
 lnRev : (l : List a | measure l) -> List a -> List a .
 lnRev l acc = case l of Nil -> acc | x :: r -> lnRev r (x :: acc).
 

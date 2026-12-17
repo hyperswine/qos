@@ -23,18 +23,18 @@ metadata sdk compiler arch py kind glibc qr fr qd fd =
 # ---- Helpers ----
 
 selected path =
-  name = List.last (Str.split 47 path);
-  name == "Makefile" or List.any (fn ext -> name != ext and Str.endsWith ext name) [".sol",".py",".fpr",".hs",".h",".txt",".ld",".mk",".db"].
+  name = List.last (String.split 47 path);
+  name == "Makefile" or List.any (fn ext -> name != ext and String.endsWith ext name) [".sol",".py",".fpr",".hs",".h",".txt",".ld",".mk",".db"].
 # pathlib orders components separately. NUL sorts before every filename byte.
-componentKey path = Str.join (Str.fromCode 0) (Str.split 47 path).
+componentKey path = String.join (String.fromCode 0) (String.split 47 path).
 files : String -> String -> List String .
 files sdk tree =
   ProcessResult code names err = unwrap (Proc.runNow (ProcessSpec ["find",tree,"-type","f","-print0"] sdk [] "" 0));
   if code != 0 then error "finding SDK sources failed: {err}" else
-    S.sortBy componentKey (List.filter selected (List.filter (fn path -> path != "") (Str.split 0 names))).
+    S.sortBy componentKey (List.filter selected (List.filter (fn path -> path != "") (String.split 0 names))).
 add bytes hash = unwrap (Sha256.update bytes hash).
 source sdk hash path =
-  prefix = unwrap (Utf8.encode (path + Str.fromCode 0));
+  prefix = unwrap (Utf8.encode (path + String.fromCode 0));
   reader = unwrap (Stream.openRead "{sdk}/{path}" 65536);
   (result,next) = Stream.foldChunks (fn h bytes -> add bytes h) (add prefix hash) reader;
   _ = unwrap (Stream.closeRead next);

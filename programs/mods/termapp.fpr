@@ -34,7 +34,7 @@ ST = use "scrolltext".
 AK = use "appkit".
 S = use "std/string".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 
 init = ({preferences = Prefs.defaults, preferenceRevision = 0, preferenceAdapter = None, preferencePersistence = PS.mode None, input = "", out = ["qsh -- a small shell over the namespace; `help` lists the words", ""], hist = Nil, histAt = 0 - 1, draft = "",
          cwd = "/home", vars = Nil, queue = Nil, stages = Nil, acc = Nil, target = "", running = False,
@@ -59,14 +59,14 @@ update (AW.Key k) m | k == AW.keyEnd = (bottom {m | follow = True}, Nil).
 update (AW.Key k) m | k == AW.ctrl AW.keyL = ({m | out = Nil, scroll = 0}, Nil).
 update (AW.Key k) m | k == AW.ctrl AW.keyU = ({m | input = ""}, Nil).
 update (AW.Key k) m = c = AK.keyChar k;
-  if strlen c == 0 or strlen c > Prefs.inputBytes m.preferences - strlen m.input then (m, Nil) else ({m | input = strcat m.input c}, Nil).
+  if String.len c == 0 or String.len c > Prefs.inputBytes m.preferences - String.len m.input then (m, Nil) else ({m | input = String.cat m.input c}, Nil).
 update (AW.Arrived token result) m = if token != m.token or not m.busy then (m, Nil) else
   arrived result {m | busy = False}.
 update other m = (m, Nil).
 
 # ---- running a line --------------------------------------------------------------
 # a line is `;`-separated commands, queued; one runs at a time
-submit line m | strlen (trim line) == 0 = (m, Nil).
+submit line m | String.len (trim line) == 0 = (m, Nil).
 submit line m | m.running = (say ["(busy: a command is still running)"] m, Nil).
 submit line m =
   next = say ["$ {line}"] {m | hist = take (Prefs.historyEntries m.preferences) (line :: m.hist), queue = Nil};
@@ -99,7 +99,7 @@ applyPreferences p m = case Prefs.validate p of Err why -> Err why
   | Ok valid ->
       retained = take (Prefs.historyEntries p) m.hist;
       if not (History.fits (Prefs.retention p) (Prefs.historyEntries p) (count m.hist) and History.fits (Prefs.retention p) (Prefs.outputLines p) (count m.out)) then Err "history=preserve refuses a limit below retained history"
-      else if strlen m.input > Prefs.inputBytes p or strlen m.draft > Prefs.inputBytes p or longest retained > Prefs.inputBytes p then Err "inputBytes is below current input, draft or retained command history"
+      else if String.len m.input > Prefs.inputBytes p or String.len m.draft > Prefs.inputBytes p or longest retained > Prefs.inputBytes p then Err "inputBytes is below current input, draft or retained command history"
       else output = if count m.out > Prefs.outputLines p then drop (count m.out - Prefs.outputLines p) m.out else m.out;
         fresh = {m | preferences = valid, hist = retained, histAt = (if m.histAt < count retained then m.histAt else 0 - 1), out = output};
         Ok (AV.seek (rows fresh) fresh.scroll fresh).
@@ -121,9 +121,9 @@ recall at m =
   if at < 0 then {m | histAt = 0 - 1, input = m.draft}
   else if at >= n then m
   else {m | histAt = at, input = nth m.hist at "", draft = (if m.histAt < 0 then m.input else m.draft)}.
-dropLast s = if strlen s == 0 then "" else dropGo s (strlen s - 1).
+dropLast s = if String.len s == 0 then "" else dropGo s (String.len s - 1).
 dropGo : String -> (i : Int | measure (i + 1)) -> String .
-dropGo s i = if i < 0 then "" else if charAt s i >= 128 and charAt s i < 192 then dropGo s (i - 1) else substr s 0 i.
+dropGo s i = if i < 0 then "" else if String.at s i >= 128 and String.at s i < 192 then dropGo s (i - 1) else String.sub s 0 i.
 
 # Drive queued commands and pure pipeline stages iteratively until either the
 # queue is empty or an async job is issued.
@@ -141,7 +141,7 @@ drive start input0 m0 =
     else
       case m.stages of
         Nil ->
-          shown = if strlen m.target == 0 then say input m else {m | vars = (m.target, input) :: without m.target m.vars};
+          shown = if String.len m.target == 0 then say input m else {m | vars = (m.target, input) :: without m.target m.vars};
           (True, (True, (Nil, {shown | target = ""}, Nil)))
       | stage :: rest -> case stage of
           Nil -> (True, (False, (input, {m | stages = rest}, Nil)))
@@ -188,9 +188,9 @@ job word args input m = case word of
   | other -> Ok None.
 # `ls` remembers its argument for the listing filter
 textOf Nil input = unlines input.
-textOf text input = strcat (unwords text) "\n".
+textOf text input = String.cat (unwords text) "\n".
 unlines : (xs : List String | measure xs) -> String .
-unlines xs = case xs of Nil -> "" | l :: rest -> strcat (strcat l "\n") (unlines rest).
+unlines xs = case xs of Nil -> "" | l :: rest -> String.cat (String.cat l "\n") (unlines rest).
 
 # the pure stages
 pure word args input m = case word of
@@ -224,7 +224,7 @@ actorRow (id :: st :: pa :: rest) = "  #{id}  {(if st == 0 then "RUN" else "BLK"
 actorRow other = "  ?".
 
 # ---- paths ----------------------------------------------------------------------
-resolve p cwd = normalize (if strlen p > 0 and charAt p 0 == 47 then p else "{cwd}/{p}").
+resolve p cwd = normalize (if String.len p > 0 and String.at p 0 == 47 then p else "{cwd}/{p}").
 normalize p = joinPath (normGo (split "/" p) Nil).
 normGo : (xs : List String | measure xs) -> List String -> List String .
 normGo xs acc = case xs of
@@ -234,15 +234,15 @@ normGo xs acc = case xs of
   | ".." :: rest -> normGo rest (case acc of Nil -> Nil | _ :: up -> up)
   | seg :: rest -> normGo rest (seg :: acc).
 joinPath Nil = "/".
-joinPath segs = strcat "/" (join "/" segs).
+joinPath segs = String.cat "/" (join "/" segs).
 # what is directly under a prefix: folders (deeper paths) end in "/"
 children all dir =
-  pre = if dir == "/" then "/" else strcat dir "/";
-  entries = map (fn u -> entryOf u pre) (filter (fn u -> S.startsWith pre u and strlen u > strlen pre) all);
+  pre = if dir == "/" then "/" else String.cat dir "/";
+  entries = map (fn u -> entryOf u pre) (filter (fn u -> S.startsWith pre u and String.len u > String.len pre) all);
   Qsh.sort (Qsh.uniq (Qsh.sort entries)).
-entryOf u pre = rest = substr u (strlen pre) (strlen u - strlen pre);
+entryOf u pre = rest = String.sub u (String.len pre) (String.len u - String.len pre);
   i = strIndexOf "/" rest;
-  if i < 0 then rest else strcat (substr rest 0 i) "/".
+  if i < 0 then rest else String.cat (String.sub rest 0 i) "/".
 
 # ---- small list and string helpers ------------------------------------------------
 count : (xs : List a | measure xs) -> Int .
@@ -265,21 +265,21 @@ nth xs i d = case xs of Nil -> d | x :: r -> if i == 0 then x else nth r (i - 1)
 without : String -> (xs : List (String, a) | measure xs) -> List (String, a) .
 without k xs = case xs of Nil -> Nil | (k2, v) :: r -> if k == k2 then without k r else (k2, v) :: without k r.
 join : String -> (xs : List String | measure xs) -> String .
-join sep xs = case xs of Nil -> "" | x :: Nil -> x | x :: r -> strcat (strcat x sep) (join sep r).
+join sep xs = case xs of Nil -> "" | x :: Nil -> x | x :: r -> String.cat (String.cat x sep) (join sep r).
 unwords ws = join " " ws.
 trim s = trimEnd (trimStart s).
 trimStart s =
-  n = strlen s;
-  i = Sys.loop 0 (fn j -> if j < n and charAt s j == 32 then (True, j + 1) else (False, j));
-  substr s i (n - i).
+  n = String.len s;
+  i = Sys.loop 0 (fn j -> if j < n and String.at s j == 32 then (True, j + 1) else (False, j));
+  String.sub s i (n - i).
 trimEnd s =
-  n = Sys.loop (strlen s) (fn j -> if j > 0 and charAt s (j - 1) == 32 then (True, j - 1) else (False, j));
-  substr s 0 n.
-split sep s = splitGo sep s 0 0 (strlen s) Nil.
+  n = Sys.loop (String.len s) (fn j -> if j > 0 and String.at s (j - 1) == 32 then (True, j - 1) else (False, j));
+  String.sub s 0 n.
+split sep s = splitGo sep s 0 0 (String.len s) Nil.
 splitGo : String -> String -> Int -> (i : Int | measure (n - i)) -> (n : Int) -> List String -> List String .
 splitGo sep s st i n acc =
-  if i >= n then reverse (substr s st (i - st) :: acc)
-  else if charAt s i == charAt sep 0 then splitGo sep s (i + 1) (i + 1) n (substr s st (i - st) :: acc)
+  if i >= n then reverse (String.sub s st (i - st) :: acc)
+  else if String.at s i == String.at sep 0 then splitGo sep s (i + 1) (i + 1) n (String.sub s st (i - st) :: acc)
   else splitGo sep s st (i + 1) n acc.
 runLoaded me ctx snapshot =
       (initial, commands) = persistedInit snapshot;
@@ -311,9 +311,9 @@ step me state =
           (True, (next, fresh))
         else _ = AC.reply ret (AW.Refused "stale session or sequence"); (True, state).
 
-preferenceText m = "{Prefs.encode m.preferenceRevision m.preferences}\npersistence={m.preferencePersistence}\ninputUsed={strlen m.input} draftUsed={strlen m.draft} outputUsed={count m.out} historyUsed={count m.hist} historyMaxBytes={longest m.hist}\n".
+preferenceText m = "{Prefs.encode m.preferenceRevision m.preferences}\npersistence={m.preferencePersistence}\ninputUsed={String.len m.input} draftUsed={String.len m.draft} outputUsed={count m.out} historyUsed={count m.hist} historyMaxBytes={longest m.hist}\n".
 longest : (xs : List String | measure xs) -> Int .
-longest xs = case xs of Nil -> 0 | line :: rest -> n = longest rest; if strlen line > n then strlen line else n.
+longest xs = case xs of Nil -> 0 | line :: rest -> n = longest rest; if String.len line > n then String.len line else n.
 preferencesStep me ctx m = case m.preferenceAdapter of None -> _ = AS.idle me; (True, (ctx, m)) | Some preferences ->
   case receiveFromNow (AC.answers me) preferences of
     Err why -> _ = AS.idle me; (True, (ctx, m))

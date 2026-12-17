@@ -9,9 +9,9 @@
 #: expect loaderfail: refused=rolled back live=[] bound=no replay=0 HOLDS
 
 T = use "std/typedactor".
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
 LD = use "std/loader".
-SVC = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+SVC = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 SP = use "std/storageprotocol".
 AC = use "std/actor".
 Rpc = SVC.Rpc.
@@ -43,7 +43,7 @@ main =
   live = LD.list me ld;
   ld2 = LD.serve fs;
   n = case LD.replay me ld2 of Ok k -> k | Err e -> 0 - 1;
-  verdict = case strCmp refused "rolled back" == 0 and strlen live == 0 and ok != 1 and n == 0 of
+  verdict = case strCmp refused "rolled back" == 0 and String.len live == 0 and ok != 1 and n == 0 of
       True -> "HOLDS"
     | False -> "FAILED";
   "loaderfail: refused={refused} live=[{live}] bound={bound} replay={n} {verdict}".

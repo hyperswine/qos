@@ -5,7 +5,7 @@
 # On a freshly booted board with the earlier hello app and notes/spectre.txt present.
 U = use "../board-lib".
 B = use "sol/lib/build".
-image here app = Str.trim (readPath "{here}/{app}.sxa").
+image here app = String.trim (readPath "{here}/{app}.sxa").
 yields slot = U.yieldsIn (U.loose 15 "status {slot}").
 note = U.expectRow 15 "cat notes/spectre.txt" "hello from Spectre".
 round u =

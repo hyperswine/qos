@@ -10,11 +10,11 @@
 # explicitly reports unsupported durability; an absent disk is drained only.
 
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-Net = use "std/net#b3:69e6b27f51f6800e90b05a979e66f640".
-FS = use "std/fs#b3:6f6506c5e4f2c0fab4f5e58b0ce863dd".
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-IO = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+Net = use "std/net#b3:137947fdd11c154b129607dcf40cdd33".
+FS = use "std/fs#b3:9c397bbae5fef3887c6edb3f75071919".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+IO = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
 
 # the administrator, the network owner (None: offline), the block owner, and
 # Files (None: no disk)

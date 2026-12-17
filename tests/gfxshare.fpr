@@ -22,9 +22,9 @@
 
 unsafe extbase.
 
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
-EC = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+EC = use "../programs/mods/epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 GX = use "../programs/mods/graphics".
 MV = use "std/gameframe".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
@@ -116,9 +116,9 @@ launch me ns tag scene life =
 contains : unsafe String -> String -> Bool .
 contains s sub = coGo s sub 0.
 coGo : unsafe String -> String -> Int -> Bool .
-coGo s sub i = case i + strlen sub > strlen s of
+coGo s sub i = case i + String.len sub > String.len s of
     True -> False
-  | False -> (case EP.strEq (substr s i (strlen sub)) sub of
+  | False -> (case EP.strEq (String.sub s i (String.len sub)) sub of
       True -> True
     | False -> coGo s sub (i + 1)).
 

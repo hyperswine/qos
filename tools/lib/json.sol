@@ -35,15 +35,15 @@ parseWith limits s = case limits of Limits input depth items field ->
 # One JSON value per input line; LF/CRLF count toward the source byte budget.
 parseLineWith limits bytes = Utf8.decode bytes |>? (parseWith limits).
 
-parseRaw s = value s (ws s 0) (2 * Str.len s + 4) |>? (fn r -> (v, i) = r;
-  case ws s i >= Str.len s of
+parseRaw s = value s (ws s 0) (2 * String.len s + 4) |>? (fn r -> (v, i) = r;
+  case ws s i >= String.len s of
     True -> Ok v
   | False -> Err "json: trailing characters at {i}").
 
-peek s i = case i >= Str.len s of True -> 0 | False -> Str.at s i.
-ws s i = wsGo s i (Str.len s - i).
+peek s i = case i >= String.len s of True -> 0 | False -> String.at s i.
+ws s i = wsGo s i (String.len s - i).
 wsGo : _ -> Int -> (rem : Int | measure rem) -> Int .
-wsGo s i rem = if rem <= 0 then i else if Str.isSpace (peek s i) then wsGo s (i + 1) (rem - 1) else i.
+wsGo s i rem = if rem <= 0 then i else if String.isSpace (peek s i) then wsGo s (i + 1) (rem - 1) else i.
 
 # f: fuel for the value/array/object group, one per call; every call
 # consumes input first, so 2 * length + 4 never runs out on valid input
@@ -55,23 +55,23 @@ value s i f = if f <= 0 then Err "json: nesting fuel exhausted at {i}" else case
   | 0 -> Err "json: unexpected end of input"
   | _ -> literal s i.
 
-literal s i = case Str.sub s i 4 == "true" of
+literal s i = case String.sub s i 4 == "true" of
     True -> Ok (JBool True, i + 4)
-  | False -> (case Str.sub s i 5 == "false" of
+  | False -> (case String.sub s i 5 == "false" of
       True -> Ok (JBool False, i + 5)
-    | False -> (case Str.sub s i 4 == "null" of
+    | False -> (case String.sub s i 4 == "null" of
         True -> Ok (JNull, i + 4)
       | False -> number s i)).
 
 # JSON number grammar, independent of the more permissive Numeric reader.
 isDigit c = and (c >= 48) (c <= 57).
-digits s i = digitsGo s i (Str.len s - i).
+digits s i = digitsGo s i (String.len s - i).
 digitsGo : _ -> Int -> (rem : Int | measure rem) -> Int .
 digitsGo s i rem = if rem <= 0 then i else if isDigit (peek s i) then digitsGo s (i + 1) (rem - 1) else i.
 number s i =
   start = case peek s i == 45 of True -> i + 1 | False -> i;
   integerEnd s start |>? (fn whole -> fractionEnd s whole |>? (exponentEnd s) |>? (fn j ->
-    t = Str.slice s i j;
+    t = String.slice s i j;
     case j == whole of
       True -> Try.parseInt t |>? (fn n -> Ok (JNum n, j))
     | False -> (case Try.parseF64 t of
@@ -87,29 +87,29 @@ exponentEnd s i = case or (peek s i == 101) (peek s i == 69) of
     False -> Ok i
   | True -> j = case or (peek s (i + 1) == 43) (peek s (i + 1) == 45) of True -> i + 2 | False -> i + 1;
             case isDigit (peek s j) of True -> Ok (digits s j) | False -> Err "json: expected exponent at {j}".
-finite x = s = Str.lower (F64.str x); not (or (Str.contains "inf" s) (Str.contains "nan" s)).
+finite x = s = String.lower (F64.str x); not (or (String.contains "inf" s) (String.contains "nan" s)).
 
 # Accumulate pieces in reverse; join once instead of copying a growing prefix.
 # g: fuel for the string group, one per call; each call consumes at least
 # one character, so length - i + 1 never runs out
-string s i acc = stringParts s i [acc] (Str.len s - i + 1).
+string s i acc = stringParts s i [acc] (String.len s - i + 1).
 stringParts : _ -> Int -> _ -> (g : Int | measure g) -> _ .
 stringParts s i parts g =
   if g <= 0 then Err "json: unterminated string"
-  else if i >= Str.len s then Err "json: unterminated string"
+  else if i >= String.len s then Err "json: unterminated string"
   else case peek s i of
-      34 -> Ok (Str.join "" (List.rev parts), i + 1)
+      34 -> Ok (String.join "" (List.rev parts), i + 1)
     | 92 -> escapeParts s (i + 1) parts (g - 1)
     | c ->
         if or (c < 32) (and (c >= 55296) (c <= 57343)) then Err "json: invalid string character at {i}"
-        else stringParts s (i + 1) (Str.fromCode c :: parts) (g - 1).
+        else stringParts s (i + 1) (String.fromCode c :: parts) (g - 1).
 escapeParts : _ -> Int -> _ -> (g : Int | measure g) -> _ .
 escapeParts s i parts g = if g <= 0 then Err "json: unterminated string" else case peek s i of
     110 -> stringParts s (i + 1) ("\n" :: parts) (g - 1)
   | 116 -> stringParts s (i + 1) ("\t" :: parts) (g - 1)
   | 114 -> stringParts s (i + 1) ("\r" :: parts) (g - 1)
-  | 98 -> stringParts s (i + 1) (Str.fromCode 8 :: parts) (g - 1)
-  | 102 -> stringParts s (i + 1) (Str.fromCode 12 :: parts) (g - 1)
+  | 98 -> stringParts s (i + 1) (String.fromCode 8 :: parts) (g - 1)
+  | 102 -> stringParts s (i + 1) (String.fromCode 12 :: parts) (g - 1)
   | 34 -> stringParts s (i + 1) ("\"" :: parts) (g - 1)
   | 92 -> stringParts s (i + 1) ("\\" :: parts) (g - 1)
   | 47 -> stringParts s (i + 1) ("/" :: parts) (g - 1)
@@ -126,16 +126,16 @@ unicodeEscape s i parts cp g =
         Err e -> Err e
       | Ok low ->
           if not (and (low >= 56320) (low <= 57343)) then Err "json: invalid low surrogate at {i}"
-          else stringParts s (i + 11) (Str.fromCode (65536 + (cp - 55296) * 1024 + low - 56320) :: parts) (g - 1)
+          else stringParts s (i + 11) (String.fromCode (65536 + (cp - 55296) * 1024 + low - 56320) :: parts) (g - 1)
   else if and (cp >= 56320) (cp <= 57343) then Err "json: unpaired low surrogate at {i}"
-  else stringParts s (i + 5) (Str.fromCode cp :: parts) (g - 1).
+  else stringParts s (i + 5) (String.fromCode cp :: parts) (g - 1).
 hex4 : _ -> Int -> (n : Int | measure (4 - n)) -> Int -> _ .
 hex4 s i n acc =
   if n >= 4 then Ok acc
   else case hexDigit (peek s i) of
       Err e -> Err e
     | Ok d -> hex4 s (i + 1) (n + 1) (acc * 16 + d).
-hexDigit c = k = Str.find c "0123456789abcdefABCDEF";
+hexDigit c = k = String.find c "0123456789abcdefABCDEF";
   case k < 0 of
     True -> Err "json: bad \\u escape"
   | False -> Ok (case k > 15 of True -> k - 6 | False -> k).
@@ -178,8 +178,8 @@ render j = case j of
   | JNum n -> "{n}"
   | JReal t -> t
   | JStr t -> quote t
-  | JArr xs -> "[{Str.join "," (renderItems xs)}]"
-  | JObj kvs -> "\{{Str.join "," (renderFields kvs)}\}".
+  | JArr xs -> "[{String.join "," (renderItems xs)}]"
+  | JObj kvs -> "\{{String.join "," (renderFields kvs)}\}".
 renderItems : (xs : List Json | measure xs) -> List String .
 renderItems xs = case xs of
     [] -> []
@@ -189,7 +189,7 @@ renderFields kvs = case kvs of
     [] -> []
   | (k, v) :: rest -> "{quote k}:{render v}" :: renderFields rest.
 
-quote t = "\"{Str.join "" (List.map quoteCode (Str.codes t))}\"".
+quote t = "\"{String.join "" (List.map quoteCode (String.codes t))}\"".
 quoteCode c = case c of
     34 -> "\\\""
   | 92 -> "\\\\"
@@ -197,8 +197,8 @@ quoteCode c = case c of
       True -> "\\u00{hexCode (c / 16)}{hexCode (c % 16)}"
     | False -> (case and (c >= 55296) (c <= 57343) of
         True -> error "json: cannot render surrogate code point"
-      | False -> Str.fromCode c)).
-hexCode n = Str.sub "0123456789abcdef" n 1.
+      | False -> String.fromCode c)).
+hexCode n = String.sub "0123456789abcdef" n 1.
 
 # two-space indentation; empty containers and scalars stay inline
 pretty j = prettyAt "" j.
@@ -215,7 +215,7 @@ prettyFields : String -> (kvs : List (String, Json) | measure kvs) -> List Strin
 prettyFields ind kvs = case kvs of
     [] -> []
   | (k, v) :: rest -> "{quote k}: {prettyAt ind v}" :: prettyFields ind rest.
-lines ind xs = Str.join ",\n" (List.map (fn x -> "{ind}  {x}") xs).
+lines ind xs = String.join ",\n" (List.map (fn x -> "{ind}  {x}") xs).
 
 # ---- accessors: every one is a railway step ----------------------------------
 

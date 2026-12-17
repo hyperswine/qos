@@ -56,35 +56,35 @@ isDigit c = c >= 48 and c <= 57.
 leading cs n = case cs of c :: rest -> (if isDigit c then leading rest (n + 1) else n) | [] -> n.
 # ".Ltir_<name>_b<digits>:" -- a typed RV32 block label, the tail-recursive loop targets among them
 blockLabel line =
-  n = Str.len line;
-  if not (Str.startsWith ".Ltir_" line) or n < 10 or Str.slice line (n - 1) n != ":" then False
+  n = String.len line;
+  if not (String.startsWith ".Ltir_" line) or n < 10 or String.slice line (n - 1) n != ":" then False
   else
-    digits = List.rev (Str.codes (Str.slice line 0 (n - 1)));
+    digits = List.rev (String.codes (String.slice line 0 (n - 1)));
     tail = leading digits 0;
-    tail > 0 and Str.slice line (n - 1 - tail - 2) (n - 1 - tail) == "_b".
+    tail > 0 and String.slice line (n - 1 - tail - 2) (n - 1 - tail) == "_b".
 poll = ["    addi sp,sp,-16","    sw ra,12(sp)","    call spectre_poll","    lw ra,12(sp)","    addi sp,sp,16"].
-globlName line = Str.trim (Str.slice line 11 (Str.len line)).
+globlName line = String.trim (String.slice line 11 (String.len line)).
 # each function in a section of its own, static closures read-only, and a
 # poll at every block label; answers the lines and how many labels there were
 sections lines count acc = case lines of
     [] -> (List.rev acc, count)
   | line :: rest ->
-      if Str.startsWith "# fn " line then (case rest of
-          next :: _ -> (if Str.startsWith "    .globl fpr_fn_" next then sections rest count (".section .text.{globlName next},\"ax\"" :: line :: acc)
+      if String.startsWith "# fn " line then (case rest of
+          next :: _ -> (if String.startsWith "    .globl fpr_fn_" next then sections rest count (".section .text.{globlName next},\"ax\"" :: line :: acc)
                         else sections rest count (line :: acc))
         | [] -> sections rest count (line :: acc))
-      else if Str.startsWith "# static-pap:" line then sections rest count (line :: ".section .rodata.paps,\"a\"" :: acc)
+      else if String.startsWith "# static-pap:" line then sections rest count (line :: ".section .rodata.paps,\"a\"" :: acc)
       else if blockLabel line then sections rest (count + 1) (List.append (List.rev poll) (line :: acc))
       else sections rest count (line :: acc).
 app apps fpr env tool mailbox name =
   _ = B.inDirectory apps env [fpr,"compile","--profile=builtin","--target=rv32","--prelude=empty.fpr","{name}.fpr","{name}.s"];
-  (lines, count) = sections (Str.split 10 (readPath "{apps}/{name}.s")) 0 [];
+  (lines, count) = sections (String.split 10 (readPath "{apps}/{name}.s")) 0 [];
   _ = K.check "{name}: no instrumentable typed blocks" (count > 0);
-  _ = K.writeText "{apps}/{name}.sections.s" (Str.join "\n" lines);
+  _ = K.writeText "{apps}/{name}.sections.s" (String.join "\n" lines);
   _ = inDir apps (List.concat [[S.cc,"-march=rv32im","-mabi=ilp32","-mno-relax","-nostdlib","-Wl,--gc-sections,--emit-relocs","-T","link.ld"],
         (if mailbox then ["-DSPECTRE_MAILBOX"] else []),["entry.S","{name}.sections.s","-o","{name}.elf"]]);
   relocs = K.commandIn apps ["riscv64-unknown-elf-readelf","-rW","{name}.elf"];
-  kinds = List.filter (fn w -> Str.startsWith "R_RISCV_" w) (List.concat (List.map S.words (Str.lines relocs)));
+  kinds = List.filter (fn w -> String.startsWith "R_RISCV_" w) (List.concat (List.map S.words (String.lines relocs)));
   _ = List.map (fn kind -> K.check "{name}: relocation {kind} is not position independent" (List.has kind allowed)) kinds;
   _ = inDir apps [S.objcopy,"-O","binary","{name}.elf","{name}.bin"];
   inDir apps (List.append [tool,"sxa","{name}.bin","{name}.sxa"] (if mailbox then ["--mailbox"] else [])).
@@ -98,7 +98,7 @@ systemImage qos fprisc out board env =
   _ = B.command ["make","-s","-C","{qos}/qos","BUILD={out}/sysbuild","{out}/sysbuild/apps_data.c"];
   _ = S.target out board "system";
   B.command ["/bin/cp","{out}/system/fs.bin","{out}/boot/fs.bin"].
-sums out names = Str.join "" (List.map (fn name -> path = "{out}/{name}"; sha = K.sha256 path; "{sha}  {name}\n") names).
+sums out names = String.join "" (List.map (fn name -> path = "{out}/{name}"; sha = K.sha256 path; "{sha}  {name}\n") names).
 >! case args Unit of
     [target] ->
       qos = B.query ["/bin/pwd","-P"];
@@ -147,8 +147,8 @@ sums out names = Str.join "" (List.map (fn name -> path = "{out}/{name}"; sha = 
       _ = K.writeText "{out}/SHA256SUMS" manifest;
       compilerSha = K.sha256 "{fprisc}/fpr"; preludeSha = K.sha256 "{fprisc}/core/prelude.fpr";
       consoleMode = B.setting "SPECTRE_CONSOLE" "raw";
-      inputs = Str.join "\n" ["board image {spectreBoard} ({preset}, slot {slot}), console {consoleMode}","runtime {pin}","board {boardPin}",Str.trim (K.command ["git","-C",qos,"rev-parse","HEAD"]),Str.trim (K.command ["git","-C",fprisc,"rev-parse","HEAD"]),
-        "{compilerSha}  {fprisc}/fpr","{preludeSha}  {fprisc}/core/prelude.fpr",Str.trim (K.command [S.cc,"--version"])];
+      inputs = String.join "\n" ["board image {spectreBoard} ({preset}, slot {slot}), console {consoleMode}","runtime {pin}","board {boardPin}",String.trim (K.command ["git","-C",qos,"rev-parse","HEAD"]),String.trim (K.command ["git","-C",fprisc,"rev-parse","HEAD"]),
+        "{compilerSha}  {fprisc}/fpr","{preludeSha}  {fprisc}/core/prelude.fpr",String.trim (K.command [S.cc,"--version"])];
       _ = K.writeText "{out}/build-inputs.txt" "{inputs}\n";
       print manifest
   | _ -> error "usage: sol hal/spectre/actors/boot/build-integrated.sol NEW-OUTPUT-DIRECTORY".

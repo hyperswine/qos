@@ -177,7 +177,7 @@ hostWith config me go app = if not (Time.validLimits config.maxTimers config.che
 PSt 1 model msg = Type (PSt (Actor ToHost) model (List String) Int Int (List (Int, Reply -> msg)) Int Bool String (Timers.Pool msg)).
 
 named : Int -> String -> List Key .
-named how s = if strlen s == 0 then Nil
+named how s = if String.len s == 0 then Nil
   else if how == 2 then Alt s :: Nil
   else if how == 1 then Ctrl s :: Nil
   else Char s :: Nil.

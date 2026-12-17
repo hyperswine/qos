@@ -27,7 +27,7 @@ keysAtGo rows cols r c rem = if rem <= 0 then Unit else if r > 3 then Unit else 
   _ = press (4 + r) (8 + c);
   k = scanNow rows cols;
   _ = release (8 + c);
-  _ = check (k == charAt "123A456B789C*0#D" (r * 4 + c)) "key {r},{c}";
+  _ = check (k == String.at "123A456B789C*0#D" (r * 4 + c)) "key {r},{c}";
   keysAtGo rows cols r (c + 1) (rem - 1).
 full rows cols =
   _ = check (scanNow rows cols == 0) "no key";

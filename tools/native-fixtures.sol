@@ -16,17 +16,17 @@
 B = use "sol/lib/build".
 K = use "sdk/sdk".
 header key text = pre = "#: {key} ";
-  case List.filter (fn l -> Str.startsWith pre l) (Str.lines text) of
-    l :: _ -> Str.trim (Str.slice l (Str.len pre) (Str.len l))
+  case List.filter (fn l -> String.startsWith pre l) (String.lines text) of
+    l :: _ -> String.trim (String.slice l (String.len pre) (String.len l))
   | [] -> "".
 runOne root work env name =
   src = "{root}/tests/{name}.fpr";
   text = readPath src;
   want = header "expect" text;
   cflags = header "cflags" text;
-  csrc = List.map (fn c -> "{root}/{c}") (Str.words (header "csrc" text));
+  csrc = List.map (fn c -> "{root}/{c}") (String.words (header "csrc" text));
   kernel = "{work}/{name}.elf"; disk = "{work}/{name}.img";
-  buildEnv = [("SYSTEM",src),("BUILD","{work}/build-{name}"),("NATIVE_CFLAGS_EXTRA",cflags),("NATIVE_TEST_SRC",Str.join " " csrc)] + env;
+  buildEnv = [("SYSTEM",src),("BUILD","{work}/build-{name}"),("NATIVE_CFLAGS_EXTRA",cflags),("NATIVE_TEST_SRC",String.join " " csrc)] + env;
   build = Proc.runNow (ProcessSpec (K.solCommand root + ["{root}/tools/build-native.sol",kernel,"rv64"]) "" buildEnv "" 0);
   case build of
     Ok (ProcessResult 0 _ _) ->
@@ -38,10 +38,10 @@ runOne root work env name =
       out = case Proc.pipeline spec of
           Ok (PipelineResult _ _ o _) -> (case Utf8.decode o of Ok s -> s | Err _ -> "")
         | Err why -> "{why}";
-      ok = want != "" and Str.contains want out and not (Str.contains "PANIC" out) and not (Str.contains "FAILED" out);
-      _ = print (if ok then "PASS {name}" else "FAIL {name}: expected \"{want}\"\n{Str.slice out (Numeric.max 0 (Str.len out - 600)) (Str.len out)}");
+      ok = want != "" and String.contains want out and not (String.contains "PANIC" out) and not (String.contains "FAILED" out);
+      _ = print (if ok then "PASS {name}" else "FAIL {name}: expected \"{want}\"\n{String.slice out (Numeric.max 0 (String.len out - 600)) (String.len out)}");
       ok
-  | Ok (ProcessResult code o e) -> _ = print "FAIL {name}: kernel build exit {code}\n{Str.slice (o + e) (Numeric.max 0 (Str.len (o + e) - 800)) (Str.len (o + e))}"; False
+  | Ok (ProcessResult code o e) -> _ = print "FAIL {name}: kernel build exit {code}\n{String.slice (o + e) (Numeric.max 0 (String.len (o + e) - 800)) (String.len (o + e))}"; False
   | Err why -> _ = print "FAIL {name}: {why}"; False.
 
 >! root = B.query ["/bin/pwd","-P"];

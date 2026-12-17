@@ -28,7 +28,7 @@
 #   ed/hello.s (<n>B readback ok); bad source -> Err ok
 
 CP = use "std/compile".
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
 
 src = "main = 6 * 7 .".
 
@@ -48,8 +48,8 @@ stepStore me fs s =
     Err e -> "editor: disk readback FAILED: {e}"
   | Ok t -> stepVerify me fs s t.
 
-stepVerify me fs s t = case strlen t == strlen s of
-    False -> "editor: readback size mismatch ({strlen t} != {strlen s})"
+stepVerify me fs s t = case String.len t == String.len s of
+    False -> "editor: readback size mismatch ({String.len t} != {String.len s})"
   | True -> stepBad me fs s.
 
 # the honest-failure probe: a broken buffer answers Err, app keeps going
@@ -61,5 +61,5 @@ stepBad me fs s =
 
 stepDone me fs s =
   srcBack = FS.readLatest me fs "ed/hello.fpr";
-  n = case srcBack of Ok u -> strlen u | Err e -> 0 - 1;
-  "editor: compiled {strlen s}B of qos-portable asm; stored ed/hello.fpr ({n}B) + ed/hello.s ({strlen s}B readback ok); bad source -> Err ok".
+  n = case srcBack of Ok u -> String.len u | Err e -> 0 - 1;
+  "editor: compiled {String.len s}B of qos-portable asm; stored ed/hello.fpr ({n}B) + ed/hello.s ({String.len s}B readback ok); bad source -> Err ok".

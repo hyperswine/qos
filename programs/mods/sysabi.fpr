@@ -16,7 +16,7 @@
 # the old Caps and Svc for the pinned storage envelope; those go when (a)
 # lands.
 
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 
 IoV = EP.IoV.
 IUnit = EP.IUnit. IInt = EP.IInt. IStr = EP.IStr. IFn = EP.IFn. IErr = EP.IErr.
@@ -51,7 +51,7 @@ stNs st = st.ns.
 
 covered g url want = EP.covered g url want.
 
-capBug url = error (strcat "capability fault: app used ungranted url " url).
+capBug url = error (String.cat "capability fault: app used ungranted url " url).
 
 # the one gate: the grant, checked against the url the app named; then
 # open (the namespace resolves and authorizes), one operation, close.

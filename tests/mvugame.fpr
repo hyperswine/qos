@@ -83,7 +83,7 @@ grDraw vs fr = case vs of
 grBytes : unsafe List String -> Int -> Int .
 grBytes vs n = case vs of
     Nil -> n
-  | v :: r -> grBytes r (n + strlen v).
+  | v :: r -> grBytes r (n + String.len v).
 
 # ---- main ------------------------------------------------------------------
 

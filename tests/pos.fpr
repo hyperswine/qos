@@ -29,8 +29,8 @@ profile extbase.
 unsafe program.          # the loose mode: no per-function safety ceremony
 
 MV = use "std/gameframe".
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 G  = use "std/view".
 FL = use "../programs/mods/fprlive".
 Core = use "../programs/mods/coreutil".
@@ -117,7 +117,7 @@ fromLines (r :: s :: rc) = M (Core.parseDigits r) (stockOf s 0 0 Nil) rc Nil.
 fromLines ls = M 0 initialStock Nil Nil.
 stockOf s i k acc | k == nItems = rev acc Nil.
 stockOf s i k acc =
-  (w, j) = Core.wordAt s i (strlen s);
+  (w, j) = Core.wordAt s i (String.len s);
   stockOf s j (k + 1) (Core.parseDigits w :: acc).
 rev Nil acc = acc.
 rev (x :: r) acc = rev r (x :: acc).
@@ -161,17 +161,17 @@ withUser env sid msg arg m s = (m, Nil).
 
 # a cashier name: printable (UTF-8 passes, control bytes drop), at most
 # 24 bytes and never cut inside a multi-byte character
-clean s i acc | i >= strlen s = acc.
-clean s i acc | Core.and2 (strlen acc >= 24) (band (charAt s i) 192 != 128) = acc.
-clean s i acc | Core.or2 (charAt s i < 32) (charAt s i == 127) = clean s (i + 1) acc.
-clean s i acc = clean s (i + 1) (strcat acc (chr (charAt s i))).
+clean s i acc | i >= String.len s = acc.
+clean s i acc | Core.and2 (String.len acc >= 24) (band (String.at s i) 192 != 128) = acc.
+clean s i acc | Core.or2 (String.at s i < 32) (String.at s i == 127) = clean s (i + 1) acc.
+clean s i acc = clean s (i + 1) (String.cat acc (String.fromCode (String.at s i))).
 
 login sid name m | blank name 0 = m.
 login sid name m =
   M rv st rc ss = m;
   M rv st rc (sPut ss (Sess sid name Nil "")).
-blank s i | i >= strlen s = True.
-blank s i | charAt s i == 32 = blank s (i + 1).
+blank s i | i >= String.len s = True.
+blank s i | String.at s i == 32 = blank s (i + 1).
 blank s i = False.
 forget sid m =
   M rv st rc ss = m;

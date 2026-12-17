@@ -11,7 +11,7 @@
 # own diagnostics as text and types them once, in `reply`, as they leave;
 # clients (`call`, `callUntil`, std/storageclient) never parse error text.
 
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 
 StorageOp = Type (ReadLatest String | Append String String | Replay String | Delete String | Stats String | Compact | Quiesce | AppendBulk String | Verify | Replace String String | Generation String | Snapshot String | ReplaceAt String Int String).
@@ -172,7 +172,7 @@ reportedError text =
   o = if strIndexOf "outcome unknown" text >= 0 then Unknown else Reported;
   StorageError k o text.
 
-prefix p text = strlen text >= strlen p and substr text 0 (strlen p) == p.
+prefix p text = String.len text >= String.len p and String.sub text 0 (String.len p) == p.
 
 operation target 1 key bytes = Ok (ReadLatest key).
 operation target 2 key bytes = Ok (Append key bytes).
@@ -190,12 +190,12 @@ operation target 8 key bytes = Ok Verify.
 operation target tag key bytes = failure InvalidWire "unknown storage operation tag: {tag}".
 
 replacementFrame key bytes =
-  split = strIndexOf "\n" (substr bytes 0 11);
+  split = strIndexOf "\n" (String.sub bytes 0 11);
   if split < 1 then failure InvalidWire "invalid generation frame" else
-  word = substr bytes 0 split;
+  word = String.sub bytes 0 split;
   gen = parseInt word;
   if gen < 0 or gen > 1000000000 or "{gen}" != word then failure InvalidWire "invalid generation frame"
-  else Ok (ReplaceAt key gen (substr bytes (split + 1) (strlen bytes - split - 1))).
+  else Ok (ReplaceAt key gen (String.sub bytes (split + 1) (String.len bytes - split - 1))).
 
 extra FilesOwner = "operationsExtra=7 quiesce (creator only); 8 verify; 9 replace; 10 snapshot; 11 replace-at (durable v3); 12 generation".
 extra Qlog = "operationsExtra=7 append-bulk; 8 verify; 9 replace; 10 snapshot; 11 replace-at (durable v3); 12 generation".

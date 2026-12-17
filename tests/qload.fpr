@@ -12,7 +12,7 @@
 # Expected: "qload: <N>B .qa read off disk -> table #0; ping=pong from
 # a .qa read off qosp.disk; 40+2=42".
 
-QL = use "../programs/mods/qlog#b3:bca9a626a56e67d8faa92874098c0370".
+QL = use "../programs/mods/qlog#b3:96c02ba9b50c6bd4da7ec9b23998fbb1".
 Plug = use "../programs/mods/plug".
 
 main =
@@ -26,7 +26,7 @@ load dsk h = load2 dsk (QL.readLatest (QL.direct dsk) h "apps/plugmini.qa").
 load2 dsk r =
   case r of
     Err e -> "qload: apps/plugmini.qa not on the disk ({e}) -- seed it: make -C qos disk-seed QAS=../plugmini.qa"
-  | Ok bytes -> att (Mod.plugs 0) (strlen bytes) (Plug.attach bytes).
+  | Ok bytes -> att (Mod.plugs 0) (String.len bytes) (Plug.attach bytes).
 att n0 bl r =
   case r of
     Err e -> "qload: attach failed: {e}"

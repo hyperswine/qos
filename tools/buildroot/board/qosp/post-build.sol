@@ -20,7 +20,7 @@ rewrite path text =
   # and ownership before tee overwrites its contents.
   ProcessResult status out err = unwrap (Proc.runNow (ProcessSpec ["mktemp",path + ".XXXXXXXX"] "" [] "" 0));
   if status != 0 then error "cannot create temporary file for {path}: {err}" else
-    tmp = substr out 0 (Str.len out - 1);
+    tmp = String.sub out 0 (String.len out - 1);
     copy = Unix.copyPreserving path tmp;
     result = (case copy of Ok Unit ->
       (case Proc.pipeline (PipelineSpec [ProcessSpec ["tee",tmp] "" [] "" 0] (PipeBytes (unwrap (Utf8.encode text))) PipeDiscard PipeOutputInherit 0 PipeFail) of
@@ -28,9 +28,9 @@ rewrite path text =
       | _ -> Err "writing temporary file failed")
       | Err why -> Err why);
     case result of Ok Unit -> Unit | Err why -> _ = unwrap (Unix.removeIfExists tmp); error "updating {path}: {why}".
-rows text = Str.split 10 text.
-linesText lines = Str.join "" (List.map (fn line -> line + "\n") lines).
-withConsole lines tty comment = linesText lines + (if List.any (Str.startsWith (tty + "::")) lines then "" else "\n" + getty tty comment + "\n").
+rows text = String.split 10 text.
+linesText lines = String.join "" (List.map (fn line -> line + "\n") lines).
+withConsole lines tty comment = linesText lines + (if List.any (String.startsWith (tty + "::")) lines then "" else "\n" + getty tty comment + "\n").
 
 # ---- Helpers ----
 

@@ -27,14 +27,14 @@
 #   by hand: qos-fprd &     then the usual qos-app + qosp run
 
 CP = use "std/compile".
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
 LD = use "std/loader".
 
 srcV1 = "editLine : String -> String .\neditLine s = s.\neditName u = \"self.v1\".".
 
 # no string interpolation inside the embedded source (keeps escaping
-# honest): v2 capitalizes via strcat/chr instead of a {..} splice
-srcV2 = "editLine : String -> String .\neditLine s = case strlen s == 0 of True -> s | False -> (chr (upC (charAt s 0))) + (substr s 1 (strlen s - 1)).\nupC c = case c >= 97 of True -> upD c | False -> c.\nupD c = case c <= 122 of True -> c - 32 | False -> c.\neditName u = \"self.v2\".".
+# honest): v2 capitalizes via String.cat/String.fromCode instead of a {..} splice
+srcV2 = "editLine : String -> String .\neditLine s = case String.len s == 0 of True -> s | False -> (String.fromCode (upC (String.at s 0))) + (String.sub s 1 (String.len s - 1)).\nupC c = case c >= 97 of True -> upD c | False -> c.\nupD c = case c <= 122 of True -> c - 32 | False -> c.\neditName u = \"self.v2\".".
 
 srcBad = "editLine a b = a.\neditName u = \"self.bad\".".
 

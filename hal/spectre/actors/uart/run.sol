@@ -5,5 +5,5 @@ R = use "../rom-lib".
       out = R.uart port ["upload",image,"45","1","expect","READY A\n","5","delay","80","send-hex","41",
         "expect","READY B\n","5","delay","80","send-hex","5a","expect","DONE","5"];
       _ = print out;
-      R.ensure "the scheduler ping/pong line is missing" (Str.contains "2 claims/acks; scheduler ping/pong OK" out)
+      R.ensure "the scheduler ping/pong line is missing" (String.contains "2 claims/acks; scheduler ping/pong OK" out)
   | _ -> error "usage: sol run.sol uart.bin PORT".

@@ -13,16 +13,16 @@ desktop header sidecar dest id name session api =
 
 # Generate process and plugin manifests from the public ABI and compiler sidecar.
 major header =
-  definitions = List.map Str.words (Str.lines (readPath header));
+  definitions = List.map String.words (String.lines (readPath header));
   case List.filter (fn words -> case words of "#define" :: "QOS_ABI_VERSION" :: _ -> True | _ -> False) definitions of
     ["#define" :: "QOS_ABI_VERSION" :: raw :: _] ->
-      digits = (if Str.endsWith "u" raw then substr raw 0 (Str.len raw - 1) else raw);
-      if and (digits != "") (List.all (fn c -> and (c >= 48) (c <= 57)) (Str.codes digits)) then digits
+      digits = (if String.endsWith "u" raw then String.sub raw 0 (String.len raw - 1) else raw);
+      if and (digits != "") (List.all (fn c -> and (c >= 48) (c <= 57)) (String.codes digits)) then digits
       else error "invalid QOS_ABI_VERSION in {header}"
   | _ -> error "missing or ambiguous QOS_ABI_VERSION in {header}".
 revision policy sidecar =
-  if policy == "required" then Str.trim (readPath sidecar) else
-    case Try.exists sidecar of Ok True -> Str.trim (readPath sidecar) | Ok False -> "0" | Err why -> error "cannot check {sidecar}: {why}".
+  if policy == "required" then String.trim (readPath sidecar) else
+    case Try.exists sidecar of Ok True -> String.trim (readPath sidecar) | Ok False -> "0" | Err why -> error "cannot check {sidecar}: {why}".
 generateWith mode entry header sidecar policy dest id name version extra =
   abi = major header; rev = revision policy sidecar;
   writePath dest "name = \"{name}\"\nid = \"{id}\"\nentry = \"{entry}\"\nversion = \"{version}\"\nloadMode = \"{mode}\"\nabi = \"{abi}.{rev}\"\n{extra}".

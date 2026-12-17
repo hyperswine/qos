@@ -16,7 +16,7 @@ offset n requested = clamp 0 (limit n) requested.
 
 lines : String -> List String .
 lines "" = Nil.
-lines s = split s 0 0 (strlen s) Nil.
+lines s = split s 0 0 (String.len s) Nil.
 
 wrap : String -> List String .
 wrap s = wrapSegments (lines s).
@@ -24,7 +24,7 @@ wrapLines : (xs : List String | measure xs) -> List String .
 wrapLines xs = case xs of Nil -> Nil | s :: rest -> append (wrap s) (wrapLines rest).
 wrapLine : String -> Int -> Int -> List String .
 wrapLine "" width size = [""].
-wrapLine s width size = chunks s 0 (strlen s) (S2.imax 1 width * 1000) (S2.imax 1 size).
+wrapLine s width size = chunks s 0 (String.len s) (S2.imax 1 width * 1000) (S2.imax 1 size).
 
 window : List a -> Int -> List a .
 window rows start = take (skip rows start) visible.
@@ -68,12 +68,12 @@ split : String -> Int -> Int -> Int -> List String -> List String .
 split s i0 start0 n acc0 =
   (_, _, acc) = Sys.loop (i0, start0, acc0) (fn (i, start, cur) ->
     if i >= n then (False, (i, start, S2.rev Nil (segment s start i :: cur)))
-    else if charAt s i == 10 then (True, (i + 1, i + 1, segment s start i :: cur))
+    else if String.at s i == 10 then (True, (i + 1, i + 1, segment s start i :: cur))
     else (True, (i + 1, start, cur)));
   acc.
 segment s start end =
-  last = if end > start and charAt s (end - 1) == 13 then end - 1 else end;
-  substr s start (last - start).
+  last = if end > start and String.at s (end - 1) == 13 then end - 1 else end;
+  String.sub s start (last - start).
 wrapSegments : (xs : List String | measure xs) -> List String .
 wrapSegments xs = case xs of Nil -> Nil | s :: rest -> append (wrapLine s textW em) (wrapSegments rest).
 append : (xs : List a | measure xs) -> List a -> List a .
@@ -86,14 +86,14 @@ chunks s start0 n budget size =
       end = fitEnd s start n budget size 0;
       cut = if end >= n then n else wordEnd s start end;
       next = if cut < end then skipSpace s (cut + 1) n else cut;
-      (True, (next, substr s start (cut - start) :: cur)));
+      (True, (next, String.sub s start (cut - start) :: cur)));
   S2.rev Nil acc.
 fitEnd : String -> Int -> Int -> Int -> Int -> Int -> Int .
 fitEnd s i0 n budget size used0 =
   (res, _) = Sys.loop (i0, used0) (fn (i, used) ->
     if i >= n then (False, (i, used))
     else
-      next = used + Fm.adv (charAt s i) * size;
+      next = used + Fm.adv (String.at s i) * size;
       if next > budget
         then (False, ((if used == 0 then i + 1 else i), used))
         else (True, (i + 1, next)));
@@ -104,14 +104,14 @@ wordBack : String -> Int -> Int -> Int -> Int .
 wordBack s start i0 fallback =
   (_, res) = Sys.loop (i0, fallback) (fn (i, fb) ->
     if i <= start then (False, (i, fb))
-    else if charAt s i == 32 then (False, (i, i))
+    else if String.at s i == 32 then (False, (i, i))
     else (True, (i - 1, fb)));
   res.
 skipSpace : String -> Int -> Int -> Int .
 skipSpace s i0 n =
   Sys.loop i0 (fn i ->
     if i >= n then (False, i)
-    else if charAt s i == 32 then (True, i + 1)
+    else if String.at s i == 32 then (True, i + 1)
     else (False, i)).
 skip : (rows : List a | measure rows) -> Int -> List a .
 skip rows start = if start <= 0 then rows else case rows of

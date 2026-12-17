@@ -1,6 +1,6 @@
 #: expect appsession: HOLDS
 unsafe program.
-TA = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+TA = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 C = use "../programs/mods/clockapp".
 L = use "../programs/mods/logsapp".
 B = use "../programs/mods/browserapp".
@@ -95,7 +95,7 @@ main =
   hung = spawn silent;
   start = AC.nowMs Unit;
   (forced, failure) = AP.exchange me AW.Tick {AP.empty | actor = Some (raw hung), session = 9};
-  _ = check "check 15" (case failure of Err why -> strlen why > 0 and forced.actor == None and forced.cleanup != "" and forced.failures == 1 | other -> False);
+  _ = check "check 15" (case failure of Err why -> String.len why > 0 and forced.actor == None and forced.cleanup != "" and forced.failures == 1 | other -> False);
   _ = check "check 16" (AC.nowMs Unit - start < 2200 and not (Sys.alive hung));
   (retryIdle, retryAnswer) = AP.launch None None 800 480 me 99999 forced;
   _ = check "retry reaches entry validation" (case retryAnswer of Err why -> why == "no app-session entry" and retryIdle.failures == 1 | other -> False);

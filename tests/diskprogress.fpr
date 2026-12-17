@@ -1,6 +1,6 @@
 # A one-hart disk wait must let another actor send before it completes.
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 ticker : Actor Int -> Self q -> Unit .
 ticker parent self = _ = AC.sendSure (T.me self) parent 77; Unit.
 main : Unit .
@@ -11,4 +11,4 @@ main =
   page = blkRead d 0;
   m = receiveNow (AC.answers me);
   ok = case m of Ok 77 -> True | _ -> False;
-  print "diskprogress: {ok} bytes={strlen page}".
+  print "diskprogress: {ok} bytes={String.len page}".

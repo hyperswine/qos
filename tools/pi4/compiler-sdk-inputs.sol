@@ -25,7 +25,7 @@ stage qos fpr sdk kind py =
 probe sdk manifest =
   _ = command ["{sdk}/bin/sol","{sdk}/qos/tools/app-manifest.sol","plugin",
                "{sdk}/qos/qos/appside/qos_abi.h","{sdk}/missing.abirev",manifest,"probe"];
-  lines = Str.lines (readPath manifest);
+  lines = String.lines (readPath manifest);
   if List.any (fn line -> line == "entry = \"fpr_modtab\"") lines then Unit
   else error "bundled Sol failed to generate a plugin manifest".
 

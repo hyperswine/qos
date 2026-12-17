@@ -2,8 +2,8 @@
 #: expect blockservice: invalid=True stale=True unchanged=True auth=True range=True size=True busy=True reserved=True timeout=True timed=True alive=True responsive=True callerDeath=True offline=True refused=True fast=True liveOffline=True offlineConfig=True after=before HOLDS
 T = use "std/typedactor".
 AC = use "std/actor".
-B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
-Native = use "../std/block#b3:ebc66870f9c022bc4ecc3872664289fe".
+B = use "../std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+Native = use "../std/block#b3:c5b0cfcc63c2c8fbfd9f8e2da7c35599".
 S = use "std/string".
 blkTestStall : Unit -> Int .
 blkTestNow : Unit -> Int .
@@ -12,9 +12,9 @@ blkBudgetSet : (Int, Int, Int, Int) -> Int .
 blkTestBusy : Unit -> Int .
 # the error `why`, or `why` and the reason a death carries after it
 # ("block device: dead actor: blk: request timed out ...")
-errorIs why r = case r of Err text -> text == why or substr text 0 (strlen why + 2) == "{why}: " | other -> False.
+errorIs why r = case r of Err text -> text == why or String.sub text 0 (String.len why + 2) == "{why}: " | other -> False.
 budget r = case r of Ok (B.Budget p) -> p | other -> (-1, -1, -1, -1).
-page r = case r of Ok (B.Page bytes) -> substr bytes 0 6 | other -> "error".
+page r = case r of Ok (B.Page bytes) -> String.sub bytes 0 6 | other -> "error".
 written r = case r of Ok (B.Written n) -> n | other -> -1.
 unauthorized : Actor Bool -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Self q -> Unit .
 unauthorized boss svc self = _ = send boss (errorIs "block: configuration requires administrator" (B.call (T.me self) svc (B.Configure (1, 200000, 20, 2)))); Unit.

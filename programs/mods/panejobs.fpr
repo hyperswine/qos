@@ -8,9 +8,9 @@
 profile extbase.
 
 PN = use "panemvu".
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 MV = use "std/gameframe".
 # Completed names its worker: only the current one's answer counts. Its busy
 # worker is `worker`; None: there is none to reuse.
@@ -88,42 +88,42 @@ publish port gen source result =
     | Err why -> MV.post port ("pane-failed", "{gen} {source}\n{why}");
   Unit.
 join : (xs : List String | measure xs) -> String .
-join xs = case xs of Nil -> "" | [line] -> line | line :: rest -> strcat line (strcat "\n" (join rest)).
+join xs = case xs of Nil -> "" | [line] -> line | line :: rest -> String.cat line (String.cat "\n" (join rest)).
 findLf s i0 =
-  n = strlen s;
+  n = String.len s;
   (_, res) = Sys.loop (i0, 0 - 1) (fn (i, _) ->
     if i >= n or i > 20 then (False, (i, 0 - 1))
-    else if charAt s i == 10 then (False, (i, i))
+    else if String.at s i == 10 then (False, (i, i))
     else (True, (i + 1, 0 - 1)));
   res.
 header tag text end = if end < 0
     then Err "invalid pane reply"
     else
-      line = substr text 0 end;
+      line = String.sub text 0 end;
       split = findSpace line 0;
-      gen = substr line 0 (if split < 0 then 0 else split);
-      src = substr line (split + 1) (strlen line - split - 1);
+      gen = String.sub line 0 (if split < 0 then 0 else split);
+      src = String.sub line (split + 1) (String.len line - split - 1);
       valid = split > 0 and split <= 18 and digits gen 0 and (src == "1" or src == "2");
       g = if valid then EP.parseNum gen else 0;
       s = if src == "1" then 1 else 2;
       if valid and g > 0 and line == "{g} {s}"
         then
-          body = substr text (end + 1) (strlen text - end - 1);
+          body = String.sub text (end + 1) (String.len text - end - 1);
           Ok (PN.Complete g s (if tag == "pane-ready" then Ok body else Err body))
         else Err "invalid pane reply".
 
 findSpace s i0 =
-  n = strlen s;
+  n = String.len s;
   (_, res) = Sys.loop (i0, 0 - 1) (fn (i, _) ->
     if i >= n then (False, (i, 0 - 1))
-    else if charAt s i == 32 then (False, (i, i))
+    else if String.at s i == 32 then (False, (i, i))
     else (True, (i + 1, 0 - 1)));
   res.
 digits s i0 =
-  n = strlen s;
+  n = String.len s;
   (_, ok) = Sys.loop (i0, True) (fn (i, _) ->
     if i >= n then (False, (i, True))
-    else if charAt s i >= 48 and charAt s i <= 57 then (True, (i + 1, True))
+    else if String.at s i >= 48 and String.at s i <= 57 then (True, (i + 1, True))
     else (False, (i, False)));
   ok.
 

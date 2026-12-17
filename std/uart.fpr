@@ -101,7 +101,7 @@ readRx : Uart -> (String, Uart) .
 readRx h =
   svc = uSvc h;
   r = rpc svc UGet;
-  # copy the payload OUT of the message slab (strcat) -- the returned
+  # copy the payload OUT of the message slab (String.cat) -- the returned
   # string must outlive our next receive; the reply root's release is
   # autodrop's (shape 3, after this binding)
   s = case r of

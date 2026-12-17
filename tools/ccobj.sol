@@ -14,7 +14,7 @@ build worker cache argv =
   spec = ProcessSpec [driver,"--version"] "" [] "" 0;
   job = K.need (Proc.start (PipelineSpec [spec] (PipeBytes (Bytes.empty Unit)) (PipeFileNew version) PipeOutputInherit 0 PipeFail));
   _ = finish job;
-  print (Str.join " " (compile (runner + [worker,cache,version]) cc sources (List.len sources))).
+  print (String.join " " (compile (runner + [worker,cache,version]) cc sources (List.len sources))).
 
 # ---- Helpers ----
 
@@ -27,7 +27,7 @@ start prefix cc source =
   spec = ProcessSpec (prefix + [source] + cc) "" [] "" 0;
   K.need (Proc.start (PipelineSpec [spec] (PipeBytes (Bytes.empty Unit)) (PipeCapture 65536) PipeOutputInherit 0 PipeFail)).
 finish job = case K.need (Proc.wait job) of
-    PipelineResult 0 _ out _ -> Str.trim (unwrap (Utf8.decode out))
+    PipelineResult 0 _ out _ -> String.trim (unwrap (Utf8.decode out))
   | PipelineResult code _ _ _ -> error "object worker exited {code}".
 compile : List String -> List String -> List String -> (rem : Int | measure rem) -> List String .
 compile prefix cc sources rem = if rem <= 0 then [] else case sources of

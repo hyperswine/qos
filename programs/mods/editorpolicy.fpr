@@ -8,10 +8,10 @@
 RP = use "runpolicy".
 FA = use "fileaccesspolicy".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 ED = use "epclient".
-Endpoint = use "leaseslots#b3:60d006e85daafd0e011a8366c23447cb".
+Endpoint = use "leaseslots#b3:6668178f2ab78e5929607828d99bae6a".
 Request = Type (GetRun Int (Reply (Result RP.Snapshot String)) | PutRun Int AnyActor Int RP.RunPolicy (Reply (Result RP.Snapshot String))
                | GetAccess Int (Reply (Result FA.Snapshot String)) | PutAccess Int AnyActor Int FA.FileAccessPolicy (Reply (Result FA.Snapshot String))).
 start me ns =

@@ -6,16 +6,16 @@
 # random moments and asserts the next boot recovers at least every record it
 # saw committed.
 Wire = use "std/storage".
-Lifecycle = use "std/lifecycle#b3:cfb9629e7af70cb10af06dd1883a8886".
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+Lifecycle = use "std/lifecycle#b3:c512ef1200e8f7241b96ef320cc4b0ff".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
 S = use "std/string".
 L = use "std/list".
 O = use "std/option".
 
 count : List String -> Int .
-count xs = L.length (L.filter (fn l -> strlen l > 0) xs).
+count xs = L.length (L.filter (fn l -> String.len l > 0) xs).
 lastOf : List String -> Int .
-lastOf xs = case L.last (L.filter (fn l -> strlen l > 0) xs) of
+lastOf xs = case L.last (L.filter (fn l -> String.len l > 0) xs) of
     O.None -> 0
   | O.Some s -> (case S.toInt s of Ok n -> n | Err e -> 0 - 1).
 

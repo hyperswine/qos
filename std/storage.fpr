@@ -9,7 +9,7 @@
 # A timed-out mutation is never replayed: its commit outcome may be unknown.
 
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 
 # Payload admission and opt-in aggregate inbox reservations. Charges include
 # a conservative message-slab floor/rounding; these do not cap OS arenas.
@@ -33,8 +33,8 @@ expired until = now Unit >= until.
 missing why = why == "no such file".
 mutates tag = tag == 2 or tag == 4 or tag == 6 or tag == 7.
 
-validate key bytes = if strlen key > maxKeyBytes then Err "storage: key too large" else
-  if strlen bytes > maxPayloadBytes then Err "storage: payload too large" else Ok Unit.
+validate key bytes = if String.len key > maxKeyBytes then Err "storage: key too large" else
+  if String.len bytes > maxPayloadBytes then Err "storage: payload too large" else Ok Unit.
 
 spawn : Int -> Int -> (Self q -> a) -> Actor q .
 spawn messages bytes entry = spawnOn (0 - 1) messages bytes entry.

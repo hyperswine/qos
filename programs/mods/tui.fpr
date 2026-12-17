@@ -50,7 +50,7 @@ fillRows c w h = repRow (repCell c w) h.
 blankRows w h = fillRows 8192 w h.
 invalidBuf w h = fillRows 1 w h.
 
-strCells s f b = scGo s f b 0 (strlen s).
+strCells s f b = scGo s f b 0 (String.len s).
 padTo w padc cells = append cells (repCell padc (w - len cells)).
 rowFrom f b s w = padTo w 8192 (takeN w (strCells s f b)).
 lineRow f b s w = padTo w (mkCell 32 f b) (takeN w (strCells s f b)).
@@ -106,7 +106,7 @@ spliceRows rows idx i0 c0 segs =
 
 # ---- LAYER 3: diff renderer (sink = w : String -> Unit) ----
 
-esc s = strcat (chr 27) s.
+esc s = String.cat (String.fromCode 27) s.
 cupS r c = esc "[{r};{c}H".
 sgrS f b = esc "[{fgCode f};{bgCode b}m".
 
@@ -169,7 +169,7 @@ maxI a b = case a > b of True -> a | False -> b.
 scGo : String -> Int -> Int -> Int -> (rem : Int | measure rem) -> List Int .
 scGo s f b i rem =
   if rem <= 0 then Nil
-  else mkCell (charAt s i) f b :: scGo s f b (i + 1) (rem - 1).
+  else mkCell (String.at s i) f b :: scGo s f b (i + 1) (rem - 1).
 
 sumFix : (ms : List LMode | measure ms) -> Int .
 sumFix ms = case ms of Nil -> 0 | LFix n :: r -> n + sumFix r | _ :: r -> sumFix r.
@@ -312,9 +312,9 @@ runStrGo fb acc nrow c rem =
   else
     v = nrow ! c;
     case cellLow v == fb of
-      True -> runStrGo fb (strcat acc (chr (v / 256))) nrow (c + 1) (rem - 1)
+      True -> runStrGo fb (String.cat acc (String.fromCode (v / 256))) nrow (c + 1) (rem - 1)
     | False -> runStrGo (cellLow v)
-                 (strcat acc (strcat (sgrS (cellFg v) (cellBg v)) (chr (v / 256))))
+                 (String.cat acc (String.cat (sgrS (cellFg v) (cellBg v)) (String.fromCode (v / 256))))
                  nrow (c + 1) (rem - 1).
 
 fvRows : (String -> b292) -> (Vector 1 Int) -> Int -> Int -> Int -> Int -> (rows : List (List Int) | measure rows) -> Int -> Int -> (Int, (Vector 1 Int)) .

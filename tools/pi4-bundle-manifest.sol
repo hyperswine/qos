@@ -18,7 +18,7 @@ writeBundle qos fpr out metadata =
   scratch = tempDir "pi4-manifest";
   # The bundle inventory includes regular files and file symlinks at its root.
   listing = K.command ["/usr/bin/find","-L",out,"-mindepth","1","-maxdepth","1","-type","f","!","-name","manifest.json","-print0"];
-  paths = K.sortText (List.filter (fn p -> p != "") (Str.split 0 listing));
+  paths = K.sortText (List.filter (fn p -> p != "") (String.split 0 listing));
   files = J.JObj (List.map (fn p -> (K.baseName p,J.JStr (K.sha256 (K.realpath p)))) paths);
   K.writeJson "{out}/manifest.json" (J.JObj ([("qos",tree qos scratch),("fprisc",tree fpr scratch),("files",files)] + metadata)).
-compilerVersion cc = case Str.lines (K.command [cc,"--version"]) of first :: _ -> J.JStr first | [] -> error "missing compiler version".
+compilerVersion cc = case String.lines (K.command [cc,"--version"]) of first :: _ -> J.JStr first | [] -> error "missing compiler version".

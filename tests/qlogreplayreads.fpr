@@ -3,7 +3,7 @@ unsafe program.
 Q = use "../programs/mods/qlog".
 B = use "std/blockio".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-Str = use "std/string".
+String = use "std/string".
 # Return real page-sized payloads and require the exact sequence of block RPCs.
 pages parent expected me = case expected of
     Nil -> send parent True
@@ -11,11 +11,11 @@ pages parent expected me = case expected of
       (from, id, command) = receive me;
       case command of
         B.Timed until (B.Read n) -> if n == p and p == 21 then
-          _ = AC.reply (from, id) (Ok (B.Page (Str.repeat 4096 "C")));
+          _ = AC.reply (from, id) (Ok (B.Page (String.repeat 4096 "C")));
           pages parent rest me
           else error "expected page {p}, got {n}"
       | B.Timed until (B.ReadRange start count) -> if (p == 40 or p == 11) and start == p and count == 2 then
-          _ = AC.reply (from, id) (Ok (B.Page (strcat (Str.repeat 4096 (if p == 11 then "A" else "X")) (Str.repeat 4096 (if p == 11 then "B" else "Y")))));
+          _ = AC.reply (from, id) (Ok (B.Page (String.cat (String.repeat 4096 (if p == 11 then "A" else "X")) (String.repeat 4096 (if p == 11 then "B" else "Y")))));
           pages parent rest me
           else error "unexpected range {start}, {count}"
       | other -> error "unexpected block request".
@@ -35,5 +35,5 @@ main =
   cachedLatest = Q.idxLatestE source reused "key";
   crossing = Q.entReadDisk source 10 4098 4095 2;
   digest = Q.hashPayload source 11 4098 7;
-  if digest == Q.hashStr (strcat (Str.repeat 4096 "A") "BB") and crossing == "AB" and cold == "ABBC" and warm == cold and cachedLatest == Ok "C" and range == strcat (Str.repeat 4096 "X") (Str.repeat 4096 "Y") and first == "prefixABBC" and second == "ABBC" and latest == Ok "C" and receiveFrom (AC.answers me) owner
+  if digest == Q.hashStr (String.cat (String.repeat 4096 "A") "BB") and crossing == "AB" and cold == "ABBC" and warm == cold and cachedLatest == Ok "C" and range == String.cat (String.repeat 4096 "X") (String.repeat 4096 "Y") and first == "prefixABBC" and second == "ABBC" and latest == Ok "C" and receiveFrom (AC.answers me) owner
     then "qlogreplayreads: HOLDS" else error "wrong replay or read count".

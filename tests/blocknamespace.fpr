@@ -1,8 +1,8 @@
 # Portable/native namespace adapter: raw page grants are explicit and bounded.
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
-BlockEP = use "../programs/mods/blockep#b3:5bcc2fde7cd4faf67ec47a84744ede80".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+B = use "../std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+BlockEP = use "../programs/mods/blockep#b3:8537db70570f6569cc5b78c70b67ef02".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 S = use "std/string".
 ok (Ok value) = True.
@@ -24,7 +24,7 @@ readonly boss ns self =
   me = T.me self;
   ep = case EP.open me ns "/services/block/pages/3" "read" of Ok handle -> handle | Err why -> error why;
   denied = err "block endpoint: handle is read-only" (EP.write me ep (EP.IStr "forbidden"));
-  allowed = substr (text (EP.read me ep 0)) 0 6 == "routed";
+  allowed = String.sub (text (EP.read me ep 0)) 0 6 == "routed";
   _ = EP.close me ep;
   _ = send boss (denied and allowed); Unit.
 intruder boss ep self =
@@ -41,14 +41,14 @@ main =
   status = text (EP.readOnce me ns "/services/block/status") == "mode=0 queued=0 active=False";
   budget = err "block: native budgets unsupported" (EP.readOnce me ns "/services/block/budget");
   w = case EP.writeOnce me ns "/services/block/pages/3" (EP.IStr "routed") of Ok (EP.IInt 6) -> True | other -> False;
-  r = substr (text (EP.readOnce me ns "/services/block/pages/3")) 0 6 == "routed";
+  r = String.sub (text (EP.readOnce me ns "/services/block/pages/3")) 0 6 == "routed";
   malformed = err "block endpoint: invalid page number" (EP.readOnce me ns "/services/block/pages/3x");
   negative = err "block endpoint: invalid page number" (EP.readOnce me ns "/services/block/pages/-1");
   overflow = err "block: page out of range" (EP.readOnce me ns "/services/block/pages/99999999999999999999999999999");
   unknown = err "block endpoint: unknown path" (EP.readOnce me ns "/services/block/other");
   shape = err "block endpoint: writes require bytes" (EP.writeOnce me ns "/services/block/pages/3" EP.IUnit);
   size = err "block: payload exceeds one page" (EP.writeOnce me ns "/services/block/pages/3" (EP.IStr (S.repeat 4097 "x")));
-  binary = strcat (chr 0) "xyz";
+  binary = String.cat (String.fromCode 0) "xyz";
   fullPage = S.repeat 1024 binary;
   whole = ok (EP.writeOnce me ns "/services/block/pages/4" (EP.IStr fullPage)) and text (EP.readOnce me ns "/services/block/pages/4") == fullPage;
   app = Sys.spawnApp (limited (AC.answersTo me) ns);

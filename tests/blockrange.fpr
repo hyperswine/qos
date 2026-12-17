@@ -7,7 +7,7 @@ single me worker p = case B.call me worker (B.Read p) of
     Ok (B.Page bytes) -> bytes
   | other -> error "single-page read failed".
 expected me worker p left = if left == 0 then "" else
-  strcat (single me worker p) (expected me worker (p + 1) (left - 1)).
+  String.cat (single me worker p) (expected me worker (p + 1) (left - 1)).
 main =
   me = myself Unit;
   worker = B.serve me (device "blk");
@@ -20,5 +20,5 @@ main =
     | other -> error "invalid range reply";
   outside = B.call me worker (B.ReadRange (start + 1) 8);
   wide = B.call me worker (B.ReadRange 0 9);
-  if strlen bytes == 32768 and bytes == reference and outside == Err "block: page out of range" and wide == Err "block: range must contain 1 to 8 pages"
+  if String.len bytes == 32768 and bytes == reference and outside == Err "block: page out of range" and wide == Err "block: range must contain 1 to 8 pages"
     then "blockrange: HOLDS" else error "range boundary failure".

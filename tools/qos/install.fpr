@@ -82,7 +82,7 @@ profileText meta = S.concat [
 
 # the app catalogue: one ID a line, canonical
 index raw =
-  if not (asciiOnly raw 0 (strlen raw)) then Err "invalid app catalogue encoding"
+  if not (asciiOnly raw 0 (String.len raw)) then Err "invalid app catalogue encoding"
   else
     ids = S.lines raw;
     C.check (L.all Q.validId ids and L.length (L.unique ids) == L.length ids) "invalid/duplicate app catalogue IDs"
@@ -92,15 +92,15 @@ index raw =
 asciiOnly : String -> Int -> (rem : Int | measure rem) -> Bool .
 asciiOnly t i rem =
   if rem <= 0 then True
-  else charAt t i < 128 and asciiOnly t (i + 1) (rem - 1).
+  else String.at t i < 128 and asciiOnly t (i + 1) (rem - 1).
 
 filesIndex = "sys/files".
 
 # /apps/<Name>.qa: a file name, no nested directory
-appFile key = S.startsWith "/apps/" key and S.endsWith ".qa" key and strlen key > 9
-  and not (S.contains "/" (substr key 6 (strlen key - 6))).
+appFile key = S.startsWith "/apps/" key and S.endsWith ".qa" key and String.len key > 9
+  and not (S.contains "/" (String.sub key 6 (String.len key - 6))).
 
-catalogue ids = ids |> L.map (fn i -> strcat i "\n") |> S.concat.
+catalogue ids = ids |> L.map (fn i -> String.cat i "\n") |> S.concat.
 
 Meta = Record { head : Int, w : Int, c : Int, dataEnd : Int, swap : Int, merkle : Int, generation : Int, stage : Int }.
 
@@ -130,7 +130,7 @@ legacyCatalogue fd meta current latest =
         |> C.textMap
         |> L.filterMap (fn kv ->
             (name, sha) = kv;
-            if name != "main.qa" and S.endsWith ".qa" name then O.Some (substr name 0 (strlen name - 3), sha) else O.None);
+            if name != "main.qa" and S.endsWith ".qa" name then O.Some (String.sub name 0 (String.len name - 3), sha) else O.None);
       staged = stagedPlugins meta;
       C.each (fn aid ->
         key = "apps/{aid}.qa";
@@ -251,7 +251,7 @@ runMain sdk destination =
         mainPreflight sdk meta mainDigest
         |> R.andThen (fn u ->
             expected = C.objectField "runtimeFiles" meta |> O.andThen (M.get "qosp-gl") |> O.andThen J.asString |> O.withDefault "";
-            C.check (strlen expected > 0 and H.isFile host and hashMatches (H.sha256File host) expected)
+            C.check (String.len expected > 0 and H.isFile host and hashMatches (H.sha256File host) expected)
               "matching prebuilt graphical host missing or changed; reinstall SDK")
         |> R.andThen (fn u -> D.locked destination)
         |> R.andThen (fn held ->

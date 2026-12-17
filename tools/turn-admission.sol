@@ -18,7 +18,7 @@ Verdict = Type (Refuse String | Fits Int Int Int).
 field k obj = unwrap (J.get k obj).
 number k obj = unwrap (J.num (field k obj)).
 text k obj = unwrap (J.text (field k obj)).
-validHash s = Str.len s == 64 and List.all (fn c -> (c >= 48 and c <= 57) or (c >= 97 and c <= 102)) (Str.codes s).
+validHash s = String.len s == 64 and List.all (fn c -> (c >= 48 and c <= 57) or (c >= 97 and c <= 102)) (String.codes s).
 # Caller supplies the identity of the image and model being evaluated.
 # Invalid JSON and absent fields stop the tool before any positive result.
 admit report entry identity demand actors bytes deadline evidence =

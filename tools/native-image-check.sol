@@ -41,14 +41,14 @@ boot root work xlen name elf apps =
   case Proc.pipeline spec of
     Ok (PipelineResult _ _ o _) -> (case Utf8.decode o of Ok s -> s | Err _ -> "")
   | Err why -> "{why}".
-report name out = ok = Str.contains "HOLDS" out and not (Str.contains "PANIC" out);
-  _ = print (if ok then "PASS {name}" else "FAIL {name}:\n{Str.slice out (Numeric.max 0 (Str.len out - 600)) (Str.len out)}"); ok.
+report name out = ok = String.contains "HOLDS" out and not (String.contains "PANIC" out);
+  _ = print (if ok then "PASS {name}" else "FAIL {name}:\n{String.slice out (Numeric.max 0 (String.len out - 600)) (String.len out)}"); ok.
 
 # ---- Helpers ----
 
 header key text = pre = "#: {key} ";
-  case List.filter (fn l -> Str.startsWith pre l) (Str.lines text) of
-    l :: _ -> Str.trim (Str.slice l (Str.len pre) (Str.len l))
+  case List.filter (fn l -> String.startsWith pre l) (String.lines text) of
+    l :: _ -> String.trim (String.slice l (String.len pre) (String.len l))
   | [] -> "".
 
 >! root = B.query ["/bin/pwd","-P"];

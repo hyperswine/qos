@@ -12,4 +12,4 @@ K = use "sdk/sdk".
   _ = B.command (runner + ["tools/checkout.sol","build","host"]);
   _ = B.command (runner + ["tools/checkout.sol","pack","tests/sol-hello.fpr","--out","build/sol-smoke/hello","--bundle"]);
   output = B.query ["build/sol-smoke/hello/run"];
-  if Str.contains "Sol-only bundle smoke" output then print "Sol build/package/run smoke: passed" else error "bundle output mismatch: {output}".
+  if String.contains "Sol-only bundle smoke" output then print "Sol build/package/run smoke: passed" else error "bundle output mismatch: {output}".

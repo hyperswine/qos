@@ -7,7 +7,7 @@ rounds n page text = if n == 0 then True else
   d = device "blk";
   _ = blkWrite d page text;
   read = blkRead d page;
-  ok = substr read 0 (strlen text) == text;
+  ok = String.sub read 0 (String.len text) == text;
   if ok then rounds (n - 1) page text else False.
 worker : unsafe Actor Bool -> Self q -> Unit .
 worker boss self = _ = send boss (rounds 30 2 "worker-two"); Unit.

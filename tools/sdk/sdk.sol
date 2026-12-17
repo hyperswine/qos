@@ -22,13 +22,13 @@ check why yes = if yes then Unit else error why.
 command argv = need (P.output (Proc.runNow (P.withTimeout 1800000 (P.spec argv)))).
 commandIn dir argv = need (P.output (Proc.runNow (P.withTimeout 1800000 (P.inDir dir (P.spec argv))))).
 
-trimEnd t = Str.trim t.
-dropChars n t = Str.slice t n (Str.len t).
+trimEnd t = String.trim t.
+dropChars n t = String.slice t n (String.len t).
 sortBy : (a -> String) -> List a -> List a .
 sortBy key xs = Sort.sortBy key xs.
 sortText : List String -> List String .
 sortText xs = Sort.sortText xs.
-lines text = List.filter (fn s -> s != "") (Str.split 10 text).
+lines text = List.filter (fn s -> s != "") (String.split 10 text).
 
 pathExists path = status ["/bin/test", "-e", path] == 0.
 isFile path = status ["/bin/test", "-f", path] == 0.
@@ -44,19 +44,19 @@ copyTree from to = _ = command ["/bin/cp", "-pPR", from, to]; Unit.
 symlink target name = _ = command ["/bin/ln", "-s", target, name]; Unit.
 writable tree = _ = command ["/bin/chmod", "-R", "u+w", tree]; Unit.
 
-parent p = case Str.split 47 p of
+parent p = case String.split 47 p of
     [] -> "."
-  | parts -> if List.len parts <= 1 then "." else Str.join "/" (List.take (List.len parts - 1) parts).
-baseName p = case List.rev (Str.split 47 p) of x :: _ -> x | [] -> p.
+  | parts -> if List.len parts <= 1 then "." else String.join "/" (List.take (List.len parts - 1) parts).
+baseName p = case List.rev (String.split 47 p) of x :: _ -> x | [] -> p.
 suffix p =
   b = baseName p;
-  case List.rev (Str.split 46 b) of
-    x :: _ :: _ -> if Str.startsWith "." b and List.len (Str.split 46 b) == 2 then "" else ".{x}"
+  case List.rev (String.split 46 b) of
+    x :: _ :: _ -> if String.startsWith "." b and List.len (String.split 46 b) == 2 then "" else ".{x}"
   | _ -> "".
 
 # the regular files under dir, relative and sorted (links are not followed)
 files : String -> List String .
-files dir = sortText (List.map (fn p -> dropChars (Str.len dir + 1) p) (lines (command ["/usr/bin/find", dir, "-type", "f"]))).
+files dir = sortText (List.map (fn p -> dropChars (String.len dir + 1) p) (lines (command ["/usr/bin/find", dir, "-type", "f"]))).
 
 sha256 path = need (D.sha256File path).
 
@@ -86,7 +86,7 @@ inventory root = J.JObj (List.map (fn name -> (name, J.JStr (sha256 "{root}/{nam
 # One hash over the platform inventory, as qos build computes it:
 # sha256 of the sorted lines "SHA  NAME\n".
 platformDigest : List (String, String) -> String .
-platformDigest pairs = sha256Text (Str.join "" (List.map (fn p -> (name, sha) = p; "{sha}  {name}\n") (sortBy (fn p -> (name, _) = p; name) pairs))).
+platformDigest pairs = sha256Text (String.join "" (List.map (fn p -> (name, sha) = p; "{sha}  {name}\n") (sortBy (fn p -> (name, _) = p; name) pairs))).
 
 field key value = need (J.get key value).
 text key value = need (J.text (field key value)).
@@ -105,13 +105,13 @@ dirty tree = trimEnd (git tree ["status", "--porcelain"]) != "".
 
 # the number after `#define NAME` in a C header
 defineOf : String -> String -> String .
-defineOf name text = case List.filter (fn l -> Str.startsWith "#define {name} " l or Str.startsWith "#define {name}\t" l) (lines text) of
-    l :: _ -> digitsOf (Str.trim (dropChars (Str.len "#define {name}") l))
+defineOf name text = case List.filter (fn l -> String.startsWith "#define {name} " l or String.startsWith "#define {name}\t" l) (lines text) of
+    l :: _ -> digitsOf (String.trim (dropChars (String.len "#define {name}") l))
   | [] -> error "no #define {name}".
 # the number in `NAME = N` at the start of a line (Codegen.hs codegenRev)
 bindingOf : String -> String -> String .
-bindingOf name text = case List.filter (fn l -> Str.startsWith "{name} = " l) (lines text) of
-    l :: _ -> digitsOf (Str.trim (dropChars (Str.len "{name} = ") l))
+bindingOf name text = case List.filter (fn l -> String.startsWith "{name} = " l) (lines text) of
+    l :: _ -> digitsOf (String.trim (dropChars (String.len "{name} = ") l))
   | [] -> error "no {name} binding".
 
 # ---- the Sol that runs qos's scripts and their child steps ------------------
@@ -126,7 +126,7 @@ fpriscRoot root =
   given = envText "FPRISC_ROOT";
   if given != "" then given
   else if isFile "{root}/.installed" then "{root}/toolchain"
-  else if isFile "{root}/fprisc.path" then Str.trim (readText "{root}/fprisc.path")
+  else if isFile "{root}/fprisc.path" then String.trim (readText "{root}/fprisc.path")
   else "{root}/../fprisc".
 solCommand root =
   given = envText "SOL";
@@ -146,6 +146,6 @@ has key value = case J.get key value of Ok _ -> True | Err _ -> False.
 
 # the leading decimal digits of a word ("22u /* ... */" -> "22")
 digitsOf : String -> String .
-digitsOf t = Str.slice t 0 (digitsEnd t 0 (Str.len t)).
+digitsOf t = String.slice t 0 (digitsEnd t 0 (String.len t)).
 digitsEnd : String -> Int -> (rem : Int | measure rem) -> Int .
-digitsEnd t i rem = if rem <= 0 then i else if Str.at t i >= 48 and Str.at t i <= 57 then digitsEnd t (i + 1) (rem - 1) else i.
+digitsEnd t i rem = if rem <= 0 then i else if String.at t i >= 48 and String.at t i <= 57 then digitsEnd t (i + 1) (rem - 1) else i.

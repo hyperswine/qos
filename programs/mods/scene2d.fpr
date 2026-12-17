@@ -205,17 +205,17 @@ fitText a t =
       then fitP t e cap
       else fitB t (scOf a) cap).
 fitP t e cap | propW t e <= cap = t.
-fitP t e cap = fpGo t 0 (strlen t) (cap * 1000 / e - Fm.width "..") 0.
+fitP t e cap = fpGo t 0 (String.len t) (cap * 1000 / e - Fm.width "..") 0.
 fpGo : _ -> Int -> (rem : Int | measure rem) -> Int -> Int -> _ .
 fpGo t i rem lim acc | rem <= 0 = t + "..".
 fpGo t i rem lim acc =
-  a = acc + Fm.adv (charAt t i);
-  if a > lim then substr t 0 i + ".." else fpGo t (i + 1) (rem - 1) lim a.
+  a = acc + Fm.adv (String.at t i);
+  if a > lim then String.sub t 0 i + ".." else fpGo t (i + 1) (rem - 1) lim a.
 fitB t sc cap =
   most = (cap + sc) / (6 * sc);
-  if strlen t <= most
+  if String.len t <= most
     then t
-    else substr t 0 (imax 0 (most - 2)) + "..".
+    else String.sub t 0 (imax 0 (most - 2)) + "..".
 
 # override natural size with W/H when given
 sized a (nw, nh) =
@@ -228,7 +228,7 @@ measure root =
     (cur, stk) = st;
     case cur of
       MVisit (Lbl a t) ->
-        (w, h) = sized a (textSize a (strlen t) t);
+        (w, h) = sized a (textSize a (String.len t) t);
         (True, (MRet w h, stk))
     | MVisit (Slot a i cap) ->
         e = fsOf a;
@@ -523,12 +523,12 @@ strips c x y w h d col =
 # ---- the 3x5 font ----------------------------------------------------------
 # 15 bits, row-major from the top-left; bit (r*3+c).  Space = 0.
 
-emitText c t x y sc col d = etGo c t 0 (strlen t) x y (sc, col, d).
+emitText c t x y sc col d = etGo c t 0 (String.len t) x y (sc, col, d).
 etGo : _ -> _ -> Int -> (rem : Int | measure rem) -> Int -> Int -> _ -> _ .
 etGo c t i rem x y st | rem <= 0 = c.
 etGo c t i rem x y st =
   (sc, col, d) = st;
-  c1 = glyph c (font (charAt t i)) x y sc col d;
+  c1 = glyph c (font (String.at t i)) x y sc col d;
   etGo c1 t (i + 1) (rem - 1) (x + 6 * sc) y st.
 
 glyph c 0 x y sc col d = c.
@@ -561,7 +561,7 @@ nth xs i = case xs of
     Nil -> ""
   | v :: r -> if i == 0 then v else nth r (i - 1).
 
-clip s cap | strlen s > cap = substr s (strlen s - cap) cap.
+clip s cap | String.len s > cap = String.sub s (String.len s - cap) cap.
 clip s cap = s.
 
 # ---- the fixed frame -------------------------------------------------------
@@ -717,13 +717,13 @@ diGo fb xs vals n = case xs of
       diGo fb2 r vals n2
   | other :: r -> error "scene2d.dynsInto: expected Sl in dynamic slots".
 
-textInto fb t pos vp st n = tiGo fb t 0 (strlen t) pos vp st n.
+textInto fb t pos vp st n = tiGo fb t 0 (String.len t) pos vp st n.
 tiGo : _ -> _ -> Int -> (rem : Int | measure rem) -> _ -> _ -> _ -> Int -> _ .
 tiGo fb t i rem pos vp st n | rem <= 0 = (fb, n).
 tiGo fb t i rem pos vp st n =
   (sc, col, d) = st;
   (x, y) = pos;
-  (fb2, n2) = glyphInto fb (font (charAt t i)) pos vp st n;
+  (fb2, n2) = glyphInto fb (font (String.at t i)) pos vp st n;
   tiGo fb2 t (i + 1) (rem - 1) (x + 6 * sc, y) vp st n2.
 
 glyphInto fb 0 pos vp st n = (fb, n).

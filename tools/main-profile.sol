@@ -13,7 +13,7 @@ profileBuild argv =
   parsed = K.need (CLI.parse options argv);
   _ = K.check "unexpected profile operands" (CLI.operands parsed == []);
   root = K.realpath (CLI.valueOr "." "root" parsed);
-  fpr = K.realpath (CLI.valueOr (setting "FPRISC_ROOT" (if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path") else "{root}/../fprisc")) "fprisc" parsed);
+  fpr = K.realpath (CLI.valueOr (setting "FPRISC_ROOT" (if K.isFile "{root}/fprisc.path" then String.trim (K.readText "{root}/fprisc.path") else "{root}/../fprisc")) "fprisc" parsed);
   output = CLI.valueOr "{root}/build/profiles/Main" "output" parsed;
   _ = K.mkdirs output;
   out = K.realpath output;
@@ -21,7 +21,7 @@ profileBuild argv =
   _ = K.check "expected a64, x64 or rv64" (List.has arch ["","a64","x64","rv64"]);
   _ = K.check "--cc requires --arch=rv64" (cc == "" or arch == "rv64");
   env = [("FPRISC_ROOT",fpr),("FPR_HOME",root),("FPR_PATH","{root}/programs:{fpr}"),("FPR_FOREIGN","{root}/core/foreign.fpr"),("XDG_CACHE_HOME","{out}/cache")];
-  lines = List.filter (fn line -> line != "" and not (Str.startsWith "#" line)) (List.map Str.trim (Str.lines (K.readText "{root}/profiles/Main.toml")));
+  lines = List.filter (fn line -> line != "" and not (String.startsWith "#" line)) (List.map String.trim (String.lines (K.readText "{root}/profiles/Main.toml")));
   source = K.need (J.parse (field lines "entry") |>? J.text);
   _ = K.check "Main source is missing; run git submodule update --init" (K.isFile "{root}/{source}");
   runner = K.solCommand root;
@@ -52,8 +52,8 @@ options = List.map (fn k -> CLI.Option k "" CLI.One) ["root","fprisc","output","
 setting name fallback = case K.need (Env.get name) of EnvText s -> if s == "" then fallback else s | EnvMissing -> fallback.
 execute root env argv = status = K.need (Proc.streamNow (ProcessSpec argv root env "" 0));
   if status == 0 then Unit else Script.abort status.
-field lines key = case List.filter (fn line -> Str.startsWith "{key} = " line) lines of
-    [line] -> Str.trim (substr line (Str.len key+3) (Str.len line - Str.len key - 3))
+field lines key = case List.filter (fn line -> String.startsWith "{key} = " line) lines of
+    [line] -> String.trim (String.sub line (String.len key+3) (String.len line - String.len key - 3))
   | _ -> error "profile needs one {key} field".
 
 # The Editor builds through the compiler daemon (tools/fprd/QosFprd.hs) on the

@@ -12,7 +12,7 @@ K = use "sdk/sdk".
 CLI = use "sol/lib/cli".
 
 words argv = case Proc.runNow (ProcessSpec argv "" [] "" 0) of
-    Ok (ProcessResult 0 out _) -> Str.words out
+    Ok (ProcessResult 0 out _) -> String.words out
   | _ -> [].
 flagged flag xs = List.concat (List.map (fn x -> [flag, x]) xs).
 

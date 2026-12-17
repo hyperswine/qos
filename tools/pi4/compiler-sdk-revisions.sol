@@ -10,7 +10,7 @@ revision tree explicit =
     if explicit == "" then error "source export {tree} needs an explicit revision argument" else
       J.JArr [J.JStr explicit,J.JNull]
   else
-    actual = Str.trim head;
+    actual = String.trim head;
     if and (explicit != "") (explicit != actual) then error "source revision mismatch: {actual} != {explicit}" else
       ProcessResult code changes why = git tree ["status","--porcelain"];
       if code != 0 then error "cannot determine dirty status of {tree}: {why}" else

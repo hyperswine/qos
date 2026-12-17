@@ -24,7 +24,7 @@ freshDisk image mib apps extra preserve =
   _ = K.check "disk size must be positive" (mib > 0);
   _ = K.command ["dd","if=/dev/zero","of={disk}","bs=4096","count=0","seek={pages}"];
   ids = List.map appId apps; records = List.map (fn path -> ("apps/{appId path}.qa",path)) apps;
-  _ = K.writeText index (Str.join "\n" ids + "\n");
+  _ = K.writeText index (String.join "\n" ids + "\n");
   keys = List.fold addKey ("apps/index" :: List.map (fn id -> "apps/{id}.qa") ids) extra;
   capacity = (if extra == [] then limit else limit - 1);
   seeded = List.fold (appendRecord scratch disk capacity) 1 (records + [("apps/index",index)] + extra);
@@ -32,18 +32,18 @@ freshDisk image mib apps extra preserve =
   header = "{scratch}/header"; _ = K.writeText header "QLOG {head} v2 w0 c1 d{limit} s{limit} m0\n";
   _ = writeAt disk 0 header;
   _ = K.need (Fs.copyPublishNow disk image 65536 True);
-  names = Str.join ", " ids; count = List.len ids;
+  names = String.join ", " ids; count = List.len ids;
   print "mkdisk: {image} seeded with {count} apps [{names}] + apps/index (head={head}, data-end={limit}/{pages})".
 
 # ---- Helpers ----
 
 appId path = base = K.baseName path; suffix = K.suffix base;
-  stem = Str.slice base 0 (Str.len base - Str.len suffix);
-  if stem == "" or List.all (fn c -> c == 46) (Str.codes stem) then base else stem.
+  stem = String.slice base 0 (String.len base - String.len suffix);
+  if stem == "" or List.all (fn c -> c == 46) (String.codes stem) then base else stem.
 summarize (size,hash) chunk = (size + Bytes.len chunk,
   List.fold (fn h byte -> (h * 31 + byte) % 1000000007) hash (Bytes.toList chunk)).
 addKey keys entry =
   (url,_) = entry;
-  _ = K.check "invalid record URL" (url != "" and Str.len url <= 3996 and List.all (fn c -> c > 32 and c < 127) (Str.codes url));
+  _ = K.check "invalid record URL" (url != "" and String.len url <= 3996 and List.all (fn c -> c > 32 and c < 127) (String.codes url));
   _ = K.check "duplicate seed record URL: {url}" (List.has url keys == False);
   url :: keys.

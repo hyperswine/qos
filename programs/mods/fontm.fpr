@@ -109,11 +109,11 @@ adv 126 = 838.   # ~
 adv c = 580.
 
 # width of a string in milli-em
-width s = wGo s 0 (strlen s) 0.
+width s = wGo s 0 (String.len s) 0.
 
 # ---- Helpers ----
 
 descent = 250.
 wGo : _ -> Int -> (rem : Int | measure rem) -> Int -> Int .
 wGo s i rem acc | rem <= 0 = acc.
-wGo s i rem acc = wGo s (i + 1) (rem - 1) (acc + adv (charAt s i)).
+wGo s i rem acc = wGo s (i + 1) (rem - 1) (acc + adv (String.at s i)).

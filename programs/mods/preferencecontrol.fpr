@@ -6,10 +6,10 @@
 # Session-local preferences, over ordinary leased
 # endpoints. A parked watcher removes the endpoints if the owning app dies.
 
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
-Endpoint = use "leaseslots#b3:60d006e85daafd0e011a8366c23447cb".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Endpoint = use "leaseslots#b3:6668178f2ab78e5929607828d99bae6a".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 Request = Type (Inspect Int | Change Int AnyActor String).
 controlMs = 250.
 url app session = "/apps/{app}/{session}/preferences".
@@ -94,7 +94,7 @@ read owner base schema until me client path =
 write owner base until me client path value =
   if path != base then Err "preference schema is read-only" else
   case value of
-    EP.IStr text -> if strlen text > 1536 then Err "preference update exceeds 1536 bytes" else answer (AC.callUntil until me (AC.answersTo owner) (Change until client text))
+    EP.IStr text -> if String.len text > 1536 then Err "preference update exceeds 1536 bytes" else answer (AC.callUntil until me (AC.answersTo owner) (Change until client text))
   | other -> Err "preference update wants IStr".
 answer (Err why) = Err "preferences: {why}; inspect the revision before retrying".
 answer (Ok (Err why)) = Err why.

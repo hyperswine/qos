@@ -7,7 +7,7 @@ ran = ["hello from a separately compiled FP-RISC app","exit 42"].
 same line want = rows = U.command 18 line; U.ensure "{line}: expected {want}, got {rows}" (rows == want).
 >! here = B.query ["/bin/pwd","-P"];
   name = "apps/hello.sxa";
-  image = Str.trim (readPath "{here}/hello.sxa");
+  image = String.trim (readPath "{here}/hello.sxa");
   _ = U.wake 18;
   created = U.command 60 "create {name} {image}";
   _ = U.ensure "create: {created}" (created == ["created {name}"] or created == ["already exists"]);

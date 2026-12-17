@@ -53,7 +53,7 @@ update (AW.Arrived token result) m = if token != m.token or not m.busy then (m, 
 update other m = (m, Nil).
 view vp m = (AV.frame vp "Files" (if m.mode == 0 then
     "{if m.dir == "" then "/" else m.dir}   {folders m.paths} folders, {ST.count m.paths - folders m.paths} files   ENTER OPEN   BKSP UP   R REFRESH"
-    else "{m.path}   {ST.count m.lines} lines, {strlen m.text} bytes   BKSP BACK") (rows m) m.scroll, Nil, AW.status m.phase).
+    else "{m.path}   {ST.count m.lines} lines, {String.len m.text} bytes   BKSP BACK") (rows m) m.scroll, Nil, AW.status m.phase).
 
 run me = AS.run me init update view.
 
@@ -70,13 +70,13 @@ open m = if m.busy or m.paths == Nil or m.mode != 0 then (m, Nil) else
 up m = if m.dir == "" then m else
   parent = parentOf m.dir;
   paths = children m.all parent;
-  {m | dir = parent, paths = paths, cursor = indexOf (strcat (segAfter m.dir parent) "/") paths 0, scroll = 0}.
-parentOf dir = case lastSlash dir (strlen dir - 1) of
+  {m | dir = parent, paths = paths, cursor = indexOf (String.cat (segAfter m.dir parent) "/") paths 0, scroll = 0}.
+parentOf dir = case lastSlash dir (String.len dir - 1) of
     0 -> ""
-  | i -> substr dir 0 i.
+  | i -> String.sub dir 0 i.
 lastSlash : String -> (i : Int | measure (i + 1)) -> Int .
-lastSlash s i = if i <= 0 then 0 else if charAt s i == 47 then i else lastSlash s (i - 1).
-segAfter path parent = substr path (strlen parent + 1) (strlen path - strlen parent - 1).
+lastSlash s i = if i <= 0 then 0 else if String.at s i == 47 then i else lastSlash s (i - 1).
+segAfter path parent = String.sub path (String.len parent + 1) (String.len path - String.len parent - 1).
 indexOf : String -> (xs : List (String, Int) | measure xs) -> Int -> Int .
 indexOf name xs i = case xs of
     Nil -> 0
@@ -85,7 +85,7 @@ indexOf name xs i = case xs of
 # name that is both a registered url and a prefix (/home, the manager, and
 # /home/notes under it) shows as the folder
 children all dir =
-  pre = strcat dir "/";
+  pre = String.cat dir "/";
   entries = entriesUnder all pre Nil;
   folderNames = uniqSorted (sortBy 1 entries);
   append folderNames (notFolders (uniqSorted (sortBy 0 entries)) folderNames).
@@ -101,10 +101,10 @@ entriesUnder : (us : List String | measure us) -> String -> List (String, Int) -
 entriesUnder us pre acc = case us of
     Nil -> acc
   | u :: rest ->
-  if strlen u > strlen pre and substr u 0 (strlen pre) == pre then
-    tail = substr u (strlen pre) (strlen u - strlen pre);
+  if String.len u > String.len pre and String.sub u 0 (String.len pre) == pre then
+    tail = String.sub u (String.len pre) (String.len u - String.len pre);
     i = strIndexOf "/" tail;
-    entriesUnder rest pre ((if i < 0 then (tail, 0) else (substr tail 0 i, 1)) :: acc)
+    entriesUnder rest pre ((if i < 0 then (tail, 0) else (String.sub tail 0 i, 1)) :: acc)
   else entriesUnder rest pre acc.
 sortBy kind entries = sortNames (names kind entries).
 names : Int -> (xs : List (String, Int) | measure xs) -> List (String, Int) .

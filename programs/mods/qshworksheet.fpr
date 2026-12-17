@@ -29,7 +29,7 @@ variable name vars = case vars of
 expand vars (Q.Variable key) = variable key vars.
 expand vars (Q.Literal w) = Known [w].
 # Bound constant propagation, including repeated expansion of an earlier binding.
-bounded xs = if L.fold (fn n x -> n + 1 + strlen x) 0 xs > 2048 then Runtime else Known xs.
+bounded xs = if L.fold (fn n x -> n + 1 + String.len x) 0 xs > 2048 then Runtime else Known xs.
 join a b = case (a,b) of
     (Invalid why,_) -> Invalid why
   | (_,Invalid why) -> Invalid why

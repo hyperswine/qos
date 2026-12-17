@@ -27,7 +27,7 @@ Sys.mtime : Unit -> Int .
 
 ok (Ok value) = value.
 ok (Err why) = error why.
-grow s n = if n == 0 then s else grow (strcat s s) (n - 1).
+grow s n = if n == 0 then s else grow (String.cat s s) (n - 1).
 
 ponger self = case receive self of (who, n, pay) -> send who (n + 1) >> ponger self.
 

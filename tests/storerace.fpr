@@ -11,9 +11,9 @@ T = use "std/typedactor".
 
 answer tag pay = case Sys.storeReq tag pay of Ok b -> b | Err e -> e.
 rep : String -> (n : Int | measure n) -> String .
-rep s n = if n <= 0 then s else rep (strcat s s) (n - 1).
+rep s n = if n <= 0 then s else rep (String.cat s s) (n - 1).
 record u = rep "abcdefghij" 11.
-tooBig u = strcat (rep "x" 22) "!".
+tooBig u = String.cat (rep "x" 22) "!".
 refusal big = case Sys.storeReq 2 big of Ok _ -> error "a 4 MiB + 1 write was accepted" | Err e -> e.
 countBad : Int -> String -> String -> (n : Int | measure n) -> Int -> Int .
 countBad tag pay expect n bad = if n <= 0 then bad else
@@ -35,11 +35,11 @@ race workers rounds =
   inbox = AC.answers (myself Unit);
   rec = record 0;
   _ = case Sys.storeReq 3 "" of
-      Ok b -> (if strlen b == 0 then (case Sys.storeReq 2 rec of Ok _ -> Unit | Err e -> error e) else Unit)
+      Ok b -> (if String.len b == 0 then (case Sys.storeReq 2 rec of Ok _ -> Unit | Err e -> error e) else Unit)
     | Err e -> error e;
-  _ = case Sys.storeReq 3 "" of Ok b -> (if b == rec then Unit else error "the store holds {strlen b} B, not the one record") | Err e -> error e;
+  _ = case Sys.storeReq 3 "" of Ok b -> (if b == rec then Unit else error "the store holds {String.len b} B, not the one record") | Err e -> error e;
   why = refusal (tooBig 0);
   _ = spawnAll (T.address inbox) workers rounds;
   bad = collect inbox workers 0;
-  "storerace: mismatches={bad} of {workers * rounds} replies (replay {strlen rec} B, refusal [{why}])".
+  "storerace: mismatches={bad} of {workers * rounds} replies (replay {String.len rec} B, refusal [{why}])".
 main = race 16 100.

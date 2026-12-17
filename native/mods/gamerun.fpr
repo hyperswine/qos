@@ -186,7 +186,7 @@ stored dir (G.Replay name) = H.replay "{dir}/{name}".
 stored dir (G.ReadLatest name) = H.latest "{dir}/{name}".
 stored dir (G.Append name text) = _ = H.mkdirs (parentOf "{dir}/{name}"); H.append "{dir}/{name}" text.
 
-parentOf path = cut path (strlen path - 1).
+parentOf path = cut path (String.len path - 1).
 
 cut : String -> (i : Int | measure i) -> String .
-cut path i = if i <= 0 then "." else if charAt path i == 47 then substr path 0 i else cut path (i - 1).
+cut path i = if i <= 0 then "." else if String.at path i == 47 then String.sub path 0 i else cut path (i - 1).

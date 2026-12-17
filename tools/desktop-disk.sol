@@ -49,9 +49,9 @@ create image mib =
   print "desktop-disk: created {image} ({mib} MiB, no apps)".
 
 # QLOG's checksum: the 31-polynomial mod 1e9+7 from seed 7, never 0
-checksum text = h = List.fold (fn acc c -> (acc * 31 + c) % 1000000007) 7 (Str.codes text); if h == 0 then 1 else h.
+checksum text = h = List.fold (fn acc c -> (acc * 31 + c) % 1000000007) 7 (String.codes text); if h == 0 then 1 else h.
 
-pagesOf image = case Str.words (K.command ["wc", "-c", image]) of
+pagesOf image = case String.words (K.command ["wc", "-c", image]) of
     n :: _ -> P.number n / 4096
   | _ -> error "{image}: unreadable size".
 slot3 words = case words of
@@ -67,7 +67,7 @@ slot3 words = case words of
 # its parity names, as tools/qos/disk.fpr appends.
 superblock image = case P.header image 0 of
     "QLOG" :: head :: "v2" :: w :: c :: d :: rest ->
-      tail = Str.join " " ([w, c, d] + rest);
+      tail = String.join " " ([w, c, d] + rest);
       (P.number head, P.number (K.dropChars 1 d), fn h -> (0, "QLOG {h} v2 {tail}\n"))
   | first ->
       pages = pagesOf image;
@@ -95,7 +95,7 @@ liveKeys image pos head keys rem = if rem <= 0 then keys else if pos >= head the
       liveKeys image (pos + n + 1) head next (rem - 1)
   | _ -> error "{image}: unreadable record header at page {pos}".
 
-validUrl url = Str.startsWith "/" url and Str.len url <= 3996 and List.all (fn c -> c > 32 and c < 127) (Str.codes url).
+validUrl url = String.startsWith "/" url and String.len url <= 3996 and List.all (fn c -> c > 32 and c < 127) (String.codes url).
 
 defaultUrl file = "/apps/{K.baseName file}".
 
@@ -103,7 +103,7 @@ add : String -> String -> String -> Unit .
 add image file url =
   _ = K.check "{file}: no such file" (K.isFile file);
   _ = K.check "invalid file URL: {url}" (validUrl url);
-  _ = K.check "{url}: an app file is /apps/<Name>.qa" (Str.startsWith "/apps/" url == False or K.suffix url == ".qa");
+  _ = K.check "{url}: an app file is /apps/<Name>.qa" (String.startsWith "/apps/" url == False or K.suffix url == ".qa");
   (head, limit, seal) = superblock image;
   _ = K.check "{image}: bad superblock" (head >= 1 and limit >= head);
   live = liveKeys image 1 head [] (head - 1);

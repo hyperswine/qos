@@ -1,7 +1,7 @@
 # Mixed traffic stays queued; storage send refusal and death are results.
 T = use "std/typedactor".
 AC = use "std/actor".
-S = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+S = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 Rpc = S.Rpc.
 store me = (ret, _) = S.requestFields (receive me); S.reply ret (Ok "storage reply").
 event target me = send target (Err "unrelated event").

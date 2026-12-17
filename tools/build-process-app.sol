@@ -15,7 +15,7 @@ build app manifest archive extra xlen =
   name = output ["basename",app,".fpr"]; prefix = "build/{name}"; assembly = "{prefix}.s";
   _ = RT.prepare env (solCommand fpr) fpr root "hal" "build" xlen;
   _ = RT.command (("LC_ALL","C.UTF-8") :: env) ["{fpr}/fpr","--target=rv{xlen}","--prelude={fpr}/core/prelude.fpr",app,assembly];
-  units = Str.lines (readPath "{assembly}.units");
+  units = String.lines (readPath "{assembly}.units");
   _ = link extra env fpr root layout assembly units "0" "{prefix}.elf" xlen;
   _ = link extra env fpr root layout assembly units "0x10000000" "{prefix}.moved.elf" xlen;
   case ABI.versionsFor fpr root xlen of
@@ -25,7 +25,7 @@ build app manifest archive extra xlen =
 # ---- Helpers ----
 
 output argv = ProcessResult status out err = unwrap (Proc.runNow (ProcessSpec argv "" [] "" 0));
-  if status == 0 then Str.trim out else error "{argv}: {err}".
+  if status == 0 then String.trim out else error "{argv}: {err}".
 link extra env fpr root layout assembly units base elf xlen =
   flags = List.concat [["riscv64-unknown-elf-gcc",layout], ABI.archFlags xlen, ["-mcmodel=medany","-ffixed-x27","-DFPR_NHARTS=1",
     "-ffreestanding","-nostdlib","-nostartfiles","-O2","-Wl,--defsym=PROC_IMAGE_BASE={base}","-Wl,--emit-relocs","-Wl,--no-relax",

@@ -53,19 +53,19 @@ Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
 Lifecycle = use "std/lifecycle".
 AK  = use "appkit".
-BlockEP = use "blockep#b3:5bcc2fde7cd4faf67ec47a84744ede80".
-EP  = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+BlockEP = use "blockep#b3:8537db70570f6569cc5b78c70b67ef02".
+EP  = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 Core = use "coreutil".
 QAR = use "qar".
 Plug = use "plug".
 AppsEP = use "appsep".
-Endpoint = use "epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
-Slots = use "leaseslots#b3:60d006e85daafd0e011a8366c23447cb".
+Endpoint = use "epservice#b3:f50d266131b8353a1126a1999d4d1935".
+Slots = use "leaseslots#b3:6668178f2ab78e5929607828d99bae6a".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 IO = use "std/blockio".
 Services = use "services".
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 FP = use "filepolicy".
 Preferences = use "preferencestore".
 
@@ -222,7 +222,7 @@ bootWire me st apps = bootWireBlock me st apps None.
 glHas : Int -> Int .
 
 okOr r alt = case r of Ok s -> s | Err e -> alt.
-emptyAs s alt = if strlen s == 0 then alt else s.
+emptyAs s alt = if String.len s == 0 then alt else s.
 
 # the storage actor's protocol (svc's Rpc; reply is a bare Result, and the
 # storage actor sends its callers nothing else): the send is checked and
@@ -260,26 +260,26 @@ spawnD f = AC.spawnWith (AC.Dynamic 64) f.
 # `key = "value"` line scan inside the manifest slice
 mfField : String -> String -> String .
 mfField man key =
-  pre = strcat key " = ";
-  pl = strlen pre;
-  n = strlen man;
+  pre = String.cat key " = ";
+  pl = String.len pre;
+  n = String.len man;
   (_, res) = Sys.loop (0, "") (fn (i, _) ->
     if i + pl >= n then (False, (i, ""))
-    else if strEq (substr man i pl) pre then (False, (i, mfVal man (i + pl) n))
+    else if strEq (String.sub man i pl) pre then (False, (i, mfVal man (i + pl) n))
     else (
       next = Sys.loop i (fn k ->
         if k >= n then (False, n)
-        else if charAt man k == 10 then (False, k + 1)
+        else if String.at man k == 10 then (False, k + 1)
         else (True, k + 1));
       (True, (next, ""))));
   res.
 mfVal : String -> Int -> Int -> String .
 mfVal man i n =
-  if i >= n or charAt man i != 34 then ""
+  if i >= n or String.at man i != 34 then ""
   else
     end = Sys.loop (i + 1) (fn k ->
-      if k >= n or charAt man k == 34 then (False, k) else (True, k + 1));
-    substr man (i + 1) (end - (i + 1)).
+      if k >= n or String.at man k == 34 then (False, k) else (True, k + 1));
+    String.sub man (i + 1) (end - (i + 1)).
 qaMan2 man = (mfField man "id", mfField man "name").
 
 # ---- the log: LogAdd/LogSnap for app capabilities; /logs as an endpoint ------
@@ -310,9 +310,9 @@ stW st me client url v = case v of
 stOn : Actor Wire.Rpc -> Me -> String -> (String -> SP.StorageOp) -> Result EP.IoV String .
 stOn st me url make =
   rec = EP.segAfter url 18;
-  if strlen rec == 0
+  if String.len rec == 0
     then Err "name a record: /services/storage/<url>"
-    else (case storage me st (make (substr url 18 (strlen url - 18))) of
+    else (case storage me st (make (String.sub url 18 (String.len url - 18))) of
       Ok s -> Ok (IStr s)
     | Err e -> Err e).
 
@@ -439,7 +439,7 @@ readHandle until st path me body next hs tidy h n to =
     answer = if until == 0 then FS.readAt me st path g pos n else FS.readAtUntil until me st path g pos n;
     (case answer of
         Err why -> _ = T.reply to (Err why); (True, FileSt path body next hs tidy)
-      | Ok bytes -> _ = T.reply to (Ok (IStr bytes)); (True, FileSt path body next (advanceCursor hs h (strlen bytes)) tidy))
+      | Ok bytes -> _ = T.reply to (Ok (IStr bytes)); (True, FileSt path body next (advanceCursor hs h (String.len bytes)) tidy))
   else if pos == 0 - 2 then
     answer = if until == 0 then storage me st (SP.Snapshot path) else storageUntil until me st (SP.Snapshot path);
     _ = T.reply to (case answer of Ok frame -> Ok (IStr frame) | Err why -> Err why);
@@ -462,7 +462,7 @@ fileSaveOpen st path me body next hs tidy to sender = case storage me st (SP.Gen
           _ = T.reply to (Refused "invalid save generation"); (True, FileSt path body next hs tidy)
         else _ = T.reply to (Opened next); (True, FileSt path body (next + 1) ((next, sender, generation, 0 - 1) :: hs) tidy).
 fileReplaced path body next hs tidy to text answer = case answer of
-    Ok u -> _ = T.reply to (Ok (IInt (strlen text))); (True, FileSt path (Ok (strcat text "")) next hs tidy)
+    Ok u -> _ = T.reply to (Ok (IInt (String.len text))); (True, FileSt path (Ok (String.cat text "")) next hs tidy)
   | Err why -> _ = T.reply to (Err "write failed: {why}"); (True, FileSt path (Err "reload after replacement: {why}") next hs tidy).
 # open "replace": the file is emptied now (its records tombstoned), and what
 # the handle writes is its whole text -- open(2)'s O_TRUNC
@@ -511,7 +511,7 @@ fileWr1 st path me body next hs tidy to text = case body of
   | Ok b -> fileWr2 path b next hs tidy to text (storage me st (SP.Append path text)).
 fileWr2 : String -> String -> Int -> List (Int, AnyActor, Int, Int) -> AC.Tidy -> Reply (Result EP.IoV String) -> String -> Result String String -> (Bool, FileSt) .
 fileWr2 path b next hs tidy to text r = case r of
-    Ok u -> _ = T.reply to (Ok (IInt (strlen text))); (True, FileSt path (Ok (strcat b text)) next hs tidy)
+    Ok u -> _ = T.reply to (Ok (IInt (String.len text))); (True, FileSt path (Ok (String.cat b text)) next hs tidy)
   | Err e -> _ = T.reply to (Err "write failed: {e}"); (True, FileSt path
       (if strIndexOf "outcome unknown" e >= 0 then Err "write outcome unknown: {e}" else Ok b) next hs tidy).
 
@@ -581,10 +581,10 @@ filesFold : (changes : List String | measure changes) -> List String -> List Str
 filesFold changes acc = case changes of
     Nil -> acc
   | c :: rest -> filesFold rest (filesApply c acc).
-filesApply c acc = if strlen c < 2 then acc else
-  path = substr c 1 (strlen c - 1);
-  if charAt c 0 == 43 then (if filesHas acc path then acc else cat acc [path])
-  else if charAt c 0 == 45 then filesWithout acc path else acc.
+filesApply c acc = if String.len c < 2 then acc else
+  path = String.sub c 1 (String.len c - 1);
+  if String.at c 0 == 43 then (if filesHas acc path then acc else cat acc [path])
+  else if String.at c 0 == 45 then filesWithout acc path else acc.
 filesHas : (xs : List String | measure xs) -> String -> Bool .
 filesHas xs p = case xs of Nil -> False | q :: rest -> strEq q p or filesHas rest p.
 filesWithout : (xs : List String | measure xs) -> String -> List String .
@@ -642,7 +642,7 @@ filesEntry act url = case act of
   | (p, a) :: rest -> if strEq p url then Some a else filesEntry rest url.
 filesSet : (act : List (String, Option (Actor EP.Ep)) | measure act) -> String -> Option (Actor EP.Ep) -> List (String, Option (Actor EP.Ep)) .
 filesSet act url a = case act of
-    Nil -> [(strcat url "", a)]
+    Nil -> [(String.cat url "", a)]
   | (p, b) :: rest -> if strEq p url then (p, a) :: rest else (p, b) :: filesSet rest url a.
 filesDrop : (act : List (String, Option (Actor EP.Ep)) | measure act) -> String -> List (String, Option (Actor EP.Ep)) .
 filesDrop act url = case act of
@@ -677,17 +677,17 @@ filesOwn ns me url = EP.register me ns url (AC.answersTo me).
 # (fprisc docs/2026-12-02-INT-EXACT-SURFACE.md); these callers read a number
 # that more text may follow, or text that may not be a number at all.
 leadInt : String -> Int .
-leadInt s = d = leadDigits s 0 (strlen s); if d == 0 then 0 else parseInt (substr s 0 d).
+leadInt s = d = leadDigits s 0 (String.len s); if d == 0 then 0 else parseInt (String.sub s 0 d).
 leadDigits : String -> Int -> (k : Int | measure k) -> Int .
 leadDigits s i k | k <= 0 = i.
-leadDigits s i k | charAt s i >= 48 and charAt s i <= 57 = leadDigits s (i + 1) (k - 1).
+leadDigits s i k | String.at s i >= 48 and String.at s i <= 57 = leadDigits s (i + 1) (k - 1).
 leadDigits s i k = i.
 filesStored : Actor Wire.Rpc -> Me -> String -> Bool .
 filesStored st me url = case storage me st (SP.Stats url) of
     Ok text -> filesRecords text > 0
   | Err why -> False.
 filesRecords text = at = strIndexOf "url-records=" text;
-  if at < 0 then 0 else leadInt (substr text (at + 12) (strlen text - at - 12)).
+  if at < 0 then 0 else leadInt (String.sub text (at + 12) (String.len text - at - 12)).
 # delete: the file's actor ends, its path leaves the namespace and the
 # record, its records leave the log
 filesDelete : FilesCtx -> Me -> List (String, Option (Actor EP.Ep)) -> Reply EP.OpenRep -> String -> Option (Actor EP.Ep) -> (FilesCtx, List (String, Option (Actor EP.Ep))) .
@@ -707,13 +707,13 @@ filesDelete ctx me act to url actor =
 filesMake : FilesCtx -> Me -> List (String, Option (Actor EP.Ep)) -> Reply EP.OpenRep -> String -> String -> (FilesCtx, List (String, Option (Actor EP.Ep))) .
 filesMake ctx me act to url mode =
   FilesCtx st ns policy revision admin tidy = ctx;
-  if strlen url > FP.maxPath policy then _ = T.reply to (Refused "path longer than {FP.maxPath policy} bytes"); (ctx, act) else
+  if String.len url > FP.maxPath policy then _ = T.reply to (Refused "path longer than {FP.maxPath policy} bytes"); (ctx, act) else
   _ = (if filesTransient url then Unit else Sys.logAt 0 "system: creating {url}");
   _ = filesOwn ns me url;
   _ = (if filesTransient url then Unit else filesNote st me "+{url}");
   filesSpawn ctx me (filesSet act url None) to url mode.
 # an editor's safety copy lives only for one save: never in the record
-filesTransient url = strlen url > 6 and strEq (substr url (strlen url - 6) 6) ".~save".
+filesTransient url = String.len url > 6 and strEq (String.sub url (String.len url - 6) 6) ".~save".
 # a known path's actor, on its first open (live actors are bounded: each
 # caches its file's text; known files cost only their namespace entry)
 filesSpawn : FilesCtx -> Me -> List (String, Option (Actor EP.Ep)) -> Reply EP.OpenRep -> String -> String -> (FilesCtx, List (String, Option (Actor EP.Ep))) .
@@ -721,7 +721,7 @@ filesSpawn ctx me act to url mode =
   FilesCtx st ns policy revision admin tidy = ctx;
   act2 = if filesLive act >= FP.maxLive policy then filesReclaimWith policy (filesDeadline policy) me act else act;
   if filesLive act2 >= FP.maxLive policy then _ = T.reply to (Refused "file actor budget exhausted ({FP.maxLive policy} live files)"); (ctx, act2) else
-  p2 = strcat url "";      # OWN COPY: curried into the actor + the set
+  p2 = String.cat url "";      # OWN COPY: curried into the actor + the set
   a = Wire.spawn 8 Wire.inboxBytes (fileActorOf (Some (AC.answersTo me)) st p2);
   filesHand ctx (filesSet act2 p2 (Some a)) to url mode a.
 filesLive : (xs : List (String, Option (Actor EP.Ep)) | measure xs) -> Int .

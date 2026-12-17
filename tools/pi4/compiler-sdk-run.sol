@@ -26,7 +26,7 @@ cliMain argv =
 need r = case r of Ok value -> value | Err why -> error "{why}".
 check why ok = if ok then Unit else error why.
 command argv = ProcessResult status out err = need (Proc.runNow (ProcessSpec argv "" [] "" 0));
-  if status == 0 then Str.trim out else error "{argv}: {err}".
+  if status == 0 then String.trim out else error "{argv}: {err}".
 realpath path = command ["realpath",path].
 parent path = command ["dirname",path].
 baseName path = command ["basename",path].

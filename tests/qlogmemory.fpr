@@ -1,8 +1,8 @@
 # Seeded by (retired) tools/qlog-memory-check.py. Use the real stable Files owner,
 # including its pinned Qlog interpreter, on a separate disk.
 Wire = use "../std/storage".
-FS = use "../std/fs#b3:106c058901611b2a7714255a8d119d56".
-B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+FS = use "../std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+B = use "../std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
 must r = case r of Ok v -> v | Err why -> error "qlogmemory: {why}".
 check yes why = if yes then Unit else error "qlogmemory: {why}".
@@ -11,23 +11,23 @@ check yes why = if yes then Unit else error "qlogmemory: {why}".
 # (fprisc docs/2026-12-02-INT-EXACT-SURFACE.md); these callers read a number
 # that more text may follow, or text that may not be a number at all.
 leadInt : String -> Int .
-leadInt s = d = leadDigits s 0 (strlen s); if d == 0 then 0 else parseInt (substr s 0 d).
+leadInt s = d = leadDigits s 0 (String.len s); if d == 0 then 0 else parseInt (String.sub s 0 d).
 leadDigits : String -> Int -> (k : Int | measure k) -> Int .
 leadDigits s i k | k <= 0 = i.
-leadDigits s i k | charAt s i >= 48 and charAt s i <= 57 = leadDigits s (i + 1) (k - 1).
+leadDigits s i k | String.at s i >= 48 and String.at s i <= 57 = leadDigits s (i + 1) (k - 1).
 leadDigits s i k = i.
 poolBytes me fs =
   text = must (FS.stats me fs "");
   at = strIndexOf "pool-bytes=" text;
   _ = check (at >= 0) "missing pool telemetry";
-  bytes = leadInt (substr text (at + 11) (strlen text - at - 11));
+  bytes = leadInt (String.sub text (at + 11) (String.len text - at - 11));
   _ = check (bytes > 0 and bytes < 4194304) "Qlog pool exceeds 4 MiB: {bytes}";
   bytes.
 sample me fs tag key =
   value = must (FS.rpc me fs tag key "");
-  _ = check (strlen value == 1048593) "blob length";
-  _ = check (charAt value 0 == 0 and charAt value 4095 == 255 and charAt value 1048592 == 16) "blob bytes";
-  _ = check (charAt value 4096 == 0 and charAt value 1048575 == 255) "page order";
+  _ = check (String.len value == 1048593) "blob length";
+  _ = check (String.at value 0 == 0 and String.at value 4095 == 255 and String.at value 1048592 == 16) "blob bytes";
+  _ = check (String.at value 4096 == 0 and String.at value 1048575 == 255) "page order";
   Unit.
 reads : unsafe Me -> Actor Wire.Rpc -> Int -> Unit .
 reads me fs n = if n == 0 then Unit else

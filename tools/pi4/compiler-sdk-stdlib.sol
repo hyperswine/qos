@@ -9,13 +9,13 @@ pack root archive =
   argv = List.concat [["find",".","(","-type","d","("],List.take (List.len prune - 1) prune,[")",")","-prune","-o","-name","*.py","-print0"]];
   ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec argv root [] "" 0));
   if code != 0 then error "listing Python modules failed: {err}" else
-    paths = Sort.sortBy key (List.filter (fn path -> path != "") (Str.split 0 out));
+    paths = Sort.sortBy key (List.filter (fn path -> path != "") (String.split 0 out));
     if paths == [] then error "Python standard library contains no modules" else addBatches root archive paths (List.len paths).
 
 # ---- Helpers ----
 
 excluded = ["test","tests","idlelib","tkinter","turtledemo","ensurepip","venv","site-packages","dist-packages","__pycache__"].
-key path = Str.join (Str.fromCode 0) (Str.split 47 path).
+key path = String.join (String.fromCode 0) (String.split 47 path).
 addBatches : String -> String -> List String -> (rem : Int | measure rem) -> Unit .
 addBatches root archive paths rem = if rem <= 0 then Unit else case paths of
     [] -> Unit

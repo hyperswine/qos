@@ -9,14 +9,14 @@ CP = use "apppolicy".
 AW = use "appwire".
 M = use "manifest".
 E = use "std/encoding".
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 ED = use "epclient".
 ES = use "endpointstate".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 AK = use "appkit".
 # ns, storage, policies: None when the app runs without one
 run owner ns storage me = runWithPolicies None owner ns storage me.
@@ -68,9 +68,9 @@ listRoot ms me ns = case AC.deadlineAfter ms of
 # Session-bound persistent strings (formerly appstore.fpr).
 storeAddress appId key = case M.validId appId of
     Err why -> Err "app store: no valid session identity ({why})"
-  | Ok id -> if strlen key == 0 then Err "app store: key must not be empty" else
+  | Ok id -> if String.len key == 0 then Err "app store: key must not be empty" else
       prefix = "app-data/{id}/";
-      if strlen key > (Wire.maxKeyBytes - strlen prefix) / 2 then Err "storage: key too large" else
+      if String.len key > (Wire.maxKeyBytes - String.len prefix) / 2 then Err "storage: key too large" else
         url = "{prefix}{E.hex key}";
         case Wire.validate url "" of Err why -> Err why | Ok u -> Ok url.
 storeRead ms me storage appId key = case storeAddress appId key of
@@ -126,7 +126,7 @@ executeScoped io appId me ns storage job state = executeWith io me ns storage jo
 documentWith io me ns path state = case readMode io me ns path "document" state of
     (Ok (AW.Text frame), next) -> split = strIndexOf "\n" frame;
       if split < 1 then (Err "invalid document snapshot", next)
-      else (Ok (AW.Document (substr frame 0 split) (substr frame (split + 1) (strlen frame - split - 1))), next)
+      else (Ok (AW.Document (String.sub frame 0 split) (String.sub frame (split + 1) (String.len frame - split - 1))), next)
   | (Err "storage generations require durable v3 storage", next) -> readPathWith io me ns path next
   | result -> result.
 readPathWith io me ns path state = readMode io me ns path "read" state.
@@ -150,7 +150,7 @@ readMode io me ns path mode state =
 
 saveFileWith io me ns storage path text expected state = saveWith False io me ns storage path text expected state.
 saveWith revisioned io me ns storage path text expected state =
-  copy = strcat path ".~save";
+  copy = String.cat path ".~save";
   case writePathWith io me ns copy "save" text state of
     (Err why, s1) -> (Err "save {path}: the safety copy failed ({why}); the file is unchanged", s1)
   | (Ok u, s1) -> case saveTarget io me ns storage path expected text s1 of
@@ -163,7 +163,7 @@ saveWith revisioned io me ns storage path text expected state =
 finishSave io me ns path copy text back tokens state =
   if back != text then (Err "save {path}: it read back differently; your text is safe in {copy}", state) else
     (removed, next) = deletePathWith io me ns copy state;
-    note = case removed of Ok u -> "saved {path} ({strlen text} bytes)" | Err why -> "saved {path}; cleanup of {copy} unconfirmed ({why})";
+    note = case removed of Ok u -> "saved {path} ({String.len text} bytes)" | Err why -> "saved {path}; cleanup of {copy} unconfirmed ({why})";
     (Ok (case tokens of token :: _ -> AW.Saved token note | Nil -> AW.Done note), next).
 saveTarget io me ns storage path Nil text state = writePathWith io me ns path "save" text state.
 saveTarget io me ns storage path expected text state =

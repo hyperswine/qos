@@ -85,3 +85,12 @@ Sol packaging tools (`tools/qa-pack.sol`, `mkimports.sol`, `mkexports.sol`)
 are the [`elfqar`](https://github.com/hyperswine/elfqar) package, pinned in
 `fpr-pkg.lock`. After cloning, run `fpr pkg install` (it fills `.fpr/deps/`,
 which is not committed) before building or packaging apps.
+
+This branch needs the matching FP-RISC pre-1.0 String migration. After
+a clean package install, apply the source migration once from the QOS root.
+
+    git apply --directory=.fpr/deps/elfqar tools/elfqar-0.1.0-string.patch
+
+The patch covers elfqar 0.1.0 only. Its downloaded archive and lock digest
+stay unchanged. Remove the patch step when the dependency ships the new
+String API. Use the same FP-RISC checkout for the compiler and Sol.

@@ -24,7 +24,7 @@
 # URLs are boot-scoped ({boot}) so every run's own assertions stay
 # deterministic while the log underneath only ever grows.
 
-QL = use "../programs/mods/qlog#b3:bca9a626a56e67d8faa92874098c0370".
+QL = use "../programs/mods/qlog#b3:96c02ba9b50c6bd4da7ec9b23998fbb1".
 Meta = QL.Meta.
 
 okOr r alt = case r of Ok s -> s | Err e -> alt.
@@ -113,7 +113,7 @@ run dsk np =
   sw1 = w1 == swapLast;
   sw2 = w2 == d;
   swCur = mSwapHead (QL.metaOr (QL.direct dsk) h7) == (d + 1);
-  swBack = QL.strEq (substr (QL.swapRead (QL.direct dsk) d) 0 3) "two";
+  swBack = QL.strEq (String.sub (QL.swapRead (QL.direct dsk) d) 0 3) "two";
 
   # ---- bounds: an append past dataEnd is refused ----------------------------
   mF = QL.metaOr (QL.direct dsk) h7;

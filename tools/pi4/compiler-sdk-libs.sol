@@ -5,13 +5,13 @@
 S = use "../sdk/sort".
 systemLibrary name =
   bases = ["libc.so","libm.so","libpthread.so","libdl.so","librt.so","libresolv.so","libutil.so"];
-  Str.startsWith "ld-linux" name or List.any (fn base -> name == base or Str.startsWith (base + ".") name) bases.
+  String.startsWith "ld-linux" name or List.any (fn base -> name == base or String.startsWith (base + ".") name) bases.
 dependency dest state line =
   (seen,pending) = state;
-  # ldd indents with a tab, which Str.words does not split on
-  case Str.words (Str.replace (Str.fromCode 9) " " line) of
+  # ldd indents with a tab, which String.words does not split on
+  case String.words (String.replace (String.fromCode 9) " " line) of
     name :: "=>" :: path :: _ ->
-      if Str.startsWith "/" path then
+      if String.startsWith "/" path then
         if systemLibrary name or List.any (fn prior -> prior == name) seen then state else
           target = "{dest}/{name}";
           _ = (case Proc.streamNow (ProcessSpec ["cp","-pL",path,target] "" [] "" 0) of
@@ -24,15 +24,15 @@ dependency dest state line =
           _ = (case Proc.streamNow (ProcessSpec ["patchelf","--set-rpath","$ORIGIN",target] "" [] "" 0) of
               Ok 0 -> Unit | failed -> error "patchelf --set-rpath on {name} failed (install patchelf in the builder): {failed}");
           (name :: seen,target :: pending)
-      else if Str.contains "not found" line then error "unresolved SDK library: {line}" else state
-  | _ -> if Str.contains "not found" line then error "unresolved SDK library: {line}" else state.
+      else if String.contains "not found" line then error "unresolved SDK library: {line}" else state
+  | _ -> if String.contains "not found" line then error "unresolved SDK library: {line}" else state.
 walkLibraries : unsafe String -> List String -> List String -> Unit .
 walkLibraries dest seen paths = case paths of
     [] -> Unit
   | path :: rest ->
       ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec ["ldd",path] "" [] "" 0));
       if code != 0 then error "ldd failed for {path}: {err}" else
-        (next,pending) = List.fold (dependency dest) (seen,rest) (Str.lines out);
+        (next,pending) = List.fold (dependency dest) (seen,rest) (String.lines out);
         walkLibraries dest next pending.
 
 >! case args Unit of dest :: roots ->

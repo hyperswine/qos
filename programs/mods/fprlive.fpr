@@ -5,7 +5,7 @@
 
 profile extbase.
 
-N = use "std/net#b3:69e6b27f51f6800e90b05a979e66f640".
+N = use "std/net#b3:137947fdd11c154b129607dcf40cdd33".
 # ============================================================================
 # fprlive.fpr -- FPRLive: LiveView over a real websocket, for FP-RISC apps
 # on the socket tier (qosp / virt).  The browser driver for a
@@ -57,7 +57,7 @@ G  = use "std/view".
 LJ = use "std/livejs".
 Core = use "coreutil".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 
 STick = MV.STick.
 MQuit = MV.MQuit.
@@ -99,28 +99,28 @@ serve cfg app =
 
 # ---- bytes and small helpers ------------------------------------------------
 
-crlf = strcat (chr 13) (chr 10).
+crlf = String.cat (String.fromCode 13) (String.fromCode 10).
 and2 a b = case a of True -> b | False -> False.
 or2 a b = case a of True -> True | False -> b.
 
 # index just PAST pat's first match at/after 0-based i; 0 = no match
 # (a match of a non-empty pat ends past index 0, so 0 is never a hit)
 findSub s pat i =
-  n = strlen s;
-  pn = strlen pat;
+  n = String.len s;
+  pn = String.len pat;
   (_, res) = Sys.loop (i, 0) (fn (k, _) ->
     if k + pn > n then (False, (k, 0))
-    else if G.strEq (substr s k pn) pat then (False, (k, k + pn))
+    else if G.strEq (String.sub s k pn) pat then (False, (k, k + pn))
     else (True, (k + 1, 0)));
   res.
 
 digits : String -> Int -> Int -> Int .
 digits s i acc =
-  n = strlen s;
+  n = String.len s;
   (_, res) = Sys.loop (i, acc) (fn (k, a) ->
     if k >= n then (False, (k, a))
     else (
-      c = charAt s k;
+      c = String.at s k;
       if and2 (c >= 48) (c <= 57) then (True, (k + 1, a * 10 + (c - 48)))
       else (False, (k, a))));
   res.
@@ -128,20 +128,20 @@ digits s i acc =
 # characters until the delimiter, from i
 until : String -> Int -> Int -> String -> String .
 until s i dl acc =
-  n = strlen s;
+  n = String.len s;
   (_, res) = Sys.loop (i, acc) (fn (k, a) ->
     if k >= n then (False, (k, a))
     else (
-      c = charAt s k;
+      c = String.at s k;
       if c == dl then (False, (k, a))
-      else (True, (k + 1, strcat a (chr c)))));
+      else (True, (k + 1, String.cat a (String.fromCode c)))));
   res.
 
 # ---- HTTP -----------------------------------------------------------------------
 
 headEnd req = findSub req "{crlf}{crlf}" 0.
 method req = until req 0 32 "".
-path req = until req (strlen (method req) + 1) 32 "".
+path req = until req (String.len (method req) + 1) 32 "".
 
 # the value of a header, "" when absent (case-sensitive: browsers send
 # canonical names; a client sending odd casing gets a 400, by design)
@@ -150,7 +150,7 @@ hAt req 0 = "".
 hAt req i = until req i 13 "".
 
 httpResp code ctype body =
-  "HTTP/1.1 {code}{crlf}Content-Type: {ctype}{crlf}Content-Length: {strlen body}{crlf}Connection: close{crlf}{crlf}{body}".
+  "HTTP/1.1 {code}{crlf}Content-Type: {ctype}{crlf}Content-Length: {String.len body}{crlf}Connection: close{crlf}{crlf}{body}".
 
 # ---- SHA-1 (RFC 3174) over a byte string, for the upgrade handshake ---------------
 # 32-bit arithmetic on the 63-bit Int: every intermediate stays below 2^63
@@ -165,19 +165,19 @@ bnot32 x = bxor x m32.
 # the padded message as a list of 32-bit words (big-endian)
 padWords s = wordsOf (padded s).
 padded s =
-  n = strlen s;
+  n = String.len s;
   zeros = padZeros ((56 - (n + 1) % 64 + 64) % 64);
-  "{s}{chr 128}{zeros}{be64 (n * 8)}".
+  "{s}{String.fromCode 128}{zeros}{be64 (n * 8)}".
 padZeros : (k : Int | measure k) -> String .
 padZeros k | k <= 0 = "".
-padZeros k = strcat (chr 0) (padZeros (k - 1)).
-be64 n = "{chr 0}{chr 0}{chr 0}{chr 0}{chr (band (BITSHIFTR n 24) 255)}{chr (band (BITSHIFTR n 16) 255)}{chr (band (BITSHIFTR n 8) 255)}{chr (band n 255)}".
+padZeros k = String.cat (String.fromCode 0) (padZeros (k - 1)).
+be64 n = "{String.fromCode 0}{String.fromCode 0}{String.fromCode 0}{String.fromCode 0}{String.fromCode (band (BITSHIFTR n 24) 255)}{String.fromCode (band (BITSHIFTR n 16) 255)}{String.fromCode (band (BITSHIFTR n 8) 255)}{String.fromCode (band n 255)}".
 wordsOf : String -> List Int .
 wordsOf s =
-  n = strlen s;
+  n = String.len s;
   (_, rws) = Sys.loop (0, Nil) (fn (i, acc) ->
     if i >= n then (False, (i, acc))
-    else (True, (i + 4, (charAt s i * 16777216 + charAt s (i + 1) * 65536 + charAt s (i + 2) * 256 + charAt s (i + 3)) :: acc)));
+    else (True, (i + 4, (String.at s i * 16777216 + String.at s (i + 1) * 65536 + String.at s (i + 2) * 256 + String.at s (i + 3)) :: acc)));
   rev rws Nil.
 
 # 80-word schedule from a 16-word block (kept as a reversed list while extending)
@@ -247,27 +247,27 @@ shaBlocks h0 ws0 =
 digestBytes : (ws : List Int | measure ws) -> String .
 digestBytes ws = case ws of
     Nil -> ""
-  | w :: r -> "{chr (band (BITSHIFTR w 24) 255)}{chr (band (BITSHIFTR w 16) 255)}{chr (band (BITSHIFTR w 8) 255)}{chr (band w 255)}{digestBytes r}".
+  | w :: r -> "{String.fromCode (band (BITSHIFTR w 24) 255)}{String.fromCode (band (BITSHIFTR w 16) 255)}{String.fromCode (band (BITSHIFTR w 8) 255)}{String.fromCode (band w 255)}{digestBytes r}".
 
 # ---- base64 ----------------------------------------------------------------------
 
-b64c i = charAt "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" i.
+b64c i = String.at "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" i.
 base64 s =
-  n = strlen s;
+  n = String.len s;
   (_, res) = Sys.loop (0, "") (fn (i, acc) ->
     if i >= n then (False, (i, acc))
     else if i + 2 < n then (
-      x = charAt s i * 65536 + charAt s (i + 1) * 256 + charAt s (i + 2);
-      (True, (i + 3, "{acc}{chr (b64c (BITSHIFTR x 18))}{chr (b64c (band (BITSHIFTR x 12) 63))}{chr (b64c (band (BITSHIFTR x 6) 63))}{chr (b64c (band x 63))}")))
+      x = String.at s i * 65536 + String.at s (i + 1) * 256 + String.at s (i + 2);
+      (True, (i + 3, "{acc}{String.fromCode (b64c (BITSHIFTR x 18))}{String.fromCode (b64c (band (BITSHIFTR x 12) 63))}{String.fromCode (b64c (band (BITSHIFTR x 6) 63))}{String.fromCode (b64c (band x 63))}")))
     else if i + 1 < n then (
-      x = charAt s i * 65536 + charAt s (i + 1) * 256;
-      (False, (n, "{acc}{chr (b64c (BITSHIFTR x 18))}{chr (b64c (band (BITSHIFTR x 12) 63))}{chr (b64c (band (BITSHIFTR x 6) 63))}=")))
+      x = String.at s i * 65536 + String.at s (i + 1) * 256;
+      (False, (n, "{acc}{String.fromCode (b64c (BITSHIFTR x 18))}{String.fromCode (b64c (band (BITSHIFTR x 12) 63))}{String.fromCode (b64c (band (BITSHIFTR x 6) 63))}=")))
     else (
-      x = charAt s i * 65536;
-      (False, (n, "{acc}{chr (b64c (BITSHIFTR x 18))}{chr (b64c (band (BITSHIFTR x 12) 63))}=="))));
+      x = String.at s i * 65536;
+      (False, (n, "{acc}{String.fromCode (b64c (BITSHIFTR x 18))}{String.fromCode (b64c (band (BITSHIFTR x 12) 63))}=="))));
   res.
 
-acceptKey key = base64 (digestBytes (sha1 (strcat key "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))).
+acceptKey key = base64 (digestBytes (sha1 (String.cat key "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))).
 
 # ---- websocket frames --------------------------------------------------------------
 # a parsed client frame: (state, op, payload, consumed)
@@ -276,11 +276,11 @@ acceptKey key = base64 (digestBytes (sha1 (strcat key "258EAFA5-E914-47DA-95CA-C
 
 maxFrame = 4096.
 
-frame b = frHead b (strlen b).
+frame b = frHead b (String.len b).
 frHead b n | n < 2 = (0, 0, "", 0).
 frHead b n =
-  b0 = charAt b 0;
-  b1 = charAt b 1;
+  b0 = String.at b 0;
+  b1 = String.at b 1;
   fin = band b0 128;
   rsv = band b0 112;
   op = band b0 15;
@@ -292,16 +292,16 @@ frLen b n fin rsv op masked l7 | l7 < 126 = frBody b n op l7 2.
 frLen b n fin rsv op masked l7 | l7 == 126 = frLen16 b n op.
 frLen b n fin rsv op masked l7 = (3, op, "", 0).           # 64-bit length: always over the cap
 frLen16 b n op | n < 4 = (0, 0, "", 0).
-frLen16 b n op = frBody b n op (charAt b 2 * 256 + charAt b 3) 4.
+frLen16 b n op = frBody b n op (String.at b 2 * 256 + String.at b 3) 4.
 frBody b n op len hdr | len > maxFrame = (3, op, "", 0).
 frBody b n op len hdr | n < hdr + 4 + len = (0, 0, "", 0).
 frBody b n op len hdr =
-  key = substr b hdr 4;
-  (1, op, unmask (substr b (hdr + 4) len) key 0 "", hdr + 4 + len).
+  key = String.sub b hdr 4;
+  (1, op, unmask (String.sub b (hdr + 4) len) key 0 "", hdr + 4 + len).
 # unmasked in 32-byte pieces joined pairwise: a byte-at-a-time accumulator
 # on a 4 KiB frame would leave megabytes of garbage in the turn
 unmask : String -> String -> Int -> String -> String .
-unmask p key i acc = Core.concat (umPieces p key 0 (strlen p) Nil).
+unmask p key i acc = Core.concat (umPieces p key 0 (String.len p) Nil).
 umPieces : String -> String -> Int -> Int -> List String -> List String .
 umPieces p key i0 n acc0 =
   (_, res) = Sys.loop (i0, acc0) (fn (i, acc) ->
@@ -312,7 +312,7 @@ umRun : String -> String -> Int -> Int -> String -> String .
 umRun p key i0 e acc0 =
   (_, res) = Sys.loop (i0, acc0) (fn (i, acc) ->
     if i > e then (False, (i, acc))
-    else (True, (i + 1, strcat acc (chr (bxor (charAt p i) (charAt key (i % 4)))))));
+    else (True, (i + 1, String.cat acc (String.fromCode (bxor (String.at p i) (String.at key (i % 4)))))));
   res.
 min2 a b = case a < b of True -> a | False -> b.
 revS : (xs : List String | measure xs) -> List String -> List String .
@@ -321,55 +321,55 @@ revS xs acc = case xs of
   | x :: r -> revS r (x :: acc).
 
 # a server frame: unmasked, one of text (1), close (8), pong (10)
-wsFrame op payload = "{chr (128 + op)}{lenBytes (strlen payload)}{payload}".
-lenBytes n | n < 126 = chr n.
-lenBytes n | n < 65536 = "{chr 126}{chr (BITSHIFTR n 8)}{chr (band n 255)}".
-lenBytes n = "{chr 127}{chr 0}{chr 0}{chr 0}{chr 0}{chr (band (BITSHIFTR n 24) 255)}{chr (band (BITSHIFTR n 16) 255)}{chr (band (BITSHIFTR n 8) 255)}{chr (band n 255)}".
-closeFrame code reason = wsFrame 8 "{chr (BITSHIFTR code 8)}{chr (band code 255)}{reason}".
+wsFrame op payload = "{String.fromCode (128 + op)}{lenBytes (String.len payload)}{payload}".
+lenBytes n | n < 126 = String.fromCode n.
+lenBytes n | n < 65536 = "{String.fromCode 126}{String.fromCode (BITSHIFTR n 8)}{String.fromCode (band n 255)}".
+lenBytes n = "{String.fromCode 127}{String.fromCode 0}{String.fromCode 0}{String.fromCode 0}{String.fromCode 0}{String.fromCode (band (BITSHIFTR n 24) 255)}{String.fromCode (band (BITSHIFTR n 16) 255)}{String.fromCode (band (BITSHIFTR n 8) 255)}{String.fromCode (band n 255)}".
+closeFrame code reason = wsFrame 8 "{String.fromCode (BITSHIFTR code 8)}{String.fromCode (band code 255)}{reason}".
 
 # ---- JSON: {"msg":"...","arg":"..."} with the string escapes decoded -----------------
 
 # tolerant of whitespace around the colon (JSON.stringify emits none,
 # other encoders do); a non-string value reads as ""
-jStr s key = jAt s (findSub s "\"{key}\"" 0) (strlen s).
+jStr s key = jAt s (findSub s "\"{key}\"" 0) (String.len s).
 jAt s 0 n = "".
 jAt s i n = jColon s (skipSp s i n) n.
-jColon s i n | and2 (i < n) (charAt s i == 58) = jQuote s (skipSp s (i + 1) n) n.
+jColon s i n | and2 (i < n) (String.at s i == 58) = jQuote s (skipSp s (i + 1) n) n.
 jColon s i n = "".
-jQuote s i n | and2 (i < n) (charAt s i == 34) = jRun s (i + 1) n "".
+jQuote s i n | and2 (i < n) (String.at s i == 34) = jRun s (i + 1) n "".
 jQuote s i n = "".
 skipSp : String -> Int -> Int -> Int .
 skipSp s i0 n =
   Sys.loop i0 (fn i ->
-    if and2 (i < n) (charAt s i == 32) then (True, i + 1) else (False, i)).
+    if and2 (i < n) (String.at s i == 32) then (True, i + 1) else (False, i)).
 # plain runs are copied whole; only an escape costs a piece
 jRun : String -> Int -> Int -> String -> String .
 jRun s i0 n acc0 =
   (_, _, res) = Sys.loop (i0, i0, acc0) (fn (st, i, acc) ->
-    if i >= n then (False, (st, i, strcat acc (substr s st (i - st))))
-    else if charAt s i == 34 then (False, (st, i, strcat acc (substr s st (i - st))))
-    else if and2 (charAt s i == 92) (i + 1 < n) then (
-      acc1 = strcat acc (substr s st (i - st));
-      c = charAt s (i + 1);
-      if c == 110 then (True, (i + 2, i + 2, strcat acc1 (chr 10)))
-      else if c == 116 then (True, (i + 2, i + 2, strcat acc1 (chr 9)))
-      else if c == 114 then (True, (i + 2, i + 2, strcat acc1 (chr 13)))
+    if i >= n then (False, (st, i, String.cat acc (String.sub s st (i - st))))
+    else if String.at s i == 34 then (False, (st, i, String.cat acc (String.sub s st (i - st))))
+    else if and2 (String.at s i == 92) (i + 1 < n) then (
+      acc1 = String.cat acc (String.sub s st (i - st));
+      c = String.at s (i + 1);
+      if c == 110 then (True, (i + 2, i + 2, String.cat acc1 (String.fromCode 10)))
+      else if c == 116 then (True, (i + 2, i + 2, String.cat acc1 (String.fromCode 9)))
+      else if c == 114 then (True, (i + 2, i + 2, String.cat acc1 (String.fromCode 13)))
       else if c == 117 then (
-        if i + 5 < n then (True, (i + 6, i + 6, strcat acc1 (utf8 (hex4 s (i + 2)))))
+        if i + 5 < n then (True, (i + 6, i + 6, String.cat acc1 (utf8 (hex4 s (i + 2)))))
         else (False, (i, i, acc1)))
-      else (True, (i + 2, i + 2, strcat acc1 (chr c))))
+      else (True, (i + 2, i + 2, String.cat acc1 (String.fromCode c))))
     else (True, (st, i + 1, acc)));
   res.
-hex4 s i = hexv (charAt s i) * 4096 + hexv (charAt s (i + 1)) * 256 + hexv (charAt s (i + 2)) * 16 + hexv (charAt s (i + 3)).
+hex4 s i = hexv (String.at s i) * 4096 + hexv (String.at s (i + 1)) * 256 + hexv (String.at s (i + 2)) * 16 + hexv (String.at s (i + 3)).
 hexv c | and2 (c >= 48) (c <= 57) = c - 48.
 hexv c | and2 (c >= 97) (c <= 102) = c - 87.
 hexv c | and2 (c >= 65) (c <= 70) = c - 55.
 hexv c = 0.
 # a code point as UTF-8; a lone surrogate (a JSON \uD83D pair half) is marked
-utf8 cp | cp < 128 = chr cp.
-utf8 cp | cp < 2048 = "{chr (192 + cp / 64)}{chr (128 + cp % 64)}".
+utf8 cp | cp < 128 = String.fromCode cp.
+utf8 cp | cp < 2048 = "{String.fromCode (192 + cp / 64)}{String.fromCode (128 + cp % 64)}".
 utf8 cp | and2 (cp >= 55296) (cp < 57344) = "?".
-utf8 cp = "{chr (224 + cp / 4096)}{chr (128 + (cp / 64) % 64)}{chr (128 + cp % 64)}".
+utf8 cp = "{String.fromCode (224 + cp / 4096)}{String.fromCode (128 + (cp / 64) % 64)}{String.fromCode (128 + cp % 64)}".
 
 # ---- the page ------------------------------------------------------------------------
 
@@ -491,7 +491,7 @@ accPoll me st cid =
   bytes = N.read cid;
   (a, map2) = actorFor reg port cfg app map cid k;
   _ = send a (Data bytes);
-  map3 = case strlen bytes == 0 of True -> mDel map2 cid | False -> map2;   # EOF: the slot is free
+  map3 = case String.len bytes == 0 of True -> mDel map2 cid | False -> map2;   # EOF: the slot is free
   accNext me (As reg port cfg app map3 (k + 1) ltt mt tickMs).
 # idle: a due tick for the register, else give the hart away for a moment
 accIdle : Me -> As -> (Bool, As) .
@@ -559,10 +559,10 @@ connMsg me st borrowed =
 # bytes: append, then act by mode; an EMPTY read is the socket tier's
 # notice that the peer has gone (its slot is already free)
 connData : Self Msg -> Cs -> String -> (Bool, Cs) .
-connData me st b | strlen b == 0 = connGone me st.
+connData me st b | String.len b == 0 = connGone me st.
 connData me st b =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
-  connBytes me (Cs reg port cfg app cid mode (strcat buf b) sid ls ld model) mode.
+  connBytes me (Cs reg port cfg app cid mode (String.cat buf b) sid ls ld model) mode.
 connBytes : Self Msg -> Cs -> Int -> (Bool, Cs) .
 connBytes me st 1 = connFrames me st.
 connBytes me st m =
@@ -580,14 +580,14 @@ connDone me st =
 # ---- HTTP: the page, the upgrade, or 404 ------------------------------------------------
 
 connHttp : Self Msg -> Cs -> String -> Int -> (Bool, Cs) .
-connHttp me st req 0 | strlen req > 8000 = connHttpBad me st "431 Request Header Fields Too Large".
+connHttp me st req 0 | String.len req > 8000 = connHttpBad me st "431 Request Header Fields Too Large".
 connHttp me st req 0 = (True, st).                           # head still partial
 connHttp me st req he = connRoute me st req (method req) (path req).
 connRoute : Self Msg -> Cs -> String -> String -> String -> (Bool, Cs) .
 connRoute me st req mth pth | and2 (G.strEq mth "GET") (G.strEq pth "/") = connPage me st.
 connRoute me st req mth pth | and2 (G.strEq mth "GET") (G.strEq pth "/ws") = connUpgrade me st (header req "Sec-WebSocket-Key") (bodyOf req (headEnd req)).
 connRoute me st req mth pth = connHttpBad me st "404 Not Found".
-bodyOf req he = substr req he (strlen req - he).
+bodyOf req he = String.sub req he (String.len req - he).
 connHttpBad me st code =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   _ = N.write cid (httpResp code "text/plain" code);
@@ -607,7 +607,7 @@ connPage me st =
 
 # GET /ws: the handshake, then JOIN (a fresh sid + the model), the first
 # full render, and any frames the client sent right behind its head
-connUpgrade me st key rest | strlen key != 24 = connHttpBad me st "400 Bad Request".
+connUpgrade me st key rest | String.len key != 24 = connHttpBad me st "400 Bad Request".
 connUpgrade me st key rest =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
   _ = N.write cid "HTTP/1.1 101 Switching Protocols{crlf}Upgrade: websocket{crlf}Connection: Upgrade{crlf}Sec-WebSocket-Accept: {acceptKey key}{crlf}{crlf}";
@@ -663,10 +663,10 @@ connFrames me st0 =
 # an incomplete frame: keep the bytes unless the buffer is already absurd
 connFrameWait me st =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
-  if strlen buf > maxFrame + 16 then connClose me st 1009 "frame too big" else (True, st).
+  if String.len buf > maxFrame + 16 then connClose me st 1009 "frame too big" else (True, st).
 consume st used =
   Cs reg port cfg app cid mode buf sid ls ld model = st;
-  Cs reg port cfg app cid mode (substr buf used (strlen buf - used)) sid ls ld model.
+  Cs reg port cfg app cid mode (String.sub buf used (String.len buf - used)) sid ls ld model.
 cidOf (Cs reg port cfg app cid mode buf sid ls ld model) = cid.
 connClose me st code reason =
   Cs reg port cfg app cid mode buf sid ls ld model = st;

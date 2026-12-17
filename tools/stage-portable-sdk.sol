@@ -137,7 +137,7 @@ buildCommand root compiler fprisc destination extra =
     compiler, "build", "{root}/tools/qos/qos.fpr", "--with", "{root}/tools/qos/host.c", "-o", destination] + extra).
 
 # a linker that loads anything outside the system is refused
-systemOnly path = List.all (fn l -> Str.startsWith "/usr/lib/" (Str.trim l) or Str.startsWith "/System/" (Str.trim l))
+systemOnly path = List.all (fn l -> String.startsWith "/usr/lib/" (String.trim l) or String.startsWith "/System/" (String.trim l))
   (List.drop 1 (K.lines (K.command ["/usr/bin/otool", "-L", path]))).
 
 # the profile archive (Main alone), checked by the staged `qos inspect` as
@@ -147,7 +147,7 @@ profile sdk abi = case List.filter (fn n -> n == "main.qa") (K.files "{sdk}/prof
   names ->
     checked = List.map (fn name ->
         main = if name == "main.qa" then ["--main"] else [];
-        (sid, sha) = case Str.words (K.trimEnd (K.command (["{sdk}/tools/qos", "inspect", "{sdk}/profile/{name}", "--abi", abi] + main))) of
+        (sid, sha) = case String.words (K.trimEnd (K.command (["{sdk}/tools/qos", "inspect", "{sdk}/profile/{name}", "--abi", abi] + main))) of
             [a, b] -> (a, b)
           | _ -> error "qos inspect: unexpected output for {name}";
         (name, sid, sha)) names;

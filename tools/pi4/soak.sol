@@ -40,8 +40,8 @@ probe ready = "set -e; p=$(cat " + R.q ready + "); case \"$p\" in ''|*[!0-9]*) e
   + "awk '/^Rss:/\{print \"rss \" $2} /^Anonymous:/\{print \"anon \" $2}' /proc/$p/smaps_rollup; "
   + "echo \"temp $(cat /sys/class/thermal/thermal_zone0/temp)\"; echo \"freq $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq)\"; "
   + "echo \"bo $(grep -s -E '^(allocated|shared)' /sys/kernel/debug/dri/0/bo_stats | tr -s ' \\n' ' ')\"; echo \"state $(cat /var/run/qosp/state)\"".
-value key text = case List.filter (fn l -> Str.startsWith "{key} " l) (Str.lines text) of
-    l :: _ -> Str.slice l (Str.len key + 1) (Str.len l) | [] -> error "sample lacks {key}: {text}".
+value key text = case List.filter (fn l -> String.startsWith "{key} " l) (String.lines text) of
+    l :: _ -> String.slice l (String.len key + 1) (String.len l) | [] -> error "sample lacks {key}: {text}".
 sampleLoop : unsafe { host : String, output : String, interval : Int, ready : String } -> Int -> String -> Int -> List Int -> (String, List Int) .
 sampleLoop ctx until pid n acc =
   raw = R.ssh ctx.host 20 (probe ctx.ready);

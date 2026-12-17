@@ -1,7 +1,7 @@
 # Repeated UI-style listings must not retain request history in the owners.
 #: expect epmemory: HOLDS
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-EP = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+EP = use "../programs/mods/epservice#b3:f50d266131b8353a1126a1999d4d1935".
 Wire = use "../programs/mods/ep".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
@@ -37,15 +37,15 @@ main =
   me = myself Unit;
   ns = AC.spawnWith (AC.Dynamic 64) EP.namespace;
   lst = AC.spawnWith (AC.Dynamic 64) (EP.lister ns);
-  labelR = strcat "retained" "-reader";
-  labelW = strcat "retained" "-writer";
+  labelR = String.cat "retained" "-reader";
+  labelW = String.cat "retained" "-writer";
   svc = AC.spawnWith (AC.Dynamic 64) (EP.simple (reader labelR) (writer ns labelW));
   _ = must (Wire.register me ns "/" lst);
-  url = strcat "/services/" "persistent";
+  url = String.cat "/services/" "persistent";
   _ = must (Wire.register me ns url svc);
   granted = Sys.spawnApp (child ns (AC.answersTo me));
   _ = Sys.arena (fn u -> must (Wire.grant me ns (Sys.pidOf (T.any granted))
-    [(strcat "/services/" "persistent", strcat "r" "ead")]));
+    [(String.cat "/services/" "persistent", String.cat "r" "ead")]));
   listing = must (Wire.open me ns "/" "read");
   service = must (Wire.open me ns url "rw");
   ctx = {me=me, ns=ns, listing=listing, service=service};

@@ -12,21 +12,21 @@ Command = Type (Command String (List (List Arg))).
 flush fragments quoted tokens =
   if fragments == Nil and not quoted then tokens else
     w = strJoin "" (L.reverse fragments);
-    arg = if not quoted and strlen w > 1 and charAt w 0 == 36 then Variable (substr w 1 (strlen w - 1)) else Literal w;
+    arg = if not quoted and String.len w > 1 and String.at w 0 == 36 then Variable (String.sub w 1 (String.len w - 1)) else Literal w;
     Word arg :: tokens.
 scan line (quote,escaped,quoted,frags,tokens) i =
-  c = charAt line i;
-  if escaped then (quote,False,True,substr line i 1 :: frags,tokens)
+  c = String.at line i;
+  if escaped then (quote,False,True,String.sub line i 1 :: frags,tokens)
   else if c == 92 and quote != 39 then (quote,True,True,frags,tokens)
   else if quote != 0 then
-    (if c == quote then (0,False,True,frags,tokens) else (quote,False,True,substr line i 1 :: frags,tokens))
+    (if c == quote then (0,False,True,frags,tokens) else (quote,False,True,String.sub line i 1 :: frags,tokens))
   else if c == 39 or c == 34 then (c,False,True,frags,tokens)
   else if c == 32 or c == 9 or c == 13 or c == 59 or c == 124 then
     done = flush frags quoted tokens;
     (0,False,False,Nil,if c == 59 then End :: done else if c == 124 then Pipe :: done else done)
-  else (0,False,quoted,substr line i 1 :: frags,tokens).
+  else (0,False,quoted,String.sub line i 1 :: frags,tokens).
 lex line =
-  (q,escape,quoted,parts,tokens) = L.foldRange (scan line) (0,False,False,Nil,Nil) 0 (strlen line - 1);
+  (q,escape,quoted,parts,tokens) = L.foldRange (scan line) (0,False,False,Nil,Nil) 0 (String.len line - 1);
   if escape then Err "trailing escape" else if q != 0 then Err "unclosed quote"
   else Ok (L.reverse (End :: flush parts quoted tokens)).
 binding stages = case stages of
@@ -99,7 +99,7 @@ arity w args = case w of
   | "logs" -> (case args of Nil -> Ok Unit | [s] -> if L.any (fn x -> x == s) ["n","w","e","h"] then Ok Unit else Err "logs [n|w|e|h]" | _ -> Err "logs [n|w|e|h]")
   | _ -> if w == "head" or w == "tail" then (case args of
         Nil -> Ok Unit
-      | [s] -> if strlen s > 0 and leadDigits s 0 (strlen s) == strlen s and leadInt s > 0 then Ok Unit else Err "{w} [positive count]"
+      | [s] -> if String.len s > 0 and leadDigits s 0 (String.len s) == String.len s and leadInt s > 0 then Ok Unit else Err "{w} [positive count]"
       | _ -> Err "{w} [positive count]")
     else if w == "write" or w == "append" then (case args of p :: _ when p != "" -> Ok Unit | _ -> Err "{w} <path> [text] (or pipe text in)")
     else if w == "cat" or w == "touch" or w == "mkdir" or w == "rm" then (case args of [p] when p != "" -> Ok Unit | _ -> Err "{w} <path>")
@@ -141,10 +141,10 @@ textStage word args input = case word of
 # (fprisc docs/2026-12-02-INT-EXACT-SURFACE.md); these callers read a number
 # that more text may follow, or text that may not be a number at all.
 leadInt : String -> Int .
-leadInt s = d = leadDigits s 0 (strlen s); if d == 0 then 0 else parseInt (substr s 0 d).
+leadInt s = d = leadDigits s 0 (String.len s); if d == 0 then 0 else parseInt (String.sub s 0 d).
 leadDigits : String -> Int -> (k : Int | measure k) -> Int .
 leadDigits s i k | k <= 0 = i.
-leadDigits s i k | charAt s i >= 48 and charAt s i <= 57 = leadDigits s (i + 1) (k - 1).
+leadDigits s i k | String.at s i >= 48 and String.at s i <= 57 = leadDigits s (i + 1) (k - 1).
 leadDigits s i k = i.
 numOr d Nil = d.
 numOr d (s :: _) = n = leadInt s; if n <= 0 then d else n.

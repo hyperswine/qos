@@ -5,7 +5,7 @@
 B = use "sol/lib/build".
 cc = "riscv64-unknown-elf-gcc".
 objcopy = "riscv64-unknown-elf-objcopy".
-words text = List.filter (fn w -> w != "") (Str.split 32 (Str.trim text)).
+words text = List.filter (fn w -> w != "") (String.split 32 (String.trim text)).
 extra = words (B.setting "EXTRA" "").
 # the CPU clock the board C converts its timebase with (Spectre-54 or Spectre-84)
 mhz = B.setting "SPECTRE_MHZ" "54".
@@ -31,7 +31,7 @@ consoleSources u = q = B.setting "QOS" "";
 # the boot image's device table and its class and driver sources, generated
 # into ROOT/board-devices by tools/board.sol from the board manifest
 boardDevices root = List.append ["{root}/board-devices/devtable.c"]
-  (List.filter (fn l -> l != "") (Str.lines (readPath "{root}/board-devices/sources.txt"))).
+  (List.filter (fn l -> l != "") (String.lines (readPath "{root}/board-devices/sources.txt"))).
 # System.qa's own C: the loader and process images, the placeholder app
 # registry (generated into ROOT/sysbuild by qos/Makefile), the lifecycle, and
 # the RV32 PLIC and pin drivers shared with QEMU virt32
@@ -39,8 +39,8 @@ qosKernel root = q = B.setting "QOS" "";
   ["{q}/loader/apps.c","{root}/sysbuild/apps_data.c","{q}/loader/qaimg.c","{q}/loader/process.c",
    "{q}/qos/portable/sha256.c","{q}/hal/core/lifecycle.c","{q}/hal/virt/plic.c","{q}/hal/virt/pins.c"].
 # the compilation units an FP-RISC compile listed beside its app.s, as paths from the root
-units root dir = List.map (fn line -> if Str.startsWith "./" line then "{dir}/{Str.slice line 2 (Str.len line)}" else line)
-  (List.filter (fn line -> line != "") (List.map Str.trim (Str.lines (readPath "{root}/{dir}/app.s.units")))).
+units root dir = List.map (fn line -> if String.startsWith "./" line then "{dir}/{String.slice line 2 (String.len line)}" else line)
+  (List.filter (fn line -> line != "") (List.map String.trim (String.lines (readPath "{root}/{dir}/app.s.units")))).
 # System.qa on an 8 MiB board: the runtime's memory sizes for big machines
 # (64 KiB buddy blocks, 128 KiB first stacks, slabs to 256 KiB) leave about
 # 96 blocks of a 6 MiB heap and run out at boot. Small blocks, first stacks

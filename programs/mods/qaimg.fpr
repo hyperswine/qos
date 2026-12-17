@@ -15,7 +15,7 @@ nums m = base m :: entry m :: execsz m :: rwoff m :: memsz m :: Nil.
 # the LOAD section's text -> Img, or why not
 parse : String -> Result Img String .
 parse load =
-  m = go load 0 (strlen load) (Img (0 - 1) (0 - 1) (0 - 1) (0 - 1) (0 - 1) (0 - 1) "" "");
+  m = go load 0 (String.len load) (Img (0 - 1) (0 - 1) (0 - 1) (0 - 1) (0 - 1) (0 - 1) "" "");
   if complete m
     then Ok m
     else Err "LOAD section missing a required field".
@@ -38,7 +38,7 @@ check m imgLen = if memsz m == 0
 load : String -> String -> Result Img String .
 load loadText img = case parse loadText of
     Err e -> Err e
-  | Ok m -> check m (strlen img).
+  | Ok m -> check m (String.len img).
 
 # Native process images share runtime structs with the kernel. Portable images
 # still use nums; nativeNums adds the checked compatibility declarations, read
@@ -48,7 +48,7 @@ load loadText img = case parse loadText of
 # badly; the loader refuses each by name.
 nativeNums : Img -> String -> List Int .
 nativeNums m load =
-  (abi, actors, memory) = declarations load 0 (strlen load) (0 - 1, 0 - 1, 0 - 1);
+  (abi, actors, memory) = declarations load 0 (String.len load) (0 - 1, 0 - 1, 0 - 1);
   nativeNumsWith m (version abi) (version actors) (version memory).
 nativeNumsWith : Img -> Int -> Int -> Int -> List Int .
 nativeNumsWith m abi actors memory = base m :: entry m :: execsz m :: rwoff m :: memsz m :: abi :: actors :: memory :: Nil.
@@ -97,13 +97,13 @@ memsz (Img _ _ _ _ _ a _ _) = a.
 lineStop : String -> Int -> Int -> Int .
 lineStop s i n = lineStopGo s i n (n - i).
 lineStopGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int .
-lineStopGo s i n rem = if rem <= 0 then n else if charAt s i == 10 then i else lineStopGo s (i + 1) n (rem - 1).
+lineStopGo s i n rem = if rem <= 0 then n else if String.at s i == 10 then i else lineStopGo s (i + 1) n (rem - 1).
 
 # the first space in [i, e), or e
 spaceIn : String -> Int -> Int -> Int .
 spaceIn s i e = spaceInGo s i e (e - i).
 spaceInGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int .
-spaceInGo s i e rem = if rem <= 0 then e else if charAt s i == 32 then i else spaceInGo s (i + 1) e (rem - 1).
+spaceInGo s i e rem = if rem <= 0 then e else if String.at s i == 32 then i else spaceInGo s (i + 1) e (rem - 1).
 
 isDigit c = and2 (c >= 48) (c <= 57).
 
@@ -114,7 +114,7 @@ decimalGo : String -> Int -> (rem : Int | measure rem) -> (Int, Int) -> (Int, In
 decimalGo s i rem st =
   if rem <= 0 then st
   else
-    c = charAt s i;
+    c = String.at s i;
     if isDigit c then
       (acc, k) = st;
       decimalGo s (i + 1) (rem - 1) (acc * 10 + (c - 48), k + 1)
@@ -135,7 +135,7 @@ goStep s i n rem m =
 line : String -> Int -> Int -> Int -> Img -> Img .
 line s i e sp m = if sp >= e
     then m
-    else put (substr s i (sp - i)) s (sp + 1) e m.
+    else put (String.sub s i (sp - i)) s (sp + 1) e m.
 
 put : String -> String -> Int -> Int -> Img -> Img .
 put key s v e m = if key == "sha"
@@ -148,12 +148,12 @@ put key s v e m = if key == "sha"
 putSha s v e m =
   Img a b c d f g _ r = m;
   if e - v >= 64
-    then Img a b c d f g (substr s v 64) r
+    then Img a b c d f g (String.sub s v 64) r
     else m.
 putRelSha s v e m =
   Img a b c d f g h _ = m;
   if e - v >= 64
-    then Img a b c d f g h (substr s v 64)
+    then Img a b c d f g h (String.sub s v 64)
     else m.
 
 # a key with no digits after it is an unknown line, as it was in C
@@ -195,7 +195,7 @@ declGo s i n rem state =
     end = lineStop s i n;
     space = spaceIn s i end;
     (abi, actors, memory) = state;
-    next = if space == end then state else case substr s i (space - i) of
+    next = if space == end then state else case String.sub s i (space - i) of
         "nativeabi" -> (recordVersion s (space + 1) end abi, actors, memory)
       | "planeactors" -> (abi, recordVersion s (space + 1) end actors, memory)
       | "planememory" -> (abi, actors, recordVersion s (space + 1) end memory)
@@ -204,7 +204,7 @@ declGo s i n rem state =
 
 # `key <decimal>` declared exactly once, 1..9 digits; -1 otherwise
 declared : String -> String -> Int .
-declared s key = abiGo s key (strlen s) (strlen s) (0, 0 - 1).
+declared s key = abiGo s key (String.len s) (String.len s) (0, 0 - 1).
 abiGo : String -> String -> Int -> (rem : Int | measure rem) -> (Int, Int) -> Int .
 abiGo s key n rem st =
   (i, seen) = st;
@@ -212,8 +212,8 @@ abiGo s key n rem st =
   else if i >= n then seen
   else
     e = lineStop s i n;
-    kl = strlen key;
-    if substr s i kl == key then
+    kl = String.len key;
+    if String.sub s i kl == key then
       if seen >= 0 then 0 - 1
       else
         digits = e - i - kl;

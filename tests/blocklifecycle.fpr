@@ -3,8 +3,8 @@
 # Queued cancellation, active cancellation, global queue bound and drain.
 T = use "std/typedactor".
 AC = use "std/actor".
-B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
-Native = use "../std/block#b3:ebc66870f9c022bc4ecc3872664289fe".
+B = use "../std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+Native = use "../std/block#b3:c5b0cfcc63c2c8fbfd9f8e2da7c35599".
 blkTestStall : Unit -> Int .
 blkTestBusy : Unit -> Int .
 err why (Err text) = why == text.
@@ -67,6 +67,6 @@ main =
   closed = stateIs 2 0 (B.call me svc B.Status);
   noIO = err "block: draining" (B.call me svc (B.Read 3));
   repeat = case B.call me svc B.Drain of Ok B.Drained -> True | other -> False;
-  unchanged = substr (blkRead (device "blk") 3) 0 6 == "before";
+  unchanged = String.sub (blkRead (device "blk") 3) 0 6 == "before";
   holds = auth and busy and responsive and full and bounded and queuedCancelled and beforeIO and removed and duplicate and smaller and draining and refused and stopped and unknown and drained and closed and noIO and repeat and unchanged;
   "blocklifecycle: auth={auth} busy={busy} responsive={responsive} full={full} bounded={bounded} queuedCancelled={queuedCancelled} beforeIO={beforeIO} removed={removed} duplicate={duplicate} smaller={smaller} draining={draining} refused={refused} stopped={stopped} unknown={unknown} drained={drained} closed={closed} noIO={noIO} repeat={repeat} unchanged={unchanged} {if holds then "HOLDS" else "FAILED"}".

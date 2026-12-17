@@ -20,13 +20,13 @@ verify name body =
       _ = print "armed";
       boot = U.uart ["wait-gone","600","wait-present","600","expect",U.prompt,"15"];
       _ = print boot;
-      _ = U.ensure "autonomous SD boot marker missing" (Str.contains "Spectre SD boot OK" boot);
+      _ = U.ensure "autonomous SD boot marker missing" (String.contains "Spectre SD boot OK" boot);
       recorded = K.need (J.parse (K.readText "{here}/created-file.json"));
       (case J.items recorded of
           Ok [J.JStr name, J.JStr body] -> verify name body
         | _ -> error "created-file.json is not [name, body]")
   | ["warm"] ->
-      token = Str.trim (K.command ["/usr/bin/openssl","rand","-hex","4"]);
+      token = String.trim (K.command ["/usr/bin/openssl","rand","-hex","4"]);
       name = "notes/prompt-{token}.txt"; body = "written at the Spectre prompt {token}";
       _ = U.wake 15;
       _ = same "create {name} {body}" ["created {name}"];

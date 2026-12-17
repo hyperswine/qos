@@ -24,7 +24,7 @@ qualify parsed =
   soakSeconds = parseInt (CLI.valueOr "300" "soak-seconds" parsed);
   _ = R.local ["mkdir","-p",output];
   model = R.ssh host 10 "tr -d '\\000' < /proc/device-tree/model";
-  _ = (if Str.contains "Raspberry Pi 4 Model B" model then Unit else error "expected a Pi 4B, got {model}");
+  _ = (if String.contains "Raspberry Pi 4 Model B" model then Unit else error "expected a Pi 4B, got {model}");
   _ = R.write "{output}/inventory.txt" (model + "\n" + R.ssh host 20 "uname -a; cat /proc/meminfo; df -k / /tmp; cat /sys/class/thermal/thermal_zone0/temp; cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor; cat /var/run/qosp/state");
   tag = R.stamp Unit;
   remote = "/tmp/qosp-check-{tag}"; persistent = "/var/lib/qosp/check-{tag}";
@@ -32,7 +32,7 @@ qualify parsed =
   _ = R.local ["sh","-c","cd \"$0\" && find . -maxdepth 1 -type f -print | sort | tar cf \"$1\" -T -",bundle,archive];
   _ = R.copyTo host archive "/tmp/qosp-check-{tag}.tar";
   _ = R.ssh host 120 "mkdir -p {R.q remote} {R.q persistent} && tar xf {R.q remote}.tar -C {R.q remote} && rm {R.q remote}.tar";
-  present = Str.lines (R.local ["sh","-c","cd \"$0\" && find . -maxdepth 1 -type f | sed 's|^./||'",bundle]);
+  present = String.lines (R.local ["sh","-c","cd \"$0\" && find . -maxdepth 1 -type f | sed 's|^./||'",bundle]);
   ctx = {host = host, remote = remote, persistent = persistent, output = output, bundle = bundle, present = present};
   skipRuntime = CLI.flag "skip-runtime" parsed;
   results = List.concat [
@@ -59,23 +59,23 @@ runPresent ctx c name exe harts =
   dir = "{remote}/{name}";
   disk = if c.disk == "" then "{dir}/disk" else c.disk;
   values = List.append [("FPR_HARTS","{harts}"),("FPR_PORT","0"),("FPR_DISK",disk),("QOSP_READY_FILE","{dir}/ready")] c.env;
-  program = if Str.endsWith ".qa" exe then ["{remote}/qosp-es","--yes","{remote}/{exe}"] else List.append ["{remote}/{exe}"] c.args;
+  program = if String.endsWith ".qa" exe then ["{remote}/qosp-es","--yes","{remote}/{exe}"] else List.append ["{remote}/{exe}"] c.args;
   argv = List.concat [["{remote}/runner","{c.deadline}","{c.stop}","{dir}/run.log","env"],List.map (fn kv -> (k,v) = kv; "{k}={v}") values,program];
   raw = R.ssh host (c.deadline + 30) "mkdir -p {R.q dir}; cd {R.q dir}; {R.words argv}";
   log = R.ssh host 60 "cat {R.q dir}/run.log";
   _ = R.write "{ctx.output}/{name}.log" log;
-  meta = R.need (J.parse (Str.trim raw));
+  meta = R.need (J.parse (String.trim raw));
   seconds = R.number "seconds" meta;
   checks = List.concat [
     [R.number "exit" meta == c.exit, R.number "signal" meta == 0, not (R.flag "timeout" meta), not (R.flag "killed" meta)],
     (if c.exact then [log == c.expected] else []),
-    List.map (fn t -> Str.contains t log) c.contains,
-    List.map (fn t -> not (Str.contains t log)) c.forbidden,
+    List.map (fn t -> String.contains t log) c.contains,
+    List.map (fn t -> not (String.contains t log)) c.forbidden,
     (if c.stop > 0 then [R.flag "stop_requested" meta, seconds < c.stop + 6] else []),
-    (if c.exit == 0 then [not (Str.contains "FAILED" log), not (Str.contains "fatal SIG" log)] else [])];
+    (if c.exit == 0 then [not (String.contains "FAILED" log), not (String.contains "fatal SIG" log)] else [])];
   passed = List.all (fn x -> x) checks;
   _ = print "{if passed then "PASS" else "FAIL"} {name}: {seconds}s RSS={R.number "max_rss_kib" meta}KiB exit={R.number "exit" meta} signal={R.number "signal" meta}";
-  _ = (if passed then Unit else print (Str.slice log (if Str.len log > 5000 then Str.len log - 5000 else 0) (Str.len log)));
+  _ = (if passed then Unit else print (String.slice log (if String.len log > 5000 then String.len log - 5000 else 0) (String.len log)));
   _ = R.write "{ctx.output}/{name}.json" (J.render (J.JObj [("name",J.JStr name),("executable",J.JStr exe),("harts",J.JNum harts),("passed",J.JBool passed),("runner",meta)]));
   passed.
 exactCase ctx name exe harts text = runCase ctx {plain | exact = True, expected = text} name exe harts.
@@ -108,8 +108,8 @@ runtime ctx harts =
   # governor's 600 MHz (the retired driver could switch to performance)
   a = List.map (fn p -> (n,t) = p; runCase ctx {plain | exact = True, expected = t, deadline = (if n == "mvuscoped" then 180 else 60)} "{n}{h}" n harts) exact;
   b = List.map (fn p -> (n,t) = p; containsCase ctx "{n}{h}" n harts t) contains;
-  long = "PANIC [actor 0]: long:{Str.join "" (List.map (fn i -> "0123456789") (List.range 1 30))}:end ***";
-  simd = Str.join "" (List.map (fn i -> n = 99 - i; "simd-int: {n} {n * (n - 1) / 2 + 7 * n}\n") (List.range 0 99));
+  long = "PANIC [actor 0]: long:{String.join "" (List.map (fn i -> "0123456789") (List.range 1 30))}:end ***";
+  simd = String.join "" (List.map (fn i -> n = 99 - i; "simd-int: {n} {n * (n - 1) / 2 + 7 * n}\n") (List.range 0 99));
   c = [runCase ctx {plain | exact = True, expected = "in range: True True\nvalue: 0\n", args = ["63","value"]} "bits-valid{h}" "bitrange" harts,
     runCase ctx {plain | contains = ["BITSHIFTL: shift must be 0..63"], exit = 1, args = ["64","inline"]} "bits-shift{h}" "bitrange" harts,
     runCase ctx {plain | contains = ["BITSET: bit index must be 0..63"], exit = 1, args = ["-1","value"]} "bits-index{h}" "bitrange" harts,

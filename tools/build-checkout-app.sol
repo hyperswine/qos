@@ -24,7 +24,7 @@ resolveRoot =
 resolveFprisc root =
   configured = setting "FPRISC_ROOT"
     (if K.isFile "{root}/.installed" then "{root}/toolchain"
-     else if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path")
+     else if K.isFile "{root}/fprisc.path" then String.trim (K.readText "{root}/fprisc.path")
      else "{root}/../fprisc");
   K.realpath configured.
 
@@ -51,7 +51,7 @@ buildApp source archive buildDir harts manifestArgs =
   ] + extraCflags + ["-I{fprisc}/runtime", "-I{root}/qos/appside", "-I{root}/hal"];
   sources = [asm] + units + rtCommon root fprisc + [spec.ctx];
   objsLine = capture env (runner + ["{root}/tools/ccobj.sol", "{root}/tools/ccobj-worker.sol", objCache] + ccFlags + ["--"] + sources);
-  objs = Str.words objsLine;
+  objs = String.words objsLine;
   linkCmd = ccFlags + ["-T", spec.appLd] + spec.appLink + objs;
   preElf = "{buildDir}/qosapp-{spec.name}.pre.elf";
   expS = "{buildDir}/qosapp-{spec.name}-exports.s";
@@ -115,13 +115,13 @@ setting name fallback = case K.need (Env.get name) of
     EnvText value -> if value == "" then fallback else value
   | EnvMissing -> fallback.
 
-stem path = base = K.baseName path; suffix = K.suffix base; substr base 0 (Str.len base - Str.len suffix).
+stem path = base = K.baseName path; suffix = K.suffix base; String.sub base 0 (String.len base - String.len suffix).
 
-linesOf path = List.filter (fn l -> l != "") (List.map Str.trim (Str.lines (K.readText path))).
+linesOf path = List.filter (fn l -> l != "") (List.map String.trim (String.lines (K.readText path))).
 
 capture env argv =
   ProcessResult status out err = K.need (Proc.runNow (ProcessSpec argv "" env "" 0));
-  if status == 0 then Str.trim out else error "exit {status}: {argv}\n{err}".
+  if status == 0 then String.trim out else error "exit {status}: {argv}\n{err}".
 
 detectArch =
   override = setting "APP_HOST" "";
@@ -143,9 +143,9 @@ rv64Cc =
 parseManifest assigns baseStem =
   lookup = fn key -> fn fallback ->
     prefix = key + "=";
-    found = List.filter (fn s -> Str.startsWith prefix s) assigns;
+    found = List.filter (fn s -> String.startsWith prefix s) assigns;
     case found of
-      [item] -> substr item (Str.len prefix) (Str.len item - Str.len prefix)
+      [item] -> String.sub item (String.len prefix) (String.len item - String.len prefix)
     | _ -> fallback;
   id = lookup "QA_ID" baseStem;
   name = lookup "QA_NAME" id;
@@ -209,11 +209,11 @@ rtCommon root fprisc =
    "{rt}/mod.c", "{rt}/buddy.c", "{root}/loader/qaimg.c", "{root}/qos/portable/sha256.c"].
 
 extraCflags =
-  extra = Str.words (setting "QOSCFLAGS_EXTRA" "");
+  extra = String.words (setting "QOSCFLAGS_EXTRA" "");
   if setting "FPR_COMPACT_CELLS" "1" == "0" then "-DFPR_LEGACY_CELLS" :: extra else extra.
 # the Main desktop contract strings, as the SDK's qos command states them
-contractOf root key = case List.filter (fn l -> Str.startsWith "{key} = \"" l) (Str.lines (K.readText "{root}/tools/qos/common.fpr")) of
-    [line] -> substr line (Str.len key + 4) (Str.len line - Str.len key - 6)
+contractOf root key = case List.filter (fn l -> String.startsWith "{key} = \"" l) (String.lines (K.readText "{root}/tools/qos/common.fpr")) of
+    [line] -> String.sub line (String.len key + 4) (String.len line - String.len key - 6)
   | _ -> error "tools/qos/common.fpr needs one {key} line".
 
 >! case args Unit of

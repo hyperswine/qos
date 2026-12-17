@@ -9,7 +9,7 @@ unsafe program.
 #                                                 the compiler daemon)
 #: fprd
 #: expect runprog: HOLDS
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 RP = use "../programs/mods/runprog".
 S = use "std/string".
 PG = use "std/hosted".
@@ -43,10 +43,10 @@ runWithin me src budget n = case package src of
       Err why -> ("", "start failed: {why}")
     | Ok proc -> drain me proc n "".
 drain : Me -> RP.Proc -> Int -> String -> (String, String) .
-drain me proc n acc = if n <= 0 then (strcat acc (RP.stop proc), "still running") else
+drain me proc n acc = if n <= 0 then (String.cat acc (RP.stop proc), "still running") else
   case RP.poll me proc of
-    (text, said, RP.Running more) -> _ = Sys.sleepUs 5000; drain me more (n - 1) (strcat acc text)
-  | (text, said, RP.Ended how) -> (strcat acc text, how).
+    (text, said, RP.Running more) -> _ = Sys.sleepUs 5000; drain me more (n - 1) (String.cat acc text)
+  | (text, said, RP.Ended how) -> (String.cat acc text, how).
 
 # Deliberately withhold takes until the root ends. The capture limit applies
 # between takes, so a consumer that drains a slower producer every 5 ms can
@@ -80,7 +80,7 @@ leftOf pid = _ = Sys.sleepUs 20000; if pid > 0 then Sys.killPid pid "left?" else
 
 # ---- an app (std/hosted): this test is its host -------------------------------
 # (no header: the entry goes first, as for a plain main)
-appSource = "P = use \"std/hosted\".\nMsg = Type (Got (Result String String)).\ninit = \{n = 0, file = \"none\"}.\nupdate ev m = case ev of\n    P.Key P.Enter -> (\{m | n = m.n + 1}, P.readFile \"/home/x.txt\" (fn r -> Got r) :: Nil)\n  | P.Key (P.Char \"q\") -> (m, P.quit :: Nil)\n  | P.Msg (Got (Ok t)) -> (\{m | file = t}, Nil)\n  | P.Msg (Got (Err w)) -> (\{m | file = strcat \"refused \" w}, Nil)\n  | other -> (m, Nil).\nview size m = (cols, rows) = size; [\"n \{m.n} of \{cols}x\{rows}\", strcat \"file \" m.file].\nsubs m = Nil.\napp = \{ init = init, update = update, view = view, subs = subs }.\n".
+appSource = "P = use \"std/hosted\".\nMsg = Type (Got (Result String String)).\ninit = \{n = 0, file = \"none\"}.\nupdate ev m = case ev of\n    P.Key P.Enter -> (\{m | n = m.n + 1}, P.readFile \"/home/x.txt\" (fn r -> Got r) :: Nil)\n  | P.Key (P.Char \"q\") -> (m, P.quit :: Nil)\n  | P.Msg (Got (Ok t)) -> (\{m | file = t}, Nil)\n  | P.Msg (Got (Err w)) -> (\{m | file = String.cat \"refused \" w}, Nil)\n  | other -> (m, Nil).\nview size m = (cols, rows) = size; [\"n \{m.n} of \{cols}x\{rows}\", String.cat \"file \" m.file].\nsubs m = Nil.\napp = \{ init = init, update = update, view = view, subs = subs }.\n".
 # poll the process actor until the app says something: what it said (frames, asks), and why it ended
 said : Me -> Actor RP.Cmd -> Int -> (List PG.ToHost, String) .
 said me actor n = case RP.pollActor me actor of
@@ -114,7 +114,7 @@ main =
   hello = package "main = _ = print \"hello from run\"; 6 * 7.";
   ticks = (case AC.call me ticker 0 of Ok n -> n | Err why -> 0 - 1);
   _ = check "a compile holds no hart (ticks {ticks})" (ticks > 20);
-  _ = check "the package" (case hello of Ok qa -> strlen qa > 1000 | Err why -> error "runprog: package: {why}");
+  _ = check "the package" (case hello of Ok qa -> String.len qa > 1000 | Err why -> error "runprog: package: {why}");
   (out1, how1) = runToEnd me "main = _ = print \"hello from run\"; 6 * 7." 400;
   _ = check "output captured: [{out1}] {how1}" (out1 == "hello from run\n42\n" and how1 == "finished");
   (out2, how2) = runToEnd me "main = print \"only this\"." 400;
@@ -147,10 +147,10 @@ main =
   # 5,000 lines of 40 bytes plus newline, followed by the entry's "()\n".
   lost = 5000 * 41 + 3 - 65536;
   notice = "[{lost} earlier bytes not kept]\n";
-  _ = check "an undrained flood keeps its last 64 KiB and says what it lost: {how5}, {strlen out5} bytes"
-    (how5 == "finished" and S.startsWith notice out5 and strlen out5 == 65536 + strlen notice
-     and substr out5 (strlen notice) 15 == "67890123456789\n"
-     and substr out5 (strlen out5 - 3) 3 == "()\n");
+  _ = check "an undrained flood keeps its last 64 KiB and says what it lost: {how5}, {String.len out5} bytes"
+    (how5 == "finished" and S.startsWith notice out5 and String.len out5 == 65536 + String.len notice
+     and String.sub out5 (String.len notice) 15 == "67890123456789\n"
+     and String.sub out5 (String.len out5 - 3) 3 == "()\n");
   # confinement: what would have stopped the machine ends the program, with its reason
   (o6, how6) = runWithin me "unsafe program.\ndeep : unsafe Int -> Int .\ndeep n = 1 + deep (n + 1).\nmain = deep 0." (16 * 1048576) 2000;
   _ = check "a runaway recursion ends the program: {how6}" (strIndexOf "budget of 16 MiB is used up" how6 >= 0 and strIndexOf "stack" how6 >= 0);

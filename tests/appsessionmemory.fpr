@@ -1,13 +1,13 @@
 #: expect appsessionmemory: HOLDS; 3000 events/owner calls/jobs/pane reads retain under 8 roots and 2 MiB
 profile extbase.
 
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 C = use "../programs/mods/clockapp".
 AW = use "../programs/mods/appwire".
 AP = use "../programs/mods/appclient".
 AJ = use "../programs/mods/appjobs".
 PJ = use "../programs/mods/panejobs".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 AS = use "../programs/mods/appsession".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 check True = Unit.
@@ -28,7 +28,7 @@ paneRead me pane sequence =
 
 turn me app owner worker pane sequence =
   _ = check (case AC.callWithin 1000 me app (AW.Event 1 sequence (AW.Key 30)) of Ok (AW.Frame sid rev tree vals status) -> sid == 1 | other -> False);
-  _ = check (case AP.call me owner AP.Inspect of Ok (AW.Refused text) -> strlen text > 0 | other -> False);
+  _ = check (case AP.call me owner AP.Inspect of Ok (AW.Refused text) -> String.len text > 0 | other -> False);
   _ = check (case AC.callWithin 1000 me worker (AW.Read sequence AW.Clock) of Ok (AW.Completed tag (Ok (AW.Time seconds))) -> tag == sequence | other -> False);
   _ = paneRead me pane sequence;
   _ = send (AC.answersTo me) (sequence, AW.Completed sequence (Ok (AW.Text "still-owned")));

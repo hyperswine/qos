@@ -153,12 +153,12 @@ buildStamp meta p (arch, target, _, _) =
     "release=", C.textOr "" "release" meta, "\n"];
   C.mapR (fn rel ->
     C.digest (C.join p.root rel) |> R.map (fn h -> "{h}  {rel}\n")) (projectFiles p.root)
-  |> R.map (fn rows -> H.sha256 (strcat header (S.concat rows))).
+  |> R.map (fn rows -> H.sha256 (String.cat header (S.concat rows))).
 
 isFresh : String -> String -> Bool .
 isFresh dest stamp =
   if not (H.isFile dest) then False
-  else case C.readFile (strcat dest ".stamp") of
+  else case C.readFile (String.cat dest ".stamp") of
       Ok saved -> S.trim saved == stamp
     | Err _ -> False.
 
@@ -212,10 +212,10 @@ withWork out prefix verbose body =
             _ = H.removeTree work;
             result).
 
-lines text = text |> S.lines |> L.filter (fn l -> strlen l > 0).
+lines text = text |> S.lines |> L.filter (fn l -> String.len l > 0).
 
 compileUnits log clang triple work asm =
-  C.readFile (strcat asm ".units") |> R.andThen (fn units ->
+  C.readFile (String.cat asm ".units") |> R.andThen (fn units ->
     sources = asm :: lines units;
     C.mapR (fn iv ->
       (i, source) = iv;
@@ -223,7 +223,7 @@ compileUnits log clang triple work asm =
       C.run log [clang, "--target={triple}", "-c", source, "-o", obj] "" |> R.map (fn u -> obj)) (L.indexed sources)).
 
 abiOf meta asm =
-  C.readFile (strcat asm ".abirev") |> R.andThen (fn rev ->
+  C.readFile (String.cat asm ".abirev") |> R.andThen (fn rev ->
     abi = "{C.textOr "" "portableAbi" meta}.{S.trim rev}";
     C.check (C.textIs "abi" meta abi) "SDK compiler/profile ABI mismatch; reinstall a matching SDK"
     |> R.map (fn u -> abi)).
@@ -279,10 +279,10 @@ archive _ work log manifest image moved imports =
   C.readFile image |> R.andThen (fn elf ->
     C.readFile moved |> R.andThen (fn other ->
       case Q.write manifest elf { relocatable = True, moved = O.Some other, delta = movedDeltaInt, imports = imports } of
-          Err e -> _ = C.logWrite log (strcat e "\n"); Err e
+          Err e -> _ = C.logWrite log (String.cat e "\n"); Err e
         | Ok bytes ->
             qa = C.join work "app.qa";
-            _ = C.logWrite log "mkqa: wrote {qa}: {strlen bytes}B total\n";
+            _ = C.logWrite log "mkqa: wrote {qa}: {String.len bytes}B total\n";
             C.writeFile qa bytes |> R.map (fn u -> qa))).
 
 publish qa out p stamp =
@@ -290,7 +290,7 @@ publish qa out p stamp =
   OS.rename qa destination
   |> R.mapError (fn e -> "{destination}: {e}")
   |> R.map (fn u ->
-      _ = C.writeFile (strcat destination ".stamp") (strcat stamp "\n");
+      _ = C.writeFile (String.cat destination ".stamp") (String.cat stamp "\n");
       _ = C.say "Built {destination}";
       destination).
 
@@ -334,7 +334,7 @@ cacheHome _ =
     | O.None -> C.join (C.env "HOME" |> O.withDefault "") ".cache";
   C.join base "qos-portable".
 
-objName unit = strcat (S.replace "/" "-" unit) ".o".
+objName unit = String.cat (S.replace "/" "-" unit) ".o".
 
 # Platform C compiled once per SDK hash, Clang and settings, into the user's cache.
 platformObjects : String -> J.Value -> String -> String -> { fd : Int, path : String, verbose : Bool } -> Result (List String) String .
@@ -383,7 +383,7 @@ projectPlatform sdk work cached overrides added clang triple log =
         (i, unit) = iu;
         if not (L.member unit rebuild) then Ok (L.get i cached |> O.withDefault "")
         else
-          obj = C.join work (strcat "override-" (objName unit));
+          obj = C.join work (String.cat "override-" (objName unit));
           C.run log (L.concat [[clang], appFlags triple overlay, ["-c", C.join overlay unit, "-o", obj]]) "" |> R.map (fn u2 -> obj)) (L.indexed platformUnits))
   |> R.andThen (fn objects ->
       C.mapR (fn ia ->
@@ -392,7 +392,7 @@ projectPlatform sdk work cached overrides added clang triple log =
         C.run log (L.concat [[clang], appFlags triple platform, ["-c", source, "-o", obj]]) "" |> R.map (fn u2 -> obj)) (L.indexed added)
       |> R.map (fn extra -> L.append objects extra)).
 
-short h = substr h 0 16.
+short h = String.sub h 0 16.
 
 # [[platformOverrides]] tables for the archive manifest, after its top-level keys
 platformRecord : List (String, String, String) -> List (String, String) -> Result String String .
@@ -471,5 +471,5 @@ buildApp sdk meta fpr p verbose (arch, target, _, triple) stamp =
                                  ("optimize", C.jsonStr (P.optimize p))],
                                 case C.textField "release" meta of O.Some r -> [("sdkRelease", C.jsonStr r)] | O.None -> Nil,
                                 if P.memoryMb p > 0 then [("compilerMemoryMb", str (P.memoryMb p))] else Nil];
-                              archive sdk work log (strcat (fields |> L.map manifestLine |> S.concat) tables) image moved False)
+                              archive sdk work log (String.cat (fields |> L.map manifestLine |> S.concat) tables) image moved False)
                           |> R.andThen (fn qa -> publish qa out p stamp))))))))).

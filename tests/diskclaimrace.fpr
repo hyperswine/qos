@@ -10,7 +10,7 @@ blkTestResetCount : Unit -> Int .
 blkBudgetSet : (Int, Int, Int, Int) -> Int .
 disk u = device "blk".
 reader boss self = send boss (blkRead (disk Unit) 3) >> Unit.
-dead r = case r of Err why -> substr why 0 10 == "dead actor" | Ok v -> False.
+dead r = case r of Err why -> String.sub why 0 10 == "dead actor" | Ok v -> False.
 awaitClaim : (n : Int | measure n) -> Bool .
 awaitClaim n = if blkTestClaim 0 == 2 then True else if n <= 0 then False else _ = Sys.sleepUs 1000; awaitClaim (n - 1).
 main =
@@ -24,13 +24,13 @@ main =
   _ = blkTestClaim 1;
   stale = spawn (reader (AC.answersTo me));
   paused = awaitClaim 2000;
-  fresh = substr (blkRead (disk Unit) 3) 0 6 == "before";
+  fresh = String.sub (blkRead (disk Unit) 3) 0 6 == "before";
   _ = blkTestStall Unit;
   a2 = spawn (reader (AC.answersTo me));
   timed2 = dead (receiveFromRes (AC.answers me) a2);
   noReset = blkTestResetCount Unit == 0;
   _ = blkTestClaim 3;
-  recovered = case receiveFromRes (AC.answers me) stale of Ok page -> substr page 0 6 == "before" | Err why -> False;
+  recovered = case receiveFromRes (AC.answers me) stale of Ok page -> String.sub page 0 6 == "before" | Err why -> False;
   resetNew = blkTestResetCount Unit == 1;
   idle = blkBudgetSet (1, 100000, 20, 2) == 2;
   holds = configured and timed and completed and paused and fresh and timed2 and noReset and recovered and resetNew and idle;

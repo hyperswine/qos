@@ -5,15 +5,15 @@
 #: expect gfxapps: HOLDS
 unsafe extbase.
 Services = use "../programs/mods/services".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 DG = use "../programs/dungeon".
 D = use "../programs/mods/dungeonapp".
 G = use "std/game".
 GX = use "../programs/mods/graphics".
-EC = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+EC = use "../programs/mods/epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 MV = use "std/gameframe".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
 
 Note = Type (Ready String (Actor (MV.PortQ (String, String))) | Viewed String | Ended String | Pressed String Int).
 and2 a b = case a of True -> b | False -> False.

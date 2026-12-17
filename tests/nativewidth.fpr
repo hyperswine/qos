@@ -3,7 +3,7 @@ unsafe program.
 # on an rv32 kernel, or the reverse) is refused before any of its layout is
 # read: its native ABI identity carries the width (loader/process.c).
 #   sol tools/native-image-check.sol [rv64|rv32]
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
 NI = use "nativeimage".
 Sys.images : Int -> Int .
 want = "native runtime ABI mismatch: rebuild the process with sol tools/build-process-app.sol".

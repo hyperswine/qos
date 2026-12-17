@@ -1,10 +1,10 @@
 #: expect HOLDS
 # Successful I/O must not allocate an immortal worker/relay identity per page.
-B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+B = use "../std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
 check yes why = if yes then Unit else error "blockmemory: {why}".
 readPage me svc = case B.call me svc (B.Read 3) of
-    Ok (B.Page bytes) -> check (substr bytes 0 6 == "stable") "read contents"
+    Ok (B.Page bytes) -> check (String.sub bytes 0 6 == "stable") "read contents"
   | other -> error "blockmemory: read failed".
 rounds : unsafe Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Int -> Unit .
 rounds me svc n = if n == 0 then Unit else

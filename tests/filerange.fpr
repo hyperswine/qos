@@ -3,7 +3,7 @@ T = use "std/typedactor".
 AC = use "std/actor".
 FS = use "../std/fs".
 Q = use "../programs/mods/qsys".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 must (Ok x) = x.
 must (Err why) = error why.
 check True = Unit.
@@ -27,7 +27,7 @@ main =
   one = fn u -> case must (must (T.call me a (EP.Read second 1))) of EP.IStr s -> s | _ -> error "bytes";
   x = one Unit;
   y = one Unit;
-  _ = check (strlen x == 1 and strcat x y == "é");
+  _ = check (String.len x == 1 and String.cat x y == "é");
   _ = must (FS.rpc me fs 9 "stream" "");
   empty = open me a;
   _ = check (must (must (T.call me a (EP.Read empty 1))) == EP.IStr "");

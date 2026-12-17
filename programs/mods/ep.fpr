@@ -58,8 +58,8 @@
 # (docs/2026-10-02-QOS-AUDIT.md), and the contract says so.
 
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-Core = use "coreutil#b3:db49324901638887ce3e2b20aa8b8d58".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Core = use "coreutil#b3:af0bd54e7488fa08a7ba64f2aa7dbbbe".
 
 Sys.pidOf : AnyActor -> Int .
 Sys.alive : Actor q -> Bool .
@@ -224,27 +224,27 @@ strEq a b = Core.strEq a b.
 # "/" covers only "/" itself.
 prefixOf : String -> String -> Bool .
 prefixOf p u =
-  pn = strlen p;
-  case pn > strlen u of
+  pn = String.len p;
+  case pn > String.len u of
     True -> False
   | False -> case peGo p u 0 pn of
       False -> False
-    | True -> case strlen u == pn of
+    | True -> case String.len u == pn of
         True -> True
-      | False -> charAt u pn == 47.
+      | False -> String.at u pn == 47.
 
 # plain string prefix (a listing prefix ends in '/')
 startsWith : String -> String -> Bool .
 startsWith p u = Core.startsWith p u.
 
-endsSlash u = case strlen u == 0 of
+endsSlash u = case String.len u == 0 of
     True -> False
-  | False -> charAt u (strlen u - 1) == 47.
+  | False -> String.at u (String.len u - 1) == 47.
 
 # the path segment starting at 0-based position start; "" when absent
 segAfter : String -> Int -> String .
 segAfter url start =
-  case start >= strlen url of True -> "" | False -> segTake url start (strlen url).
+  case start >= String.len url of True -> "" | False -> segTake url start (String.len url).
 
 parseNum : String -> Int .
 parseNum s = Core.parseDigits s.
@@ -271,7 +271,7 @@ allowed grants pid url mode = case pid == 0 of
 copyGrants : (gs : List (String, String) | measure gs) -> List (String, String) .
 copyGrants gs = case gs of
     Nil -> Nil
-  | g :: r -> case g of (u, m) -> (strcat u "", strcat m "") :: copyGrants r.
+  | g :: r -> case g of (u, m) -> (String.cat u "", String.cat m "") :: copyGrants r.
 
 # a url ending in '/' is a listing: the entry "/" serves it; anything else
 # goes to the longest '/'-boundary prefix registered. None = nobody.
@@ -299,8 +299,8 @@ listing : (ents : List (String, Actor Ep) | measure ents) -> String -> String ->
 listing ents pre acc = case ents of
     Nil -> acc
   | e :: r -> case e of (u, o) ->
-      case and2 (startsWith pre u) (strlen u > 1) of
-        True -> listing r pre (case strlen acc == 0 of True -> strcat u "" | False -> "{acc}\n{u}")
+      case and2 (startsWith pre u) (String.len u > 1) of
+        True -> listing r pre (case String.len acc == 0 of True -> String.cat u "" | False -> "{acc}\n{u}")
       | False -> listing r pre acc.
 
 hUrl : (hs : List (Int, String) | measure hs) -> Int -> String .
@@ -340,17 +340,17 @@ or2 a b = case a of True -> True | False -> b.
 
 peGo : String -> String -> Int -> (rem : Int | measure rem) -> Bool .
 peGo p u i rem = if rem <= 0 then True
-  else if charAt p i == charAt u i then peGo p u (i + 1) (rem - 1)
+  else if String.at p i == String.at u i then peGo p u (i + 1) (rem - 1)
   else False.
 
 segTake : String -> Int -> Int -> String .
 segTake url i n =
   k = segSlash url i (n - i);
-  case k < 0 of True -> substr url i (n - i) | False -> substr url i (k - i).
+  case k < 0 of True -> String.sub url i (n - i) | False -> String.sub url i (k - i).
 
 segSlash : String -> Int -> (rem : Int | measure rem) -> Int .
 segSlash url i rem = if rem <= 0 then 0 - 1
-  else if charAt url i == 47 then i
+  else if String.at url i == 47 then i
   else segSlash url (i + 1) (rem - 1).
 
 nsStep : Self Ns -> NsSt -> (Bool, NsSt) .
@@ -372,7 +372,7 @@ nsReg st url owner to =
   NsSt ents grants = st;
   case ownerOf ents url of
     Some other -> T.reply to (Err "taken: {url}") >> st
-  | None -> T.reply to (Ok 1) >> NsSt (cat ents ((strcat url "", owner) :: Nil)) grants.
+  | None -> T.reply to (Ok 1) >> NsSt (cat ents ((String.cat url "", owner) :: Nil)) grants.
 
 # only the owner may withdraw its url
 nsUnreg : NsSt -> String -> Reply (Result Int String) -> NsSt .
@@ -419,7 +419,7 @@ longest : (ents : List (String, Actor Ep) | measure ents) -> String -> String ->
 longest ents url best bo = case ents of
     Nil -> bo
   | e :: r -> case e of (u, o) ->
-      case and2 (prefixOf u url) (strlen u > strlen best) of
+      case and2 (prefixOf u url) (String.len u > String.len best) of
         True -> longest r url u (Some o)
       | False -> longest r url best bo.
 
@@ -438,10 +438,10 @@ lsMsg ns me hs next q = case q of
 lsOpen : List (Int, String) -> Int -> Reply OpenRep -> String -> (List (Int, String), Int) .
 lsOpen hs next to url = case endsSlash url of
     False -> T.reply to (Refused "not a listing: {url}") >> (hs, next)
-  | True -> T.reply to (Opened next) >> ((next, strcat url "") :: hs, next + 1).
+  | True -> T.reply to (Opened next) >> ((next, String.cat url "") :: hs, next + 1).
 
 lsRead : Actor Ns -> Me -> String -> Result IoV String .
-lsRead ns me pre = case strlen pre == 0 of
+lsRead ns me pre = case String.len pre == 0 of
     True -> Err "no such handle"
   | False -> (case T.call me ns (NsList pre) of
       Ok r -> (case r of Ok s -> Ok (IStr s) | Err e -> Err e)
@@ -491,7 +491,7 @@ sMsg cbs me hst q =
   (hs, next) = hst;
   case q of
     Timed until command -> if AC.nowMs Unit >= until then refuse late command >> (hs, next) else sMsg cbs me hst command
-  | Open url mode to0 -> (from, to) = caller to0; T.reply to (Opened next) >> ((next, strcat url "", from) :: hs, next + 1)
+  | Open url mode to0 -> (from, to) = caller to0; T.reply to (Opened next) >> ((next, String.cat url "", from) :: hs, next + 1)
   | Read h n to -> T.reply to (sRead rd me (hFind hs h)) >> (hs, next)
   | Write h v to -> T.reply to (sWrite wr me (hFind hs h) v) >> (hs, next)
   | Close h to -> T.reply to (Ok 0) >> (hRemove hs h, next)

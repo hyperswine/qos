@@ -31,13 +31,13 @@ options = [CLI.Option "sdk" "" CLI.One, CLI.Option "version" "" CLI.One,
            CLI.Option "compiler-licenses" "" CLI.One, CLI.Option "output" "" CLI.One].
 opt parsed key = CLI.valueOr "" key parsed.
 
-digits t = Str.len t > 0 and List.all (fn c -> c >= 48 and c <= 57) (Str.codes t).
+digits t = String.len t > 0 and List.all (fn c -> c >= 48 and c <= 57) (String.codes t).
 # MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-rcN
-validVersion v = case Str.split 45 v of
+validVersion v = case String.split 45 v of
     [core] -> triple core
-  | [core, rc] -> triple core and Str.startsWith "rc" rc and digits (K.dropChars 2 rc)
+  | [core, rc] -> triple core and String.startsWith "rc" rc and digits (K.dropChars 2 rc)
   | _ -> False.
-triple core = case Str.split 46 core of
+triple core = case String.split 46 core of
     [a, b, c] -> digits a and digits b and digits c
   | _ -> False.
 
@@ -53,13 +53,13 @@ inventoryMatches sdk recorded = textPairs (K.inventory sdk) == textPairs recorde
 # relative path a, inside dir, with the recorded hash
 noticeOk dir pair = case pair of (relative, sha) ->
   path = K.realpath "{dir}/{relative}";
-  Str.startsWith "{K.realpath dir}/" path and K.sha256 path == sha.
+  String.startsWith "{K.realpath dir}/" path and K.sha256 path == sha.
 
 # release files: no disks, Haskell, Python or Git metadata; C only as the
 # private kind = "app" platform inputs
 unexpected name = K.suffix name == ".disk" or K.suffix name == ".hs" or K.suffix name == ".py"
-  or List.has ".git" (Str.split 47 name)
-  or (K.suffix name == ".c" and Str.startsWith "platform/" name == False).
+  or List.has ".git" (String.split 47 name)
+  or (K.suffix name == ".c" and String.startsWith "platform/" name == False).
 
 machO path = case Bytes.toList (K.need (Bytes.slice 0 4 (readFileBytes path))) of
     [207, 250, 237, 254] -> True
@@ -71,10 +71,10 @@ readFileBytes path =
   Bytes.concat (List.rev (K.need result)).
 
 # the minimum macOS a binary declares (vtool's minos)
-minos path = case List.filter (fn l -> Str.startsWith "minos " (Str.trim l)) (K.lines (K.command ["/usr/bin/vtool", "-show-build", path])) of
-    l :: _ -> Str.trim (K.dropChars 6 (Str.trim l))
+minos path = case List.filter (fn l -> String.startsWith "minos " (String.trim l)) (K.lines (K.command ["/usr/bin/vtool", "-show-build", path])) of
+    l :: _ -> String.trim (K.dropChars 6 (String.trim l))
   | [] -> error "{path}: no minos".
-versionKey v = List.map (fn p -> Str.parse p) (Str.split 46 v).
+versionKey v = List.map (fn p -> String.parse p) (String.split 46 v).
 newer : String -> String -> Bool .
 newer a b = compareParts (versionKey a) (versionKey b) > 0.
 compareParts : (a : List Int | measure a) -> List Int -> Int .
@@ -87,11 +87,11 @@ linked path = List.drop 1 (K.lines (K.command ["/usr/bin/otool", "-L", path])).
 linuxFloor : String -> String -> String .
 linuxFloor machine path =
   header = K.command ["readelf", "-h", path];
-  _ = K.check "{path}: expected a {machine} ELF64 binary" (Str.contains machine header and Str.contains "ELF64" header);
-  versions = List.filter (fn v -> tripleOrPair v) (List.map (K.dropChars 6) (List.filter (Str.startsWith "GLIBC_") (Str.words (K.command ["readelf", "-WV", path]))));
+  _ = K.check "{path}: expected a {machine} ELF64 binary" (String.contains machine header and String.contains "ELF64" header);
+  versions = List.filter (fn v -> tripleOrPair v) (List.map (K.dropChars 6) (List.filter (String.startsWith "GLIBC_") (String.words (K.command ["readelf", "-WV", path]))));
   List.fold (fn best v -> if newer v best then v else best) "0" versions.
-tripleOrPair v = case Str.split 46 v of [a,b] -> digits a and digits b | [a,b,c] -> digits a and digits b and digits c | _ -> False.
-linuxLibraries path = List.filter (Str.contains "(NEEDED)") (K.lines (K.command ["readelf", "-Wd", path])).
+tripleOrPair v = case String.split 46 v of [a,b] -> digits a and digits b | [a,b,c] -> digits a and digits b and digits c | _ -> False.
+linuxLibraries path = List.filter (String.contains "(NEEDED)") (K.lines (K.command ["readelf", "-Wd", path])).
 
 package : String -> String -> String -> String -> String -> Unit .
 package root prefix version output licenses =
@@ -115,7 +115,7 @@ package root prefix version output licenses =
   # 0.2.0+: the package exports only `qos`; `fpr` belongs to the FP-RISC formula
   _ = K.check "stage exports bin/fpr; restage with this tree (only bin/qos is exported)" (K.pathExists "{prefix}/bin/fpr" == False and K.pathIsLink "{prefix}/bin/fpr" == False);
   bad = List.filter unexpected (K.files sdk);
-  _ = K.check "unexpected release files: {Str.join ", " bad}" (bad == []);
+  _ = K.check "unexpected release files: {String.join ", " bad}" (bad == []);
   # 0.3.0+: `qos` is native and the SDK may ship its own ld.lld
   _ = K.check "stage has no native tools/qos; restage with this tree" (K.isFile "{sdk}/tools/qos" and (linux or machO "{sdk}/tools/qos"));
   shipsLld = K.isFile "{sdk}/toolchain/ld.lld";
@@ -125,7 +125,7 @@ package root prefix version output licenses =
   binaries = ["compiler/fpr", "runtime/qosp", "runtime/qosp-gl", "tools/qos"] + (if shipsLld then ["toolchain/ld.lld"] else []);
   # do not advertise older systems than the binaries actually target
   minimum = List.fold (fn best b -> m = if linux then linuxFloor machine "{sdk}/{b}" else minos "{sdk}/{b}"; if newer m best then m else best) "0" binaries;
-  _ = K.check "review formula minimum macOS before packaging binaries for another OS version" (linux or List.take 1 (Str.split 46 minimum) == ["27"]);
+  _ = K.check "review formula minimum macOS before packaging binaries for another OS version" (linux or List.take 1 (String.split 46 minimum) == ["27"]);
   _ = K.check "missing imported glibc versions" (linux == False or minimum != "0");
   libraries = J.JObj (List.map (fn b -> (b, J.JArr (List.map J.JStr (if linux then linuxLibraries "{sdk}/{b}" else linked "{sdk}/{b}")))) binaries);
   _ = K.check "output must be a fresh directory" (K.pathExists output == False);
@@ -154,8 +154,8 @@ package root prefix version output licenses =
   _ = K.writeJson "{output}/{manifest}" released;
   template = K.readText "{root}/packaging/homebrew/qos-portable.rb.in";
   lldDependency = if shipsLld then "" else "  depends_on \"lld\"\n";
-  formula = Str.replace "__LLD_DEPENDENCY__\n" lldDependency
-    (Str.replace "__SHA256__" sha (Str.replace "__ARCHIVE__" "{name}.tar.gz" (Str.replace "__VERSION__" version template)));
+  formula = String.replace "__LLD_DEPENDENCY__\n" lldDependency
+    (String.replace "__SHA256__" sha (String.replace "__ARCHIVE__" "{name}.tar.gz" (String.replace "__VERSION__" version template)));
   _ = if linux then Unit else K.writeText "{output}/qos-portable.rb" formula;
   _ = print archive;
   print "SHA256 {sha}".

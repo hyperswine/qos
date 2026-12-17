@@ -4,16 +4,16 @@
 # Neighbors: tools/buildroot/board/qosp/post-build.sol, tools/buildroot/br.sol.
 
 H = use "../post-build".
-publicKey line = case Str.words (Str.replace "\t" " " (Str.trim line)) of
+publicKey line = case String.words (String.replace "\t" " " (String.trim line)) of
     [] -> 0
-  | kind :: rest -> if Str.startsWith "#" kind then 0 else
-      if rest != [] and List.any (fn pre -> Str.startsWith pre kind) ["ssh-","ecdsa-","sk-"] then 1
+  | kind :: rest -> if String.startsWith "#" kind then 0 else
+      if rest != [] and List.any (fn pre -> String.startsWith pre kind) ["ssh-","ecdsa-","sk-"] then 1
       else error "STAR64: expected OpenSSH public keys without options".
 configure target =
   table = "{target}/etc/inittab";
-  retained = List.filter (fn line -> not (Str.endsWith "# STAR64_HDMI_LOGIN" line)) (H.rows (H.readText table));
+  retained = List.filter (fn line -> not (String.endsWith "# STAR64_HDMI_LOGIN" line)) (H.rows (H.readText table));
   active = H.testPath "-x" "{target}/etc/init.d/S99qosp";
-  _ = (if active and List.any (fn line -> Str.startsWith "tty1::" line and Str.contains "getty" line) retained
+  _ = (if active and List.any (fn line -> String.startsWith "tty1::" line and String.contains "getty" line) retained
        then error "STAR64: move the custom tty1 getty before enabling QOSP autostart" else Unit);
   _ = H.rewrite table (H.withConsole retained (if active then "tty2" else "tty1") "STAR64_HDMI_LOGIN");
   source = H.setting "QOSP_STAR64_AUTHORIZED_KEYS";
@@ -22,7 +22,7 @@ configure target =
     if not (H.testPath "-s" source) then error "STAR64: expected a nonempty public key file" else
       ProcessResult code path err = unwrap (Proc.runNow (ProcessSpec ["realpath",source] "" [] "" 0));
       if code != 0 then error "cannot resolve the public key file: {err}" else
-        keys = List.map publicKey (H.rows (H.readText (substr path 0 (Str.len path - 1))));
+        keys = List.map publicKey (H.rows (H.readText (String.sub path 0 (String.len path - 1))));
         if not (List.has 1 keys) then error "STAR64: expected OpenSSH public keys" else
           _ = H.command ["install","-d","-m","0700",ssh];
           H.command ["install","-m","0600",source,"{ssh}/authorized_keys"]);

@@ -9,8 +9,8 @@
 # inside a trusted image; process authorization belongs to the namespace.
 
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 
 Sys.alive : Actor q -> Bool .
 
@@ -118,8 +118,8 @@ handleUntil until ctx state me from id q =
   case q of
       Read p -> admitUntil until ctx state me from id q
     | ReadRange p count -> admitUntil until ctx state me from id q
-    | Write p bytes -> if strlen bytes > 4096 then respond state from id (Err "block: payload exceeds one page") else admitUntil until ctx state me from id q
-    | WriteRecord p header payload -> if strlen header > 4096 or strlen payload > 7 * 4096 then respond state from id (Err "block: record exceeds request limit") else admitUntil until ctx state me from id q
+    | Write p bytes -> if String.len bytes > 4096 then respond state from id (Err "block: payload exceeds one page") else admitUntil until ctx state me from id q
+    | WriteRecord p header payload -> if String.len header > 4096 or String.len payload > 7 * 4096 then respond state from id (Err "block: record exceeds request limit") else admitUntil until ctx state me from id q
     | Flush -> flushRequestUntil until ctx state me from id
     | Timed inner command -> handleUntil (if inner < until then inner else until) ctx state me from id command
     | other -> handle ctx state me from id other.
@@ -423,15 +423,15 @@ readRange dev p count =
     if p < 0 or p > blkPages dev - count then Err "block: page out of range" else
       Ok (Page (blkReadRange dev p count)).
 
-writeOne dev p bytes = if not (validPage dev p) then Err "block: page out of range" else if strlen bytes > 4096 then Err "block: payload exceeds one page" else written dev p bytes.
+writeOne dev p bytes = if not (validPage dev p) then Err "block: page out of range" else if String.len bytes > 4096 then Err "block: payload exceeds one page" else written dev p bytes.
 
-written dev p bytes = _ = blkWrite dev p bytes; Ok (Written (strlen bytes)).
+written dev p bytes = _ = blkWrite dev p bytes; Ok (Written (String.len bytes)).
 
 validPage dev p = p >= 0 and p < blkPages dev.
 
 # Admit a header and up to seven payload pages under one worker request.
 writeRecord dev p header payload =
-  size = strlen payload;
-  if strlen header > 4096 or size > 7 * 4096 then Err "block: record exceeds request limit"
+  size = String.len payload;
+  if String.len header > 4096 or size > 7 * 4096 then Err "block: record exceeds request limit"
   else if p < 0 or p > blkPages dev - 1 - (size + 4095) / 4096 then Err "block: page out of range"
   else Ok (Written (blkWriteRecord dev p header payload)).

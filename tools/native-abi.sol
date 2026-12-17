@@ -9,7 +9,7 @@ versionsFor fpr root xlen =
   argv = List.concat [["riscv64-unknown-elf-gcc"], archFlags xlen, ["-ffixed-x27",cellLayoutFlag,
     "-DFPR_NHARTS=1","-ffreestanding","-dM","-E","-x","c","-include","{fpr}/runtime/fpr.h","-include","{root}/qos/native/shared_boot.h","-"]];
   ProcessResult status out err = unwrap (Proc.runNow (ProcessSpec argv "" [] "" 30000));
-  definitions = (if status == 0 then Str.lines out else error "ABI preprocessor exited {status}: {err}");
+  definitions = (if status == 0 then String.lines out else error "ABI preprocessor exited {status}: {err}");
   withMessages (parseInt (value definitions "QOS_MESSAGE_ABI")) (widthed xlen (List.map (value definitions) ["FPR_NATIVE_ABI","FPR_PLANE_ACTORS_ABI","FPR_PLANE_MEMORY_ABI"])).
 
 # ---- Helpers ----
@@ -17,10 +17,10 @@ versionsFor fpr root xlen =
 # Read macros after preprocessing with the process image's target ABI.
 value definitions name =
   prefix = "#define {name} ";
-  case List.filter (Str.startsWith prefix) definitions of
-    [line] -> raw = substr line (Str.len prefix) (Str.len line);
-              digits = (if Str.endsWith "u" raw then substr raw 0 (Str.len raw - 1) else raw);
-              if and (digits != "") (List.all (fn c -> and (c >= 48) (c <= 57)) (Str.codes digits)) then digits
+  case List.filter (String.startsWith prefix) definitions of
+    [line] -> raw = String.sub line (String.len prefix) (String.len line);
+              digits = (if String.endsWith "u" raw then String.sub raw 0 (String.len raw - 1) else raw);
+              if and (digits != "") (List.all (fn c -> and (c >= 48) (c <= 57)) (String.codes digits)) then digits
               else error "target does not define a numeric {name}"
   | _ -> error "missing or duplicate target definition: {name}".
 versions fpr root = versionsFor fpr root 64.

@@ -7,14 +7,14 @@
 # snapshots, never delete-then-append. Live app sessions own their own models.
 E = use "editorpreferences".
 T = use "terminalpreferences".
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 ED = use "epclient".
-Endpoint = use "leaseslots#b3:60d006e85daafd0e011a8366c23447cb".
+Endpoint = use "leaseslots#b3:6668178f2ab78e5929607828d99bae6a".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T2 = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T2 = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 PC = use "preferencecontrol".
 Snapshot = Type (Editor E.Snapshot | Terminal T.Snapshot).
 url app = "/services/preferences/{app}".
@@ -55,7 +55,7 @@ appAt path = if path == url "editor" then "editor" else if path == url "terminal
 load until me storage app = case Storage.requestUntil until me (Storage.Owner storage) (SP.ReadLatest (key app)) of
     Err why -> if SP.missing why then defaults app else Err (SP.message why)
   | Ok bytes -> if not (SP.prefix magic bytes) then Err "invalid persisted preference format; record preserved" else
-      parse app (substr bytes (strlen magic) (strlen bytes - strlen magic)).
+      parse app (String.sub bytes (String.len magic) (String.len bytes - String.len magic)).
 readSaved storage until me client path = if path == "/services/preferences/schema" then Ok (EP.IStr schema) else
   case defaults (appAt path) of Err why -> Err why
   | Ok unused -> case load until me storage (appAt path) of Err why -> Err why | Ok p -> Ok (EP.IStr (render p)).
@@ -64,10 +64,10 @@ writeSaved ns storage until me client path value =
   case value of
     EP.IStr text -> writeText ns storage until me path text
   | other -> Err "preferences want IStr".
-writeText ns storage until me path text = if strlen text > Wire.maxPayloadBytes then Err "preference snapshot too large" else
+writeText ns storage until me path text = if String.len text > Wire.maxPayloadBytes then Err "preference snapshot too large" else
       split = strIndexOf "\n" text;
-      fields = if split < 0 then text else substr text 0 split;
-      recovery = if split < 0 then "" else substr text (split + 1) (strlen text - split - 1);
+      fields = if split < 0 then text else String.sub text 0 split;
+      recovery = if split < 0 then "" else String.sub text (split + 1) (String.len text - split - 1);
       app = appAt path;
       case parse app fields of Err why -> Err why
       | Ok proposed -> case load until me storage app of Err why -> Err why

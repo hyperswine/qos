@@ -5,7 +5,7 @@
 
 # Live file-service policy. Wire text is confined to this module; service
 # decisions use Policy/Update, and validation happens before any mutation.
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 Text = use "policytext".
 Policy = Type (Policy Int Int Int Int).
 Update = Type (Update Int Policy).
@@ -43,7 +43,7 @@ schema = "type=FilesPolicy version=1\ndefaults={encode 0 defaults}\nfields=revis
 number : String -> Result Int PolicyError .
 number s = parsed (Text.number s).
 parse : String -> Result Update PolicyError .
-parse text = if strlen text > 512 then Err (Invalid "update exceeds 512 bytes") else
+parse text = if String.len text > 512 then Err (Invalid "update exceeds 512 bytes") else
   case tokens text 0 of
     [r, l, p, b, m] -> parseFields (field "revision=" r) (field "maxLiveFiles=" l) (field "maxPathBytes=" p) (field "reclaimMs=" b) (field "retireMarginMs=" m)
   | other -> Err (Invalid "expected revision, maxLiveFiles, maxPathBytes, reclaimMs, retireMarginMs").

@@ -44,7 +44,7 @@ profile extbase.
 
 Wire = use "std/storage".
 MV = use "std/gameframe".
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
 Services = use "mods/services".
 G  = use "std/view".
 FL = use "mods/fprlive".
@@ -269,7 +269,7 @@ findSale xs n = case xs of Nil -> noSale | s :: r -> if s.n == n then s else fin
 addLine m sid s sku d =
   p = findP m.cat sku;
   have = qtyOf s.cart sku;
-  if strlen p.sku == 0 or p.retired == 1
+  if String.len p.sku == 0 or p.retired == 1
     then refuse m sid "no such product"
     else (if have == 0 and List.len s.cart >= 40
       then refuse m sid "the cart is full (40 lines)"
@@ -281,7 +281,7 @@ addLine m sid s sku d =
 setQty m sid s (sku, ns) =
   p = findP m.cat sku;
   n = num ns;
-  if strlen p.sku == 0
+  if String.len p.sku == 0
     then refuse m sid "no such product"
     else
     c = imin n (imin 999 p.stock);
@@ -313,7 +313,7 @@ checkout m sid s pay tendered =
   sub = subtotal m s.cart;
   tax = taxOn m sub;
   total = sub + tax;
-  if strlen short > 0
+  if String.len short > 0
     then refuse m sid short
     else (if pay == 0 and tendered < total
       then refuse m sid "cash short by {money (total - tendered)}"
@@ -345,7 +345,7 @@ voidSale m sid s n =
 restock m sid s (sku, ds) =
   p = findP m.cat sku;
   d = num ds;
-  if strlen p.sku == 0
+  if String.len p.sku == 0
     then refuse m sid "no such product"
     else (if d < 1 or d > 999
       then refuse m sid "restock by 1 to 999"
@@ -578,7 +578,7 @@ findP : (xs : List {sku : String, name : String, price : Int, stock : Int, retir
 findP xs sku = case xs of Nil -> mkProduct "" 0 0 "" | p :: r -> if strEq p.sku sku then p else findP r sku.
 hasP cat sku =
   p = findP cat sku;
-  strlen p.sku > 0.
+  String.len p.sku > 0.
 priceOf cat sku = p = findP cat sku; p.price.
 stockOf cat sku = p = findP cat sku; p.stock.
 nameOf cat sku = p = findP cat sku; p.name.
@@ -616,28 +616,28 @@ dayOf t = t / 86400.
 rev l acc = l |> List.fold (fn x xs -> x :: xs) acc.
 num s = Core.parseDigits s.
 words s =
-  n = strlen s;
+  n = String.len s;
   (_, acc) = Sys.loop (0, Nil) (fn (i, cur) ->
     if i >= n then (False, (i, cur))
     else
       (w, j) = Core.wordAt s i n;
-      if strlen w == 0 then (True, (j, cur)) else (True, (j, w :: cur)));
+      if String.len w == 0 then (True, (j, cur)) else (True, (j, w :: cur)));
   rev acc Nil.
 unwords ws = Core.joinWith " " ws.
 # "a|b" -> (a, b) at the first bar; no bar: (s, "")
 splitBar s =
-  n = strlen s;
+  n = String.len s;
   (_, res) = Sys.loop (0, (s, "")) (fn (i, _) ->
     if i >= n then (False, (i, (s, "")))
-    else if charAt s i == 124 then (False, (i, (substr s 0 i, substr s (i + 1) (n - i - 1))))
+    else if String.at s i == 124 then (False, (i, (String.sub s 0 i, String.sub s (i + 1) (n - i - 1))))
     else (True, (i + 1, (s, ""))));
   res.
 # "a=b=c" -> list of parts
 splitEq s =
-  n = strlen s;
+  n = String.len s;
   (_, _, acc) = Sys.loop (0, 0, Nil) (fn (st, i, cur) ->
-    if i >= n then (False, (st, i, rev (substr s st (i - st) :: cur) Nil))
-    else if charAt s i == 61 then (True, (i + 1, i + 1, substr s st (i - st) :: cur))
+    if i >= n then (False, (st, i, rev (String.sub s st (i - st) :: cur) Nil))
+    else if String.at s i == 61 then (True, (i + 1, i + 1, String.sub s st (i - st) :: cur))
     else (True, (st, i + 1, cur)));
   acc.
 takeN : (l : List a | measure l) -> Int -> List a .
@@ -647,12 +647,12 @@ imax a b = b.
 imin a b | a < b = a.
 imin a b = b.
 # a name for the log: letters and digits only, 1..16 of them
-wordy s = strlen s >= 1 and strlen s <= 16 and wdGo s 0 (strlen s).
+wordy s = String.len s >= 1 and String.len s <= 16 and wdGo s 0 (String.len s).
 wdGo s i0 n =
   (_, ok) = Sys.loop (i0, True) (fn (i, _) ->
     if i >= n then (False, (i, True))
     else
-      c = charAt s i;
+      c = String.at s i;
       good = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122);
       if good then (True, (i + 1, True)) else (False, (i, False)));
   ok.
@@ -661,17 +661,17 @@ money c | c < 0 = d = 0 - c; "-{d / 100}.{pad2 (d % 100)}".
 money c = "{c / 100}.{pad2 (c % 100)}".
 # "12.50", "12.5" or "12" -> cents (other characters are skipped)
 cents s =
-  n = strlen s;
+  n = String.len s;
   (_, _, res) = Sys.loop (0, 0, 0) (fn (i, acc, _) ->
     if i >= n then (False, (i, acc, acc * 100))
-    else if charAt s i == 46 then (False, (i, acc, acc * 100 + cFrac s (i + 1) n 10 0))
-    else if isDig (charAt s i) then (True, (i + 1, acc * 10 + charAt s i - 48, 0))
+    else if String.at s i == 46 then (False, (i, acc, acc * 100 + cFrac s (i + 1) n 10 0))
+    else if isDig (String.at s i) then (True, (i + 1, acc * 10 + String.at s i - 48, 0))
     else (True, (i + 1, acc, 0)));
   res.
 cFrac s i0 n mul0 acc0 =
   (_, _, acc) = Sys.loop (i0, mul0, acc0) (fn (i, mul, cur) ->
     if i >= n or mul == 0 then (False, (i, mul, cur))
-    else if isDig (charAt s i) then (True, (i + 1, mul / 10, cur + (charAt s i - 48) * mul))
+    else if isDig (String.at s i) then (True, (i + 1, mul / 10, cur + (String.at s i - 48) * mul))
     else (False, (i, mul, cur)));
   acc.
 isDig c = c >= 48 and c <= 57.

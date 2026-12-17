@@ -72,7 +72,7 @@ frame me actor n = case receiveFromNow me actor of
 offFrame me actor n = if n <= 0 then error "hostedtimers: off frame deadline" else
   lines = frame me actor n;
   case lines of
-    text :: rest -> if strlen text >= 6 and substr text 0 6 == "False:" then lines else offFrame me actor (n - 1)
+    text :: rest -> if String.len text >= 6 and String.sub text 0 6 == "False:" then lines else offFrame me actor (n - 1)
   | Nil -> error "hostedtimers: empty frame".
 finishResult me actor = case receiveFromRes me actor of
     Err why -> error "hostedtimers: host ended without result ({why})"

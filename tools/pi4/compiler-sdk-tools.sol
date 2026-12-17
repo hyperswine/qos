@@ -8,7 +8,7 @@ stage sdk compiler sol daemon =
   roots = List.map (fn name -> copyTool (resolve name) "{bin}/{name}") ["make","gcc","as","ld"];
   ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec ["gcc","-print-prog-name=collect2"] "" [] "" 0));
   _ = (if code == 0 then Unit else error "gcc collect2 lookup failed: {err}");
-  collectPath = copyTool (Str.trim out) "{bin}/collect2";
+  collectPath = copyTool (String.trim out) "{bin}/collect2";
   fpr = copyTool compiler "{sdk}/fprisc/fpr";
   _ = command ["ln","-s","fpr","{sdk}/fprisc/fprc"];
   solRoots = (if sol == "" then
@@ -25,7 +25,7 @@ copyTool from dest =
   _ = command ["cp","-pL",from,dest]; dest.
 resolve name =
   ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec ["which",name] "" [] "" 0));
-  if code == 0 then Str.trim out else error "missing SDK build tool {name}: {err}".
+  if code == 0 then String.trim out else error "missing SDK build tool {name}: {err}".
 
 >! case args Unit of [sdk,compiler,sol,daemon] -> stage sdk compiler sol daemon
   | _ -> error "expected SDK COMPILER SOL_OR_EMPTY DAEMON_OR_EMPTY".

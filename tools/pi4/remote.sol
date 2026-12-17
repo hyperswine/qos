@@ -7,12 +7,12 @@
 J = use "../lib/json".
 need r = case r of Ok x -> x | Err why -> error "{why}".
 # one shell word, single-quoted
-q s = "'{Str.replace "'" "'\\''" s}'".
-words xs = Str.join " " (List.map q xs).
+q s = "'{String.replace "'" "'\\''" s}'".
+words xs = String.join " " (List.map q xs).
 # the command's stdout; a nonzero exit or the deadline (seconds) is an error
 ssh host seconds command =
   ProcessResult code out err = need (Proc.runNow (ProcessSpec (List.append (List.append ["ssh"] options) ["root@{host}",command]) "" [] "" (seconds * 1000)));
-  if code == 0 then out else error "ssh {host} exited {code}: {err}{Str.slice command 0 300}".
+  if code == 0 then out else error "ssh {host} exited {code}: {err}{String.slice command 0 300}".
 copyTo host from to =
   ProcessResult code _ err = need (Proc.runNow (ProcessSpec (List.append (List.append ["scp","-q"] options) [from,"root@{host}:{to}"]) "" [] "" 600000));
   if code == 0 then Unit else error "scp to {host}:{to} failed: {err}".
@@ -21,7 +21,7 @@ copyFrom host from to =
   if code == 0 then Unit else error "scp from {host}:{from} failed: {err}".
 local argv =
   ProcessResult code out err = need (Proc.runNow (ProcessSpec argv "" [] "" 600000));
-  if code == 0 then Str.trim out else error "{argv}: {err}".
+  if code == 0 then String.trim out else error "{argv}: {err}".
 stamp u = local ["date","-u","+%Y%m%dT%H%M%SZ"].
 # written now, not at commit: the drivers keep running processes afterwards
 write path text =
@@ -51,4 +51,4 @@ field key value = need (J.get key value).
 octal n = "\\{n / 64}{(n / 8) % 8}{n % 8}".
 le n width = List.append (List.map (fn p -> (n / p) % 256) (List.take width [1,256,65536,16777216]))
   (if width > 4 then List.map (fn i -> 0) (List.range 1 (width - 4)) else []).
-event kind code value = Str.join "" (List.map octal (List.concat [le 0 16, le kind 2, le code 2, le value 4])).
+event kind code value = String.join "" (List.map octal (List.concat [le 0 16, le kind 2, le code 2, le value 4])).

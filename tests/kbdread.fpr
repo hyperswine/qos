@@ -7,9 +7,9 @@
 # Expected: kbdread: seq=wxyz00 first=97 second=98 poll=0 HOLDS
 
 
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
-EC = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+EC = use "../programs/mods/epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 SE = use "../programs/mods/sysep".
 UM = use "../programs/mods/uart".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
@@ -62,4 +62,4 @@ pollSeq me pp n acc =
   (r, kept) = EC.read me pp 0;
   k = key r;
   _ = Sys.sleepUs 20000;
-  pollSeq me kept (n - 1) (strcat acc (case k == 0 of True -> "0" | False -> chr k)).
+  pollSeq me kept (n - 1) (String.cat acc (case k == 0 of True -> "0" | False -> String.fromCode k)).

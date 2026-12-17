@@ -5,26 +5,26 @@
 
 # Strict text boundary shared by live policy services.
 number : String -> Result Int String .
-number s = if strlen s == 0 then Err "empty number" else digits s 0 0.
+number s = if String.len s == 0 then Err "empty number" else digits s 0 0.
 field : String -> String -> Result Int String .
-field key text = n = strlen key;
-  if strlen text <= n or substr text 0 n != key then Err "expected {key}"
-  else number (substr text n (strlen text - n)).
+field key text = n = String.len key;
+  if String.len text <= n or String.sub text 0 n != key then Err "expected {key}"
+  else number (String.sub text n (String.len text - n)).
 tokens : String -> Int -> List String .
 tokens s i =
-  len = strlen s;
+  len = String.len s;
   (_, rev) = Sys.loop (i, Nil) (fn st ->
     (curI, acc) = st;
     start = Sys.loop curI (fn j ->
       if j >= len then (False, j)
-      else if space (charAt s j) then (True, j + 1)
+      else if space (String.at s j) then (True, j + 1)
       else (False, j));
     if start >= len then (False, (start, acc)) else
       end = Sys.loop start (fn j ->
         if j >= len then (False, j)
-        else if space (charAt s j) then (False, j)
+        else if space (String.at s j) then (False, j)
         else (True, j + 1));
-      (True, (end, substr s start (end - start) :: acc)));
+      (True, (end, String.sub s start (end - start) :: acc)));
   revToks rev Nil.
 fields : (keys : List String | measure keys) -> List String -> Result (List Int) String .
 fields keys words = case keys of
@@ -39,14 +39,14 @@ fields keys words = case keys of
 
 digits : String -> Int -> Int -> Result Int String .
 digits s i n =
-  len = strlen s;
+  len = String.len s;
   (_, res) = Sys.loop (i, Ok n) (fn st ->
     (curI, curRes) = st;
     case curRes of
         Err why -> (False, st)
       | Ok curN ->
           if curI >= len then (False, st) else
-            c = charAt s curI - 48;
+            c = String.at s curI - 48;
             if c < 0 or c > 9 then (False, (curI, Err "expected unsigned decimal integer"))
             else if curN > (numberMax - c) / 10 then (False, (curI, Err "integer overflow"))
             else (True, (curI + 1, Ok (curN * 10 + c))));
@@ -56,12 +56,12 @@ revToks : (xs : List String | measure xs) -> List String -> List String .
 revToks xs acc = case xs of Nil -> acc | x :: rest -> revToks rest (x :: acc).
 token : String -> Int -> Int -> List String .
 token s start i =
-  len = strlen s;
+  len = String.len s;
   end = Sys.loop i (fn j ->
     if j >= len then (False, j)
-    else if space (charAt s j) then (False, j)
+    else if space (String.at s j) then (False, j)
     else (True, j + 1));
-  substr s start (end - start) :: tokens s (end + 1).
+  String.sub s start (end - start) :: tokens s (end + 1).
 # The largest accepted number: 2^62 - 1, the value of the `intMax` builtin
 # fprisc v1.0 removed (Int is exact; the bound is this format's rule).
 numberMax = 4611686018427387903.

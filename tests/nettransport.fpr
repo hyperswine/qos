@@ -1,4 +1,4 @@
-N = use "../std/net#b3:69e6b27f51f6800e90b05a979e66f640".
+N = use "../std/net#b3:137947fdd11c154b129607dcf40cdd33".
 # Exercise the unchanged native net API with four simultaneous binary peers.
 loop : unsafe Int -> String -> String -> String -> String -> Int -> String .
 loop left a b c d attempts =
@@ -8,15 +8,15 @@ loop left a b c d attempts =
   if cid == 0 then _ = Sys.sleepUs 1000; loop left a b c d (attempts - 1) else
   bytes = N.read cid;
   case cid of
-      1 -> finish cid left (strcat a bytes) b c d attempts
-    | 2 -> finish cid left a (strcat b bytes) c d attempts
-    | 3 -> finish cid left a b (strcat c bytes) d attempts
-    | 4 -> finish cid left a b c (strcat d bytes) attempts
+      1 -> finish cid left (String.cat a bytes) b c d attempts
+    | 2 -> finish cid left a (String.cat b bytes) c d attempts
+    | 3 -> finish cid left a b (String.cat c bytes) d attempts
+    | 4 -> finish cid left a b c (String.cat d bytes) attempts
     | other -> error "nettransport: invalid peer".
 finish : unsafe Int -> Int -> String -> String -> String -> String -> Int -> String .
 finish cid left a b c d attempts =
   bytes = case cid of 1 -> a | 2 -> b | 3 -> c | other -> d;
-  if strlen bytes < 2573 then loop left a b c d (attempts - 1) else
+  if String.len bytes < 2573 then loop left a b c d (attempts - 1) else
   _ = N.write cid bytes;
   _ = N.close cid;
   loop (left - 1) a b c d (attempts - 1).

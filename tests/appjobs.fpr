@@ -1,9 +1,9 @@
 #: expect appjobs: HOLDS
 unsafe program.
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 AJ = use "../programs/mods/appjobs".
 AW = use "../programs/mods/appwire".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 check True = Unit.
 check False = error "appjobs: invariant failed".
@@ -104,7 +104,7 @@ saveStep me state =
   | EP.Open path mode to ->
       _ = T.reply to (EP.Opened (if path == "/doc" then 1 else 2)); (True, state)
   | EP.Timed until (EP.Write h (EP.IStr value) to) ->
-      _ = T.reply to (Ok (EP.IInt (strlen value)));
+      _ = T.reply to (Ok (EP.IInt (String.len value)));
       (True, (if h == 1 then (value, copy) else (target, value)))
   | EP.Timed until (EP.Read h n to) ->
       _ = T.reply to (Ok (EP.IStr (if h == 1 then target else copy))); (True, state)

@@ -242,7 +242,7 @@ level0 =
   "###################" :: Nil.
 
 # ---- reading the level into the model ---------------------------------------------------
-charAtOf s i = charAt s i.
+charAtOf s i = String.at s i.
 
 rowsOf : (rs : List String | measure rs) -> Int -> (List Ob, List En, Int, Int, Int) -> (List Ob, List En, Int, Int, Int) .
 rowsOf rs y acc = case rs of
@@ -250,10 +250,10 @@ rowsOf rs y acc = case rs of
   | r :: rest -> rowsOf rest (y + 1) (cellsOf r 0 y acc).
 
 cellsOf r i0 y acc0 =
-  n = strlen r;
+  n = String.len r;
   (_, res) = Sys.loop (i0, acc0) (fn (i, acc) ->
     if i >= n then (False, (i, acc))
-    else (True, (i + 1, cellOf (charAt r i) i y acc)));
+    else (True, (i + 1, cellOf (String.at r i) i y acc)));
   res.
 
 # acc = (obs, enemies, px, py, nextEnemyId)

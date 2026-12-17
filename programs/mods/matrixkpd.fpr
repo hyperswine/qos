@@ -13,7 +13,7 @@ wiring ps = case ps of
 # the stored text as that wiring: words between white space, each of which
 # must be a pin (num: String -> Result Int String).
 wiringOf : (String -> Result Int String) -> String -> Result (List Int, List Int) String .
-wiringOf num text = wmWords num text 0 0 (strlen text) Nil.
+wiringOf num text = wmWords num text 0 0 (String.len text) Nil.
 
 # drive one row high, look for a high column; -> key ASCII | 0.  The
 # scan walks the pins it was given (at most 4 x 4), so it touches no
@@ -35,7 +35,7 @@ init pinM rows cols =
 # running is just calling scan with a different map.
 # keys: rows x cols = "123A / 456B / 789C / *0#D"
 # rows and columns are numbered from 0
-keyAt r c = charAt "123A456B789C*0#D" (r * 4 + c).
+keyAt r c = String.at "123A456B789C*0#D" (r * 4 + c).
 # a word runs from `from` up to i
 wmWords : (String -> Result Int String) -> String -> Int -> Int -> Int -> List Int -> Result (List Int, List Int) String .
 wmWords num s from i n acc =
@@ -44,11 +44,11 @@ wmWords num s from i n acc =
     case curRes of
         Err why -> (False, st)
       | Ok curAcc ->
-          if curI < n and not (wmSpace (charAt s curI)) then (True, (curFrom, curI + 1, Ok curAcc))
+          if curI < n and not (wmSpace (String.at s curI)) then (True, (curFrom, curI + 1, Ok curAcc))
           else if curI == curFrom then
             if curI >= n then (False, (curFrom, curI, Ok curAcc))
             else (True, (curI + 1, curI + 1, Ok curAcc))
-          else case num (substr s curFrom (curI - curFrom)) of
+          else case num (String.sub s curFrom (curI - curFrom)) of
               Ok p -> (True, (curI, curI, Ok (p :: curAcc)))
             | Err why -> (False, (curI, curI, Err "word {why}")));
   case res of Err why -> Err why | Ok ps -> wiring (wmRev ps Nil).

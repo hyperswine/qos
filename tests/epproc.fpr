@@ -18,8 +18,8 @@
 
 unsafe program.
 
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
-EC = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+EC = use "../programs/mods/epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 
 Sys.ns : Int -> Actor EP.Ns .
 Sys.caps : Int -> String .
@@ -64,15 +64,15 @@ kvHas v = case v of
 firstLine : unsafe String -> String .
 firstLine s = flGo s 0.
 flGo : unsafe String -> Int -> String .
-flGo s i = case i >= strlen s of
+flGo s i = case i >= String.len s of
     True -> s
-  | False -> (case charAt s i == 10 of True -> substr s 0 i | False -> flGo s (i + 1)).
+  | False -> (case String.at s i == 10 of True -> String.sub s 0 i | False -> flGo s (i + 1)).
 
 contains : unsafe String -> String -> Bool .
 contains s sub = coGo s sub 0.
 coGo : unsafe String -> String -> Int -> Bool .
-coGo s sub i = case i + strlen sub > strlen s of
+coGo s sub i = case i + String.len sub > String.len s of
     True -> False
-  | False -> (case EP.strEq (substr s i (strlen sub)) sub of
+  | False -> (case EP.strEq (String.sub s i (String.len sub)) sub of
       True -> True
     | False -> coGo s sub (i + 1)).

@@ -48,23 +48,23 @@ withArgs args valued flags most body =
     | Ok a -> body a.
 
 # str.title for ASCII: a letter after a non-letter is upper case, others lower
-title t = titleGo t 0 (strlen t) False Nil.
+title t = titleGo t 0 (String.len t) False Nil.
 titleGo : String -> Int -> (rem : Int | measure rem) -> Bool -> List String -> String .
 titleGo t i rem prev acc =
   if rem <= 0 then acc |> L.reverse |> S.concat
   else
-    c = charAt t i;
+    c = String.at t i;
     letter = (c >= 65 and c <= 90) or (c >= 97 and c <= 122);
     out = if not letter then c
           else if prev then (if c >= 65 and c <= 90 then c + 32 else c)
           else (if c >= 97 and c <= 122 then c - 32 else c);
-    titleGo t (i + 1) (rem - 1) letter (chr out :: acc).
+    titleGo t (i + 1) (rem - 1) letter (String.fromCode out :: acc).
 
-trimSlashes p = trimSlashesGo p (strlen p).
+trimSlashes p = trimSlashesGo p (String.len p).
 trimSlashesGo : String -> (rem : Int | measure rem) -> String .
 trimSlashesGo p rem =
   if rem <= 1 then p
-  else if strlen p > 1 and S.endsWith "/" p then trimSlashesGo (substr p 0 (strlen p - 1)) (rem - 1)
+  else if String.len p > 1 and S.endsWith "/" p then trimSlashesGo (String.sub p 0 (String.len p - 1)) (rem - 1)
   else p.
 
 scaffold : String -> String -> Result Unit String .
@@ -110,7 +110,7 @@ runApp sdk where disk trace =
               hostName = P.display p |> P.hostOf;
               host = C.join sdk (C.join "runtime" hostName);
               expected = C.objectField "runtimeFiles" meta |> O.andThen (M.get hostName) |> O.andThen J.asString |> O.withDefault "";
-              C.check (strlen expected > 0 and H.isFile host and I.hashMatches (H.sha256File host) expected)
+              C.check (String.len expected > 0 and H.isFile host and I.hashMatches (H.sha256File host) expected)
                 "matching prebuilt host {hostName} missing or changed; reinstall SDK"
               |> R.andThen (fn u2 ->
                   path = disk |> O.withDefault (C.join p.root (C.join "data" "{P.appText "id" p}.disk"));

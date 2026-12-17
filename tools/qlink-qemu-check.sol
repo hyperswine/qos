@@ -21,12 +21,12 @@ devices root work env =
   _ = B.command ["/bin/sh","-c","printf 'hello from the host\\n' > {q hroot}/greeting.txt"];
   out = session work kernel "--root {q hroot} expect-tone 60 key 30 expect {q "qlinkdevs: key"} 30";
   wrote = if B.testPath "-f" "{hroot}/from-qemu.txt" then readPath "{hroot}/from-qemu.txt" else "";
-  report "devices" (Str.contains "qlinkdevs: key 30; HOLDS" out and wrote == "written by QEMU over qlink") out.
+  report "devices" (String.contains "qlinkdevs: key 30; HOLDS" out and wrote == "written by QEMU over qlink") out.
 system root work env =
   kernel = build root work env "system" "{root}/programs/system.fpr";
   answers = "expect {q "keyboard (read) ?"} 60 send y expect {q "display (write) ?"} 20 send y expect {q "clock (read) ?"} 20 send y expect {q "apps (read) ?"} 20 send y expect {q "app launcher"} 30";
   out = session work kernel answers;
-  report "system" (Str.contains "app launcher" out) out.
+  report "system" (String.contains "app launcher" out) out.
 
 # ---- Helpers ----
 
@@ -44,7 +44,7 @@ build root work env name system =
   buildEnv = [("QOS_BOARD","virt-qlink"),("SYSTEM",system),("BUILD","{work}/build-{name}")] + env;
   _ = B.runWith buildEnv [B.setting "SOL" "sol","{root}/tools/build-native.sol",kernel,"rv64"];
   kernel.
-report name ok out = _ = print (if ok then "PASS {name}" else "FAIL {name}:\n{Str.slice out (Numeric.max 0 (Str.len out - 800)) (Str.len out)}"); ok.
+report name ok out = _ = print (if ok then "PASS {name}" else "FAIL {name}:\n{String.slice out (Numeric.max 0 (String.len out - 800)) (String.len out)}"); ok.
 
 >! root = B.query ["/bin/pwd","-P"];
   _ = (if B.testPath "-f" "{root}/tools/qlink-qemu-check.sol" then Unit else error "run from the QOS root");

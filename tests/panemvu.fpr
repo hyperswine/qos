@@ -1,10 +1,10 @@
 # Pure child transitions plus the real bounded command owner/message adapter.
 #: expect panemvu: HOLDS
 unsafe extbase.
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 PN = use "../programs/mods/panemvu".
 PJ = use "../programs/mods/panejobs".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 S = use "../external/qos-guishell/src/guishell".
 QS = use "../programs/mods/qsys".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
@@ -15,7 +15,7 @@ ok (Ok value) = value.
 ok (Err why) = error why.
 the (Some value) = value.
 the None = error "panemvu: no worker".
-failed pane = case pane.phase of PN.Failed why -> strlen why > 0 | other -> False.
+failed pane = case pane.phase of PN.Failed why -> String.len why > 0 | other -> False.
 ready pane = case pane.phase of PN.Ready -> True | other -> False.
 provider me = providerLoop me False.
 providerLoop me passed =

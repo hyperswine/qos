@@ -9,7 +9,7 @@ command env argv =
   status = unwrap (Proc.streamNow (ProcessSpec argv "" env "" 0));
   if status == 0 then Unit else error "exit {status}: {argv}".
 
-linesOf path = List.filter (fn l -> l != "") (List.map Str.trim (Str.lines (readPath path))).
+linesOf path = List.filter (fn l -> l != "") (List.map String.trim (String.lines (readPath path))).
 
 # solCmd: the Sol command as an argv list ($SOL, or the checkout's fpr sol)
 prepare env solCmd fpr root halDir buildDir xlen =

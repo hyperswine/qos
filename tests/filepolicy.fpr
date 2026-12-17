@@ -1,16 +1,16 @@
 # Live namespace policy: atomic edits, admission, deadline and codec boundaries.
 #: expect filepolicy: HOLDS
 unsafe extbase.
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 QS = use "../programs/mods/qsys".
 FP = use "../programs/mods/filepolicy".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
-Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Endpoint = use "../programs/mods/epservice#b3:f50d266131b8353a1126a1999d4d1935".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 AJ = use "../programs/mods/appjobs".
 ES = use "../programs/mods/endpointstate".
 AW = use "../programs/mods/appwire".
-SVC = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+SVC = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 SP = use "std/storageprotocol".
 check tag True = Unit.
 check tag False = error "filepolicy: {tag}".

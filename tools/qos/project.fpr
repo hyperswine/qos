@@ -40,7 +40,7 @@ findRoot where = case H.realpath where of
     Err _ -> Err "no qos.toml in this directory or its parents; use qos new NAME"
   | Ok p ->
       start = if H.isFile p then C.parent p else p;
-      rootGo start (strlen start + 1).
+      rootGo start (String.len start + 1).
 
 rootGo : String -> (fuel : Int | measure fuel) -> Result String String .
 rootGo p fuel =
@@ -74,7 +74,7 @@ identity app =
   if not (Q.validId (text "id" app |> O.withDefault ""))
     then Err "invalid app.id (archive ID rules; maximum 64 ASCII bytes)"
   else C.each (fn f -> case text f app of
-      O.Some t -> C.check (strlen t > 0 and Q.plainChars t 0) "app.{f} must be a nonempty single-line string"
+      O.Some t -> C.check (String.len t > 0 and Q.plainChars t 0) "app.{f} must be a nonempty single-line string"
     | O.None -> Err "app.{f} must be a nonempty single-line string") ["name", "version"].
 
 entryFile : String -> J.Value -> Result String String .

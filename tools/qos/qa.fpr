@@ -27,7 +27,7 @@ io : Unit -> { len : String -> Int, at : String -> Int -> Int, slice : String ->
   u32le : Int -> String, zeros : Int -> String, sha256 : String -> String, differences : String -> String -> List Int } .
 io u = StrIo.io H.sha256 H.zeros H.differences.
 
-u16 s o = charAt s o + charAt s (o + 1) * 256.
+u16 s o = String.at s o + String.at s (o + 1) * 256.
 u32 s o = u16 s o + u16 s (o + 2) * 65536.
 # a 64-bit field; values at or above 2^62 do not fit an Int and are refused
 u64 s o | u32 s (o + 4) >= 1073741824 = Err "a 64-bit field at {o} is too large".
@@ -44,12 +44,12 @@ write manifest elf opts =
 # archive ID rules: 1-64 ASCII bytes of [A-Za-z0-9_.-], not starting with . or -, no ".."
 idStart c = (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or S.isDigit c or c == 95.
 validId v =
-  strlen v > 0 and strlen v <= 64
-  and idStart (charAt v 0)
+  String.len v > 0 and String.len v <= 64
+  and idStart (String.at v 0)
   and allChars (fn c -> idStart c or c == 46 or c == 45) v 1
   and strIndexOf ".." v < 0.
 
-nat t = strlen t > 0 and allChars S.isDigit t 0 and (strlen t == 1 or charAt t 0 != 48).
+nat t = String.len t > 0 and allChars S.isDigit t 0 and (String.len t == 1 or String.at t 0 != 48).
 toNat t = S.toInt t |> R.withDefault (0 - 1).
 
 # the section table: name -> bytes, checked as tools/qos_archive.py checks it
@@ -58,14 +58,14 @@ sections raw =
   cut = strIndexOf "\n\n" raw;
   if cut < 0 then Err "not a QAR2 archive"
   else
-    payload = substr raw (cut + 2) (strlen raw - cut - 2);
-    rows = substr raw 0 cut |> S.split "\n" |> L.drop 1;
+    payload = String.sub raw (cut + 2) (String.len raw - cut - 2);
+    rows = String.sub raw 0 cut |> S.split "\n" |> L.drop 1;
     sectionGo rows payload 0 (M.empty S.compare).
 
 sectionGo : (rows : List String | measure rows) -> String -> Int -> M.SortedMap String String -> Result (M.SortedMap String String) String .
 sectionGo rows payload cursor m = case rows of
     Nil ->
-      if cursor != strlen payload then Err "archive has unclaimed trailing bytes"
+      if cursor != String.len payload then Err "archive has unclaimed trailing bytes"
       else if L.all (fn k -> M.member k m) ["MANIFEST", "LOAD", "IMAGE", "RELOC"] then Ok m
       else Err "archive lacks a required image/relocation section"
   | row :: rest -> case S.split " " row of
@@ -74,14 +74,14 @@ sectionGo rows payload cursor m = case rows of
         else
           o = toNat off;
           n = toNat size;
-          if M.member name m or o != cursor or n > strlen payload - o
+          if M.member name m or o != cursor or n > String.len payload - o
             then Err "duplicate, overlapping or out-of-range archive section"
-            else sectionGo rest payload (cursor + n) (M.insert name (substr payload cursor n) m)
+            else sectionGo rest payload (cursor + n) (M.insert name (String.sub payload cursor n) m)
     | _ -> Err "invalid QAR2 section table".
 
 sectionName n =
-  strlen n > 0
-  and charAt n 0 >= 65 and charAt n 0 <= 90
+  String.len n > 0
+  and String.at n 0 >= 65 and String.at n 0 <= 90
   and allChars (fn c -> (c >= 65 and c <= 90) or S.isDigit c or c == 95) n 1.
 
 part m name = M.getOr "" name m.
@@ -93,7 +93,7 @@ manifestOf raw = sections raw |> R.andThen (fn m -> T.parse (part m "MANIFEST"))
 text v k = J.stringField k v.
 textIs v k want = J.stringIs want k v.
 plainField v k = case text v k of
-    O.Some t -> strlen t > 0 and plainChars t 0
+    O.Some t -> String.len t > 0 and plainChars t 0
   | O.None -> False.
 plainChars t i = allChars (fn c -> c >= 32 and c != 34 and c != 92) t i.
 
@@ -159,12 +159,12 @@ loadGo rows m = case rows of
           if hex64 value then loadGo rest (M.insert key (J.Text value) m)
           else Err "invalid LOAD hash"
         else if not (loadKey key and nat value) then Err "invalid LOAD number"
-        else if strlen value > 18 or toNat value > 4611686018427387903 then Err "LOAD number exceeds the runtime Int range"
+        else if String.len value > 18 or toNat value > 4611686018427387903 then Err "LOAD number exceeds the runtime Int range"
         else loadGo rest (M.insert key (J.Integer (toNat value)) m)
     | _ -> Err "invalid/duplicate LOAD field".
 
 loadKey k = L.member k ["base", "entry", "execsz", "rwoff", "imagesz", "memsz", "nativeabi", "planeactors", "planememory"].
-hex64 v = strlen v == 64 and allChars (fn c -> S.isDigit c or (c >= 97 and c <= 102)) v 0.
+hex64 v = String.len v == 64 and allChars (fn c -> S.isDigit c or (c >= 97 and c <= 102)) v 0.
 num f k = case M.get k f of O.Some (J.Integer n) -> n | _ -> 0 - 1.
 hashOf f k = case M.get k f of O.Some (J.Text t) -> t | _ -> "".
 
@@ -173,14 +173,14 @@ imageChecks parts f want =
   image = part parts "IMAGE";
   rel = part parts "RELOC";
   imp = part parts "IMPORT";
-  spans = num f "base" == 0 and 0 <= num f "entry" and num f "entry" < num f "execsz" and num f "execsz" <= strlen image
-    and strlen image == num f "imagesz" and num f "imagesz" <= num f "memsz" and 0 <= num f "rwoff" and num f "rwoff" <= num f "memsz";
+  spans = num f "base" == 0 and 0 <= num f "entry" and num f "entry" < num f "execsz" and num f "execsz" <= String.len image
+    and String.len image == num f "imagesz" and num f "imagesz" <= num f "memsz" and 0 <= num f "rwoff" and num f "rwoff" <= num f "memsz";
   ensure spans "inconsistent LOAD image spans"
   |> R.andThen (fn u -> ensure (H.sha256 image == hashOf f "sha") "IMAGE sha256 mismatch")
-  |> R.andThen (fn u -> ensure (H.sha256 (strcat rel imp) == hashOf f "relsha") "RELOC/IMPORT sha256 mismatch")
-  |> R.andThen (fn u -> ensure (strlen rel - (strlen rel / 4) * 4 == 0) "invalid RELOC byte length")
+  |> R.andThen (fn u -> ensure (H.sha256 (String.cat rel imp) == hashOf f "relsha") "RELOC/IMPORT sha256 mismatch")
+  |> R.andThen (fn u -> ensure (String.len rel - (String.len rel / 4) * 4 == 0) "invalid RELOC byte length")
   |> R.andThen (fn u ->
-      offsets = relocOffsets rel 0 (strlen rel) Nil;
+      offsets = relocOffsets rel 0 (String.len rel) Nil;
       # x86 instruction immediates may start at any byte in executable code.
       byteAlignedEnd = if want.architecture == "x86_64" then num f "execsz" else 0;
       relocChecks offsets image (num f "memsz") byteAlignedEnd 0
@@ -202,7 +202,7 @@ relocChecks offs image memsz byteAlignedEnd previousEnd = case offs of
     Nil -> Ok Unit
   | at :: rest ->
       if at < previousEnd then Err "unsorted or overlapping RELOC words"
-      else if (at - (at / 8) * 8 != 0 and at + 8 > byteAlignedEnd) or at + 8 > strlen image then Err "out-of-range/unaligned RELOC word"
+      else if (at - (at / 8) * 8 != 0 and at + 8 > byteAlignedEnd) or at + 8 > String.len image then Err "out-of-range/unaligned RELOC word"
       else case u64 image at of
           Ok p -> if p <= memsz then relocChecks rest image memsz byteAlignedEnd (at + 8) else Err "RELOC pointer outside image"
         | Err _ -> Err "RELOC pointer outside image".
@@ -220,12 +220,12 @@ spanGo rows image acc = case rows of
           expected = Asm.dataSize name;
           validKind = (kind == "c" and n == 8 and O.isNone expected) or (kind == "d" and O.withDefault (0 - 1) expected == n);
           if not validKind then Err "invalid IMPORT object kind/size"
-          else if a - (a / 8) * 8 != 0 or n <= 0 or a + n > strlen image then Err "out-of-range IMPORT slot"
+          else if a - (a / 8) * 8 != 0 or n <= 0 or a + n > String.len image then Err "out-of-range IMPORT slot"
           else spanGo rest image ((a, a + n) :: acc)
     | _ -> Err "invalid IMPORT row".
 
 importName n =
-  S.startsWith "fpr_" n and strlen n > 4
+  S.startsWith "fpr_" n and String.len n > 4
   and allChars (fn c -> Asm.symStart c or S.isDigit c or c == 46 or c == 36) n 4.
 
 spansApart sp offsets =
@@ -240,7 +240,7 @@ overlapping sp = case sp of
 
 # the native module entry table a desktop plugin starts from
 words image at count =
-  if at - (at / 8) * 8 != 0 or at < 0 or at > strlen image - 8 * count
+  if at - (at / 8) * 8 != 0 or at < 0 or at > String.len image - 8 * count
     then Err "module table pointer outside IMAGE"
     else wordGo image at count Nil.
 
@@ -254,8 +254,8 @@ wordGo image at count acc =
 moduleString image at =
   words image at 2 |> R.andThen (fn ws -> case ws of
       header :: size :: Nil ->
-        if header == 9000 and size <= strlen image - at - 16
-          then Ok (substr image (at + 16) size)
+        if header == 9000 and size <= String.len image - at - 16
+          then Ok (String.sub image (at + 16) size)
           else Err "invalid module string"
     | _ -> Err "invalid module string").
 
@@ -268,7 +268,7 @@ checkEntry image entry executable relocs imports =
         |> R.andThen (fn root ->
             ensure (root != "") "missing root module identity"
             |> R.andThen (fn u -> moduleRows image entry schema relocs imports)
-            |> R.andThen (fn at -> rowsGo image at (strlen image - at) root executable relocs 0))
+            |> R.andThen (fn at -> rowsGo image at (String.len image - at) root executable relocs 0))
     | _ -> Err "unsupported module table schema").
 
 moduleRows _ entry 1 _ _ = Ok (entry + 24).
@@ -283,7 +283,7 @@ moduleRows image entry _ relocs imports =
               ensure (layout == 0) "unrelocated module layout" |> R.map (fn v -> entry + 40)
             else words image layout 1 |> R.andThen (fn sizes -> case sizes of
                 count :: Nil ->
-                  ensure (count <= (strlen image - layout - 8) / 24) "module layout outside IMAGE"
+                  ensure (count <= (String.len image - layout - 8) / 24) "module layout outside IMAGE"
                   |> R.andThen (fn v ->
                       end = layout + 8 + count * 24;
                       ensure (not (L.any (fn at -> layout <= at and at < end) relocs) and not (importTouches imports layout end))

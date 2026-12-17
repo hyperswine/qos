@@ -12,7 +12,7 @@ compileBundle qos fpr out cc =
       _ = command fpr ["cp","tests/base/strprims.expected","{out}/strprims.expected"];
       # QOS_PI4_SKIP (comma separated) leaves named applications out; the
       # checks report their cases as skipped, never as passed
-      skip = (case unwrap (Env.get "QOS_PI4_SKIP") of EnvText s -> Str.split 44 s | EnvMissing -> []);
+      skip = (case unwrap (Env.get "QOS_PI4_SKIP") of EnvText s -> String.split 44 s | EnvMissing -> []);
       _ = List.map (archive qos out "qos-app-a64" "QA_OUT") (List.filter (fn n -> not (List.has n skip)) applications);
       _ = List.map (archive qos out "plugin-qa-a64" "PLUG_OUT") plugins;
             command qos (K.solCommand qos + ["tools/mkdisk.sol","{out}/qsys.disk","8","{out}/plugmini.qa","{out}/plughello.qa"]).

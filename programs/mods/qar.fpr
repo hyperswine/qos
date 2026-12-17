@@ -13,8 +13,8 @@ strEq a b = Core.strEq a b.
 
 # Absolute 0-based payload offset and byte length.
 extent : String -> String -> Result (Int, Int) String .
-extent qa name | strlen qa < 7 = Err "not a QAR2 archive".
-extent qa name | strEq (substr qa 0 5) "QAR2\n" = extentTable qa name (tableEnd qa 4).
+extent qa name | String.len qa < 7 = Err "not a QAR2 archive".
+extent qa name | strEq (String.sub qa 0 5) "QAR2\n" = extentTable qa name (tableEnd qa 4).
 extent qa name = Err "not a QAR2 archive".
 
 sectionBytes : String -> String -> Result String String .
@@ -35,11 +35,11 @@ optionalExtent qa name = case extent qa name of
 # ---- Helpers ----
 
 tableEnd : String -> Int -> Int .
-tableEnd qa i = tableEndGo qa i (strlen qa - 1 - i).
+tableEnd qa i = tableEndGo qa i (String.len qa - 1 - i).
 tableEndGo : String -> Int -> (rem : Int | measure rem) -> Int .
 tableEndGo qa i rem =
   if rem <= 0 then 0 - 1
-  else if charAt qa i == 10 and charAt qa (i + 1) == 10 then i
+  else if String.at qa i == 10 and String.at qa (i + 1) == 10 then i
   else tableEndGo qa (i + 1) (rem - 1).
 
 lineEnd : String -> Int -> Int -> Int .
@@ -47,7 +47,7 @@ lineEnd qa i limit = lineEndGo qa i limit (limit - i).
 lineEndGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int .
 lineEndGo qa i limit rem =
   if rem <= 0 then limit
-  else if charAt qa i == 10 then i
+  else if String.at qa i == 10 then i
   else lineEndGo qa (i + 1) limit (rem - 1).
 
 skipSpace : String -> Int -> Int -> Int .
@@ -55,7 +55,7 @@ skipSpace qa i limit = skipSpaceGo qa i limit (limit - i).
 skipSpaceGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int .
 skipSpaceGo qa i limit rem =
   if rem <= 0 then i
-  else if charAt qa i == 32 then skipSpaceGo qa (i + 1) limit (rem - 1)
+  else if String.at qa i == 32 then skipSpaceGo qa (i + 1) limit (rem - 1)
   else i.
 
 wordAt : String -> Int -> Int -> (String, Int) .
@@ -63,17 +63,17 @@ wordAt qa i limit = s = skipSpace qa i limit; wordGo qa s limit (limit - s) "".
 wordGo : String -> Int -> Int -> (rem : Int | measure rem) -> String -> (String, Int) .
 wordGo qa i limit rem acc =
   if rem <= 0 then (acc, i)
-  else if charAt qa i == 32 then (acc, i)
-  else wordGo qa (i + 1) limit (rem - 1) (strcat acc (chr (charAt qa i))).
+  else if String.at qa i == 32 then (acc, i)
+  else wordGo qa (i + 1) limit (rem - 1) (String.cat acc (String.fromCode (String.at qa i))).
 
 parseNat : String -> Result Int String .
-parseNat s | strlen s == 0 = Err "empty section number".
-parseNat s = natGo s 0 (strlen s) (strlen s) 0.
+parseNat s | String.len s == 0 = Err "empty section number".
+parseNat s = natGo s 0 (String.len s) (String.len s) 0.
 natGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int -> Result Int String .
 natGo s i n rem acc =
   if rem <= 0 then Ok acc
   else
-    c = charAt s i;
+    c = String.at s i;
     if c < 48 or c > 57 then Err "invalid section number"
     else natGo s (i + 1) n (rem - 1) (acc * 10 + (c - 48)).
 extentTable qa name blank | blank < 0 = Err "unterminated QAR2 table".
@@ -100,9 +100,9 @@ sectionNums qa payload0 offS lenS = case parseNat offS of
       Err e -> Err e
     | Ok len -> sectionBounds qa (payload0 + off) len.
 sectionBounds qa pos len | len == 0 = emptyBounds qa pos len.
-sectionBounds qa pos len | pos + len <= strlen qa = Ok (pos, len).
+sectionBounds qa pos len | pos + len <= String.len qa = Ok (pos, len).
 sectionBounds qa pos len = Err "section outside archive".
-emptyBounds qa pos len | pos <= strlen qa = Ok (pos, len).
+emptyBounds qa pos len | pos <= String.len qa = Ok (pos, len).
 emptyBounds qa pos len = Err "section outside archive".
 sectionSliceAt qa pos len | len == 0 = Ok "".
-sectionSliceAt qa pos len = Ok (substr qa pos len).
+sectionSliceAt qa pos len = Ok (String.sub qa pos len).

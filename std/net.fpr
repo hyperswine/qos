@@ -10,7 +10,7 @@
 # The installed owner is never replaced automatically after failure.
 
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 
 Request = Type (Poll | Read Int | Write Int String | Close Int | Status | Stop).
 Reply = Type (Peer Int | Bytes String | Wrote Int | Closed | Info Int Bool | Stopped).
@@ -123,13 +123,13 @@ loop admin mode arena state0 self =
 pump : Int -> String -> (remaining : Int | measure remaining) -> Unit .
 pump arena mac remaining = if remaining <= 0 then netKick Unit else
   frame = netRxFrame Unit;
-  if strlen frame == 0 then netKick Unit else
+  if String.len frame == 0 then netKick Unit else
   reply = netPolicyRx arena frame mac;
   _ = transmit reply;
   pump arena mac (remaining - 1).
 
 transmit : String -> Unit .
-transmit bytes = if strlen bytes == 0 then Unit else netTxFrame bytes.
+transmit bytes = if String.len bytes == 0 then Unit else netTxFrame bytes.
 
 handle : AnyActor -> Int -> Int -> String -> Int -> Bool -> AnyActor -> Request -> (Int, Bool, Result Reply String) .
 handle admin mode arena mac cursor open caller q = case q of
@@ -140,18 +140,18 @@ handle admin mode arena mac cursor open caller q = case q of
 operation : Int -> Int -> String -> Int -> Request -> (Int, Bool, Result Reply String) .
 operation mode arena mac cursor q = case q of
     Poll -> id = if mode == 1 then netPolicyPoll arena cursor else netPoll 0; (if id == 0 then cursor else id, True, Ok (Peer id))
-  | Read id -> bytes = if mode == 1 then netPolicyRead arena id else netRead id; _ = if mode == 1 and strlen bytes == 0 then transmit (netPolicyClose arena id mac) else Unit; (cursor, True, Ok (Bytes bytes))
-  | Write id bytes -> result = if mode == 1 then segments arena id bytes 0 mac else _ = netWrite id bytes; Ok (strlen bytes); (cursor, True, case result of Ok n -> Ok (Wrote n) | Err why -> Err why)
+  | Read id -> bytes = if mode == 1 then netPolicyRead arena id else netRead id; _ = if mode == 1 and String.len bytes == 0 then transmit (netPolicyClose arena id mac) else Unit; (cursor, True, Ok (Bytes bytes))
+  | Write id bytes -> result = if mode == 1 then segments arena id bytes 0 mac else _ = netWrite id bytes; Ok (String.len bytes); (cursor, True, case result of Ok n -> Ok (Wrote n) | Err why -> Err why)
   | Close id -> _ = if mode == 1 then transmit (netPolicyClose arena id mac) else netClose id; (cursor, True, Ok Closed)
   | other -> (cursor, True, Err "net: invalid operation").
 
 segments : Int -> Int -> String -> Int -> String -> Result Int String .
 segments arena id bytes off0 mac =
   case Sys.loop (Ok off0, off0) (fn st -> case st of (_, off) ->
-    if off >= strlen bytes then (False, (Ok off, off))
+    if off >= String.len bytes then (False, (Ok off, off))
     else
-      n = netPolicySegment (strlen bytes - off);
-      frame = netPolicyEncode arena id (substr bytes off n) mac;
-      if strlen frame == 0 then (False, (Err "net: connection closed", off))
+      n = netPolicySegment (String.len bytes - off);
+      frame = netPolicyEncode arena id (String.sub bytes off n) mac;
+      if String.len frame == 0 then (False, (Err "net: connection closed", off))
       else _ = netTxFrame frame; (True, (Ok (off + n), off + n))) of
     (res, _) -> res.

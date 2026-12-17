@@ -5,7 +5,7 @@ T = use "std/typedactor".
 AC = use "std/actor".
 QL = use "../programs/mods/qlog".
 B = use "std/blockio".
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 P = use "std/storageprotocol".
 # one TimedRpc to the qlog actor, and its correlated (id, typed result) reply
 request child me tag key pay = send child (Wire.TimedRpc (AC.answersTo me) (Sys.nextId Unit) (Wire.now Unit + Wire.defaultMs) tag key pay).
@@ -20,7 +20,7 @@ perform src h = case action of
   | 2 -> (case QL.compactRes src h of Ok h2 -> "compact {inspect src h2}" | Err why -> "refused {why}")
   | 3 -> swapProbe src h
   | 4 -> rejectProbe src h
-  | 7 -> (case QL.replaceRes src h "key" (strcat (strcat oversizedKey oversizedKey) "end") of Ok h2 -> "replaced head={h2}" | Err why -> "refused {why}")
+  | 7 -> (case QL.replaceRes src h "key" (String.cat (String.cat oversizedKey oversizedKey) "end") of Ok h2 -> "replaced head={h2}" | Err why -> "refused {why}")
   | 10 -> bulkReplay src h
   | 8 -> replayProbe src h
   | 6 -> inputProbe src h
@@ -29,12 +29,12 @@ bulkReplay src h =
   idx = QL.scanIdxE src h;
   first = QL.idxReplayE src idx "key" "";
   second = QL.idxLatestE src idx "new-key";
-  a = if first == "old" then "old" else if first == strcat "old" oversizedKey then "whole" else "partial";
+  a = if first == "old" then "old" else if first == String.cat "old" oversizedKey then "whole" else "partial";
   b = case second of Err why -> why | Ok bytes -> if bytes == secondChunk then "whole" else "partial";
   "pair={a}/{b} verify={outcome (QL.verifyLog src h)}".
 replayProbe src h =
   bytes = QL.idxReplayE src (QL.scanIdxE src h) "key" "";
-  value = if bytes == "old" then "old" else if bytes == strcat (strcat oversizedKey oversizedKey) "end" then "new" else "partial";
+  value = if bytes == "old" then "old" else if bytes == String.cat (String.cat oversizedKey oversizedKey) "end" then "new" else "partial";
   "replay={value} verify={outcome (QL.verifyLog src h)}".
 swapProbe src h =
   QL.Meta mh v w c d sw mr = QL.metaOr src h;
@@ -52,29 +52,29 @@ inputProbe src h =
   tag = isRefused (QL.appendRes src h "unknown" "key" "x");
   empty = isRefused (QL.appendRes src h "QREC" "" "x");
   space = isRefused (QL.appendRes src h "QREC" "a b" "x");
-  newline = isRefused (QL.appendRes src h "QREC" (strcat "a" (strcat (chr 10) "b")) "x");
-  tab = isRefused (QL.appendRes src h "QREC" (strcat "a" (strcat (chr 9) "b")) "x");
-  nul = isRefused (QL.appendRes src h "QREC" (strcat "a" (strcat (chr 0) "b")) "x");
+  newline = isRefused (QL.appendRes src h "QREC" (String.cat "a" (String.cat (String.fromCode 10) "b")) "x");
+  tab = isRefused (QL.appendRes src h "QREC" (String.cat "a" (String.cat (String.fromCode 9) "b")) "x");
+  nul = isRefused (QL.appendRes src h "QREC" (String.cat "a" (String.cat (String.fromCode 0) "b")) "x");
   oversize = isRefused (QL.appendRes src h "QREC" oversizedKey "x");
   tombstone = isRefused (QL.appendRes src h "QDEL" "key" "x");
-  bulk = isRefused (QL.appendPackedRes src h (strcat "50 key" (strcat (chr 10) "x")) 1);
-  count = isRefused (QL.appendPackedRes src h (strcat "3 key" (strcat (chr 10) "old")) 2);
+  bulk = isRefused (QL.appendPackedRes src h (String.cat "50 key" (String.cat (String.fromCode 10) "x")) 1);
+  count = isRefused (QL.appendPackedRes src h (String.cat "3 key" (String.cat (String.fromCode 10) "old")) 2);
   bulkKey = isRefused (QL.appendBulkRes src h (("", "old") :: Nil));
   "input tag={tag} empty={empty} space={space} newline={newline} tab={tab} nul={nul} oversize={oversize} tombstone={tombstone} bulk={bulk} count={count} bulk-key={bulkKey}".
 oversizedKey =
   k1 = "x";
-  k2 = strcat k1 k1;
-  k3 = strcat k2 k2;
-  k4 = strcat k3 k3;
-  k5 = strcat k4 k4;
-  k6 = strcat k5 k5;
-  k7 = strcat k6 k6;
-  k8 = strcat k7 k7;
-  k9 = strcat k8 k8;
-  k10 = strcat k9 k9;
-  k11 = strcat k10 k10;
-  k12 = strcat k11 k11;
-  strcat k12 k12.
+  k2 = String.cat k1 k1;
+  k3 = String.cat k2 k2;
+  k4 = String.cat k3 k3;
+  k5 = String.cat k4 k4;
+  k6 = String.cat k5 k5;
+  k7 = String.cat k6 k6;
+  k8 = String.cat k7 k7;
+  k9 = String.cat k8 k8;
+  k10 = String.cat k9 k9;
+  k11 = String.cat k10 k10;
+  k12 = String.cat k11 k11;
+  String.cat k12 k12.
 worker : Actor String -> Self Wire.Rpc -> Unit .
 worker boss self =
   block = B.serve (T.me self) (device "blk");
@@ -83,7 +83,7 @@ worker boss self =
 workerProbe boss src =
   h = QL.ensure src;
   send boss (perform src h) >> Unit.
-secondChunk = strcat "A" (strcat (substr oversizedKey 0 4094) "Z").
+secondChunk = String.cat "A" (String.cat (String.sub oversizedKey 0 4094) "Z").
 chunks n = if n == 0 then Nil else ("chunk-{n}", oversizedKey) :: chunks (n - 1).
 sendBulk child me =
   n = if action == 11 then 1 else if action == 12 then 8 else 2;

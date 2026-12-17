@@ -14,7 +14,7 @@ body lines inside acc = case lines of
     [] -> error "missing compiler function"
   | line :: rest ->
       if not inside then (if line == start then body rest True (line :: acc) else body rest False acc)
-      else if Str.startsWith finish line then List.rev (line :: acc)
+      else if String.startsWith finish line then List.rev (line :: acc)
       else body rest True (line :: acc).
 >! case args Unit of
     [fpr, given] ->
@@ -22,7 +22,7 @@ body lines inside acc = case lines of
       here = B.query ["/bin/pwd","-P"];
       tool = B.setting "SPECTRE_IMAGE" "spectre-image";
       _ = B.inDirectory here [] [fpr,"compile","--profile=builtin","--target=rv32","--prelude={apps}/empty.fpr","leaf.fpr","leaf.s"];
-      text = Str.join "\n" (body (Str.split 10 (readPath "{here}/leaf.s")) False []);
+      text = String.join "\n" (body (String.split 10 (readPath "{here}/leaf.s")) False []);
       _ = K.writeText "{here}/body.s" ".text\n{text}\n";
       _ = B.inDirectory here [] ["riscv64-unknown-elf-gcc","-march=rv32im_zicsr","-mabi=ilp32","-mno-relax","-nostdlib","-T","{apps}/link.ld","entry.S","body.s","-o","leaf.elf"];
       _ = B.inDirectory here [] ["riscv64-unknown-elf-objcopy","-O","binary","leaf.elf","leaf.bin"];

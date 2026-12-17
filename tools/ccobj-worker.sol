@@ -7,11 +7,11 @@ K = use "sdk/sdk".
 build cache version source cc =
   scratch = tempDir "ccobj";
   preprocessed = "{scratch}/source.i";
-  seen = (if Str.endsWith ".s" source then source else
+  seen = (if String.endsWith ".s" source then source else
     _ = runCompiler (cc + ["-E",source,"-o",preprocessed]); preprocessed);
   key = objectKey version cc seen;
   base = K.baseName source; suffix = K.suffix source;
-  stem = substr base 0 (Str.len base - Str.len suffix);
+  stem = String.sub base 0 (String.len base - String.len suffix);
   object = "{cache}/{stem}-{key}.o";
   _ = (if K.pathExists object then Unit else
     partial = "{scratch}/object";
@@ -24,9 +24,9 @@ build cache version source cc =
 digest path = unwrap (Hex.decode (K.sha256 path)).
 objectKey version cc seen =
   nul = unwrap (Utf8.decode (unwrap (Bytes.fromList [0])));
-  flags = Sha256.bytes (unwrap (Utf8.encode (Str.join nul cc)));
+  flags = Sha256.bytes (unwrap (Utf8.encode (String.join nul cc)));
   key = Sha256.bytes (Bytes.concat [digest version,flags,digest seen]);
-  substr (Hex.encode key) 0 32.
+  String.sub (Hex.encode key) 0 32.
 runCompiler argv =
   spec = ProcessSpec argv "" [] "" 0;
   job = K.need (Proc.start (PipelineSpec [spec] (PipeBytes (Bytes.empty Unit)) PipeDiscard PipeOutputInherit 0 PipeFail));

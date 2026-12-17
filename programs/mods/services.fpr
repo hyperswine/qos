@@ -8,17 +8,17 @@
 # Clock capability remains the legacy MVU mtime handle for now.
 profile extbase.
 
-Endpoint = use "epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
-EC = use "epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+Endpoint = use "epservice#b3:f50d266131b8353a1126a1999d4d1935".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+EC = use "epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 Lifecycle = use "std/lifecycle".
-BlockEP = use "blockep#b3:5bcc2fde7cd4faf67ec47a84744ede80".
+BlockEP = use "blockep#b3:8537db70570f6569cc5b78c70b67ef02".
 Files = use "files".
 GX = use "graphics".
 GL = use "glsvc".
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 boot =
   me = myself Unit;
   ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;

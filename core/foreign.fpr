@@ -114,3 +114,20 @@ Sys.bindApp : a -> b .
 Sys.bindStore : a -> b .
 Apps.list : Unit -> a .
 Apps.read : String -> a .
+
+# Module registry and staged logging ABI used by QOS.
+Mod.fn : String -> String -> a .
+Mod.rows : Int -> Int .
+Mod.rowHash : Int -> Int -> String .
+Mod.rowName : Int -> Int -> String .
+Mod.rowIface : Int -> Int -> String .
+Mod.rowFn : Int -> Int -> a .
+Mod.rowArity : Int -> Int -> Int .
+Mod.plugs : Int -> Int .
+Mod.hashAt : Int -> String .
+Mod.detachLast : Unit -> Unit .
+Sys.logStage : Int -> String -> Unit .
+Sys.logStaged : Unit -> (Int, List (Int, String)) .
+Sys.logInstall : Int -> Bool .
+Sys.logger : Unit -> Int .
+Sys.growLog : Int -> a .

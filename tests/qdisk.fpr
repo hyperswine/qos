@@ -14,7 +14,7 @@
 # exists.  URLs are boot-scoped ({boot}) so every run's own assertions
 # stay deterministic while the log underneath only ever grows.
 
-QL = use "../programs/mods/qlog#b3:bca9a626a56e67d8faa92874098c0370".
+QL = use "../programs/mods/qlog#b3:96c02ba9b50c6bd4da7ec9b23998fbb1".
 
 rep : String -> Int -> String .
 rep s n = repGo s n "".
@@ -25,14 +25,14 @@ okOr r alt = case r of Ok s -> s | Err e -> alt.
 
 # the index record is newline-joined; flatten for a one-line result
 oneLine : unsafe String -> String .
-oneLine s = olGo s 0 (strlen s) "".
+oneLine s = olGo s 0 (String.len s) "".
 olGo : unsafe String -> Int -> Int -> String -> String .
-olGo s i n acc = case i >= n of True -> acc | False -> olCh s i n acc (charAt s i).
+olGo s i n acc = case i >= n of True -> acc | False -> olCh s i n acc (String.at s i).
 olCh : unsafe String -> Int -> Int -> String -> Int -> String .
 olCh s i n acc c =
   case c == 10 of
     True -> olGo s (i + 1) n (acc + ",")
-  | False -> olGo s (i + 1) n (acc + (chr c)).
+  | False -> olGo s (i + 1) n (acc + (String.fromCode c)).
 
 main =
   dsk = device "blk";
@@ -53,7 +53,7 @@ run dsk n =
   lat = okOr (QL.readLatest (QL.direct dsk) h4 "qdisk/kv{boot}") "(err)";
   all = QL.replayAll (QL.direct dsk) h4 "qdisk/kv{boot}";
   bigBack = okOr (QL.readLatest (QL.direct dsk) h4 "qdisk/big{boot}") "";
-  bigOk = case strlen bigBack == 5120 of
+  bigOk = case String.len bigBack == 5120 of
             True -> QL.strEq bigBack big
           | False -> False;
   idx = okOr (QL.readLatest (QL.direct dsk) h4 "apps/index") "(unseeded)";

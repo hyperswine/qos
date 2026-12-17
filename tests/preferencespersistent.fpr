@@ -1,6 +1,6 @@
 # Run twice on the same Portable disk: app death/relaunch, then host restart.
 unsafe extbase.
-TA = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+TA = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 ED = use "../programs/mods/editapp".
 TM = use "../programs/mods/termapp".
 P = use "../programs/mods/editorpreferences".
@@ -13,8 +13,8 @@ QS = use "../programs/mods/qsys".
 FS = use "std/fs".
 Jobs = use "../programs/mods/appjobs".
 Lease = use "../programs/mods/endpointstate".
-B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 get (Ok value) = value.
 get (Err why) = error "preferencespersistent: {why}".
@@ -123,7 +123,7 @@ main =
   _ = get (EP.close me pending);
   (conflicted, retryState) = Jobs.execute me (Some ns) (Some fs) (AW.SaveFileIfUnchanged path "previous" "my edit") afterABA;
   _ = check (case conflicted of Err why -> strIndexOf "file changed since open" why >= 0 | _ -> False) "stale editor baseline accepted";
-  _ = check (get (FS.replay me fs path) == "newer" and get (FS.replay me fs (strcat path ".~save")) == "my edit") "conflict lost target or recovery copy";
+  _ = check (get (FS.replay me fs path) == "newer" and get (FS.replay me fs (String.cat path ".~save")) == "my edit") "conflict lost target or recovery copy";
   (doc, lease) = Jobs.execute me (Some ns) (Some fs) (AW.ReadDocument path) retryState;
   rev = case get doc of AW.Document token "newer" -> token | _ -> error "missing document";
   (savedNew, done) = Jobs.execute me (Some ns) (Some fs) (AW.SaveRevision path rev "replacement") lease;

@@ -47,7 +47,7 @@ Plug = use "plug".
 PG = use "std/hosted".
 S = use "std/string".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 Step = Type (Step String (List PG.ToHost) Bool String).
 Cmd = Type (Poll (Reply Step) | Tell (PG.ToProgram Int) | Stop (Reply Step)).
 
@@ -99,13 +99,13 @@ poll me proc =
   Proc root pid = proc;
   text = taken pid;
   (said, gone) = heard me root Nil;
-  if strlen gone == 0 then (text, said, Running (Proc root pid)) else
+  if String.len gone == 0 then (text, said, Running (Proc root pid)) else
     # the root has ended: so does everything it started, for the same reason
     how = endedHow gone;
     _ = (if pid > 0 then Sys.killPid pid how else 0);
     rest = taken pid;
     _ = Sys.releaseConsole pid;
-    (strcat text rest, said, Ended how).
+    (String.cat text rest, said, Ended how).
 
 # its pid, handed back with it (for the reader)
 pidOf : Proc -> (Int, Proc) .
@@ -190,40 +190,40 @@ Run 1 = Type (Running Proc | Ended String).
 # own (the program's alias for the module may be anything)
 appEntry = "QedP = use \"std/hosted\". qedRun me = b = receive me; go = keep b; _ = drop b; QedP.host me go app.".
 wrapWith line src = (off, k) = place src;
-  strcat (strcat (substr src 0 off) (if off > 0 and charAt src (off - 1) != 10 then "\n" else ""))
-    (strcat (strcat line "\n") (substr src off (strlen src - off))).
+  String.cat (String.cat (String.sub src 0 off) (if off > 0 and String.at src (off - 1) != 10 then "\n" else ""))
+    (String.cat (String.cat line "\n") (String.sub src off (String.len src - off))).
 # where the entry goes: (the byte after the header line, the lines up to it),
 # or (0, 0) when the first code line is not a header
-place src = placeGo src 0 0 (strlen src).
+place src = placeGo src 0 0 (String.len src).
 placeGo src i0 line0 n =
   (_, _, res) = Sys.loop (i0, line0, (0, 0)) (fn (i, line, acc) ->
     if i >= n then (False, (i, line, (0, 0)))
     else
       e = lineEnd src i n;
-      l = trim (substr src i (e - i));
-      if strlen l == 0 or charAt l 0 == 35 then (True, (e + 1, line + 1, acc))
+      l = trim (String.sub src i (e - i));
+      if String.len l == 0 or String.at l 0 == 35 then (True, (e + 1, line + 1, acc))
       else if header l then (False, (i, line, ((if e < n then e + 1 else n), line + 1)))
       else (False, (i, line, (0, 0))));
   res.
 lineEnd src i0 n =
   Sys.loop i0 (fn i ->
-    if i >= n or charAt src i == 10 then (False, i) else (True, i + 1)).
+    if i >= n or String.at src i == 10 then (False, i) else (True, i + 1)).
 header l = (S.startsWith "unsafe " l or S.startsWith "profile " l) and S.endsWith "." l
   and strIndexOf "=" l < 0 and strIndexOf ":" l < 0.
 trim s = trimEnd (trimStart s).
 trimStart s =
-  n = strlen s;
-  i = Sys.loop 0 (fn j -> if j < n and blank (charAt s j) then (True, j + 1) else (False, j));
-  substr s i (n - i).
+  n = String.len s;
+  i = Sys.loop 0 (fn j -> if j < n and blank (String.at s j) then (True, j + 1) else (False, j));
+  String.sub s i (n - i).
 trimEnd s =
-  n = Sys.loop (strlen s) (fn j -> if j > 0 and blank (charAt s (j - 1)) then (True, j - 1) else (False, j));
-  substr s 0 n.
+  n = Sys.loop (String.len s) (fn j -> if j > 0 and blank (String.at s (j - 1)) then (True, j - 1) else (False, j));
+  String.sub s 0 n.
 blank c = c == 32 or c == 9 or c == 13.
 hasDef : (xs : List String | measure xs) -> String -> Bool .
 hasDef xs name = case xs of Nil -> False | l :: rest -> defAt l rest name or hasDef rest name.
-defAt l rest name = S.startsWith name l and defTail (substr l (strlen name) (strlen l - strlen name)) rest.
-defTail tail rest = if strlen tail == 0 then contDef rest
-  else c = charAt tail 0; c == 61 or c == 58 or blank c.
+defAt l rest name = S.startsWith name l and defTail (String.sub l (String.len name) (String.len l - String.len name)) rest.
+defTail tail rest = if String.len tail == 0 then contDef rest
+  else c = String.at tail 0; c == 61 or c == 58 or blank c.
 # `name` alone on its line: a definition iff the next code line opens
 # with `=` or `:` (a signature or a split binding); a bare use is not
 contDef : (xs : List String | measure xs) -> Bool .
@@ -231,8 +231,8 @@ contDef xs = case xs of
     Nil -> False
   | l :: rest ->
       t = trimStart l;
-      if strlen t == 0 or charAt t 0 == 35 then contDef rest
-      else charAt t 0 == 61 or charAt t 0 == 58.
+      if String.len t == 0 or String.at t 0 == 35 then contDef rest
+      else String.at t 0 == 61 or String.at t 0 == 58.
 spawned : (Int, Self (PG.ToProgram Int) -> Unit) -> (budget : Int | budget > 0) -> PG.ToProgram Int -> Result Proc String .
 spawned found budget go = case found of
     (ok, f) -> if ok != 1 then Err "the package has no entry" else
@@ -266,5 +266,5 @@ tell proc x = Proc root pid = proc; (send root x, Proc root pid).
 taken pid = case Sys.takeConsole pid of Ok text -> text | Err why -> "".
 # the end, from the root actor's death: a return, a trap, a kill
 endedHow why = if why == "dead actor" then "finished"
-  else if strlen why > 12 and substr why 0 12 == "dead actor: " then substr why 12 (strlen why - 12)
+  else if String.len why > 12 and String.sub why 0 12 == "dead actor: " then String.sub why 12 (String.len why - 12)
   else why.

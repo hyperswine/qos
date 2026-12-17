@@ -1,0 +1,498 @@
+# Intent: Core QOS namespace and endpoint wire contract shared by every URL
+# service, client, and namespace actor.
+# Ownership: Defines the canonical wire ADTs (IoV, Ep, OpenRep, Ns), namespace
+# resolution/authorization logic, basic client calls, and baseline namespace/
+# lister/simple actors; extended by epclient.fpr, epservice.fpr, leaseslots.fpr.
+# Contract: Exports wire ADTs, NsSt, client API (register, unregister, grant,
+# open, read, write, close, flat, readOnce, writeOnce, text), server actors
+# (namespace, lister, simple, noRead, noWrite), owner helpers (caller, refuse, redirect), and path/registry utilities
+# (strEq, prefixOf, startsWith, endsSlash, segAfter, parseNum, modeOk, covered,
+# allowed, copyGrants, resolve, ownerOf, without, cat, listing, hUrl, hDrop,
+# sRead, sWrite, hFind, hRemove).
+# Invariants: Every request carries the Reply it is answered through as its last
+# field (std/typedactor); pid 0 (System) is unconditionally allowed; URLs ending in '/'
+# resolve to "/" (lister), others to longest '/'-boundary registered prefix;
+# cooperative trust model (docs/2026-10-02-QOS-AUDIT.md).
+#
+# ep.fpr -- ENDPOINTS: the one contract every URL in QOS is reached by.
+#
+# A URL names a resource an ACTOR owns.  The namespace (one actor, System's)
+# knows which actor owns which URL prefix and which process may open what.
+# Everything else is four messages, spoken directly between a client and
+# the owner once the namespace has introduced them:
+#
+#   open   the client asks the NAMESPACE: NsOpen url mode.  The namespace
+#          authorizes (the caller's pid's grants: a '/'-boundary prefix of
+#          url with that mode, or pid 0 which is the system itself), resolves
+#          (the longest registered prefix of url; a url ending in '/' is a
+#          listing and resolves to "/"), FORWARDS the open to the owner --
+#          Open url mode, with a Reply in the client's name -- and
+#          answers the client Ok (owner, id) at once.  The owner answers
+#          the client directly: Opened h, Refused why, or Redirect a when
+#          another actor serves this url (`redirect` has handed it the
+#          open; the client waits on `a` instead).
+#          From here on the namespace is out of the conversation.
+#   read   Read h n       -> Ok v    (an IoV; IStr bytes for a file)
+#   write  Write h v      -> Ok v    (what the owner says about it)
+#   close  Close h        -> Ok 0; a Read the owner still holds for that
+#          handle is answered Err "closed" first.  Close is the only
+#          cancellation.
+#
+# Every exchange is std/typedactor's: the request's last field is the Reply
+# it is answered through, which fixes the type of its answer and is used
+# exactly once.  A refused send and a dead peer are answers (Err "mailbox
+# full", Err "dead actor"), never a wait.  An owner whose reply is refused
+# because the client has ended closes that handle itself.  Who sent a request
+# is its Reply's `caller`.
+#
+# Registration is the service's own act: NsReg url owner.  There is no
+# dispatch table anywhere; a new service claims its URL with one message
+# and no edit to System or QSys (tests/epecho.fpr is that proof).  A
+# listing -- `ls /services/` -- is a READ of the URL "/services/", served
+# by the lister registered at "/": a directory is a read of a namespace
+# URL, not a verb.
+#
+# Trust: the namespace is the single authorization point, but nothing
+# stops a program on the same plane from sending Open to an owner
+# directly.  This is a cooperative system without hardware isolation
+# (docs/2026-10-02-QOS-AUDIT.md), and the contract says so.
+
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Core = use "coreutil#b3:af0bd54e7488fa08a7ba64f2aa7dbbbe".
+
+Sys.pidOf : AnyActor -> Int .
+Sys.alive : Actor q -> Bool .
+
+# the value both directions
+IoV = Type (IUnit | IInt Int | IStr String | IFn Int | IErr String).
+
+# the four, as an owner receives them. `Timed until q` is any of them, to be
+# carried out before `until` (std/actor deadlines) or refused.
+Ep = Type (Open String String (Reply OpenRep)
+         | Read Int Int (Reply (Result IoV String))
+         | Write Int IoV (Reply (Result IoV String))
+         | Close Int (Reply (Result Int String))
+         | Timed Int Ep).
+
+# an owner's answer to Open
+OpenRep = Type (Opened Int | Refused String | Redirect (Actor Ep)).
+
+# what the namespace is asked
+Ns = Type (NsReg String (Actor Ep) (Reply (Result Int String))
+         | NsUnreg String (Reply (Result Int String))
+         | NsOpen String String (Reply (Result (Actor Ep, Int) String))
+         | NsGrant Int (List (String, String)) (Reply (Result Int String))
+         | NsList String (Reply (Result String String))).
+
+# State: the entries (url, owner) in registration order; the grants
+# (pid, [(url, mode)]); nothing else. It holds no handles and relays no
+# traffic: after an open it is not in the conversation.
+NsSt = Type (NsSt (List (String, Actor Ep)) (List (Int, List (String, String)))).
+
+# ---- Client API ----
+
+# a service claims its url for the actor that serves it
+register : Me -> Actor Ns -> String -> Actor Ep -> Result Int String .
+register me ns url owner = flat (T.call me ns (NsReg url owner)).
+
+unregister : Me -> Actor Ns -> String -> Result Int String .
+unregister me ns url = flat (T.call me ns (NsUnreg url)).
+
+# the grants a process was launched with (the launcher's act, at launch)
+grant : Me -> Actor Ns -> Int -> List (String, String) -> Result Int String .
+grant me ns pid gs = flat (T.call me ns (NsGrant pid gs)).
+
+# open: Ok (owner, h) -- the endpoint -- or why not
+open : Me -> Actor Ns -> String -> String -> Result (Actor Ep, Int) String .
+open me ns url mode = case T.call me ns (NsOpen url mode) of
+    Err e -> Err "namespace: {e}"
+  | Ok r -> openRes me r.
+
+read : Me -> (Actor Ep, Int) -> Int -> Result IoV String .
+read me ep n =
+  (owner, h) = ep;
+  flat (T.call me owner (Read h n)).
+
+write : Me -> (Actor Ep, Int) -> IoV -> Result IoV String .
+write me ep v =
+  (owner, h) = ep;
+  flat (T.call me owner (Write h v)).
+
+close : Me -> (Actor Ep, Int) -> Result Int String .
+close me ep =
+  (owner, h) = ep;
+  flat (T.call me owner (Close h)).
+
+flat : Result (Result r String) String -> Result r String .
+flat r = case r of
+    Ok inner -> inner
+  | Err e -> Err "the owner {e}".
+
+# one-shot conveniences: open, one operation, close
+readOnce : Me -> Actor Ns -> String -> Result IoV String .
+readOnce me ns url = case open me ns url "read" of
+    Err e -> Err e
+  | Ok ep -> readClose me ep.
+
+writeOnce : Me -> Actor Ns -> String -> IoV -> Result IoV String .
+writeOnce me ns url v = case open me ns url "write" of
+    Err e -> Err e
+  | Ok ep -> writeClose me ep v.
+
+# the text of a read: the bytes, or the reason
+text : Result IoV String -> String .
+text r = case r of
+    Ok v -> (case v of
+        IStr s -> s
+      | IInt n -> "{n}"
+      | IUnit -> ""
+      | IFn f -> "(a function)"
+      | IErr e -> e)
+  | Err e -> e.
+
+# ---- Server Actors ----
+
+namespace : Self Ns -> Unit .
+namespace self = _ = Sys.loop (NsSt Nil Nil) (nsStep self); Unit.
+
+# A read of "<prefix>/" is the listing of what is registered under it.
+# Registered by whoever boots the namespace: register me ns "/" (spawn (lister ns)).
+lister : Actor Ns -> Self Ep -> Unit .
+lister ns self = _ = Sys.loop (Nil, 1) (lsStep ns self); Unit.
+
+# ---- an owner with no state of its own ------------------------------------------
+# `simple rd wr`: every open is a handle bound to its url and its client;
+# Read h n answers rd me client url, Write h v answers wr me client url v.
+# Enough for a device register, a clock, a log, a listing of something.
+simple : (Me -> AnyActor -> String -> Result IoV String) -> (Me -> AnyActor -> String -> IoV -> Result IoV String) -> Self Ep -> Unit .
+simple rd wr self = _ = Sys.loop (Nil, 1) (sStep (rd, wr) self); Unit.
+
+# a read-only or write-only owner says so
+noRead me client url = Err "{url} is write-only".
+noWrite me client url v = Err "{url} is read-only".
+
+# ---- for an owner written by hand ---------------------------------------------
+# Who sent the request this Reply belongs to, to compare or look up
+# (Sys.pidOf), and the Reply to answer.
+caller : Reply r -> (AnyActor, Reply r) .
+caller to =
+  fields = Handle.ofReply to;
+  (from, id, holder) = fields;
+  (Handle.toAny from, Handle.toReply fields).
+
+# has this client ended? (the runtime's Sys.alive, for an address of any type)
+live : AnyActor -> Bool .
+live client = Sys.alive (T.untyped client).
+
+# answer any request with the reason it was not carried out
+refuse : String -> (q : Ep | measure q) -> Unit .
+refuse why q = case q of
+    Open url mode to -> _ = T.reply to (Refused why); Unit
+  | Read h n to -> _ = T.reply to (Err why); Unit
+  | Write h v to -> _ = T.reply to (Err why); Unit
+  | Close h to -> _ = T.reply to (Err why); Unit
+  | Timed until command -> refuse why command.
+
+late = "endpoint: deadline exceeded before execution".
+
+# Another actor serves this url: hand it the open, and tell the client to wait
+# for that actor. It never waits for room there: a full or ended `a` is the
+# client's refusal.
+redirect : Actor Ep -> String -> String -> Reply OpenRep -> Unit .
+redirect a url mode to =
+  mine = T.later to;
+  T.Later from id holder = mine;
+  _ = case T.tell a (Open url mode (T.now (T.Later from id (T.toInt a)))) of
+      Ok u -> T.reply (T.now mine) (Redirect a)
+    | Err why -> T.reply (T.now mine) (Refused "{url}: its owner {why}");
+  Unit.
+
+# ---- Shared Path, Registry & Handle Utilities ----
+
+# strEq, startsWith and parseNum keep their names because sysabi and panejobs
+# call them through ep, but their bodies now delegate to coreutil (the shared
+# copies) instead of repeating the loops. std/string.startsWith was not used:
+# see the note on coreutil.startsWith. parseNum only ever sees digit strings
+# (panejobs checks `digits` first), so coreutil.parseDigits, which stops at the
+# first non-digit, gives the same result as the old loop over every byte.
+strEq : String -> String -> Bool .
+strEq a b = Core.strEq a b.
+
+# '/'-boundary prefix: p covers u iff u == p, or u starts with p and the
+# next byte is '/'. "/pins" covers "/pins/5/mode", not "/pinstripe".
+# "/" covers only "/" itself.
+prefixOf : String -> String -> Bool .
+prefixOf p u =
+  pn = String.len p;
+  case pn > String.len u of
+    True -> False
+  | False -> case peGo p u 0 pn of
+      False -> False
+    | True -> case String.len u == pn of
+        True -> True
+      | False -> String.at u pn == 47.
+
+# plain string prefix (a listing prefix ends in '/')
+startsWith : String -> String -> Bool .
+startsWith p u = Core.startsWith p u.
+
+endsSlash u = case String.len u == 0 of
+    True -> False
+  | False -> String.at u (String.len u - 1) == 47.
+
+# the path segment starting at 0-based position start; "" when absent
+segAfter : String -> Int -> String .
+segAfter url start =
+  case start >= String.len url of True -> "" | False -> segTake url start (String.len url).
+
+parseNum : String -> Int .
+parseNum s = Core.parseDigits s.
+
+# mode "rw" covers both verbs
+modeOk : String -> String -> Bool .
+modeOk m want = or2 (strEq m want) (strEq m "rw").
+
+# is url covered by any granted (prefix, mode)?
+covered : (g : List (String, String) | measure g) -> String -> String -> Bool .
+covered g url want = case g of
+    Nil -> False
+  | p :: r -> case p of (u, m) ->
+      case and2 (prefixOf u url) (modeOk m want) of
+        True -> True
+      | False -> covered r url want.
+
+# the system (pid 0) may open anything; a process only what it was granted
+allowed : List (Int, List (String, String)) -> Int -> String -> String -> Bool .
+allowed grants pid url mode = case pid == 0 of
+    True -> True
+  | False -> covered (grantsOf grants pid) url mode.
+
+copyGrants : (gs : List (String, String) | measure gs) -> List (String, String) .
+copyGrants gs = case gs of
+    Nil -> Nil
+  | g :: r -> case g of (u, m) -> (String.cat u "", String.cat m "") :: copyGrants r.
+
+# a url ending in '/' is a listing: the entry "/" serves it; anything else
+# goes to the longest '/'-boundary prefix registered. None = nobody.
+resolve : List (String, Actor Ep) -> String -> Option (Actor Ep) .
+resolve ents url = case endsSlash url of
+    True -> ownerOf ents "/"
+  | False -> longest ents url "" None.
+
+ownerOf : (ents : List (String, Actor Ep) | measure ents) -> String -> Option (Actor Ep) .
+ownerOf ents url = case ents of
+    Nil -> None
+  | e :: r -> case e of (u, o) -> case strEq u url of True -> Some o | False -> ownerOf r url.
+
+without : (ents : List (String, Actor Ep) | measure ents) -> String -> List (String, Actor Ep) .
+without ents url = case ents of
+    Nil -> Nil
+  | e :: r -> case e of (u, o) -> case strEq u url of True -> without r url | False -> e :: without r url.
+
+cat : (l : List a | measure l) -> List a -> List a .
+cat l b = case l of Nil -> b | x :: r -> x :: cat r b.
+
+# the registered urls under a listing prefix, one per line ("/" lists all;
+# the lister's own "/" entry is not a resource)
+listing : (ents : List (String, Actor Ep) | measure ents) -> String -> String -> String .
+listing ents pre acc = case ents of
+    Nil -> acc
+  | e :: r -> case e of (u, o) ->
+      case and2 (startsWith pre u) (String.len u > 1) of
+        True -> listing r pre (case String.len acc == 0 of True -> String.cat u "" | False -> "{acc}\n{u}")
+      | False -> listing r pre acc.
+
+hUrl : (hs : List (Int, String) | measure hs) -> Int -> String .
+hUrl hs h = case hs of
+    Nil -> ""
+  | e :: r -> case e of (k, u) -> case k == h of True -> u | False -> hUrl r h.
+
+hDrop : (hs : List (Int, String) | measure hs) -> Int -> List (Int, String) .
+hDrop hs h = case hs of
+    Nil -> Nil
+  | e :: r -> case e of (k, u) -> case k == h of True -> hDrop r h | False -> e :: hDrop r h.
+
+sRead : (Me -> AnyActor -> String -> Result IoV String) -> Me -> Option (String, AnyActor) -> Result IoV String .
+sRead rd me b = case b of
+    None -> Err "no such handle"
+  | Some (url, client) -> rd me client url.
+
+sWrite : (Me -> AnyActor -> String -> IoV -> Result IoV String) -> Me -> Option (String, AnyActor) -> IoV -> Result IoV String .
+sWrite wr me b v = case b of
+    None -> Err "no such handle"
+  | Some (url, client) -> wr me client url v.
+
+hFind : (hs : List (Int, String, AnyActor) | measure hs) -> Int -> Option (String, AnyActor) .
+hFind hs h = case hs of
+    Nil -> None
+  | e :: r -> case e of (k, u, c) -> case k == h of True -> Some (u, c) | False -> hFind r h.
+
+hRemove : (hs : List (Int, String, AnyActor) | measure hs) -> Int -> List (Int, String, AnyActor) .
+hRemove hs h = case hs of
+    Nil -> Nil
+  | e :: r -> case e of (k, u, c) -> case k == h of True -> hRemove r h | False -> e :: hRemove r h.
+
+# ---- Helpers ----
+
+and2 a b = case a of True -> b | False -> False.
+or2 a b = case a of True -> True | False -> b.
+
+peGo : String -> String -> Int -> (rem : Int | measure rem) -> Bool .
+peGo p u i rem = if rem <= 0 then True
+  else if String.at p i == String.at u i then peGo p u (i + 1) (rem - 1)
+  else False.
+
+segTake : String -> Int -> Int -> String .
+segTake url i n =
+  k = segSlash url i (n - i);
+  case k < 0 of True -> String.sub url i (n - i) | False -> String.sub url i (k - i).
+
+segSlash : String -> Int -> (rem : Int | measure rem) -> Int .
+segSlash url i rem = if rem <= 0 then 0 - 1
+  else if String.at url i == 47 then i
+  else segSlash url (i + 1) (rem - 1).
+
+nsStep : Self Ns -> NsSt -> (Bool, NsSt) .
+nsStep self st = (True, nsMsg st (T.take self)).
+
+nsMsg : NsSt -> Ns -> NsSt .
+nsMsg st q =
+  NsSt ents grants = st;
+  case q of
+    NsReg url owner to -> nsReg st url owner to
+  | NsUnreg url to -> nsUnreg st url to
+  | NsOpen url mode to -> nsOpen st url mode to
+  | NsGrant pid gs to -> T.reply to (Ok 1) >> NsSt ents ((pid, copyGrants gs) :: grants)
+  | NsList pre to -> T.reply to (Ok (listing ents pre "")) >> st.
+
+# a service claims a url; an exact duplicate is refused
+nsReg : NsSt -> String -> Actor Ep -> Reply (Result Int String) -> NsSt .
+nsReg st url owner to =
+  NsSt ents grants = st;
+  case ownerOf ents url of
+    Some other -> T.reply to (Err "taken: {url}") >> st
+  | None -> T.reply to (Ok 1) >> NsSt (cat ents ((String.cat url "", owner) :: Nil)) grants.
+
+# only the owner may withdraw its url
+nsUnreg : NsSt -> String -> Reply (Result Int String) -> NsSt .
+nsUnreg st url to0 =
+  NsSt ents grants = st;
+  (from, to) = caller to0;
+  if ownedBy from (ownerOf ents url)
+    then T.reply to (Ok 1) >> NsSt (without ents url) grants
+    else T.reply to (Err "not the owner of {url}") >> st.
+
+ownedBy : AnyActor -> Option (Actor Ep) -> Bool .
+ownedBy from owner = case owner of None -> False | Some o -> T.same (T.any o) from.
+
+# authorize by the CALLER's pid, resolve, forward the open
+nsOpen : NsSt -> String -> String -> Reply (Result (Actor Ep, Int) String) -> NsSt .
+nsOpen st url mode to0 =
+  NsSt ents grants = st;
+  (from, to) = caller to0;
+  _ = (if not (allowed grants (Sys.pidOf from) url mode)
+    then T.reply to (Err "not granted: {url} ({mode})")
+    else case resolve ents url of
+      None -> T.reply to (Err "no such url: {url}")
+    | Some owner -> forward owner url mode to);
+  st.
+
+# The owner's copy of the open carries a Reply in the client's name under an id
+# of its own, which the client is told: it waits for the owner from here on. The
+# send is tried once: the namespace waits for nobody.
+forward : Actor Ep -> String -> String -> Reply (Result (Actor Ep, Int) String) -> Result Unit String .
+forward owner url mode to =
+  mine = T.later to;
+  T.Later from id holder = mine;
+  id2 = Sys.nextId Unit;
+  case T.tell owner (Open url mode (T.now (T.Later from id2 (T.toInt owner)))) of
+    Err e -> T.reply (T.now mine) (Err "{url}: its owner {e}")
+  | Ok u -> T.reply (T.now mine) (Ok (owner, id2)).
+
+grantsOf : (grants : List (Int, List (String, String)) | measure grants) -> Int -> List (String, String) .
+grantsOf grants pid = case grants of
+    Nil -> Nil
+  | g :: r -> case g of (p, gs) -> case p == pid of True -> gs | False -> grantsOf r pid.
+
+longest : (ents : List (String, Actor Ep) | measure ents) -> String -> String -> Option (Actor Ep) -> Option (Actor Ep) .
+longest ents url best bo = case ents of
+    Nil -> bo
+  | e :: r -> case e of (u, o) ->
+      case and2 (prefixOf u url) (String.len u > String.len best) of
+        True -> longest r url u (Some o)
+      | False -> longest r url best bo.
+
+lsStep : Actor Ns -> Self Ep -> (List (Int, String), Int) -> (Bool, (List (Int, String), Int)) .
+lsStep ns self (hs, next) = (True, lsMsg ns (T.me self) hs next (T.take self)).
+
+lsMsg : Actor Ns -> Me -> List (Int, String) -> Int -> (q : Ep | measure q) -> (List (Int, String), Int) .
+lsMsg ns me hs next q = case q of
+    Timed until command -> if AC.nowMs Unit >= until then refuse late command >> (hs, next) else lsMsg ns me hs next command
+  | Open url mode to -> lsOpen hs next to url
+  | Read h n to -> T.reply to (lsRead ns me (hUrl hs h)) >> (hs, next)
+  | Write h v to -> T.reply to (Err "a listing is read-only") >> (hs, next)
+  | Close h to -> T.reply to (Ok 0) >> (hDrop hs h, next)
+  | stale -> T.unanswered stale >> (hs, next).
+
+lsOpen : List (Int, String) -> Int -> Reply OpenRep -> String -> (List (Int, String), Int) .
+lsOpen hs next to url = case endsSlash url of
+    False -> T.reply to (Refused "not a listing: {url}") >> (hs, next)
+  | True -> T.reply to (Opened next) >> ((next, String.cat url "") :: hs, next + 1).
+
+lsRead : Actor Ns -> Me -> String -> Result IoV String .
+lsRead ns me pre = case String.len pre == 0 of
+    True -> Err "no such handle"
+  | False -> (case T.call me ns (NsList pre) of
+      Ok r -> (case r of Ok s -> Ok (IStr s) | Err e -> Err e)
+    | Err e -> Err "namespace: {e}").
+
+openRes : Me -> Result (Actor Ep, Int) String -> Result (Actor Ep, Int) String .
+openRes me r = case r of
+    Err e -> Err e
+  | Ok p -> openAt me p.
+
+openAt : Me -> (Actor Ep, Int) -> Result (Actor Ep, Int) String .
+openAt me p =
+  (owner, id2) = p;
+  openAwait None me owner id2.
+
+# the owner's answer to the forwarded open, by the deadline if there is one: it
+# may hand us on
+openAwait : Option Int -> Me -> Actor Ep -> Int -> Result (Actor Ep, Int) String .
+openAwait deadline me owner0 id2 =
+  (_, res) = Sys.loop (owner0, Err "open: incomplete") (fn st ->
+    (owner, _) = st;
+    case T.awaitAnswer deadline me owner id2 of
+      Err e -> (False, (owner, Err "the owner {e} before answering open"))
+    | Ok rep -> case rep of
+        Opened h -> (False, (owner, Ok (owner, h)))
+      | Refused why -> (False, (owner, Err why))
+      | Redirect a -> (True, (a, Err "open: incomplete")));
+  res.
+
+readClose : Me -> (Actor Ep, Int) -> Result IoV String .
+readClose me ep =
+  r = read me ep 0;
+  _ = close me ep;
+  r.
+
+writeClose : Me -> (Actor Ep, Int) -> IoV -> Result IoV String .
+writeClose me ep v =
+  r = write me ep v;
+  _ = close me ep;
+  r.
+
+sStep cbs self hst = (True, sMsg cbs (T.me self) hst (T.take self)).
+
+sMsg : _ -> Me -> (List (Int, String, AnyActor), Int) -> (q : Ep | measure q) -> (List (Int, String, AnyActor), Int) .
+sMsg cbs me hst q =
+  (rd, wr) = cbs;
+  (hs, next) = hst;
+  case q of
+    Timed until command -> if AC.nowMs Unit >= until then refuse late command >> (hs, next) else sMsg cbs me hst command
+  | Open url mode to0 -> (from, to) = caller to0; T.reply to (Opened next) >> ((next, String.cat url "", from) :: hs, next + 1)
+  | Read h n to -> T.reply to (sRead rd me (hFind hs h)) >> (hs, next)
+  | Write h v to -> T.reply to (sWrite wr me (hFind hs h) v) >> (hs, next)
+  | Close h to -> T.reply to (Ok 0) >> (hRemove hs h, next)
+  | stale -> T.unanswered stale >> (hs, next).

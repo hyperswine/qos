@@ -3,15 +3,15 @@
 unsafe extbase.
 P = use "std/storageprotocol".
 List = use "std/list".
-Str = use "std/string".
+String = use "std/string".
 C = use "std/storageclient".
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
-LegacyFS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
-B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
-S = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+LegacyFS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+S = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
-Endpoint = use "../programs/mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Endpoint = use "../programs/mods/epservice#b3:f50d266131b8353a1126a1999d4d1935".
 Files = use "../programs/mods/files".
 QS = use "../programs/mods/qsys".
 check yes why = if yes then Unit else error "storageprotocol: {why}".
@@ -59,8 +59,8 @@ main =
   _ = check (value (P.optional (P.serverResult (Err "no such file"))) == "" and failed (P.optional (P.serverResult (Err "no disk"))) and failed (P.optional (P.serverResult (Err "prefix no such file suffix")))) "missing-only fallback";
   _ = check (errorKind (C.request me (C.Owner None) (P.ReadLatest "k")) == P.DiskAbsent) "disk absence";
   _ = check (errorKind (C.within (-1) me (C.Owner None) (P.ReadLatest "k")) == P.BadDuration) "negative budget";
-  _ = check (errorKind (P.encode P.FilesOwner (P.ReadLatest (Str.repeat 1025 "k"))) == P.KeyLimit) "typed key limit";
-  _ = check (errorKind (P.encode P.FilesOwner (P.Append "k" (Str.repeat 4194305 "x"))) == P.PayloadLimit) "typed payload limit";
+  _ = check (errorKind (P.encode P.FilesOwner (P.ReadLatest (String.repeat 1025 "k"))) == P.KeyLimit) "typed key limit";
+  _ = check (errorKind (P.encode P.FilesOwner (P.Append "k" (String.repeat 4194305 "x"))) == P.PayloadLimit) "typed payload limit";
   spy = spawn echo;
   _ = check (errorKind (C.request me (C.Owner (Some spy)) (P.AppendBulk "bulk")) == P.Unsupported) "bulk sent to owner";
   _ = check (value (C.request me (C.Log (Some spy)) (P.AppendBulk "bulk")) == "tag=7 key= bytes=bulk") "wrong bulk envelope";

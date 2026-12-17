@@ -38,5 +38,5 @@ invoke env argv =
   buildEnv = [("FPR_HOME",root),("FPRISC_ROOT",fp),("FPR_PATH","{root}/programs:{fp}")];
   _ = invoke buildEnv [tool,"sol","tools/build-checkout-app.sol","app","{sample}/portable.fpr","{work}/turn.qa","{work}/build","8","QA_ID=counter","QA_NAME=counter","QA_VERSION=1"];
   output = invoke [("FPR_HARTS","1")] ["./qos/qosp","--yes","{work}/turn.qa"];
-  _ = K.check output (Str.contains "counter: 10 -1 33 255" output);
+  _ = K.check output (String.contains "counter: 10 -1 33 255" output);
   print "QOS Portable counter passed".

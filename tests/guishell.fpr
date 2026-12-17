@@ -1,7 +1,7 @@
 # Pointer protocol, empty/partial grids, page clamps and refusal behavior.
 #: expect guishell: HOLDS
 unsafe extbase.
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 S = use "../external/qos-guishell/src/guishell".
 I = use "../programs/mods/shellinput".
 QS = use "../programs/mods/qsys".
@@ -78,7 +78,7 @@ main =
   home = S.pointerEvent env 2 800 550 (S.pointerEvent env 1 800 550 clock);
   _ = check (home.active == 0);
   refused = S.openTile env {m | selected = 4};
-  _ = check (refused.active == 0 and strlen refused.status > 0);
+  _ = check (refused.active == 0 and String.len refused.status > 0);
   _ = logRows 0;
   openedLogs = S.openTile env {m | selected = 2};
   logs = {openedLogs | pane = {openedLogs.pane | rows = ST.wrapLines (Sys.logSnap 0), phase = PN.Ready}, commands = Nil};

@@ -40,16 +40,16 @@ appUpdate self env k st =
   (inp, out) = st;
   (clType inp k, out).
 
-clType inp k | strlen inp > 40 = inp.
-clType inp k = strcat inp (AK.keyChar k).
-clDropLast s | strlen s < 2 = "".
-clDropLast s = substr s 0 (strlen s - 1).
+clType inp k | String.len inp > 40 = inp.
+clType inp k = String.cat inp (AK.keyChar k).
+clDropLast s | String.len s < 2 = "".
+clDropLast s = String.sub s 0 (String.len s - 1).
 
 banner u = "qsh -- try: help".
 
 # ---- the command line ------------------------------------------------------
 
-clRun self env (inp, out) | strlen inp == 0 = ("", out).
+clRun self env (inp, out) | String.len inp == 0 = ("", out).
 clRun self env (inp, out) =
   outs = clDo self env (clWord inp) (clRest inp);
   ("", clPush out (clCat outs ("$ {inp}" :: Nil))).
@@ -83,18 +83,18 @@ clPaths xs pre = case xs of
         then "{clKind k} {p}" :: clPaths r pre
         else clPaths r pre.
 clKind k = "url".
-clStarts p pre | strlen pre == 0 = True.
-clStarts p pre | strlen p < strlen pre = False.
-clStarts p pre = strEq (substr p 0 (strlen pre)) pre.
+clStarts p pre | String.len pre == 0 = True.
+clStarts p pre | String.len p < String.len pre = False.
+clStarts p pre = strEq (String.sub p 0 (String.len pre)) pre.
 
-clCat1 self env path | strlen path == 0 = "cat: need a path" :: Nil.
+clCat1 self env path | String.len path == 0 = "cat: need a path" :: Nil.
 clCat1 self env path =
   txt = AK.vfsRead self (AK.envVfs env) path;
   ls = clRev (clLines txt) Nil;
   _ = drop txt;
   ls.
 
-clWrite self env rest | strlen rest == 0 = "write: need a path" :: Nil.
+clWrite self env rest | String.len rest == 0 = "write: need a path" :: Nil.
 clWrite self env rest =
   path = clWord rest;
   text = clRest rest;
@@ -113,22 +113,22 @@ strEq : String -> String -> Bool .
 strEq a b = Core.strEq a b.
 
 clWord s =
-  n = strlen s;
-  i = Sys.loop 0 (fn j -> if j >= n or charAt s j == 32 then (False, j) else (True, j + 1));
-  if i >= n then s else substr s 0 i.
+  n = String.len s;
+  i = Sys.loop 0 (fn j -> if j >= n or String.at s j == 32 then (False, j) else (True, j + 1));
+  if i >= n then s else String.sub s 0 i.
 clRest s =
-  n = strlen s;
-  i = Sys.loop 0 (fn j -> if j >= n or charAt s j == 32 then (False, j) else (True, j + 1));
-  if i >= n then "" else substr s (i + 1) (n - i - 1).
+  n = String.len s;
+  i = Sys.loop 0 (fn j -> if j >= n or String.at s j == 32 then (False, j) else (True, j + 1));
+  if i >= n then "" else String.sub s (i + 1) (n - i - 1).
 
 clLines s =
-  n = strlen s;
+  n = String.len s;
   (_, _, acc) = Sys.loop (0, 0, Nil) (fn (i, st, cur) ->
     if i >= n then (False, (i, st, clSeg s st i cur))
-    else if charAt s i == 10 then (True, (i + 1, i + 1, clSeg s st i cur))
+    else if String.at s i == 10 then (True, (i + 1, i + 1, clSeg s st i cur))
     else (True, (i + 1, st, cur)));
   acc.
-clSeg s st i acc | i > st = substr s st (i - st) :: acc.
+clSeg s st i acc | i > st = String.sub s st (i - st) :: acc.
 clSeg s st i acc = acc.
 clRev : (xs : List a | measure xs) -> List a -> List a .
 clRev xs acc = case xs of Nil -> acc | x :: r -> clRev r (x :: acc).

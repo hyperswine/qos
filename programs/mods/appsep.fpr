@@ -21,7 +21,7 @@
 # not part of it yet: the endpoint is read-only.
 # ============================================================================
 
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 
 IStr = EP.IStr.
 
@@ -46,34 +46,34 @@ read me ns id = bytesOf (EP.readOnce me ns (qaUrl id)).
 # path such as "/apps/a/b.qa" names none)
 imageId : String -> String .
 imageId url =
-  n = strlen url;
+  n = String.len url;
   if n > 9
     then imageId2 url n
     else "".
 imageId2 : String -> Int -> String .
 imageId2 url n = if EP.startsWith "/apps/" url
-    then (if EP.strEq (substr url (n - 3) 3) ".qa"
-      then plainId (substr url 6 (n - 9))
+    then (if EP.strEq (String.sub url (n - 3) 3) ".qa"
+      then plainId (String.sub url 6 (n - 9))
       else "")
     else "".
 plainId : String -> String .
-plainId id = if slashAt id 0 (strlen id) then "" else id.
+plainId id = if slashAt id 0 (String.len id) then "" else id.
 slashAt : String -> Int -> Int -> Bool .
 slashAt s i n =
   (_, found) = Sys.loop (i, False) (fn st ->
     (cur, _) = st;
     if cur >= n then (False, (cur, False))
-    else if charAt s cur == 47 then (False, (cur, True))
+    else if String.at s cur == 47 then (False, (cur, True))
     else (True, (cur + 1, False)));
   found.
 imagesOn : _ -> _ -> Me -> String -> String -> Result EP.IoV String .
-imagesOn fetch describe me url id = if strlen id == 0
+imagesOn fetch describe me url id = if String.len id == 0
     then Ok (IStr (describe url))
     else imageBytes url (fetch me id).
 imageBytes : String -> Result String String -> Result EP.IoV String .
 imageBytes url r = case r of
     Err e -> Err "no such app image: {url} ({e})"
-  | Ok b -> (if strlen b == 0
+  | Ok b -> (if String.len b == 0
       then Err "no such app image: {url}"
       else Ok (IStr b)).
 bytesOf : Result EP.IoV String -> Result String String .

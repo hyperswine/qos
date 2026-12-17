@@ -28,14 +28,14 @@
 # diagnostic text (P.messageResult).  Binary payloads are first-class --
 # records are length-carried end to end.
 
-QL = use "../programs/mods/qlog#b3:7f1ea961bfd361139544fbc75f378726".
+QL = use "../programs/mods/qlog#b3:02792a0f72a0484e5218417a7a73f14d".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
-P = use "std/storageprotocol#b3:82e5cde776fc9986ab9bed470e587eb9".
-ED = use "../programs/mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+P = use "std/storageprotocol#b3:f9a10c6fdc49c83e98ff8a298c9d7eff".
+ED = use "../programs/mods/epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 
 # ---- Service startup & shutdown ---------------------------------------------
 
@@ -128,12 +128,12 @@ snapshot me fs key = case rpc me fs 10 key "" of
     Err why -> Err why
   | Ok frame -> split = strIndexOf "\n" frame;
       if split < 1 then Err "invalid generation frame"
-      else token = substr frame 0 split; generation = parseInt token;
+      else token = String.sub frame 0 split; generation = parseInt token;
         if generation < 0 or "{generation}" != token then Err "invalid generation frame"
-        else Ok (generation, substr frame (split + 1) (strlen frame - split - 1)).
+        else Ok (generation, String.sub frame (split + 1) (String.len frame - split - 1)).
 
 replaceAt : Me -> Actor Wire.Rpc -> String -> Int -> String -> Result String String .
-replaceAt me fs key generation bytes = rpc me fs 11 key (strcat "{generation}\n" bytes).
+replaceAt me fs key generation bytes = rpc me fs 11 key (String.cat "{generation}\n" bytes).
 
 # ---- Helpers ----
 
@@ -237,7 +237,7 @@ ownerRequest hart block child offline me tag key payload = case Wire.deadline Wi
     Err why -> (child, offline, Err why)
   | Ok until -> ownerRequestUntil until hart block child offline me tag key payload.
 
-ownerRequestUntil until hart block child offline me tag key payload = case strlen offline > 0 of
+ownerRequestUntil until hart block child offline me tag key payload = case String.len offline > 0 of
     True -> (None, offline, Err "storage offline: {offline}")
   | False -> ownerPreparedUntil until (ownerPrepareUntil until hart block child me) me tag key payload.
 

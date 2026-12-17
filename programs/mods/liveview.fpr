@@ -5,7 +5,7 @@
 
 profile extbase.
 
-N = use "std/net#b3:69e6b27f51f6800e90b05a979e66f640".
+N = use "std/net#b3:137947fdd11c154b129607dcf40cdd33".
 # ============================================================================
 # liveview.fpr -- LV.server: the BROWSER driver for std.MVU's App.
 #
@@ -89,29 +89,29 @@ serve cfg app =
 
 # ---- small helpers ----------------------------------------------------------
 
-cr = chr 13.
-lf = chr 10.
-crlf = strcat (chr 13) (chr 10).
+cr = String.fromCode 13.
+lf = String.fromCode 10.
+crlf = String.cat (String.fromCode 13) (String.fromCode 10).
 
 # index just PAST pat's first match at/after 0-based i; 0 = no match
 # (a match of a non-empty pat ends past index 0, so 0 is never a hit)
 findSub : String -> String -> Int -> Int .
 findSub s pat i0 =
-  n = strlen s;
-  pn = strlen pat;
+  n = String.len s;
+  pn = String.len pat;
   (_, res) = Sys.loop (i0, 0) (fn (i, _) ->
     if i + pn > n then (False, (i, 0))
-    else if G.strEq (substr s i pn) pat then (False, (i, i + pn))
+    else if G.strEq (String.sub s i pn) pat then (False, (i, i + pn))
     else (True, (i + 1, 0)));
   res.
 
 digits : String -> Int -> Int -> Int .
 digits s i0 acc0 =
-  n = strlen s;
+  n = String.len s;
   (_, acc) = Sys.loop (i0, acc0) (fn (i, cur) ->
     if i >= n then (False, (i, cur))
     else
-      c = charAt s i;
+      c = String.at s i;
       if and2 (c >= 48) (c <= 57) then (True, (i + 1, cur * 10 + (c - 48)))
       else (False, (i, cur)));
   acc.
@@ -120,10 +120,10 @@ and2 a b = if a then b else False.
 # characters until the delimiter, from i
 until : String -> Int -> Int -> String -> String .
 until s i0 dl acc0 =
-  n = strlen s;
+  n = String.len s;
   end = Sys.loop i0 (fn i ->
-    if i >= n or charAt s i == dl then (False, i) else (True, i + 1));
-  strcat acc0 (substr s i0 (end - i0)).
+    if i >= n or String.at s i == dl then (False, i) else (True, i + 1));
+  String.cat acc0 (String.sub s i0 (end - i0)).
 
 # ---- HTTP parsing -----------------------------------------------------------
 
@@ -134,7 +134,7 @@ headEnd req = findSub req "{cr}{lf}{cr}{lf}" 0.
 method : String -> String .
 method req = until req 0 32 "".
 path : String -> String .
-path req = until req (strlen (method req) + 1) 32 "".
+path req = until req (String.len (method req) + 1) 32 "".
 
 contentLen : String -> Int .
 contentLen req = clAt req (findSub req "Content-Length: " 0).
@@ -150,14 +150,14 @@ cDone req 0 = 0.
 cDone req he | G.strEq (method req) "POST" = cBody req he.
 cDone req he = 1.
 cBody : String -> Int -> Int .
-cBody req he = if strlen req - he >= contentLen req
+cBody req he = if String.len req - he >= contentLen req
     then 1
     else 0.
 
 bodyOf : String -> String .
 bodyOf req = bAt req (headEnd req).
 bAt req 0 = "".
-bAt req he = substr req he (strlen req - he).
+bAt req he = String.sub req he (String.len req - he).
 
 # {"msg":"x","arg":"y"} -> the named field (no unescaping: PoC wire)
 jStr : String -> String -> String .
@@ -167,9 +167,9 @@ jAt s 0 = "".
 jAt s i = until s i 34 "".
 
 httpResp code ctype body =
-  "HTTP/1.1 {code}{crlf}Content-Type: {ctype}{crlf}Content-Length: {strlen body}{crlf}Connection: close{crlf}{crlf}{body}".
+  "HTTP/1.1 {code}{crlf}Content-Type: {ctype}{crlf}Content-Length: {String.len body}{crlf}Connection: close{crlf}{crlf}{body}".
 httpRespC code ctype sid body =
-  "HTTP/1.1 {code}{crlf}Content-Type: {ctype}{crlf}Content-Length: {strlen body}{crlf}Set-Cookie: lvsid={sid}; Path=/{crlf}Connection: close{crlf}{crlf}{body}".
+  "HTTP/1.1 {code}{crlf}Content-Type: {ctype}{crlf}Content-Length: {String.len body}{crlf}Set-Cookie: lvsid={sid}; Path=/{crlf}Connection: close{crlf}{crlf}{body}".
 
 # the client's session id off the Cookie header (0 = none)
 cookieSid : String -> Int .
@@ -258,10 +258,10 @@ srvIdle mt cfg app sv =
 srvData mt cfg app sv cid =
   Sv model sess nsid ltt bufs = sv;
   bytes = N.read cid;
-  if strlen bytes == 0
+  if String.len bytes == 0
     then (True, Sv model sess nsid ltt (bufDel bufs cid))
     else
-      req = strcat (bufGet bufs cid) bytes;
+      req = String.cat (bufGet bufs cid) bytes;
       sv1 = Sv model sess nsid ltt (bufPut bufs cid req);
       if complete req == 0
         then (True, sv1)

@@ -26,7 +26,7 @@ U = use "std/uart".
 waitRx : unsafe _ -> Int -> Int -> (String, _) .
 waitRx u mt dl =
   (s, u2) = U.readRx u;
-  case strlen s > 0 of
+  case String.len s > 0 of
     True -> (s, u2)
   | False -> case read mt > dl of
       True -> ("", u2)
@@ -38,7 +38,7 @@ nap mt until = case read mt > until of
     True -> Unit
   | False -> nap mt until.
 
-firstCh s = case strlen s > 0 of True -> charAt s 0 | False -> 0.
+firstCh s = case String.len s > 0 of True -> String.at s 0 | False -> 0.
 
 main =
   clint = device "clint";
@@ -52,4 +52,4 @@ main =
   u4 = U.flush u3;                     # completion: buffer fully drained
   (rx, u5) = waitRx u4 mt (read mt + 80000000);
   _ = U.close u5;
-  "uartsvc: tx={n1 + n2}B flushed; rx={strlen rx}B first={firstCh rx}".
+  "uartsvc: tx={n1 + n2}B flushed; rx={String.len rx}B first={firstCh rx}".

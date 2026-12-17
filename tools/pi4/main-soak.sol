@@ -49,7 +49,7 @@ soak parsed =
   _ = (if after == before then Unit else error "the installed session changed: {before} -> {after}");
   result = J.JObj [("passed",J.JBool True),("seconds",J.JNum seconds),("harts",J.JNum harts),("cycles",J.JNum (List.len samples)),
     ("rss_kib",J.JArr (List.map (fn x -> J.JNum x) samples)),("steady_growth_kib",J.JNum (high - low)),("bundle_hashes",J.JStr hashes),
-    ("installed_session",J.JStr (Str.trim before)),("work",J.JStr work),("store",J.JStr store),
+    ("installed_session",J.JStr (String.trim before)),("work",J.JStr work),("store",J.JStr store),
     ("scope",J.JStr "isolated Main with key input, two boots and clean shutdowns; sampled residency, not reachability")];
   _ = R.write "{output}/result.json" (J.pretty result + "\n");
   print "main soak: {List.len samples} cycles over {seconds} s, steady RSS {low}..{high} KiB, both boots shut down cleanly".
@@ -57,8 +57,8 @@ soak parsed =
 # ---- Helpers ----
 
 clockNow u = parseInt (R.local ["date","+%s"]).
-logCount ctx boot text = parseInt (Str.trim (R.ssh ctx.host 20 "grep -c -F {R.q text} {R.q ctx.work}/boot{boot}.log || true")).
-bootPanicked ctx boot = Str.trim (R.ssh ctx.host 20 "grep -c -E 'PANIC|SIGSEGV' {R.q ctx.work}/boot{boot}.log || true") != "0".
+logCount ctx boot text = parseInt (String.trim (R.ssh ctx.host 20 "grep -c -F {R.q text} {R.q ctx.work}/boot{boot}.log || true")).
+bootPanicked ctx boot = String.trim (R.ssh ctx.host 20 "grep -c -E 'PANIC|SIGSEGV' {R.q ctx.work}/boot{boot}.log || true") != "0".
 Ctx = Record { host : String, base : String, work : String, store : String, output : String, harts : Int, viewport : String, shortcuts : Int }.
 awaitLog : Ctx -> Int -> String -> Int -> (tries : Int | measure tries) -> Unit .
 awaitLog ctx boot text n tries =
@@ -81,7 +81,7 @@ bootStart ctx boot seconds stop =
 bootFinish : Ctx -> Int -> (tries : Int | measure tries) -> String .
 bootFinish ctx boot tries =
   if tries <= 0 then error "boot {boot}: runner gave no result" else
-  raw = Str.trim (R.ssh ctx.host 20 "cat {R.q ctx.work}/boot{boot}.json");
+  raw = String.trim (R.ssh ctx.host 20 "cat {R.q ctx.work}/boot{boot}.json");
   if raw == "" then (_ = sleepMs 500; bootFinish ctx boot (tries - 1)) else
     log = R.ssh ctx.host 30 "cat {R.q ctx.work}/boot{boot}.log";
     _ = R.write "{ctx.output}/boot{boot}.log" log;
@@ -89,10 +89,10 @@ bootFinish ctx boot tries =
     meta = R.need (J.parse raw);
     _ = (if R.number "exit" meta == 0 and R.number "signal" meta == 0 and not (R.flag "timeout" meta) and not (R.flag "killed" meta) then Unit
       else error "boot {boot}: {raw}");
-    _ = (if Str.contains "[gfx] EGL" log and Str.contains "V3D" log then Unit else error "boot {boot}: the Pi's EGL/V3D backend was not exercised");
-    _ = (if Str.contains "qosp: shutdown complete" log then Unit else error "boot {boot}: no clean shutdown");
+    _ = (if String.contains "[gfx] EGL" log and String.contains "V3D" log then Unit else error "boot {boot}: the Pi's EGL/V3D backend was not exercised");
+    _ = (if String.contains "qosp: shutdown complete" log then Unit else error "boot {boot}: no clean shutdown");
     raw.
-sampleRss ctx = parseInt (Str.trim (R.ssh ctx.host 20 "p=$(cat {R.q ctx.work}/ready1) && awk '/^VmRSS:/\{print $2}' /proc/$p/status")).
+sampleRss ctx = parseInt (String.trim (R.ssh ctx.host 20 "p=$(cat {R.q ctx.work}/ready1) && awk '/^VmRSS:/\{print $2}' /proc/$p/status")).
 soakCycle : unsafe Ctx -> Int -> Int -> List Int -> List Int .
 soakCycle ctx until n samples =
   if clockNow Unit >= until then List.rev samples else

@@ -11,9 +11,9 @@
 #
 # Endpoint owners. Clients and services must share the same ep wire version.
 
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 
 Open = EP.Open. Read = EP.Read. Write = EP.Write. Close = EP.Close.
 Opened = EP.Opened. Refused = EP.Refused.
@@ -90,10 +90,10 @@ untilStep rd wr self state =
 untilDispatch rd wr me now cur command =
   (handles, next) = cur;
   case command of
-    EP.Open url mode to0 -> if leaseCount handles >= 64 or strlen url > 2048 then
+    EP.Open url mode to0 -> if leaseCount handles >= 64 or String.len url > 2048 then
       _ = T.reply to0 (EP.Refused "endpoint: handle budget exhausted"); cur
       else (from, to) = EP.caller to0; _ = T.reply to (EP.Opened next);
-        (Lease next (strcat url "") from (now + 60000) :: handles, next + 1)
+        (Lease next (String.cat url "") from (now + 60000) :: handles, next + 1)
   | EP.Timed until q -> if now >= until then _ = EP.refuse EP.late q; cur
       else untilOperation rd wr until me cur q
   | other -> untilOperation rd wr (now + 10000) me cur other.

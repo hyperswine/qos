@@ -98,14 +98,14 @@
 #   tag 9 replace a replay value atomically (durable v3 only)
 # Diagnostics stay text inside qlog; the reply types them on the way out.
 
-Core = use "./coreutil#b3:db49324901638887ce3e2b20aa8b8d58".
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
-P = use "std/storageprotocol#b3:82e5cde776fc9986ab9bed470e587eb9".
+Core = use "./coreutil#b3:af0bd54e7488fa08a7ba64f2aa7dbbbe".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+P = use "std/storageprotocol#b3:f9a10c6fdc49c83e98ff8a298c9d7eff".
 # Page-source choice is explicit. Raw access is for standalone tools/tests;
 # all storage actors and native bootstrap use a routed block service.
-B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 Rpc = Wire.Rpc.
 
 blkHashSlice : String -> Int -> Int -> Int -> Int .
@@ -165,7 +165,7 @@ pgsz = 4096.
 # that "0" can mean "v1 header, no hash stored".  mkdisk.sol computes
 # the SAME fold when it seeds an image.
 hprime = 1000000007.
-lf = chr 10.
+lf = String.fromCode 10.
 
 actor : Device -> Self Wire.Rpc -> zz .
 actor dev me = block = B.serve (T.me me) dev; actorWith (routed block) me.
@@ -220,7 +220,7 @@ openMeta dev =
       Ok s -> Ok (sealMeta s)
     | Err why -> legacyParse primary np.
 sbMeta s =
-  n = strlen s;
+  n = String.len s;
   (tag, i1) = takeWord s 0 n;
   case strEq tag "QLOG" of
     True -> sbMeta2 s n i1
@@ -240,7 +240,7 @@ sbW dev m =
 sealLine m gen stage =
   prefix = sealPrefix m gen stage;
   "{prefix} x{hashStr prefix}\n".
-sealParse s np = case sbMeta s of Err e -> Err e | Ok m -> sealParsePrefix s (lineLen s 0 (strlen s)) np m.
+sealParse s np = case sbMeta s of Err e -> Err e | Ok m -> sealParsePrefix s (lineLen s 0 (String.len s)) np m.
 latestSeal dev =
   np = pageCount dev;
   case np >= 3 of False -> Err "disk too small for dual superblocks" | True -> chooseSeal (sealParse (pageRead dev 0) np) (sealParse (pageRead dev (np - 1)) np).
@@ -250,10 +250,10 @@ sealMeta s = Seal m g j = s; m.
 # superblock. Buffered v2 marks the old head dirty before laying the pages.
 # -> Ok newHead | Err when the bounded DATA partition is full.
 appendRes dev head tag url s =
-  pl = strlen s;
+  pl = String.len s;
   np = ceilDiv pl pgsz;
   hdr = hdrLineH tag np pl url (hashStr s);
-  if strlen hdr > pgsz then Err "record header exceeds one page"
+  if String.len hdr > pgsz then Err "record header exceeds one page"
   else if strEq tag "QREC" or strEq tag "QDEL" then
     if validKey url and (pl == 0 or strEq tag "QREC")
     then writeAdmitted dev head hdr s pl np else Err "invalid record fields"
@@ -274,11 +274,11 @@ bulkPack prs = packParts prs Nil 0.
 appendBulkRes dev head prs =
   (pay, cnt) = packPartsWithKeys True prs Nil 0;
   if cnt < 0 then Err "invalid bulk framing"
-  else writeCountedPack dev head pay (strlen pay) cnt.
+  else writeCountedPack dev head pay (String.len pay) cnt.
 appendBulk dev head prs =
   case appendBulkRes dev head prs of Ok h2 -> h2 | Err _ -> head.
 appendPackedRes dev head pay cnt =
-  pl = strlen pay;
+  pl = String.len pay;
   actual = packedCount pay 0 pl 0;
   if actual < 0 or actual != cnt then Err "invalid bulk framing"
   else writeCountedPack dev head pay pl actual.
@@ -305,12 +305,12 @@ verifyDurable dev head =
   case v == 3 of True -> (case verifyLog dev head of Ok s -> Unit | Err why -> stop why) | False -> Unit.
 # parse "TAG NP PL URL [hHASH]"; -> Ok (RecH tag np pl url hh) | Err.
 # For QBLK the url slot carries the chunk COUNT word.
-parseHdrH s = parseHeaderPrefix s (strlen s).
+parseHdrH s = parseHeaderPrefix s (String.len s).
 # v1 shim: the historical 4-field header shape
 parseHdr s = case parseHdrH s of Err e -> Err e | Ok r -> phOld r.
 hdrLine tag np pl url = "{tag} {np} {pl} {url}\n".
 hdrLineH tag np pl url hh = "{tag} {np} {pl} {url} h{hh}\n".
-hashStr s = hFix (hGo s 0 (strlen s) 7).
+hashStr s = hFix (hGo s 0 (String.len s) 7).
 hCombine a b = hFix (addMod (addMod (mulMod a 1000003 0) b) 17).
 # a circular page buffer over [dataEnd, swapEnd): swapWrite lays the
 # page at the cursor and advances it (wrapping onto the oldest --
@@ -327,12 +327,12 @@ compact dev head = case compactRes dev head of Ok h -> h | Err why -> head.
 # Prepend while walking disk order, then restore chronological order once.
 scanIdxE dev head = revEnts (scanEntriesRev dev head 1 Nil) Nil.
 bulkEnts : String -> Int -> Int -> List Ent .
-bulkEnts pay page pl = revEnts (packedEntriesRev pay page pl 0 (strlen pay) Nil) Nil.
+bulkEnts pay page pl = revEnts (packedEntriesRev pay page pl 0 (String.len pay) Nil) Nil.
 entRead dev e =
   Ent u p pl off len b = e;
   case b of
     Cached bytes -> bytes
-  | PackedBody bytes -> substr bytes off len
+  | PackedBody bytes -> String.sub bytes off len
   | Uncached -> entReadDisk dev p pl off len.
 idxLatestE dev idx url = case ilGoE idx url NoEnt of
     NoEnt -> Err "no such file"
@@ -352,19 +352,19 @@ scanIdx dev head = scanTupleIndex dev head 1 Nil.
 idxLatest dev idx url = ilGo dev idx url (Err "no such file").
 idxReplay : PageSource -> List (String, Int, Int) -> String -> String -> String .
 idxReplay dev idx url acc =
-  indexedReplayParts dev idx url (if strlen acc == 0 then Nil else acc :: Nil).
+  indexedReplayParts dev idx url (if String.len acc == 0 then Nil else acc :: Nil).
 idxCount : List (String, d288, e288) -> String -> Int .
 idxCount idx url = countTupleEntries idx url 0.
 bulkLast : String -> String -> Result String String -> Result String String .
-bulkLast pay url best = lastPackedSlice pay url 0 (strlen pay) (0 - 1) 0 best.
+bulkLast pay url best = lastPackedSlice pay url 0 (String.len pay) (0 - 1) 0 best.
 bulkCat : String -> String -> String -> String .
-bulkCat pay url acc = packedParts pay url 0 (strlen pay) Nil acc.
+bulkCat pay url acc = packedParts pay url 0 (String.len pay) Nil acc.
 bulkCnt : String -> String -> Int .
-bulkCnt pay url = bnGo pay url 0 (strlen pay) 0.
+bulkCnt pay url = bnGo pay url 0 (String.len pay) 0.
 bulkCntAll : String -> Int .
-bulkCntAll pay = baGo pay 0 (strlen pay) 0.
+bulkCntAll pay = baGo pay 0 (String.len pay) 0.
 bulkUrls : String -> List String .
-bulkUrls pay = Core.revS (packedKeysRev pay 0 (strlen pay) Nil) Nil.
+bulkUrls pay = Core.revS (packedKeysRev pay 0 (String.len pay) Nil) Nil.
 # Standalone Files owner: enumerate the live index, one row per name.
 # Namespace clients do not forward this whole-volume operation.
 indexNames : List Ent -> List String -> String -> String .
@@ -427,8 +427,8 @@ numericWord s start n =
   (Core.parseDigitsGo s start end 0, if end < n then end + 1 else end).
 # The URL's newline terminates a legacy header with no checksum.
 phHash s n i =
-  if i >= n or charAt s (i - 1) == 10 then 0 else
-    if charAt s i == 104 then Core.parseDigitsGo s (i + 1) n 0 else 0.
+  if i >= n or String.at s (i - 1) == 10 then 0 else
+    if String.at s i == 104 then Core.parseDigitsGo s (i + 1) n 0 else 0.
 phOld r =
   RecH tag np pl url hh = r;
   Ok (Rec tag np pl url).
@@ -436,21 +436,21 @@ strEq a b = Core.strEq a b.
 sbMeta2 s n i1 =
   (head, i2) = numericWord s i1 n;
   initial = Meta head 1 0 1 0 0 0;
-  if charAt s (i2 - 1) == 10 then Ok initial else Ok (sbFields s i2 n initial).
+  if String.at s (i2 - 1) == 10 then Ok initial else Ok (sbFields s i2 n initial).
 sbFields : String -> Int -> Int -> Meta -> Meta .
 sbFields s i n m =
   (_, out) = Sys.loop (i, m) (fn st ->
     (curI, curM) = st;
     if curI >= n then (False, st) else
       end = Core.wordEnd s curI n;
-      next = if end - curI < 2 then curM else sbPut2 curM (charAt s curI) (Core.parseDigitsGo s (curI + 1) end 0);
-      if end >= n then (False, (end, next)) else if charAt s end == 10 then (False, (end, next)) else (True, (end + 1, next)));
+      next = if end - curI < 2 then curM else sbPut2 curM (String.at s curI) (Core.parseDigitsGo s (curI + 1) end 0);
+      if end >= n then (False, (end, next)) else if String.at s end == 10 then (False, (end, next)) else (True, (end + 1, next)));
   out.
 sbF2 : String -> Int -> Meta -> (String, Int) -> Meta .
 sbF2 s n m wp = case wp of (w, i2) -> sbF3 s n (sbPut m w) i2.
 sbF3 : String -> Int -> Meta -> Int -> Meta .
-sbF3 s n m2 i2 = case charAt s (i2 - 1) == 10 of True -> m2 | False -> sbFields s i2 n m2.
-sbPut m w = case strlen w >= 2 of False -> m | True -> sbPut2 m (charAt w 0) (fieldNum w).
+sbF3 s n m2 i2 = case String.at s (i2 - 1) == 10 of True -> m2 | False -> sbFields s i2 n m2.
+sbPut m w = case String.len w >= 2 of False -> m | True -> sbPut2 m (String.at w 0) (fieldNum w).
 sbPut2 m c val =
   Meta h v w cf d sw mr = m;
   case c == 118 of True -> Meta h val w cf d sw mr
@@ -469,20 +469,20 @@ sealPrefix m gen stage =
 lineLen : String -> Int -> Int -> Int .
 lineLen s i n =
   Sys.loop i (fn cur ->
-    if cur >= n then (False, n) else if charAt s cur == 10 then (False, cur + 1) else (True, cur + 1)).
-firstLine s = substr s 0 (lineLen s 0 (strlen s)).
+    if cur >= n then (False, n) else if String.at s cur == 10 then (False, cur + 1) else (True, cur + 1)).
+firstLine s = String.sub s 0 (lineLen s 0 (String.len s)).
 sealTrailer : String -> Int -> Int -> Int -> Int -> (Int, Int) .
 sealTrailer s i n gen stage =
   (_, outGen, outStage) = Sys.loop (i, gen, stage) (fn st ->
     (curI, curGen, curStage) = st;
     if curI >= n then (False, st) else
       end = Core.wordEnd s curI n;
-      key = charAt s curI;
+      key = String.at s curI;
       if key == 103 then (True, (end + 1, Core.parseDigitsGo s (curI + 1) end 0, curStage))
       else if key == 106 then (False, (end + 1, curGen, Core.parseDigitsGo s (curI + 1) end 0))
       else (True, (end + 1, curGen, curStage)));
   (outGen, outStage).
-sealParseM s np m = sealParsePrefix s (strlen s) np m.
+sealParseM s np m = sealParsePrefix s (String.len s) np m.
 sealParsePrefix s n np m =
   Meta h v w c d sw mr = m;
   (gen, stage) = sealTrailer s 0 n 0 0;
@@ -560,11 +560,11 @@ allZero s i n =
   (_, ok) = Sys.loop (i, True) (fn st ->
     (cur, _) = st;
     if cur >= n then (False, (cur, True))
-    else if charAt s cur == 0 then (True, (cur + 1, True))
+    else if String.at s cur == 0 then (True, (cur + 1, True))
     else (False, (cur, False)));
   ok.
-zeroPage s = allZero s 0 (strlen s).
-fullBlankPage s = strlen s == pgsz and zeroPage s.
+zeroPage s = allZero s 0 (String.len s).
+fullBlankPage s = String.len s == pgsz and zeroPage s.
 freshOnly dev durable =
   np = pageCount dev;
   case np <= 0 of True -> stop "no disk" | False -> case blankDisk dev 0 np of True -> formatFresh dev durable | False -> stop "invalid nonzero metadata; refusing to format".
@@ -577,7 +577,7 @@ blankDisk dev p np =
       size = pages * pgsz;
       blank = Sys.arena (fn unused ->
         bytes = if pages == 1 then pageRead dev curP else rangePrefix dev curP pages size;
-        strlen bytes == size and zeroPage bytes);
+        String.len bytes == size and zeroPage bytes);
       if blank then (True, (curP + pages, True)) else (False, (curP, False)));
   ok.
 formatFresh dev durable = case durable of True -> initDurable dev (Meta 1 3 0 1 (durableEnd (pageCount dev) 1) (durableEnd (pageCount dev) 1) 0) | False -> ensureFmt dev.
@@ -637,14 +637,14 @@ writeAdmitted dev head hdr s pl np = case latestSeal dev of
 # Refusal must precede the first mutation: every acknowledged append must
 # also satisfy the framing verifier on its next startup.
 appendAdmission hdr pay =
-  case strlen hdr <= pgsz of
+  case String.len hdr <= pgsz of
     False -> Err "record header exceeds one page"
   | True -> case parseHdrH hdr of Err why -> Err "invalid record tag" | Ok rec -> appendAdmitRecord hdr pay rec.
 appendAdmitRecord hdr pay rec =
   RecH tag np pl u hh = rec;
   case and2 (headerCanonical hdr rec) (recordShape rec) of
     False -> Err "invalid record fields"
-  | True -> case strEq tag "QBLK" of True -> (case bulkWellFormed pay 0 (strlen pay) (parseNum u) of True -> Ok Unit | False -> Err "invalid bulk framing") | False -> Ok Unit.
+  | True -> case strEq tag "QBLK" of True -> (case bulkWellFormed pay 0 (String.len pay) (parseNum u) of True -> Ok Unit | False -> Err "invalid bulk framing") | False -> Ok Unit.
 wrGo dev head hdr s pl np m checked =
   Meta h v w c d sw mr = m;
   end = head + 1 + np;
@@ -669,7 +669,7 @@ writeRecordPages dev head hdr s pl =
       writeLargeRecord dev head hdr s pl.
 writeLargeRecord dev head hdr s pl =
     take = 7 * pgsz;
-    first = substr s 0 take;
+    first = String.sub s 0 take;
     _ = writeRun dev head hdr first;
     writeRemaining dev (head + 8) s take pl.
 # The first string occupies one page; the worker splits the rest over up to seven.
@@ -684,9 +684,9 @@ writeRemaining dev page bytes offset size =
     if curOff >= size then (False, st) else
       take = minI (size - curOff) (8 * pgsz);
       firstSize = minI take pgsz;
-      first = substr bytes curOff firstSize;
+      first = String.sub bytes curOff firstSize;
       _ = if take == firstSize then pageWrite dev curPage first
-          else writeRun dev curPage first (substr bytes (curOff + firstSize) (take - firstSize));
+          else writeRun dev curPage first (String.sub bytes (curOff + firstSize) (take - firstSize));
       (True, (curPage + 8, curOff + take)));
   Unit.
 writeRecordSeparate dev head hdr s pl =
@@ -696,8 +696,8 @@ writeRecordSeparate dev head hdr s pl =
 # one publication. Admission failure leaves both available for individual retry.
 appendPairSealed dev head firstKey firstPay secondKey secondPay seal =
   Meta h v w c d sw mr = sealMeta seal;
-  firstSize = strlen firstPay;
-  secondSize = strlen secondPay;
+  firstSize = String.len firstPay;
+  secondSize = String.len secondPay;
   firstPages = ceilDiv firstSize pgsz;
   secondPages = ceilDiv secondSize pgsz;
   second = head + 1 + firstPages;
@@ -707,7 +707,7 @@ appendPairSealed dev head firstKey firstPay secondKey secondPay seal =
   else if validKey firstKey and validKey secondKey and generationRoomSeal seal 1 then
     firstHeader = hdrLineH "QREC" firstPages firstSize firstKey (hashStr firstPay);
     secondHeader = hdrLineH "QREC" secondPages secondSize secondKey (hashStr secondPay);
-    if strlen firstHeader > pgsz or strlen secondHeader > pgsz then Err "record header exceeds one page"
+    if String.len firstHeader > pgsz or String.len secondHeader > pgsz then Err "record header exceeds one page"
     else
       _ = writePairPages dev head firstHeader firstPay firstPages secondHeader secondPay secondPages;
       _ = durableFlush dev;
@@ -717,25 +717,25 @@ appendPairSealed dev head firstKey firstPay secondKey secondPay seal =
 # Only interior page boundaries require explicit padding. The driver pads the final page.
 writePairPages dev head hdr first np nextHdr second nq =
   if np + nq + 2 > 8 then
-    _ = writeRecordPages dev head hdr first (strlen first);
-    writeRecordPages dev (head + np + 1) nextHdr second (strlen second)
+    _ = writeRecordPages dev head hdr first (String.len first);
+    writeRecordPages dev (head + np + 1) nextHdr second (String.len second)
   else
     writeRun dev head hdr (blkPackPair first nextHdr second).
 # The storage actor owns publication throughout this turn. Use the same
 # checked seal for head, space, generation and alternate-slot selection.
 replaceSealed dev head url pay seal =
   Meta h v w c d sw mr = sealMeta seal;
-  pl = strlen pay;
+  pl = String.len pay;
   np = ceilDiv pl pgsz;
   end = head + 2 + np;
   if h != head then Err "stale log head"
   else if end > d then Err "data partition full"
   else
     del = hdrLineH "QDEL" 0 0 url (hashStr "");
-    if strlen del > pgsz then Err "record header exceeds one page"
+    if String.len del > pgsz then Err "record header exceeds one page"
     else if validKey url then
       rec = hdrLineH "QREC" np pl url (hashStr pay);
-      if strlen rec > pgsz then Err "record header exceeds one page"
+      if String.len rec > pgsz then Err "record header exceeds one page"
       else if generationRoomSeal seal 1 then
         _ = writePairPages dev head del "" 0 rec pay np;
         _ = durableFlush dev;
@@ -749,19 +749,19 @@ writePages dev p s i pl =
     (curP, curI) = st;
     if curI >= pl then (False, st) else
       take = minI pgsz (pl - curI);
-      if curI == 0 and take == strlen s and take == pl then
+      if curI == 0 and take == String.len s and take == pl then
         _ = pageWrite dev curP s;
         (False, st)
       else
-        _ = pageWrite dev curP (substr s curI take);
+        _ = pageWrite dev curP (String.sub s curI take);
         (True, (curP + 1, curI + pgsz)));
   Unit.
 writeOne : PageSource -> Int -> String -> Int -> Int -> Unit .
 writeOne dev p s i pl =
   take = minI pgsz (pl - i);
-  if i == 0 and take == strlen s and take == pl then pageWrite dev p s
+  if i == 0 and take == String.len s and take == pl then pageWrite dev p s
   else
-    _ = pageWrite dev p (substr s i take);
+    _ = pageWrite dev p (String.sub s i take);
     writePages dev (p + 1) s (i + pgsz) pl.
 bpGo prs acc cnt = packParts prs (acc :: Nil) cnt.
 bpOne r acc cnt e = bpGo (e :: r) acc cnt.
@@ -772,7 +772,7 @@ packPartsWithKeys checkKeys prs parts cnt = case prs of
     Nil -> (strJoin "" (Core.revS parts Nil), cnt)
   | (url, pay) :: rest ->
     if checkKeys and (not (validKey url)) then ("", 0 - 1) else
-      size = strlen pay;
+      size = String.len pay;
       header = "{size} {url}\n";
       fields = header :: parts;
       packPartsWithKeys checkKeys rest (if size == 0 then fields else pay :: fields) (cnt + 1).
@@ -785,14 +785,14 @@ writeCountedPack dev head pay pl count =
 matchPackedKey pay start n url =
   end = Core.wordEnd pay start n;
   size = end - start;
-  matches = if size == strlen url then matchBytesAt pay start url 0 size else False;
+  matches = if size == String.len url then matchBytesAt pay start url 0 size else False;
   (matches, if end < n then end + 1 else end).
 matchBytesAt : String -> Int -> String -> Int -> Int -> Bool .
 matchBytesAt pay start url i size =
   (_, ok) = Sys.loop (i, True) (fn st ->
     (cur, _) = st;
     if cur >= size then (False, (cur, True))
-    else if charAt pay (start + cur) != charAt url cur then (False, (cur, False))
+    else if String.at pay (start + cur) != String.at url cur then (False, (cur, False))
     else (True, (cur + 1, True)));
   ok.
 lastPackedSlice : String -> String -> Int -> Int -> Int -> Int -> Result String String -> Result String String .
@@ -805,13 +805,13 @@ lastPackedSlice pay url i n off size best =
       (matches, start) = matchPackedKey pay next n url;
       if matches then (True, (start + len, start, len))
       else (True, (start + len, curOff, curSize)));
-  if outOff < 0 then best else Ok (substr pay outOff outSize).
+  if outOff < 0 then best else Ok (String.sub pay outOff outSize).
 packedParts : String -> String -> Int -> Int -> List String -> String -> String .
 packedParts pay url i n parts acc =
   gathered = collectPackedParts pay url i n parts;
   case gathered of
     Nil -> acc
-  | one :: Nil -> if strlen acc == 0 then one else strJoin "" (acc :: one :: Nil)
+  | one :: Nil -> if String.len acc == 0 then one else strJoin "" (acc :: one :: Nil)
   | _ -> strJoin "" (acc :: Core.revS gathered Nil).
 collectPackedParts : String -> String -> Int -> Int -> List String -> List String .
 collectPackedParts pay url i n parts =
@@ -821,7 +821,7 @@ collectPackedParts pay url i n parts =
     else
       (len, next) = numericWord pay curI n;
       (matches, start) = matchPackedKey pay next n url;
-      if len > 0 and matches then (True, (start + len, substr pay start len :: curParts))
+      if len > 0 and matches then (True, (start + len, String.sub pay start len :: curParts))
       else (True, (start + len, curParts)));
   out.
 bnGo : String -> String -> Int -> Int -> Int -> Int .
@@ -854,7 +854,7 @@ packedKeysRev pay i n keys =
   out.
 pagePrefix dev p take =
   bytes = pageRead dev p;
-  if strlen bytes == take then bytes else substr bytes 0 take.
+  if String.len bytes == take then bytes else String.sub bytes 0 take.
 # Gather once and join once: no successively larger prefixes. Only the
 # resulting String escapes; routed page replies die with the scratch arena.
 rpParts : PageSource -> Int -> Int -> List String -> List String .
@@ -881,20 +881,20 @@ rangePrefix dev p pages take =
     | Direct device -> B.readRange device p pages;
   bytes = readReply reply;
   received = pages * pgsz;
-  if strlen bytes != received then stop "block: short range reply" else
-    if take == received then bytes else substr bytes 0 take.
+  if String.len bytes != received then stop "block: short range reply" else
+    if take == received then bytes else String.sub bytes 0 take.
 rpGo : PageSource -> Int -> Int -> String -> String .
 rpGo dev p left acc =
   (_, _, out) = Sys.loop (p, left, acc) (fn st ->
     (curP, curLeft, curAcc) = st;
     if curLeft <= 0 then (False, st) else
       s = pageRead dev curP;
-      (True, (curP + 1, curLeft - pgsz, strcat curAcc (substr s 0 (minI pgsz curLeft)))));
+      (True, (curP + 1, curLeft - pgsz, String.cat curAcc (String.sub s 0 (minI pgsz curLeft)))));
   out.
 rpOne : PageSource -> Int -> Int -> String -> String .
 rpOne dev p left acc =
   s = pageRead dev p;
-  rpGo dev (p + 1) (left - pgsz) (strcat acc (substr s 0 (minI pgsz left))).
+  rpGo dev (p + 1) (left - pgsz) (String.cat acc (String.sub s 0 (minI pgsz left))).
 latestResult dev best = case best of
     LatestMissing -> Err "no such file"
   | LatestPage p pl -> Ok (readPayload dev p pl)
@@ -925,7 +925,7 @@ replayParts dev head url p parts =
         next = curP + 1 + np;
         if strEq tag "QBLK" then
           pay = readPayload dev curP pl;
-          (True, (next, collectPackedParts pay url 0 (strlen pay) curParts))
+          (True, (next, collectPackedParts pay url 0 (String.len pay) curParts))
         else if strEq key url then
           if strEq tag "QDEL" then (True, (next, Nil))
           else if pl > 0 then (True, (next, readPayload dev curP pl :: curParts))
@@ -980,7 +980,7 @@ vGo build dev head p cnt entries =
         else if curP > head then (False, VDone (Err "record crosses committed head"))
         else
           page = pageRead dev curP;
-          n = lineLen page 0 (strlen page);
+          n = lineLen page 0 (String.len page);
           case parseHeaderPrefix page n of
             Err why -> (False, VDone (Err "invalid record header at page {curP}"))
           | Ok rec ->
@@ -990,20 +990,20 @@ vGo build dev head p cnt entries =
                 | VRun np2 nc2 ne2 -> (True, VRun np2 nc2 ne2)
               else (False, VDone (Err "invalid record encoding at page {curP}")));
   case out of VDone res -> res | VRun _ curCnt curEntries -> Ok (curCnt, curEntries).
-headerCanonical line rec = headerPrefixCanonical line (strlen line) rec.
+headerCanonical line rec = headerPrefixCanonical line (String.len line) rec.
 headerPrefixCanonical line n rec =
   RecH tag np pl u hh = rec;
   encoded = if sameHeaderBytes line n (hdrLineH tag np pl u hh) then True
     else if hh == 0 then sameHeaderBytes line n (hdrLine tag np pl u) else False;
   and2 encoded (validKey u).
-sameHeaderBytes line n expected = if strlen expected != n then False else matchBytesAt line 0 expected 0 n.
-validKey u = case strlen u > 0 of False -> False | True -> keyChars u 0 (strlen u).
+sameHeaderBytes line n expected = if String.len expected != n then False else matchBytesAt line 0 expected 0 n.
+validKey u = case String.len u > 0 of False -> False | True -> keyChars u 0 (String.len u).
 keyChars : String -> Int -> Int -> Bool .
 keyChars u i n =
   (_, ok) = Sys.loop (i, True) (fn st ->
     (cur, _) = st;
     if cur >= n then (False, (cur, True)) else
-      ch = charAt u cur;
+      ch = String.at u cur;
       if ch <= 32 or ch == 127 then (False, (cur, False)) else (True, (cur + 1, True)));
   ok.
 vStep build dev head p cnt entries rec =
@@ -1028,15 +1028,15 @@ vHitStep build dev head p cnt entries rec =
   if strEq tag "QBLK" then
     pay = readPayload dev p pl;
     if hh != 0 and hh != hashStr pay then VDone (Err "hash mismatch at page {p}")
-    else if bulkWellFormed pay 0 (strlen pay) (parseNum key) then
-      updated = if build then packedEntriesRev pay p pl 0 (strlen pay) entries else entries;
+    else if bulkWellFormed pay 0 (String.len pay) (parseNum key) then
+      updated = if build then packedEntriesRev pay p pl 0 (String.len pay) entries else entries;
       VRun next (cnt + 1) updated
     else VDone (Err "invalid bulk framing at page {p}")
   else if build and hh != 0 and np == 1 then
     pay = Sys.arena (fn u ->
       bytes = pageRead dev (p + 1);
-      if strlen bytes != pgsz then stop "short payload page during verification"
-      else if pl == pgsz then bytes else substr bytes 0 pl);
+      if String.len bytes != pgsz then stop "short payload page during verification"
+      else if pl == pgsz then bytes else String.sub bytes 0 pl);
     if hh != hashStr pay then VDone (Err "hash mismatch at page {p}")
     else VRun next (cnt + 1) (Ent key p pl 0 pl (Cached pay) :: entries)
   else if hh != 0 and hh != hashPayload dev (p + 1) pl 7 then VDone (Err "hash mismatch at page {p}")
@@ -1057,7 +1057,7 @@ hashPayload dev p left acc =
       take = minI capacity curLeft;
       next = Sys.arena (fn u ->
         bytes = if pages == 1 then pageRead dev curP else rangePrefix dev curP pages capacity;
-        if strlen bytes != capacity then stop "short payload page during verification"
+        if String.len bytes != capacity then stop "short payload page during verification"
         else hGo bytes 0 take curAcc);
       (True, (curP + pages, curLeft - take, next)));
   hFix outAcc.
@@ -1081,7 +1081,7 @@ scanPackedLen pay start n =
   (endI, outLen) = Sys.loop (start, 0) (fn st ->
     (curI, curLen) = st;
     if curI >= n then (False, (curI, 0 - 1)) else
-      ch = charAt pay curI;
+      ch = String.at pay curI;
       if ch == 32 then
         if curI == start then (False, (curI, 0 - 1)) else (False, (curI, curLen))
       else if ch < 48 or ch > 57 then (False, (curI, 0 - 1))
@@ -1095,7 +1095,7 @@ scanPackedKey pay start n =
   (_, outEnd) = Sys.loop (start, 0 - 1) (fn st ->
     (curI, _) = st;
     if curI >= n then (False, (curI, 0 - 1)) else
-      ch = charAt pay curI;
+      ch = String.at pay curI;
       if ch == 10 then
         if curI == start then (False, (curI, 0 - 1)) else (False, (curI, curI))
       else if ch <= 32 or ch == 127 then (False, (curI, 0 - 1))
@@ -1227,7 +1227,7 @@ prependPages chunk i pages rev =
   (_, out) = Sys.loop (i, rev) (fn st ->
     (curI, curRev) = st;
     if curI >= pages then (False, st) else
-      (True, (curI + 1, substr chunk (curI * pgsz) pgsz :: curRev)));
+      (True, (curI + 1, String.sub chunk (curI * pgsz) pgsz :: curRev)));
   out.
 rpsGo : PageSource -> Int -> Int -> List String -> List String .
 rpsGo dev p cnt acc = Core.revS (readPagesRev dev p cnt (Core.revS acc Nil)) Nil.
@@ -1427,7 +1427,7 @@ finishCompactFrom dev m seal =
   _ = sealCommitFrom dev stable 0 first;
   Unit.
 entReadDisk dev p pl off len =
-  if off < 0 then substr (readPayload dev p pl) off len else
+  if off < 0 then String.sub (readPayload dev p pl) off len else
     size = minI len (pl - off);
     if size <= 0 then "" else
       page = p + 1 + off / pgsz;
@@ -1435,14 +1435,14 @@ entReadDisk dev p pl off len =
       if skip == 0 then readPayload dev (page - 1) size else
         Sys.arena (fn unused -> readUnaligned dev page skip size).
 readUnaligned dev page skip size =
-  if size <= pgsz - skip then substr (pageRead dev page) skip size else
+  if size <= pgsz - skip then String.sub (pageRead dev page) skip size else
     firstSize = minI size (8 * pgsz - skip);
     pages = ceilDiv (skip + firstSize) pgsz;
-    first = substr (rangePrefix dev page pages (pages * pgsz)) skip firstSize;
+    first = String.sub (rangePrefix dev page pages (pages * pgsz)) skip firstSize;
     if size == firstSize then first else
       strJoin "" (Core.revS (rpParts dev (page + pages) (size - firstSize) (first :: Nil)) Nil).
 # a single-page record's bytes, kept in its entry once known
-cacheable pay = case strlen pay <= pgsz of True -> Cached pay | False -> Uncached.
+cacheable pay = case String.len pay <= pgsz of True -> Cached pay | False -> Uncached.
 scanEntriesRev : PageSource -> Int -> Int -> List Ent -> List Ent .
 scanEntriesRev dev head p entries =
   (_, out) = Sys.loop (p, entries) (fn st ->
@@ -1455,7 +1455,7 @@ scanEntriesRev dev head p entries =
         if strEq tag "QDEL" then (True, (next, dropUrlE curEntries key))
         else if strEq tag "QBLK" then
           pay = readPayload dev curP pl;
-          (True, (next, packedEntriesRev pay curP pl 0 (strlen pay) curEntries))
+          (True, (next, packedEntriesRev pay curP pl 0 (String.len pay) curEntries))
         else (True, (next, Ent key curP pl 0 pl Uncached :: curEntries)));
   out.
 packedEntriesRev : String -> Int -> Int -> Int -> Int -> List Ent -> List Ent .
@@ -1505,10 +1505,10 @@ ilStepE r url best e =
 finishReplay newestFirst prefix parts = case parts of
     Nil -> prefix
   | piece :: rest -> (case rest of
-      Nil -> if strlen prefix == 0 then piece else strcat prefix piece
+      Nil -> if String.len prefix == 0 then piece else String.cat prefix piece
     | _ ->
         ordered = if newestFirst then parts else Core.revS parts Nil;
-        strJoin "" (if strlen prefix == 0 then ordered else prefix :: ordered)).
+        strJoin "" (if String.len prefix == 0 then ordered else prefix :: ordered)).
 replayFill : Bool -> Bool -> String -> PageSource -> List Ent -> (idx : List Ent | measure idx) -> String -> List String -> List Ent -> Int -> Int -> String -> (String, List Ent) .
 replayFill fillCache newestFirst prefix dev pending idx url parts rebuilt gap previous payload = case idx of
     Nil ->
@@ -1519,13 +1519,13 @@ replayFill fillCache newestFirst prefix dev pending idx url parts rebuilt gap pr
         False -> replayFill fillCache newestFirst prefix dev pending rest url parts rebuilt (gap + 1) previous payload
       | True -> (case b of
           Cached bytes -> replayFill fillCache newestFirst prefix dev pending rest url (bytes :: parts) rebuilt (gap + 1) previous payload
-        | PackedBody bytes -> replayFill fillCache newestFirst prefix dev pending rest url (substr bytes off len :: parts) rebuilt (gap + 1) previous payload
+        | PackedBody bytes -> replayFill fillCache newestFirst prefix dev pending rest url (String.sub bytes off len :: parts) rebuilt (gap + 1) previous payload
         | Uncached -> if pl > 8 * pgsz and len <= pgsz and page != previous and sparseReplayTail rest page url then
             piece = entReadDisk dev page pl off len;
             replayFill fillCache newestFirst prefix dev pending rest url (piece :: parts) rebuilt (gap + 1) previous payload
           else
             whole = if page == previous then payload else readPayload dev page pl;
-            piece = if off == 0 and len == strlen whole then whole else substr whole off len;
+            piece = if off == 0 and len == String.len whole then whole else String.sub whole off len;
             if fillCache and pl <= pgsz then
               replacement = Ent key page pl off len (Cached piece);
               prefixRev = prependIndexGap pending gap rebuilt;
@@ -1666,10 +1666,10 @@ wrGoCached dev head hdr s pl np cache =
         _ = pageWrite dev 0 (sbLineM m2);
         Ok (end, CacheV2 m2).
 appendCached dev head tag url s cache =
-  pl = strlen s;
+  pl = String.len s;
   np = ceilDiv pl pgsz;
   hdr = hdrLineH tag np pl url (hashStr s);
-  if strlen hdr > pgsz then Err "record header exceeds one page"
+  if String.len hdr > pgsz then Err "record header exceeds one page"
   else if strEq tag "QREC" or strEq tag "QDEL" then
     if validKey url and (pl == 0 or strEq tag "QREC")
     then wrGoCached dev head hdr s pl np cache else Err "invalid record fields"
@@ -1682,8 +1682,8 @@ writeCountedPackCached dev head pay pl count cache =
   wrGoCached dev head hdr pay pl np cache.
 appendPairCached dev head firstKey firstPay secondKey secondPay seal pages revs =
   Meta h v w c d sw mr = sealMeta seal;
-  firstSize = strlen firstPay;
-  secondSize = strlen secondPay;
+  firstSize = String.len firstPay;
+  secondSize = String.len secondPay;
   firstPages = ceilDiv firstSize pgsz;
   secondPages = ceilDiv secondSize pgsz;
   second = head + 1 + firstPages;
@@ -1693,7 +1693,7 @@ appendPairCached dev head firstKey firstPay secondKey secondPay seal pages revs 
   else if validKey firstKey and validKey secondKey and generationRoomSeal seal 1 then
     firstHeader = hdrLineH "QREC" firstPages firstSize firstKey (hashStr firstPay);
     secondHeader = hdrLineH "QREC" secondPages secondSize secondKey (hashStr secondPay);
-    if strlen firstHeader > pgsz or strlen secondHeader > pgsz then Err "record header exceeds one page"
+    if String.len firstHeader > pgsz or String.len secondHeader > pgsz then Err "record header exceeds one page"
     else
       _ = writePairPages dev head firstHeader firstPay firstPages secondHeader secondPay secondPages;
       _ = durableFlush dev;
@@ -1702,17 +1702,17 @@ appendPairCached dev head firstKey firstPay secondKey secondPay seal pages revs 
   else Err "pair admission refused".
 replaceSealedCached dev head url pay seal pages revs =
   Meta h v w c d sw mr = sealMeta seal;
-  pl = strlen pay;
+  pl = String.len pay;
   np = ceilDiv pl pgsz;
   end = head + 2 + np;
   if h != head then Err "stale log head"
   else if end > d then Err "data partition full"
   else
     del = hdrLineH "QDEL" 0 0 url (hashStr "");
-    if strlen del > pgsz then Err "record header exceeds one page"
+    if String.len del > pgsz then Err "record header exceeds one page"
     else if validKey url then
       rec = hdrLineH "QREC" np pl url (hashStr pay);
-      if strlen rec > pgsz then Err "record header exceeds one page"
+      if String.len rec > pgsz then Err "record header exceeds one page"
       else if generationRoomSeal seal 1 then
         _ = writePairPages dev head del "" 0 rec pay np;
         _ = durableFlush dev;
@@ -1800,7 +1800,7 @@ queueAfter dev me head idx cache tidy first until key bytes queued second due op
           Err why -> P.reply second (Err why) >> (((dev, newHead, updated), cache2), tidy)
         | Ok u -> aServe (withDeadline dev due) me newHead updated cache2 tidy second op nextKey nextPay.
 ordinaryEntry key page bytes =
-  size = strlen bytes;
+  size = String.len bytes;
   Ent key page size 0 size (cacheable bytes).
 collectIndexNames : (idx : List Ent | measure idx) -> List String -> List String -> String .
 collectIndexNames idx seen acc = case idx of
@@ -1870,8 +1870,8 @@ rangeParts dev idx key lo hi end parts = if end <= lo then strJoin "" parts else
       take = minI end hi - start - skip;
       next = if take <= 0 then parts else
         piece = case body of
-            Cached bytes -> substr bytes skip take
-          | PackedBody bytes -> substr bytes (off + skip) take
+            Cached bytes -> String.sub bytes skip take
+          | PackedBody bytes -> String.sub bytes (off + skip) take
           | Uncached -> entReadDisk dev p pl (off + skip) take;
         piece :: parts;
       rangeParts dev more key lo hi start next.
@@ -1930,9 +1930,9 @@ payloadAtSeal seal pay =
   Seal m generation stage = seal;
   payloadAtRevision generation pay.
 payloadAtRevision generation pay =
-  split = generationLineEnd pay 0 (minI 11 (strlen pay));
+  split = generationLineEnd pay 0 (minI 11 (String.len pay));
   if split < 1 then Err "invalid generation frame"
-  else if generationMatches pay (split - 1) generation then Ok (substr pay (split + 1) (strlen pay - split - 1))
+  else if generationMatches pay (split - 1) generation then Ok (String.sub pay (split + 1) (String.len pay - split - 1))
   else Err "storage generation conflict".
 # Compare canonical decimal digits from the units position without formatting.
 generationMatches : String -> Int -> Int -> Bool .
@@ -1940,7 +1940,7 @@ generationMatches pay i value =
   (_, _, ok) = Sys.loop (i, value, False) (fn st ->
     (curI, curVal, _) = st;
     rest = curVal / 10;
-    if charAt pay curI != 48 + (curVal - rest * 10) then (False, (curI, curVal, False))
+    if String.at pay curI != 48 + (curVal - rest * 10) then (False, (curI, curVal, False))
     else if curI == 0 then (False, (curI, curVal, rest == 0))
     else if rest == 0 then (False, (curI, curVal, False))
     else (True, (curI - 1, rest, False)));
@@ -1950,7 +1950,7 @@ generationLineEnd pay i end =
   (_, out) = Sys.loop (i, 0 - 1) (fn st ->
     (curI, _) = st;
     if curI >= end then (False, (curI, 0 - 1))
-    else if charAt pay curI == 10 then (False, (curI, curI))
+    else if String.at pay curI == 10 then (False, (curI, curI))
     else (True, (curI + 1, 0 - 1)));
   out.
 aReplace dev me head idx cache tidy replyTo url bytes =
@@ -1983,7 +1983,7 @@ aAppendOk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Ti
 aAppendOk dev me head idx cache tidy replyTo tag url pay h2 =
   # aTimed keeps the key and payload in this actor before dropping its
   # mailbox root. Conditional replacement bytes are sliced from that copy.
-  size = strlen pay;
+  size = String.len pay;
   idx2 = case strEq tag "QDEL" of
            True -> dropUrlE idx url
          | False -> Ent url head size 0 size (cacheable pay) :: idx;
@@ -1991,7 +1991,7 @@ aAppendOk dev me head idx cache tidy replyTo tag url pay h2 =
   (((dev, h2, idx2), changed url cache), tidy).
 aAppendBulk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppendBulk dev me head idx cache tidy replyTo pay =
-  pl = strlen pay;
+  pl = String.len pay;
   count = packedCount pay 0 pl 0;
   admitted = if count < 0 then Err "invalid bulk framing" else writeCountedPackCached dev head pay pl count cache;
   case admitted of
@@ -2000,7 +2000,7 @@ aAppendBulk dev me head idx cache tidy replyTo pay =
 aAppendBulkOk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppendBulkOk dev me head idx cache tidy replyTo pay h2 =
   # Parsed keys belong to the storage actor.
-  idx2 = packedEntriesRev pay head (strlen pay) 0 (strlen pay) idx;
+  idx2 = packedEntriesRev pay head (String.len pay) 0 (String.len pay) idx;
   _ = P.reply replyTo (Ok "");
   (((dev, h2, idx2), changedPack head idx2 cache), tidy).
 aCompact : PageSource -> Self Wire.Rpc -> Int -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .

@@ -1,7 +1,7 @@
 #: plugins tests/mathv1.fpr tests/mathv2.fpr
 #: expect publication: old=20 new=30 rows=2 owned=stopped PASS
 unsafe extbase.
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 FS = use "std/fs".
 B = use "std/blockio".
 P = use "std/qpublication".
@@ -9,7 +9,7 @@ C = use "std/reloadcatalog".
 LR = use "std/mvureload".
 Plug = use "../programs/mods/plug".
 MV = use "std/gameframe".
-SVC = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+SVC = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 SP = use "std/storageprotocol".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 S = use "std/string".

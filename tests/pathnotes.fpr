@@ -46,7 +46,7 @@ profile extbase.
 
 AC = use "std/actor".
 T = use "std/typedactor".
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
 LD = use "std/loader".
 MV = use "std/gameframe".
 L = use "std/lens".
@@ -66,15 +66,15 @@ joinBar : unsafe List String -> String -> String .
 joinBar l acc = case l of
     Nil -> acc
   | s :: r -> joinBar r (joinOne acc (escLf s 0 "")).
-joinOne acc s = case strlen acc == 0 of True -> s | False -> "{acc}|{s}".
+joinOne acc s = case String.len acc == 0 of True -> s | False -> "{acc}|{s}".
 # newline -> visible "\n" so the summary stays one greppable line
 escLf : unsafe String -> Int -> String -> String .
-escLf s i acc = case i >= strlen s of
+escLf s i acc = case i >= String.len s of
     True -> acc
-  | False -> escLf s (i + 1) (escOne acc (charAt s i)).
+  | False -> escLf s (i + 1) (escOne acc (String.at s i)).
 escOne acc c = case c == 10 of
     True -> "{acc}\\n"
-  | False -> "{acc}{chr c}".
+  | False -> "{acc}{String.fromCode c}".
 
 # ---- the app ----------------------------------------------------------------
 

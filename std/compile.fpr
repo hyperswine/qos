@@ -65,10 +65,10 @@ packageBytes bytes = if bytes == "same\n"
 
 packageHeader bytes at = if at < 0
     then Err "compile publication: missing package header"
-    else packageFields (substr bytes (at + 1) (strlen bytes - at - 1)) (S.split "\t" (substr bytes 0 at)).
+    else packageFields (String.sub bytes (at + 1) (String.len bytes - at - 1)) (S.split "\t" (String.sub bytes 0 at)).
 
 packageFields qa fields = case fields of
-    name :: version :: hash :: Nil -> (if strlen name > 0 and strlen version > 0 and strlen hash == 35 and substr hash 0 3 == "b3:" and strlen qa > 0
+    name :: version :: hash :: Nil -> (if String.len name > 0 and String.len version > 0 and String.len hash == 35 and String.sub hash 0 3 == "b3:" and String.len qa > 0
       then Ok (Built {name = name, version = version, hash = hash, qa = qa})
       else Err "compile publication: invalid package fields")
   | _ -> Err "compile publication: invalid package header".

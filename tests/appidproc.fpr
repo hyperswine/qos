@@ -2,5 +2,5 @@
 # under several bound ids ((retired) tools/app-id-check.py).
 main =
   a = case Sys.storeReq 2 "v" of Ok _ -> "ok" | Err e -> "Err {e}";
-  r = case Sys.storeReq 3 "" of Ok b -> "{strlen b}" | Err e -> "Err {e}";
+  r = case Sys.storeReq 3 "" of Ok b -> "{String.len b}" | Err e -> "Err {e}";
   "appidproc: {a} {r}".

@@ -32,8 +32,8 @@ execute root env argv = status = K.need (Proc.streamNow (ProcessSpec argv root e
   if status == 0 then Unit else Script.abort status.
 
 # "key = value" lines of an app.toml; the value is a JSON string
-field path key = case List.filter (fn line -> Str.startsWith "{key} = " line) (List.map Str.trim (Str.lines (K.readText path))) of
-    [line] -> K.need (J.parse (substr line (Str.len key + 3) (Str.len line - Str.len key - 3)) |>? J.text)
+field path key = case List.filter (fn line -> String.startsWith "{key} = " line) (List.map String.trim (String.lines (K.readText path))) of
+    [line] -> K.need (J.parse (String.sub line (String.len key + 3) (String.len line - String.len key - 3)) |>? J.text)
   | _ -> error "{path} needs one {key} field".
 
 # the app directories, sorted by name
@@ -43,7 +43,7 @@ apps root = List.map (fn rel -> K.parent rel) (List.filter (fn rel -> K.baseName
 build : String -> String -> Unit .
 build root output =
   _ = K.mkdirs output; out = K.realpath output;
-  fpr = K.realpath (setting "FPRISC_ROOT" (if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path") else "{root}/../fprisc"));
+  fpr = K.realpath (setting "FPRISC_ROOT" (if K.isFile "{root}/fprisc.path" then String.trim (K.readText "{root}/fprisc.path") else "{root}/../fprisc"));
   arch = setting "APP_HOST" ""; cc = setting "QOS_RV64_CC" "";
   env = [("FPRISC_ROOT",fpr),("FPR_HOME",root),("FPR_PATH","{root}/programs:{fpr}"),("FPR_FOREIGN","{root}/core/foreign.fpr"),("XDG_CACHE_HOME","{out}/cache")]
     + (if arch == "" then [] else [("APP_HOST",arch)]) + (if cc == "" then [] else [("QOS_RV64_CC",cc)]);
@@ -55,12 +55,12 @@ build root output =
       entry = field toml "entry";
       _ = K.check "{toml}: the entry's file name is the app id" (K.baseName entry == "{field toml "id"}.fpr");
       execute root env (runner + ["{root}/tools/build-checkout-app.sol","desktop","{root}/desktop/{name}/{entry}","{out}/{name}.qa","{out}/build-{name}",field toml "name"])) names;
-  print "desktop-apps: built {List.len names} apps in {out}: {Str.join ", " (List.map (fn n -> "{n}.qa") names)}".
+  print "desktop-apps: built {List.len names} apps in {out}: {String.join ", " (List.map (fn n -> "{n}.qa") names)}".
 
 disk : String -> String -> String -> String -> Unit .
 disk root image output size =
   runner = K.solCommand root;
-  archives = List.filter (fn n -> K.suffix n == ".qa" and Str.contains "/" n == False) (K.files output);
+  archives = List.filter (fn n -> K.suffix n == ".qa" and String.contains "/" n == False) (K.files output);
   _ = K.check "no .qa apps in {output}; run desktop-apps.sol build first" (archives != []);
   _ = (if K.pathExists image then Unit else execute root [] (runner + ["{root}/tools/desktop-disk.sol","create",image,size]));
   _ = List.map (fn name -> execute root [] (runner + ["{root}/tools/desktop-disk.sol","add",image,"{output}/{name}"])) archives;

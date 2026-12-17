@@ -33,13 +33,13 @@ step path state row = case state of (known, lines, reads, fills, maxima, total, 
         ([], [], [], 0, List.map (fn p -> (a, b) = p; larger a b) (List.zip maxima now), total + 1, retries + number retry)
     | _ -> state).
 file state path = case state of (_, _, _, _, maxima, total, retries) ->
-  List.fold (step path) ([], [], [], 0, maxima, total, retries) (Str.split 10 (readPath path)).
+  List.fold (step path) ([], [], [], 0, maxima, total, retries) (String.split 10 (readPath path)).
 summarise files = case List.fold file ([], [], [], 0, List.map (fn k -> 0) keys, 0, 0) files of (_, _, _, _, maxima, total, retries) ->
   J.JObj (List.append (List.map (fn p -> (k, v) = p; (k, J.JNum v)) (List.zip keys maxima)) [("windows", J.JNum total), ("counter_retry_clocks", J.JNum retries)]).
 >! here = B.query ["/bin/pwd","-P"];
-  files = List.map (fn name -> "{here}/runs/{name}") (List.filter (fn name -> Str.endsWith ".log" name) (K.files "{here}/runs"));
+  files = List.map (fn name -> "{here}/runs/{name}") (List.filter (fn name -> String.endsWith ".log" name) (K.files "{here}/runs"));
   _ = K.check "expected 100 run logs" (List.len files == 100);
-  natural = List.filter (fn p -> Str.endsWith "-0-0-None.log" p) files;
+  natural = List.filter (fn p -> String.endsWith "-0-0-None.log" p) files;
   all = summarise files;
   _ = K.check "expected 25600 windows" (case J.get "windows" all of Ok (J.JNum n) -> n == 25600 | _ -> False);
   print (J.pretty (J.JObj [("natural", summarise natural), ("all", all)])).

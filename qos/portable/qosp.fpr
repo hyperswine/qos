@@ -146,9 +146,9 @@ sectionOr qa name = case QAR.optionalExtent qa name of
 # ends the launch.  The answer is the first byte of a line of stdin.
 saidYes u = case Sys.readLine Unit of
     Err _ -> False
-  | Ok ln -> if strlen ln == 0
+  | Ok ln -> if String.len ln == 0
       then False
-      else or2 (charAt ln 0 == 121) (charAt ln 0 == 89).
+      else or2 (String.at ln 0 == 121) (String.at ln 0 == 89).
 
 askPerm man kind p =
   (url, mode) = p;
@@ -163,7 +163,7 @@ gateOne man yes kind p r granted =
       then _ = Sys.stderr "Cannot Run Application without all required compulsory Permissions\n"; Sys.exit 1
       else gate man yes kind r.
 
-die msg = _ = Host.log (strcat "qosp: " msg); Sys.exit 1.
+die msg = _ = Host.log (String.cat "qosp: " msg); Sys.exit 1.
 
 # ideally this should be a builtin
 or2 a b = if a then True else b.

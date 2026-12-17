@@ -19,8 +19,8 @@ buildNative kernelOverride xlen =
   kernel = if kernelOverride != "" then kernelOverride else setting "KERNEL" "{root}/qos/qos-native.elf";
   harts = setting "HARTS" "2";
   actorsSrc = setting "ACTORS_SRC" "{fpr}/runtime/actors.c";
-  extraFlags = Str.words (setting "NATIVE_CFLAGS_EXTRA" "");
-  testSrc = Str.words (setting "NATIVE_TEST_SRC" "");
+  extraFlags = String.words (setting "NATIVE_CFLAGS_EXTRA" "");
+  testSrc = String.words (setting "NATIVE_TEST_SRC" "");
   env = [("FPRISC_ROOT", fpr), ("FPR_HOME", root), ("FPR_PATH", fpr),
          ("FPR_FOREIGN", "{root}/core/foreign.fpr"), ("LC_ALL", "C.UTF-8")];
   _ = RT.prepare env (solCmd fpr) fpr root "{root}/hal" buildDir xlen;
@@ -64,7 +64,7 @@ resolveRoot =
 resolveFprisc root =
   configured = setting "FPRISC_ROOT"
     (if K.isFile "{root}/.installed" then "{root}/toolchain"
-     else if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path")
+     else if K.isFile "{root}/fprisc.path" then String.trim (K.readText "{root}/fprisc.path")
      else "{root}/../fprisc");
   K.realpath configured.
 

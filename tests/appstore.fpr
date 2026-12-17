@@ -1,12 +1,12 @@
 #: expect appstore: HOLDS
 unsafe program.
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 AW = use "../programs/mods/appwire".
 AJ = use "../programs/mods/appjobs".
 ES = use "../programs/mods/endpointstate".
 CP = use "../programs/mods/apppolicy".
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
-B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 get (Ok value) = value.
 get (Err why) = error "appstore: {why}".
@@ -27,7 +27,7 @@ stalled observer me =
   request = receive me;
   _ = send observer Mutation;
   _ = Sys.sleepUs 1000000; Unit.
-longKey n = if n <= 0 then "" else strcat "k" (longKey (n - 1)).
+longKey n = if n <= 0 then "" else String.cat "k" (longKey (n - 1)).
 main =
   me = myself Unit;
   _ = check "escaped key" (AJ.storeAddress "counter" "a/../b" == Ok "app-data/counter/612f2e2e2f62");

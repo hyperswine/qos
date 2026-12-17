@@ -1,9 +1,9 @@
 # Routed page requests must not let Qlog continue a partial append with an
 # obsolete in-memory index. Restart rescans/rolls back on the same service.
-FS = use "../std/fs#b3:106c058901611b2a7714255a8d119d56".
-B = use "../std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
-Native = use "../std/block#b3:ebc66870f9c022bc4ecc3872664289fe".
-QL = use "../programs/mods/qlog#b3:bca9a626a56e67d8faa92874098c0370".
+FS = use "../std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+B = use "../std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+Native = use "../std/block#b3:c5b0cfcc63c2c8fbfd9f8e2da7c35599".
+QL = use "../programs/mods/qlog#b3:96c02ba9b50c6bd4da7ec9b23998fbb1".
 blkTestStallNth : Int -> Int .
 blkTestNow : Unit -> Int .
 ok r = case r of Ok v -> True | Err why -> False.
@@ -28,7 +28,7 @@ main =
   aborted = dead (FS.append me fs "test/value" "stalls");
   stale = dead (FS.readLatest me fs "test/value");
   alive = ok (B.call me block B.GetBudget);
-  partial = pending (metadata (B.call me block (B.Read 0))) and substr (page (B.call me block (B.Read head))) 0 4 == "QREC";
+  partial = pending (metadata (B.call me block (B.Read 0))) and String.sub (page (B.call me block (B.Read head))) 0 4 == "QREC";
   restart = FS.serveBlock block;
   recovered = text (FS.readLatest me restart "test/value") == "before";
   write = ok (FS.append me restart "test/value" "next");

@@ -7,10 +7,10 @@ rep : Int -> String .
 rep n = S.repeat n "x".
 grow : Int -> String .
 grow want =
-  have = case Sys.storeReq 3 "" of Ok b -> strlen b | Err e -> error "replay before {want}: {e}";
+  have = case Sys.storeReq 3 "" of Ok b -> String.len b | Err e -> error "replay before {want}: {e}";
   _ = case Sys.storeReq 2 (rep (want - have)) of Ok _ -> Unit | Err e -> error "append to {want}: {e}";
   case Sys.storeReq 3 "" of
-    Ok b -> "{strlen b}:{b == rep want}"
+    Ok b -> "{String.len b}:{b == rep want}"
   | Err e -> "Err {e}".
 main =
   a = grow 200000;

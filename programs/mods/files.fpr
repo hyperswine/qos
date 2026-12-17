@@ -14,11 +14,11 @@
 # Only System (pid 0) may compact the whole log. Apps receive grants to
 # their record prefix; opening a record does not give them a raw disk.
 
-Endpoint = use "./leaseslots#b3:60d006e85daafd0e011a8366c23447cb".
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
-Storage = use "std/storageclient#b3:5184bad68aa7ee64b87fefde12cebcd8".
-SP = use "std/storageprotocol#b3:82e5cde776fc9986ab9bed470e587eb9".
-Wire = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+Endpoint = use "./leaseslots#b3:6668178f2ab78e5929607828d99bae6a".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Storage = use "std/storageclient#b3:e896d6b89098f681ae8062c34e83e915".
+SP = use "std/storageprotocol#b3:f9a10c6fdc49c83e98ff8a298c9d7eff".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 
 Sys.pidOf : AnyActor -> Int .
 
@@ -94,12 +94,12 @@ writeOp fs me key "replace-at" frame = case SP.replacementFrame key frame of
   | Ok op -> result (request me fs op).
 writeOp _ _ _ _ _ = Err "unknown file write operation".
 
-recordOp url = splitRecord url 16 (strlen url - 1).
+recordOp url = splitRecord url 16 (String.len url - 1).
 split text i = splitRecord text 0 i.
 
 splitRecord text start i =
   (_, res) = Sys.loop (i, ("", "")) (fn (j, acc) ->
     if j < start then (False, (j, ("", "")))
-    else if charAt text j == 47 then (False, (j, (substr text start (j - start), substr text (j + 1) (strlen text - j - 1))))
+    else if String.at text j == 47 then (False, (j, (String.sub text start (j - start), String.sub text (j + 1) (String.len text - j - 1))))
     else (True, (j - 1, acc)));
   res.

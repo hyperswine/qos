@@ -7,7 +7,7 @@
 J = use "../lib/json".
 query argv =
   ProcessResult code out err = unwrap (Proc.runNow (ProcessSpec argv "" [] "" 0));
-  if code == 0 then Str.trim out else error "{argv}: {err}".
+  if code == 0 then String.trim out else error "{argv}: {err}".
 pack sdk output scratch limit =
   temporary = "{scratch}/archive";
   env = [("COPYFILE_DISABLE","1")];
@@ -20,13 +20,13 @@ pack sdk output scratch limit =
   size = parseInt (query (List.append statArgs [temporary]));
   _ = (if size > limit * 1048576 then error "SDK exceeds {limit} MiB compressed: {size}" else Unit);
   sizes = query (List.concat [["find",sdk,"-type","f","-exec"],statArgs,["\{}","+"]]);
-  expanded = List.fold (fn total n -> total + parseInt n) 0 (List.filter (fn line -> line != "") (Str.lines sizes));
+  expanded = List.fold (fn total n -> total + parseInt n) 0 (List.filter (fn line -> line != "") (String.lines sizes));
   reader = unwrap (Stream.openRead temporary 65536);
   (result,done) = Sha256.stream reader;
   _ = unwrap (Stream.closeRead done);
   digest = Hex.encode (unwrap result);
   _ = query ["mv","-f",temporary,output];
-  name = case List.rev (Str.split 47 output) of head :: _ -> head | _ -> error "missing archive name";
+  name = case List.rev (String.split 47 output) of head :: _ -> head | _ -> error "missing archive name";
   _ = writePath "{output}.sha256" "{digest}  {name}\n";
   print (J.render (J.JObj [("archive",J.JStr output),("compressed_bytes",J.JNum size),
                           ("expanded_bytes",J.JNum expanded),("sha256",J.JStr digest)])).

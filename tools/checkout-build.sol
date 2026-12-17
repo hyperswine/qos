@@ -13,7 +13,7 @@ main argv =
   operands = CLI.operands parsed;
   root = K.realpath (CLI.valueOr "." "root" parsed);
   _ = K.check "--root must name the QOS checkout" (K.isFile "{root}/tools/checkout-build.sol");
-  configured = setting "FPRISC_ROOT" (if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path") else if K.isFile "{root}/.installed" then "{root}/toolchain" else "{root}/../fprisc");
+  configured = setting "FPRISC_ROOT" (if K.isFile "{root}/fprisc.path" then String.trim (K.readText "{root}/fprisc.path") else if K.isFile "{root}/.installed" then "{root}/toolchain" else "{root}/../fprisc");
   fpr = K.realpath (CLI.valueOr configured "fprisc" parsed);
   env = [("FPRISC_ROOT",fpr),("FPR_HOME",root),("FPR_PATH","{root}/programs:{fpr}"),("FPR_FOREIGN","{root}/core/foreign.fpr")];
   runner = K.solCommand root;
@@ -56,9 +56,9 @@ hostBuild root env gfx =
     runner = K.solCommand root;
     invoke root env (runner + ["{root}/tools/build-host.sol",if gfx then "gl" else "plain"]).
 compilerBuild root env = if K.isFile "{root}/.installed" then K.check "installed SDK has no compiler" (K.isFile "{root}/toolchain/fpr") else invoke root env ["make","-s","fpr"].
-identifier name = Str.len name > 0 and Str.len name <= 64 and
-  List.all (fn c -> (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or List.has c [45,46,95]) (Str.codes name)
-  and not (Str.startsWith "." name) and not (Str.startsWith "-" name) and not (Str.contains ".." name).
+identifier name = String.len name > 0 and String.len name <= 64 and
+  List.all (fn c -> (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or List.has c [45,46,95]) (String.codes name)
+  and not (String.startsWith "." name) and not (String.startsWith "-" name) and not (String.contains ".." name).
 stripComment raw =
   (_,_,_,codes) = List.fold (fn state c ->
     (quote,escaped,done,out) = state;
@@ -66,34 +66,34 @@ stripComment raw =
     if quote == 34 and c == 92 then (quote,True,False,c::out) else
     if quote != 0 and c == quote then (0,False,False,c::out) else
     if quote == 0 and (c == 34 or c == 39) then (c,False,False,c::out) else
-    if quote == 0 and c == 35 then (0,False,True,out) else (quote,False,False,c::out)) (0,False,False,[]) (Str.codes raw);
-  Str.join "" (List.map Str.fromCode (List.rev codes)).
+    if quote == 0 and c == 35 then (0,False,True,out) else (quote,False,False,c::out)) (0,False,False,[]) (String.codes raw);
+  String.join "" (List.map String.fromCode (List.rev codes)).
 # The contributor manifest has string-valued [app] and [build] fields.
 # JSON's string decoder handles quoted escapes; literal TOML strings pass
 # through unchanged. Refuse unsupported values instead of silently guessing.
 manifest path =
   (_,pairs) = List.fold (fn state raw ->
-    (section,entries) = state; line = Str.trim (stripComment raw);
-    if line == "" or Str.startsWith "#" line then state else
-    if Str.startsWith "[" line then
+    (section,entries) = state; line = String.trim (stripComment raw);
+    if line == "" or String.startsWith "#" line then state else
+    if String.startsWith "[" line then
       _ = K.check "unsupported contributor manifest table: {line}" (List.has line ["[app]","[build]"]);
-      (substr line 1 (Str.len line - 2),entries)
+      (String.sub line 1 (String.len line - 2),entries)
     else
-      equal = Str.find 61 line;
+      equal = String.find 61 line;
       _ = K.check "manifest assignment expected: {line}" (equal > 0 and section != "");
-      key = section+"."+Str.trim (substr line 0 equal);
+      key = section+"."+String.trim (String.sub line 0 equal);
       _ = K.check "duplicate manifest field: {key}" (not (List.any (fn p -> (k,_) = p; k == key) entries));
-      value = Str.trim (substr line (equal+1) (Str.len line - equal - 1));
-      decoded = if Str.startsWith "\"" value then K.need (J.parse value |>? J.text) else
-        if Str.startsWith "'" value and Str.endsWith "'" value then substr value 1 (Str.len value - 2) else error "manifest values must be quoted strings: {key}";
-      (section,entries+[(key,decoded)])) ("",[]) (Str.lines (K.readText path));
+      value = String.trim (String.sub line (equal+1) (String.len line - equal - 1));
+      decoded = if String.startsWith "\"" value then K.need (J.parse value |>? J.text) else
+        if String.startsWith "'" value and String.endsWith "'" value then String.sub value 1 (String.len value - 2) else error "manifest values must be quoted strings: {key}";
+      (section,entries+[(key,decoded)])) ("",[]) (String.lines (K.readText path));
   lookup = fn key -> fn fallback -> case List.filter (fn p -> (k,_) = p; k == key) pairs of [(_,v)] -> v | [] -> fallback | _ -> error "duplicate manifest field";
   id = lookup "app.id" ""; name = lookup "app.name" id; version = lookup "app.version" "1";
   _ = K.check "invalid app id" (identifier id);
   _ = K.check "desktop projects use the installed qos build command" (lookup "app.kind" "" != "desktop");
   _ = K.check "only qos-portable contributor projects are supported" (lookup "build.target" "qos-portable" == "qos-portable");
   _ = K.check "build.entry is required" (lookup "build.entry" "" != "");
-  _ = List.map (fn value -> K.check "unsafe/empty manifest name or version" (value != "" and not (List.any (fn c -> List.has c [34,92,36,96,10,13]) (Str.codes value)))) [name,version];
+  _ = List.map (fn value -> K.check "unsafe/empty manifest name or version" (value != "" and not (List.any (fn c -> List.has c [34,92,36,96,10,13]) (String.codes value)))) [name,version];
   source = K.realpath (K.parent path + "/" + lookup "build.entry" "");
   {source=source,id=id,assignments=["QA_ID={id}","QA_NAME={name}","QA_VERSION={version}"],assets=K.parent path+"/assets"}.
 project arg =
@@ -106,9 +106,9 @@ project arg =
     _ = K.check "source file or project with qos.toml required" (K.isFile arg);
     {source=K.realpath arg,id=K.baseName arg,assignments=[],assets=""}.
 directives source key = List.concat (List.map (fn raw ->
-  line = Str.trim (stripComment raw); prefix = "#: {key} ";
-  if Str.startsWith prefix line then Str.words (substr line (Str.len prefix) (Str.len line - Str.len prefix)) else []) (Str.lines (K.readText source))).
-stem path = base = K.baseName path; suffix = K.suffix base; substr base 0 (Str.len base - Str.len suffix).
+  line = String.trim (stripComment raw); prefix = "#: {key} ";
+  if String.startsWith prefix line then String.words (String.sub line (String.len prefix) (String.len line - String.len prefix)) else []) (String.lines (K.readText source))).
+stem path = base = K.baseName path; suffix = K.suffix base; String.sub base 0 (String.len base - String.len suffix).
 package root env runner parsed arg workspace =
   item = project arg;
   declaredName = case directives item.source "name" of name::_ -> name | [] -> stem item.source;
@@ -133,7 +133,7 @@ package root env runner parsed arg workspace =
   _ = if item.assets != "" and K.pathExists item.assets then
     _ = K.command ["cp","-pR","{item.assets}/.",destination]; Unit else Unit;
   _ = List.map (fn music -> K.copy (K.parent item.source+"/{music}") "{destination}/{K.baseName music}") (directives item.source "music");
-  gfx = CLI.flag "gfx" parsed or Str.endsWith "_desktop_gl" (stem item.source) or List.has "gl" (directives item.source "host");
+  gfx = CLI.flag "gfx" parsed or String.endsWith "_desktop_gl" (stem item.source) or List.has "gl" (directives item.source "host");
   host = if gfx then "qosp-gl" else "qosp";
   _ = if CLI.flag "bundle" parsed then
     _ = hostBuild root env gfx;

@@ -5,11 +5,11 @@
 # BUILD is a build-integrated.sol output; APP is hello, spin, pendulum, ping or pong.
 K = use "../../../../tools/sdk/sdk".
 J = use "../../../../tools/lib/json".
-words text = List.filter (fn w -> w != "") (Str.split 32 (Str.trim text)).
-isHex text = text != "" and List.all (fn c -> (c >= 48 and c <= 57) or (c >= 97 and c <= 102)) (Str.codes text).
+words text = List.filter (fn w -> w != "") (String.split 32 (String.trim text)).
+isHex text = text != "" and List.all (fn c -> (c >= 48 and c <= 57) or (c >= 97 and c <= 102)) (String.codes text).
 # "  1f4:  00a00513  li a0,10": an address, an encoding, an instruction
-instruction line = case words (Str.join " " (Str.split 9 line)) of
-    at :: code :: _ :: _ -> Str.len at > 1 and Str.slice at (Str.len at - 1) (Str.len at) == ":" and isHex (Str.slice at 0 (Str.len at - 1)) and isHex code
+instruction line = case words (String.join " " (String.split 9 line)) of
+    at :: code :: _ :: _ -> String.len at > 1 and String.slice at (String.len at - 1) (String.len at) == ":" and isHex (String.slice at 0 (String.len at - 1)) and isHex code
   | _ -> False.
 >! case args Unit of
     [root, name] ->
@@ -21,21 +21,21 @@ instruction line = case words (Str.join " " (Str.split 9 line)) of
         | _ -> error "malformed SHA256SUMS") rows;
       sumOf file = case List.filter (fn p -> (n, _) = p; n == file) manifest of (_, sha) :: _ -> sha | [] -> error "SHA256SUMS lacks {file}";
       # objdump reads the ELF; confirm its flat executable is the payload on the card
-      tmp = Str.trim (K.command ["/usr/bin/mktemp","-d"]);
+      tmp = String.trim (K.command ["/usr/bin/mktemp","-d"]);
       _ = K.command ["riscv64-unknown-elf-objcopy","-O","binary","{app}.elf","{tmp}/app.bin"];
-      payload = Str.join "" (K.lines (K.command ["/usr/bin/xxd","-p","{tmp}/app.bin"]));
+      payload = String.join "" (K.lines (K.command ["/usr/bin/xxd","-p","{tmp}/app.bin"]));
       _ = K.command ["/bin/rm","-rf",tmp];
-      package = Str.trim (K.readText "{app}.sxa");
-      _ = K.check "ELF and packaged payload differ" (Str.slice package 24 (Str.len package) == payload);
+      package = String.trim (K.readText "{app}.sxa");
+      _ = K.check "ELF and packaged payload differ" (String.slice package 24 (String.len package) == payload);
       symbol = "fpr_fn_main";
       listing = K.command ["riscv64-unknown-elf-objdump","-d","--disassemble={symbol}","{app}.elf"];
-      sites = List.len (List.filter instruction (Str.split 10 listing));
+      sites = List.len (List.filter instruction (String.split 10 listing));
       mark = "# native-insns-v1: main ";
-      report = case List.filter (fn line -> Str.startsWith mark line) (Str.split 10 (K.readText "{app}.s")) of
-          line :: _ -> Str.slice line (Str.len mark) (Str.len line)
+      report = case List.filter (fn line -> String.startsWith mark line) (String.split 10 (K.readText "{app}.s")) of
+          line :: _ -> String.slice line (String.len mark) (String.len line)
         | [] -> error "missing compiler report";
       _ = K.check "missing linked main" (sites > 0);
-      inputs = Str.split 10 (K.readText "{root}/build-inputs.txt");
+      inputs = String.split 10 (K.readText "{root}/build-inputs.txt");
       at i = case List.drop i inputs of line :: _ -> line | [] -> error "build-inputs.txt is short";
       second line = case words line of _ :: w :: _ -> w | _ -> error "malformed build-inputs.txt";
       first line = case words line of w :: _ -> w | _ -> error "malformed build-inputs.txt";

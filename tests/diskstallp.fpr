@@ -13,11 +13,11 @@
 #
 #   (retired) tools/disk-harden-check.py runs it
 AC = use "std/actor".
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
-B = use "std/blockio#b3:5e6972311ffb6cd5c94f5c5231968f27".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
 dsk u = device "blk".
 reader : Actor String -> Int -> Self Unit -> Unit .
-reader boss p self = send boss (substr (blkRead (dsk 0) p) 0 5) >> Unit.
+reader boss p self = send boss (String.sub (blkRead (dsk 0) p) 0 5) >> Unit.
 writer : Actor Unit -> Int -> String -> Self Unit -> Unit .
 writer boss p text self = send boss (blkWrite (dsk 0) p text) >> Unit.
 outcome r = case r of Ok v -> "Ok {v}" | Err e -> "Err {e}".
@@ -38,5 +38,5 @@ main =
   r3 = outcome (receiveFromRes (AC.answers me) c);
   d = spawn (reader (AC.answersTo me) 1);
   r4 = outcome (receiveFromRes (AC.answers me) d);
-  verdict = if alive and r0 == "Err storage service: dead actor" and r1 == "Err dead actor: blk: request timed out (the disk worker stalled)" and substr r2 0 36 == "Err dead actor: blk: request refused" and r3 == "Ok 5" and r4 == "Ok fresh" then "HOLDS" else "FAILED";
+  verdict = if alive and r0 == "Err storage service: dead actor" and r1 == "Err dead actor: blk: request timed out (the disk worker stalled)" and String.sub r2 0 36 == "Err dead actor: blk: request refused" and r3 == "Ok 5" and r4 == "Ok fresh" then "HOLDS" else "FAILED";
   "diskstallp: storage={r0} alive={alive} timeout={r1} refused={r2} write={r3} read={r4} {verdict}".

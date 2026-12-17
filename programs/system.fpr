@@ -42,30 +42,30 @@
 # evaluates to the hash string, so "{TimeFmt}/pad2" is a complete
 # mod-service URL; the app that asks for it never links the module's
 # name, only the (hash, fn) identity -- the FPRLive wire shape.
-TimeFmt   = use "mods/timefmt#b3:dccf5d0ace5b8be3838fa3eb26124614".
-SVCM      = use "std/storage#b3:41eda19aafad8ac9ae427357e2dbd077".
+TimeFmt   = use "mods/timefmt#b3:6c2996d041f4c910b2b20d2de3d635d6".
+SVCM      = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 SysAbi    = use "mods/sysabi".
-EP        = use "mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
-EC        = use "mods/epclient#b3:45ce275e9f8c9229a8e6d192724445ea".
+EP        = use "mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+EC        = use "mods/epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 SysEp     = use "mods/sysep".
 AppsEP    = use "mods/appsep".
 AC        = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T         = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T         = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 QAR       = use "mods/qar".
 Manifest  = use "mods/manifest".
 Core      = use "mods/coreutil".
 QaImg     = use "mods/qaimg".
-Net       = use "std/net#b3:69e6b27f51f6800e90b05a979e66f640".
+Net       = use "std/net#b3:137947fdd11c154b129607dcf40cdd33".
 Lifecycle = use "std/lifecycle".
 FS        = use "std/fs".
 Block     = use "std/block".
-Endpoint  = use "mods/epservice#b3:e0775e5705f1aa0927edffaf9cc82824".
-BlockEP   = use "mods/blockep#b3:5bcc2fde7cd4faf67ec47a84744ede80".
+Endpoint  = use "mods/epservice#b3:f50d266131b8353a1126a1999d4d1935".
+BlockEP   = use "mods/blockep#b3:8537db70570f6569cc5b78c70b67ef02".
 BlockIO   = use "std/blockio".
 UartM     = use "mods/uart".
 TimerM    = use "mods/timer".
 MK        = use "mods/matrixkpd".
-TUI       = use "mods/tui#b3:29cd05b738d57e2506f10b1fa37b4389".
+TUI       = use "mods/tui#b3:ddd76a6bbcb5472aadb6959d67d4ceb4".
 
 Caps  = SysAbi.Caps.
 Rpc   = SVCM.Rpc.
@@ -111,8 +111,8 @@ Sys.bindNs : Actor EP.Ns -> Unit .
 # this is /system/config on disk; here it is inline rodata so `make run`
 # needs no disk. The one key that matters for boot: `startup`.
 systemConfig =
-  strcat "name = \"System\"\n"
-  (strcat "startup = \"TUIAppLauncher\"\n"
+  String.cat "name = \"System\"\n"
+  (String.cat "startup = \"TUIAppLauncher\"\n"
           "version = \"1\"\n").
 
 # System.qa's own persistent MVU in miniature: Model = boot count,
@@ -183,7 +183,7 @@ main =
   # scan. An image entering its scheduler is not a readiness claim.
   _ = if store == None then Unit else Sys.ready Unit;
   startup = configGet systemConfig "startup";
-  _ = putLn con (strcat "config: startup = " startup);
+  _ = putLn con (String.cat "config: startup = " startup);
   _ = putLn con "";
 
   # Launch the startup app (TUIAppLauncher) through the permission gate.
@@ -204,15 +204,15 @@ launchWith onBuiltin io id =
   con = ioCon io;
   case qaFor io id of
     Err why -> putLn con "Cannot read app {id}: {why}"
-  | Ok qa -> if strlen qa == 0
-      then putLn con (strcat "No such app: " id)
+  | Ok qa -> if String.len qa == 0
+      then putLn con (String.cat "No such app: " id)
       else launchParsed onBuiltin io id qa (Manifest.parseQa qa).
 
 launchParsed : ((Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit) -> Io4 -> String -> String -> Result Manifest.Man String -> Unit .
 launchParsed onBuiltin io id qa pr =
   con = ioCon io;
   case pr of
-    Err e -> putLn con (strcat (strcat "Bad .qa (" e) (strcat ") for " id))
+    Err e -> putLn con (String.cat (String.cat "Bad .qa (" e) (String.cat ") for " id))
   | Ok m -> launchMan onBuiltin io qa m.
 
 # m = (aid, entry, req, opt, mode); ask required perms, gate, then run
@@ -227,7 +227,7 @@ launchManStored onBuiltin io qa m stored =
   con = ioCon io;
   aid = manId m;
   req = manReq m;
-  _ = putLn con (strcat "Launching " aid);
+  _ = putLn con (String.cat "Launching " aid);
   _ = putLn con "Required permissions:";
   reqG = askAllRem io stored True req;
   if allTrue reqG
@@ -281,13 +281,13 @@ runBuiltin : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> Str
 runBuiltin con entry caps =
   if strEq entry "launcher_main"
     then runLauncher caps
-    else putLn con (strcat entry ": not a builtin; ship it as loadMode = process").
+    else putLn con (String.cat entry ": not a builtin; ship it as loadMode = process").
 
 rejectNestedBuiltin : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit .
 rejectNestedBuiltin con entry caps =
   if strEq entry "launcher_main"
     then putLn con "launcher is already running"
-    else putLn con (strcat entry ": not a builtin; ship it as loadMode = process").
+    else putLn con (String.cat entry ": not a builtin; ship it as loadMode = process").
 
 # QAR2 container extraction and placement (loader/process.c): LOAD is sliced
 # and validated by mods/qaimg.fpr; IMAGE/RELOC/IMPORT go by (offset, length)
@@ -295,9 +295,9 @@ rejectNestedBuiltin con entry caps =
 runProcess : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Caps -> Unit .
 runProcess con qa caps =
   case QAR.sectionBytes qa "LOAD" of
-    Err e -> putLn con (strcat "No LOAD section in this .qa: " e)
+    Err e -> putLn con (String.cat "No LOAD section in this .qa: " e)
   | Ok load -> case QAR.extent qa "IMAGE" of
-      Err e -> putLn con (strcat "No IMAGE section in this .qa: " e)
+      Err e -> putLn con (String.cat "No IMAGE section in this .qa: " e)
     | Ok r -> (case QAR.extent qa "RELOC" of
         Err e -> putLn con "process load failed: no RELOC section (an image linked for a fixed slot): rebuild it with sol tools/build-process-app.sol"
       | Ok rel -> runProcessAt con qa load r rel caps).
@@ -306,14 +306,14 @@ runProcessAt : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> S
 runProcessAt con qa load r rel caps =
   (ipos, iln) = r;
   case QaImg.parse load of
-    Err e -> putLn con (strcat "process load failed: " e)
+    Err e -> putLn con (String.cat "process load failed: " e)
   | Ok m -> runProcessChecked con qa load (QaImg.check m iln) ipos iln rel caps.
 
 runProcessChecked : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> String -> Result QaImg.Img String -> Int -> Int -> (Int, Int) -> Caps -> Unit .
 runProcessChecked con qa load checked ioff iln rel caps =
   (rpos, rln) = rel;
   case checked of
-    Err e -> putLn con (strcat "process load failed: " e)
+    Err e -> putLn con (String.cat "process load failed: " e)
   | Ok m -> case QAR.optionalExtent qa "IMPORT" of
       Err e -> putLn con "process load failed: {e}"
     | Ok imp -> (bpos, bln) = imp; runProcessVerified con qa load m (ioff :: iln :: rpos :: rln :: bpos :: bln :: Nil) caps.
@@ -357,10 +357,10 @@ runProcessLoaded : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) 
 runProcessLoaded con res =
   case res of (ok, msg, root) ->
     if ok == 1
-      then putLn con (strcat "process exited: " msg)
+      then putLn con (String.cat "process exited: " msg)
       else if ok == 2
         then runProcessShared con msg root
-        else putLn con (strcat "process load failed: " msg).
+        else putLn con (String.cat "process load failed: " msg).
 
 # ok=2: the TRANSPARENT-ACB launch -- the process's actors are queued
 # on the shared plane with their own pid; main's result arrives as a
@@ -371,18 +371,18 @@ runProcessLoaded con res =
 # meanwhile -- including the process's.
 runProcessShared : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> AnyActor -> Unit .
 runProcessShared con pidmsg root =
-  _ = putLn con (strcat "launched shared (" (strcat pidmsg ")"));
+  _ = putLn con (String.cat "launched shared (" (String.cat pidmsg ")"));
   me = myself Unit;
   case receiveFromRes (AC.answers me) (T.untyped root) of
     Ok m -> processEnded con m
-  | Err e -> putLn con (strcat "process failed: " e).
+  | Err e -> putLn con (String.cat "process failed: " e).
 
 # the root's own message: main's result as Ok text (an Err would be the
 # process's own report)
 processEnded : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> _ -> Unit .
 processEnded con m = case m of
-    Ok s -> putLn con (strcat "process exited: " s)
-  | Err e -> putLn con (strcat "process failed: " e).
+    Ok s -> putLn con (String.cat "process exited: " s)
+  | Err e -> putLn con (String.cat "process failed: " e).
 
 # Read a .qa by id from /apps/<id>.qa; disk overrides shipped rodata.
 
@@ -406,7 +406,7 @@ qaImage st me id =
     then qaFromDisk st me id
     else Ok (Apps.read id).
 qaFromDisk st me id =
-  r = storeRpc1 me st 1 (strcat "apps/" (strcat id ".qa")) "";
+  r = storeRpc1 me st 1 (String.cat "apps/" (String.cat id ".qa")) "";
   case r of
     Ok qa -> Ok qa
   | Err why -> if why == "no such file" then Ok (Apps.read id) else Err why.
@@ -493,7 +493,7 @@ sayRem io url mode b =
 # the launch actually proceeds, so a stored required-deny can only
 # arrive via that promotion path).  `make wipe-disk` forgets all;
 # a QDEL (storage tag 4) on sys/perms/<aid> forgets one app.
-permsUrl aid = strcat "sys/perms/" aid.
+permsUrl aid = String.cat "sys/perms/" aid.
 
 permsStored : Io4 -> String -> Result String String .
 permsStored io aid =
@@ -512,7 +512,7 @@ persistPerms1 : Io4 -> String -> List (String, String) -> List Bool -> List (Str
 persistPerms1 io aid req reqG opt optG =
   if not (stHas (ioSt io)) then Ok Unit else
   case storeRpc1 (ioMe io) (ioSt io) 2 (permsUrl aid)
-        (strcat (rendPerms req reqG) (rendPerms opt optG)) of
+        (String.cat (rendPerms req reqG) (rendPerms opt optG)) of
       Ok value -> Ok Unit
     | Err why -> Err why.
 
@@ -528,13 +528,13 @@ permsNeedAsk stored perms isReq =
 
 validPerms : String -> Bool .
 validPerms s =
-  n = strlen s;
+  n = String.len s;
   (_, ok) = Sys.loop (0, True) (fn (i, _) ->
     if i >= n then (False, (i, True))
     else
       j = plEnd s i n;
       sp = findByte s 32 (i + 2);
-      if j - i < 5 or (charAt s i != 121 and charAt s i != 110) or charAt s (i + 1) != 32 or sp <= i + 2 or sp >= j
+      if j - i < 5 or (String.at s i != 121 and String.at s i != 110) or String.at s (i + 1) != 32 or sp <= i + 2 or sp >= j
         then (False, (i, False))
         else if validPermAtom s (i + 2) (sp - 1) and validPermAtom s (sp + 1) j
           then (True, (j + 2, True))
@@ -545,7 +545,7 @@ validPermAtom s i0 end =
   (_, ok) = Sys.loop (i0, True) (fn (i, _) ->
     if i > end then (False, (i, True))
     else
-      b = charAt s i;
+      b = String.at s i;
       if b > 32 and b != 127 then (True, (i + 1, True)) else (False, (i, False)));
   ok.
 # end index (inclusive) of the line starting at i; \n excluded
@@ -553,13 +553,13 @@ plEnd : String -> Int -> Int -> Int .
 plEnd s i0 n =
   (_, res) = Sys.loop (i0, n - 1) (fn (i, _) ->
     if i >= n then (False, (i, n - 1))
-    else if charAt s i == 10 then (False, (i, i - 1))
+    else if String.at s i == 10 then (False, (i, i - 1))
     else (True, (i + 1, n - 1)));
   res.
 # look up (url, mode) in a stored blob -> Ok Bool | Err "absent"
 pLook : String -> String -> String -> Result Bool String .
 pLook s url mode =
-  n = strlen s;
+  n = String.len s;
   (_, res) = Sys.loop (0, Err "absent") (fn (i, _) ->
     if i >= n then (False, (i, Err "absent"))
     else
@@ -578,10 +578,10 @@ rendPerms perms bs =
     Nil -> ""
   | (url, mode) :: pr -> (case bs of
       Nil -> ""
-    | b :: br -> strcat (rendPermLine url mode b) (rendPerms pr br)).
+    | b :: br -> String.cat (rendPermLine url mode b) (rendPerms pr br)).
 rendPermLine url mode b =
-  strcat (if b then "y " else "n ")
-         (strcat url (strcat " " (strcat mode (chr 10)))).
+  String.cat (if b then "y " else "n ")
+         (String.cat url (String.cat " " (String.cat mode (String.fromCode 10)))).
 
 # all required granted?  (fold AND over the Bool list)
 allTrue : (bs : List Bool | measure bs) -> Bool .
@@ -677,7 +677,7 @@ svcClock caps = expectI (fastR caps (stClock (capSt caps)) "/services/clock").
 # in-tree caller applies the fn today -- dynamic application goes through
 # Mod.fn PAPs -- so the opaque carrier is honest.)
 svcModFn caps url =
-  case Svc.read caps (strcat "/services/modules/" url) of
+  case Svc.read caps (String.cat "/services/modules/" url) of
     IFn f -> (1, f)
   | _ -> (0, 0).
 
@@ -688,7 +688,7 @@ svcModFn caps url =
 # msg (one QREC); svcKvReplay hands back the concatenated stream and
 # the app folds its own update over it -- event sourcing, with the app
 # as the runner.  Diskless boots answer Err: absence is data.
-kvUrl caps = strcat "apps/" (strcat (capId caps) (strcat "/" (strcat (capId caps) ".kv"))).
+kvUrl caps = String.cat "apps/" (String.cat (capId caps) (String.cat "/" (String.cat (capId caps) ".kv"))).
 svcKvAppend caps line = kvRes (Svc.write caps "/services/storage/kv" (IStr line)).
 svcKvReplay caps = kvRes (Svc.read caps "/services/storage/kv").
 kvRes r = case r of IStr s -> Ok s | IErr e -> Err e | _ -> Err "storage: bad shape".
@@ -711,7 +711,7 @@ svcPinWrite caps n v = expectU (Svc.write caps (pinUrl n "") (IInt v)).
 svcPinRead : Caps -> Int -> Int .
 svcPinRead caps n = expectI (Svc.read caps (pinUrl n "")).
 pinUrl : Int -> String -> String .
-pinUrl n suf = strcat "/pins/" (strcat (showInt n) suf).
+pinUrl n suf = String.cat "/pins/" (String.cat (showInt n) suf).
 
 kpdDefaultMap = "4 5 6 7 8 9 10 11".
 kpdMap caps =
@@ -752,7 +752,7 @@ epVal r = case r of Ok v -> v | Err e -> IErr e.
 # itself.  A service that forgets its own gate can no longer exist.
 expectU r = case r of IUnit -> Unit | IErr e -> error e | _ -> Unit.
 expectI r = case r of IInt v -> v | IErr e -> error e | _ -> 0 - 1.
-capBug url = error (strcat "capability fault: app used ungranted service " url).
+capBug url = error (String.cat "capability fault: app used ungranted service " url).
 
 # ---- TUIAppLauncher (built-in shell) ---------------------------------------
 # Reads /services/apps, draws via /services/display (diff frames in one linear
@@ -971,9 +971,9 @@ appRowOne id sel slot w =
 puts : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Unit .
 puts con s = (u, ns) = con; SysEp.consoleWrite (myself Unit) u s.
 putc : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> Int -> Unit .
-putc con c = puts con (chr c).
+putc con c = puts con (String.fromCode c).
 nl : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> Unit .
-nl con = puts con (strcat (chr 13) (chr 10)).
+nl con = puts con (String.cat (String.fromCode 13) (String.fromCode 10)).
 putLn : (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) -> String -> Unit .
 putLn con s = puts con s >> nl con.
 getcRes r = case r of
@@ -1036,7 +1036,7 @@ bootBeat1 io con =
   r = storeRpc1 (ioMe io) (ioSt io) 3 "sys/boots" "";
   case r of
     Err why -> putLn con "storage: boot replay failed ({why})"
-  | Ok s -> bootRecord io con (strlen s + 1).
+  | Ok s -> bootRecord io con (String.len s + 1).
 bootRecord io con n = case storeRpc1 (ioMe io) (ioSt io) 2 "sys/boots" "b" of
     Err why -> putLn con "storage: boot append failed ({why})"
   | Ok u -> putLn con "storage: disk online -- boot #{n} on this log".
@@ -1093,12 +1093,12 @@ manMode m = Manifest.mode m.
 
 # render an Int as decimal string
 showInt : Int -> String .
-showInt n = if n < 0 then strcat "-" (showNat (0 - n)) else showNat n.
+showInt n = if n < 0 then String.cat "-" (showNat (0 - n)) else showNat n.
 showNat : Int -> String .
 showNat n0 =
   (_, res) = Sys.loop (n0, "") (fn (n, acc) ->
-    d = chr (48 + n - (n / 10) * 10);
-    next = strcat d acc;
+    d = String.fromCode (48 + n - (n / 10) * 10);
+    next = String.cat d acc;
     if n < 10 then (False, (0, next)) else (True, (n / 10, next)));
   res.
 
@@ -1109,29 +1109,29 @@ clockStr caps =
   s = secsOf (svcClock caps);
   mm = s / 60;
   ss = s - mm * 60;
-  strcat (strcat (pad2 mm) ":") (pad2 ss).
+  String.cat (String.cat (pad2 mm) ":") (pad2 ss).
 pad2 : Int -> String .
 pad2 n = Core.pad2 n.
 
-# split "<head>/<tail>" at the first '/' (charAt is 0-based; '/' = 47; -1 = none)
+# split "<head>/<tail>" at the first '/' (String.at is 0-based; '/' = 47; -1 = none)
 findSlash : String -> Int -> Int -> Int .
 findSlash s i0 n =
   (_, res) = Sys.loop (i0, 0 - 1) (fn (i, _) ->
     if i >= n then (False, (i, 0 - 1))
-    else if charAt s i == 47 then (False, (i, i))
+    else if String.at s i == 47 then (False, (i, i))
     else (True, (i + 1, 0 - 1)));
   res.
 urlHead : String -> String .
-urlHead s = k = findSlash s 0 (strlen s); if k < 0 then s else substr s 0 k.
+urlHead s = k = findSlash s 0 (String.len s); if k < 0 then s else String.sub s 0 k.
 urlTail : String -> String .
-urlTail s = k = findSlash s 0 (strlen s); if k < 0 then "" else substr s (k + 1) (strlen s - k - 1).
+urlTail s = k = findSlash s 0 (String.len s); if k < 0 then "" else String.sub s (k + 1) (String.len s - k - 1).
 
 splitLines : String -> List String .
 splitLines s =
-  n = strlen s;
+  n = String.len s;
   (_, _, res) = Sys.loop (0, 0, Nil) (fn (st, i, acc) ->
     if i >= n then (False, (st, i, rev (slPush s st (i - 1) acc)))
-    else if charAt s i == 10 then (True, (i + 1, i + 1, slPush s st (i - 1) acc))
+    else if String.at s i == 10 then (True, (i + 1, i + 1, slPush s st (i - 1) acc))
     else (True, (st, i + 1, acc)));
   res.
 # push s[st..en] unless empty (blank lines are skipped, as before)
@@ -1148,12 +1148,12 @@ slPush s st en acc = if en < st
 # split manifest text into lines (list of strings)
 lines : String -> List String .
 lines s =
-  n = strlen s;
+  n = String.len s;
   (_, _, acc) = Sys.loop (0, "", Nil) (fn (i, cur, res) ->
-    if i >= n then (False, (i, cur, rev (if strlen cur == 0 then res else cur :: res)))
-    else if charAt s i == 10 then (True, (i + 1, "", cur :: res))
-    else if charAt s i == 13 then (True, (i + 1, cur, res))
-    else (True, (i + 1, strcat cur (chr (charAt s i)), res)));
+    if i >= n then (False, (i, cur, rev (if String.len cur == 0 then res else cur :: res)))
+    else if String.at s i == 10 then (True, (i + 1, "", cur :: res))
+    else if String.at s i == 13 then (True, (i + 1, cur, res))
+    else (True, (i + 1, String.cat cur (String.fromCode (String.at s i)), res)));
   acc.
 
 and2 a b = if a then b else False.
@@ -1172,41 +1172,41 @@ nth : (xs : List a | measure xs) -> Int -> Result a String .
 nth xs i = case xs of Nil -> Err "nth" | x :: r -> if i <= 0 then Ok x else nth r (i - 1).
 
 # byte value of char i (0-based); 0 if out of range
-byteAt s i = if or2 (i < 0) (i >= strlen s) then 0 else charAt s i.
+byteAt s i = if or2 (i < 0) (i >= String.len s) then 0 else String.at s i.
 strEq : String -> String -> Bool .
 strEq a b = Core.strEq a b.
 # substring s[i..j] inclusive, 0-based -- ON the O(1) runtime prim
-# (`substr s off len`).  The old FPRISC-level subGo copied char by char:
+# (`String.sub s off len`).  The old FPRISC-level subGo copied char by char:
 # quadratic, one allocation per byte, and it SHADOWED the prim -- the
 # exact trap the retired docs/PROCESS-LOADING.md, removed in 4707a87 recorded for ELF payloads.
-slice s i j = substr s i (j - i + 1).
+slice s i j = String.sub s i (j - i + 1).
 isSpace c = or2 (c == 32) (c == 9).
 isNL c = or2 (c == 13) (c == 10).
 
 # index of first byte b at/after i; -1 if none
 findByte : String -> Int -> Int -> Int .
 findByte s b i0 =
-  n = strlen s;
+  n = String.len s;
   (_, res) = Sys.loop (i0, 0 - 1) (fn (i, _) ->
     if i >= n then (False, (i, 0 - 1))
-    else if charAt s i == b then (False, (i, i))
+    else if String.at s i == b then (False, (i, i))
     else (True, (i + 1, 0 - 1)));
   res.
 
 # trim leading/trailing spaces
 ltrim : String -> Int -> Int .
 ltrim s i0 =
-  n = strlen s;
+  n = String.len s;
   Sys.loop i0 (fn i -> if and2 (i < n) (isSpace (byteAt s i)) then (True, i + 1) else (False, i)).
 rtrim : String -> Int -> Int .
 rtrim s j0 =
   Sys.loop j0 (fn j -> if and2 (j >= 0) (isSpace (byteAt s j)) then (True, j - 1) else (False, j)).
 trim : String -> String .
-trim s = slice s (ltrim s 0) (rtrim s (strlen s - 1)).
+trim s = slice s (ltrim s 0) (rtrim s (String.len s - 1)).
 
 # strip a leading/trailing double-quote pair if present
 unquote s =
-  n = strlen s;
+  n = String.len s;
   if and2 (n >= 2) (and2 (byteAt s 0 == 34) (byteAt s (n - 1) == 34))
     then slice s 1 (n - 2)
     else s.

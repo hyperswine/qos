@@ -48,14 +48,14 @@
 #   _  = expectOk (load me ld "edit2");# a swap: one message, one record
 #   f  = bind "editLine";
 
-FS = use "fs#b3:106c058901611b2a7714255a8d119d56".
+FS = use "fs#b3:295234b203d0d52302ec81ce867bbca0".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 Option = use "std/option".
 Wire = use "storage".
 Plug = use "../programs/mods/plug".
 Manifest = use "../programs/mods/manifest".
-EP = use "../programs/mods/ep#b3:01d3e211d8f1afa6001aa287264cea51".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 
 Sys.pidOf : AnyActor -> Int .
 
@@ -271,21 +271,21 @@ lRender l acc = case l of
     Nil -> acc
   | s :: r -> lRender r (lJoin acc s).
 
-lJoin acc s = if strlen acc == 0 then s else "{acc} {s}".
+lJoin acc s = if String.len acc == 0 then s else "{acc} {s}".
 
 lRenderNl : (l : List String | measure l) -> String -> String .
 lRenderNl l acc = case l of Nil -> acc | s :: r -> lRenderNl r "{acc}{s}\n".
 
 splitNl : String -> Int -> Int -> List String -> List String .
-splitNl s i st acc = splitNlGo s i st (strlen s - i) acc.
+splitNl s i st acc = splitNlGo s i st (String.len s - i) acc.
 
 splitNlGo : String -> Int -> Int -> (rem : Int | measure rem) -> List String -> List String .
 splitNlGo s i st rem acc = if rem <= 0
     then lRev acc Nil
-    else if charAt s i == 10
+    else if String.at s i == 10
       then splitNlGo s (i + 1) (i + 1) (rem - 1) (splitPush s st i acc)
       else splitNlGo s (i + 1) st (rem - 1) acc.
 
 splitPush s st i acc = if i > st
-    then substr s st (i - st) :: acc
+    then String.sub s st (i - st) :: acc
     else acc.

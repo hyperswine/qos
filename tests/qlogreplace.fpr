@@ -2,7 +2,7 @@ unsafe program.
 T = use "std/typedactor".
 AC = use "std/actor".
 QL = use "../programs/mods/qlog".
-Str = use "std/string".
+String = use "std/string".
 C = use "../std/storageclient".
 P = use "../std/storageprotocol".
 FS = use "../std/fs".
@@ -37,8 +37,8 @@ observer parent fs old new self =
   _ = send parent (observeUntilNew me fs old new 256);
   Unit.
 visibleReplacement me fs =
-  old = Str.repeat 4200 "A";
-  new = Str.repeat 5000 "B";
+  old = String.repeat 4200 "A";
+  new = String.repeat 5000 "B";
   _ = must (FS.rpc me fs 9 "visible" old);
   a = spawn (observer (AC.answersTo me) fs old new);
   b = spawn (observer (AC.answersTo me) fs old new);
@@ -119,7 +119,7 @@ main =
   _ = check (must (FS.readAt me fs "stream" r 5 2) == "");
   _ = must (FS.append me fs "stream" "!");
   _ = check (winner (FS.readAt me fs "stream" r 0 1) == 0);
-  _ = must (FS.rpc me fs 9 "uncached" (strcat (Str.repeat 4095 "x") (strcat "yz" (Str.repeat 8192 "a"))));
+  _ = must (FS.rpc me fs 9 "uncached" (String.cat (String.repeat 4095 "x") (String.cat "yz" (String.repeat 8192 "a"))));
   big = parseInt (must (FS.rpc me fs 12 "uncached" ""));
   _ = check (must (FS.readAt me fs "uncached" big 4095 2) == "yz");
   _ = check (case FS.readAt me fs "uncached" big 0 65537 of Err why -> True | _ -> False);

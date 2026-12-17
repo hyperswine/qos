@@ -8,11 +8,11 @@
 # no other actor may append its catalog or change its immutable archive keys.
 profile extbase.
 
-FS = use "std/fs#b3:106c058901611b2a7714255a8d119d56".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
 Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 Wire = use "std/storage".
 C = use "std/reloadcatalog".
 S = use "std/string".
@@ -71,10 +71,10 @@ publisher fs0 text0 self =
   Unit.
 
 # Reject delimiter injection, empty identities, stale publishers and collisions.
-validField s = strlen s > 0 and not (S.contains "\t" s) and not (S.contains "\n" s) and not (S.contains "\r" s).
+validField s = String.len s > 0 and not (S.contains "\t" s) and not (S.contains "\n" s) and not (S.contains "\r" s).
 validName s = validField s and not (S.contains "/" s) and not (S.contains " " s) and s != "." and s != "..".
 
-publishOne me fs text info bytes = if validName info.name and validName info.to and validField info.version and strlen bytes > 0
+publishOne me fs text info bytes = if validName info.name and validName info.to and validField info.version and String.len bytes > 0
     then case ready bytes of
       Err why -> Err "publication image: {why}"
     | Ok u -> case C.parse text info.name 0 of
@@ -100,9 +100,9 @@ publishPair me fs text info bytes =
   next = catalogRow text info;
   key = imageKey info;
   log = journal Unit;
-  prefix = "{strlen bytes} {key}\n";
-  suffix = "{strlen next} {log}\n";
-  if strlen prefix + strlen bytes + strlen suffix + strlen next > 4194304 then
+  prefix = "{String.len bytes} {key}\n";
+  suffix = "{String.len next} {log}\n";
+  if String.len prefix + String.len bytes + String.len suffix + String.len next > 4194304 then
     publishPreparedSeparate me fs key bytes log next
   else case FS.rpc me fs 13 "" (strJoin "" [prefix, bytes, suffix, next]) of
       Ok u -> Ok next
@@ -166,7 +166,7 @@ readyLoad qa r = case r of Err why -> Err why | Ok load -> readyImage qa load (Q
 readyImage qa load r = case r of Err why -> Err why | Ok image -> readyLayout qa (QI.load load image).
 readyLayout qa r = case r of
     Err why -> Err why
-  | Ok layout -> if strlen (QI.sha layout) == 64 and strlen (QI.relsha layout) == 64
+  | Ok layout -> if String.len (QI.sha layout) == 64 and String.len (QI.relsha layout) == 64
       then readyRel qa (QAR.sectionBytes qa "RELOC")
       else Err "publication: missing image or relocation digest".
 readyRel qa r = case r of Err why -> Err why | Ok reloc -> case QAR.sectionBytes qa "IMPORT" of Err why -> Err why | Ok imports -> Ok Unit.

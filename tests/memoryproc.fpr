@@ -28,7 +28,7 @@ main =
   (local, childPid) = receiveFrom (A.answers me) a;
   _ = receiveFromRes (A.answers me) a;
   b = requireSpawn (A.spawnWithHeap 128 (overflow (A.answersTo me)));
-  overrun = case receiveFromRes (A.answers me) b of Err why -> substr why 0 10 == "dead actor" | _ -> False;
+  overrun = case receiveFromRes (A.answers me) b of Err why -> String.sub why 0 10 == "dead actor" | _ -> False;
   c = requireSpawn (A.spawnWithHeap 131072 (worker (A.answersTo me)));
   (next, _) = receiveFrom (A.answers me) c;
   _ = receiveFromRes (A.answers me) c;

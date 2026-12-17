@@ -7,9 +7,9 @@ profile base, effects.
 # One live owner for app I/O and recovery policy. Jobs take immutable
 # snapshots; updates cannot reset endpoint ownership or recovery counters.
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
-EP = use "ep#b3:01d3e211d8f1afa6001aa287264cea51".
-Endpoint = use "leaseslots#b3:60d006e85daafd0e011a8366c23447cb".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Endpoint = use "leaseslots#b3:6668178f2ab78e5929607828d99bae6a".
 Text = use "policytext".
 IoPolicy = Type (IoPolicy Int Int Int Int).
 RecoveryPolicy = Type (RecoveryPolicy Int Int Int Int Int).
@@ -50,7 +50,7 @@ schemaUrl = "/services/app-policy/schema".
 encode rev p = i = io p; r = recovery p;
   "revision={rev} readMs={readMs i} writeMs={writeMs i} deleteMs={deleteMs i} cleanupMs={cleanupMs i} maxFailures={maxFailures r} startupMs={startupMs r} responseMs={responseMs r} closeMs={closeMs r} workerStopMs={workerStopMs r}".
 parse : String -> Result Snapshot String .
-parse text = if strlen text > 512 then Err "update exceeds 512 bytes" else
+parse text = if String.len text > 512 then Err "update exceeds 512 bytes" else
   case Text.fields ["revision=", "readMs=", "writeMs=", "deleteMs=", "cleanupMs=", "maxFailures=", "startupMs=", "responseMs=", "closeMs=", "workerStopMs="] (Text.tokens text 0) of
     Err why -> Err why
   | Ok [rev, rd, wr, del, cl, failures, boot, response, close, stop] ->

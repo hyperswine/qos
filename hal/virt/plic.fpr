@@ -74,7 +74,7 @@ claimed c reg = if reg == I32.truncN 0
     else masked c reg (w (sourceId reg 9 0)).
 
 # The claim register as an Int, from its bits: a raw unit may not allocate, and
-# I32.toIntU answers a Result. The PLIC has 1024 sources, so an id is 10 bits.
+# I32.toIntU can allocate a wide Int on RV32. The PLIC has 1024 sources, so an id is 10 bits.
 sourceId : unsafe I32 -> Int -> Int -> Int .
 sourceId reg k n = if k < 0
     then n

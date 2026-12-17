@@ -7,14 +7,14 @@ number s = if digits s then (case Try.parseInt s of Ok n -> n | Err _ -> -1) els
 # Read just the header page. Payloads may contain arbitrary binary data.
 header source slot =
   dump = K.command ["od","-An","-v","-tu1","-j",str (slot * 4096),"-N","4096",source];
-  codes = List.concat (List.map Str.words (Str.lines dump));
-  text = Str.join "" (List.map (fn w -> n = number w; if n > 127 then "?" else Str.fromCode n) codes);
-  Str.words (case Str.split 10 text of first :: _ -> first | [] -> "").
+  codes = List.concat (List.map String.words (String.lines dump));
+  text = String.join "" (List.map (fn w -> n = number w; if n > 127 then "?" else String.fromCode n) codes);
+  String.words (case String.split 10 text of first :: _ -> first | [] -> "").
 appendOld : String -> String -> String -> List String -> Int -> Int -> Int .
 appendOld image dest scratch keys target limit =
   if K.pathExists image == False then target else
     src = "{scratch}/previous"; _ = K.copy image src;
-    sizeWords = Str.words (K.command ["wc","-c",src]);
+    sizeWords = String.words (K.command ["wc","-c",src]);
     size = (case sizeWords of first :: _ -> number first | _ -> -1);
     pages = size / 4096;
     if pages < 1 or size % 4096 != 0 then target else
@@ -24,10 +24,10 @@ appendOld image dest scratch keys target limit =
 
 # ---- Helpers ----
 
-digits s = s != "" and List.all (fn c -> c >= 48 and c <= 57) (Str.codes s).
+digits s = s != "" and List.all (fn c -> c >= 48 and c <= 57) (String.codes s).
 seal words = case words of
     "QLOG" :: head :: tags ->
-      gens = List.filter (fn t -> Str.startsWith "g" t and digits (K.dropChars 1 t)) tags;
+      gens = List.filter (fn t -> String.startsWith "g" t and digits (K.dropChars 1 t)) tags;
       gen = (case gens of first :: _ -> number (K.dropChars 1 first) | [] -> 0);
       if number head >= 0 then (gen,number head) else (-1,0)
   | _ -> (-1,0).

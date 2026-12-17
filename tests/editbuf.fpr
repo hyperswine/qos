@@ -11,7 +11,7 @@ typed s b = E.insert s b.
 main =
   b0 = E.fromText "main = 6 * 7 .";
   _ = check "round trip" (text b0 == "main = 6 * 7 .");
-  cr = chr 13;
+  cr = String.fromCode 13;
   _ = check "crlf read as lines" (text (E.fromText "a{cr}\nb{cr}\n") == "a\nb\n");
   e0 = E.fromText "";
   _ = check "empty is one line" (E.count e0.lines == 1);

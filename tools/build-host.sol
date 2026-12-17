@@ -17,15 +17,15 @@ buildHost mode outOverride =
   snd = if os == "Darwin" then
     {cflags = ["-DQOSP_SND_AQ"], libs = ["-framework", "AudioToolbox", "-framework", "CoreFoundation"]}
   else
-    alsa = Str.words (tryCapture ["pkg-config", "--libs", "alsa"]);
+    alsa = String.words (tryCapture ["pkg-config", "--libs", "alsa"]);
     {cflags = if alsa == [] then [] else ["-DQOSP_SND_ALSA"], libs = alsa};
   gfx = if mode == "gl" then
-    glfwC = Str.words (tryCapture ["pkg-config", "--cflags", "glfw3"]);
-    glfwL = Str.words (tryCapture ["pkg-config", "--libs", "glfw3"]);
+    glfwC = String.words (tryCapture ["pkg-config", "--cflags", "glfw3"]);
+    glfwL = String.words (tryCapture ["pkg-config", "--libs", "glfw3"]);
     glSys = if os == "Darwin" then ["-framework", "OpenGL", "-lpthread", "-lm"] else ["-lGL", "-lpthread", "-lm"];
     {cflags = ["-DQOSP_GFX", "-DFPR_DESKTOP_GL"] + glfwC, libs = glfwL + glSys}
   else if mode == "es" then
-    esLibs = Str.words (setting "ES_GL_LIBS" "-lEGL -lGLESv2 -lpthread -lm");
+    esLibs = String.words (setting "ES_GL_LIBS" "-lEGL -lGLESv2 -lpthread -lm");
     {cflags = ["-DQOSP_GFX"], libs = esLibs}
   else
     {cflags = [], libs = []};
@@ -37,7 +37,7 @@ buildHost mode outOverride =
   cflags = ["-DQOSP_HOST"] + codegenRevFlag fprisc + archCflags + layoutCflags +
            ["-I../hal/unix", "-Iappside", "-Iportable"] + snd.cflags + gfx.cflags;
   libs = gfx.libs + snd.libs;
-  extra = Str.words (setting "FPRBUILD_EXTRA" "");
+  extra = String.words (setting "FPRBUILD_EXTRA" "");
   env = [("FPRISC_ROOT", fprisc), ("FPR_HOME", fprisc), ("FPR_PATH", fprisc),
          ("FPR_FOREIGN", "{root}/core/foreign.fpr")];
   cmd = [fprc, "build", "portable/qosp.fpr", "-o", out, "--harts", "1"] +
@@ -52,7 +52,7 @@ setting name fallback = case K.need (Env.get name) of
 
 tryCapture argv =
   ProcessResult status out _ = K.need (Proc.runNow (ProcessSpec argv "" [] "" 0));
-  if status == 0 then Str.trim out else "".
+  if status == 0 then String.trim out else "".
 
 invokeDir dir env argv =
   status = K.need (Proc.streamNow (ProcessSpec argv dir env "" 0));
@@ -69,16 +69,16 @@ resolveRoot =
 resolveFprisc root =
   configured = setting "FPRISC_ROOT"
     (if K.isFile "{root}/.installed" then "{root}/toolchain"
-     else if K.isFile "{root}/fprisc.path" then Str.trim (K.readText "{root}/fprisc.path")
+     else if K.isFile "{root}/fprisc.path" then String.trim (K.readText "{root}/fprisc.path")
      else "{root}/../fprisc");
   K.realpath configured.
 
 codegenRevFlag fprisc =
   path = "{fprisc}/compiler/Codegen.hs";
   if not (K.isFile path) then [] else
-  matches = List.filter (fn l -> Str.startsWith "codegenRev = " l) (Str.lines (K.readText path));
+  matches = List.filter (fn l -> String.startsWith "codegenRev = " l) (String.lines (K.readText path));
   case matches of
-    line :: _ -> (case Str.words (substr line 13 (Str.len line - 13)) of
+    line :: _ -> (case String.words (String.sub line 13 (String.len line - 13)) of
         rev :: _ -> ["-DQOSP_CODEGEN_REV={rev}"]
       | [] -> [])
   | [] -> [].

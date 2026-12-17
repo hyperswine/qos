@@ -40,7 +40,7 @@
 #                                    driver and the board manifest
 #   UBuf cap           -> UOk        outgoing-buffer byte budget
 #   UArm               -> UOk        enable interrupts, bind irq, go live
-#   UWrite s           -> UOkI n     enqueue n=strlen s (0 = budget full)
+#   UWrite s           -> UOkI n     enqueue n=String.len s (0 = budget full)
 #   UFlush             -> UOk        answered when the tx buffer is EMPTY
 #   UGet               -> UOkS s     take the rx buffer (may be "")
 #   USub a             -> UOk        push future rx chunks to a as (URx s)
@@ -58,7 +58,7 @@
 # this actor still answers UErr honestly if spoken to out of order
 # (a raw-message caller is not type-checked).
 
-T = use "std/typedactor#b3:ac75a630c9a62d924a0fa4cd973a1311".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 
 UMsg = Type (UOpen | UParams Int | UBuf Int | UArm | UWrite String | UFlush
              | UGet | USub (Actor URx) | UClose | UShare).
@@ -193,7 +193,7 @@ irqSet st =
   St dev owner cap txq rxs sub fl armed irq = st;
   case armed == 1 of
     False -> Unit
-  | True -> _ = conArm dev 1 (if strlen txq > 0 then 1 else 0); Unit.
+  | True -> _ = conArm dev 1 (if String.len txq > 0 then 1 else 0); Unit.
 
 # enqueue-and-kick: the DMA-shaped write. The kick moves what the
 # device takes now; the rest drains on interrupts.
@@ -202,23 +202,23 @@ doWrite me st from s =
   St dev owner cap txq rxs sub fl armed irq = st;
   case ownerOk owner from of
     False -> reply me from (UErr "not the owner") st
-  | True -> case strlen txq + strlen s > cap of
+  | True -> case String.len txq + String.len s > cap of
       True -> reply me from (UOkI 0) st
     | False -> doWrite2 me st from s.
 
 doWrite2 : Self (Actor URep, UMsg) -> St -> Actor URep -> String -> (Bool, St) .
 doWrite2 me st from s =
   St dev owner cap txq rxs sub fl armed irq = st;
-  st2 = txDrain (St dev owner cap (strcat txq s) rxs sub fl armed irq);
+  st2 = txDrain (St dev owner cap (String.cat txq s) rxs sub fl armed irq);
   _ = irqSet st2;
-  reply me from (UOkI (strlen s)) st2.
+  reply me from (UOkI (String.len s)) st2.
 
 # hand the device what it takes now and keep the unsent remainder,
 # sliced once
 txDrain : St -> St .
 txDrain st =
   St dev owner cap txq rxs sub fl armed irq = st;
-  n = strlen txq;
+  n = String.len txq;
   case n == 0 of
     True -> st
   | False -> txLeft st (conWrite dev txq) n.
@@ -228,7 +228,7 @@ txLeft st took n =
   St dev owner cap txq rxs sub fl armed irq = st;
   case took >= n of
     True -> St dev owner cap "" rxs sub fl armed irq
-  | False -> St dev owner cap (substr txq took (n - took)) rxs sub fl armed irq.
+  | False -> St dev owner cap (String.sub txq took (n - took)) rxs sub fl armed irq.
 
 doFlush : Self (Actor URep, UMsg) -> St -> Actor URep -> (Bool, St) .
 doFlush me st from =
@@ -244,7 +244,7 @@ doFlush2 me st from =
     (_, cur) = pair;
     st2 = txDrain cur;
     St dev owner cap txq rxs sub fl armed irq = st2;
-    case strlen txq == 0 of
+    case String.len txq == 0 of
       True -> (False, reply me from UOk st2)
     | False -> case armed == 1 of
         True -> (False, (True, St dev owner cap txq rxs sub (Some from) armed irq))
@@ -271,7 +271,7 @@ onIrq me st =
   _ = Sys.irqAck bound;
   St dev owner cap txq rxs sub fl armed irq = st2;
   case fl of
-    Some flusher when strlen txq == 0 -> send flusher UOk >> irqPush (St dev owner cap txq rxs sub None armed irq)
+    Some flusher when String.len txq == 0 -> send flusher UOk >> irqPush (St dev owner cap txq rxs sub None armed irq)
   | other -> irqPush st2.
 
 # push freshly received bytes to the subscriber, then keep looping
@@ -279,7 +279,7 @@ irqPush : St -> (Bool, St) .
 irqPush st =
   St dev owner cap txq rxs sub fl armed irq = st;
   case sub of
-    Some a when strlen rxs > 0 -> send a (URx rxs) >> (True, (St dev owner cap txq "" sub fl armed irq))
+    Some a when String.len rxs > 0 -> send a (URx rxs) >> (True, (St dev owner cap txq "" sub fl armed irq))
   | other -> (True, st).
 
 # take everything the device holds (conRead hands over at most 512
@@ -292,6 +292,6 @@ rxDrain st =
       Unclaimed -> (False, cur)
     | other ->
         got = conRead dev;
-        case strlen got == 0 of
+        case String.len got == 0 of
           True -> (False, cur)
-        | False -> (True, St dev owner cap txq (strcat rxs got) sub fl armed irq)).
+        | False -> (True, St dev owner cap txq (String.cat rxs got) sub fl armed irq)).
