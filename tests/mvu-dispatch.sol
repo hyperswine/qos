@@ -1,7 +1,8 @@
 # Inspect a complete Dungeon --remarks log. A generic unit can contain
 # indirect calls even when no specialization attempt was reported.
 hot = ["init","update","subs","view","ini","upd","sbs","vw","launch","frameApp",
-       "dispatch","stepInput","applyMsg","loopM","loopEvents","liveBatch",
+       "launchWith","sessionFor","change","renderView","startRender","renderStep",
+       "beginFrames","driveFrames","driverStep","dispatch","stepInput","applyMsg","loopM","loopEvents","liveBatch",
        "liveStep","updateOne","renderWorker","drawFrame","planFrame","gUpd","gVl"].
 driverLine line = List.any (fn path -> Str.contains path line)
   ["std/game.fpr:","std/gameframe.fpr:","mods/gamerun.fpr:","mods/dungeonapp.fpr:","programs/dungeon.fpr:"].
@@ -44,6 +45,50 @@ assembly manifest =
     _ = List.map (fn row -> (name,n) = row; print "{name} {n}") rows;
     print "Static QA64 callback fallback sites in the named frame and game functions".
 
+# Follow direct branches and the addresses of worker closures in the root
+# unit. Generic exports also exist in the imported units. Counting their
+# bodies alone gives no evidence about which callbacks Dungeon invokes.
+suffix prefix text = Str.slice text (Str.len prefix) (Str.len text).
+worker = "_x24typed_x2emono_x2emain_x2e".
+rootEdge (source,edges) line =
+  if Str.startsWith "# fn " line then ("",edges)
+  else if source == "" and not (Str.contains ".globl fpr_fn_" line) then ("",edges)
+  else case Str.words line of
+      [".globl",symbol] -> if Str.startsWith "fpr_fn_" symbol then
+        name = suffix "fpr_fn_" symbol;
+        (if name == "main" or Str.startsWith worker name then name else "",edges)
+        else ("",edges)
+    | [op,symbol] -> if (op == "bl" or op == "b") and Str.startsWith "fpr_fn_" symbol then
+        (source,(source,suffix "fpr_fn_" symbol,True) :: edges) else (source,edges)
+    | ["adrp",reg,symbol] -> if Str.startsWith "fpr_obj_" symbol then
+        (source,(source,suffix "fpr_obj_" symbol,False) :: edges) else (source,edges)
+    | _ -> (source,edges).
+expand edges seen ignored =
+  List.fold (fn found edge -> (source,target,direct) = edge;
+    if List.has source found and Str.startsWith worker target and not (List.has target found)
+    then target :: found else found) seen edges.
+reachable lines =
+  (_,edges) = List.fold rootEdge ("",[]) lines;
+  nodes = List.filter (fn edge -> (source,target,direct) = edge; Str.startsWith worker target) edges;
+  seen = List.fold (expand edges) ["main"] nodes;
+  active = List.filter (fn edge -> (source,target,direct) = edge; List.has source seen) edges;
+  calls = List.map (fn edge -> (source,target,direct) = edge; target)
+    (List.filter (fn edge -> (source,target,direct) = edge; direct) active);
+  # Distinguish the application subscriptions from the core list traversal.
+  units = List.filter (fn edge -> (source,target,direct) = edge;
+    source == "main" and not direct and Str.startsWith "update_x40" target) active;
+  unit = case units of
+      [edge] -> (source,target,direct) = edge; suffix "update" target
+    | _ -> error "Missing unique Dungeon update identity";
+  need = ["view","update{unit}","subscriptions{unit}"];
+  missing = List.filter (fn name -> not (List.has name calls)) need;
+  generic = List.filter (fn edge -> (source,target,direct) = edge;
+    List.any (fn prefix -> Str.startsWith prefix target)
+      ["liveStep_x40","updateOne_x40","renderStep_x40","applyMsg_x40","gVl_x40","gUpd_x40"]) active;
+  if missing != [] or generic != [] or not (List.any (Str.startsWith "initModel_x40") calls)
+    then error "Incomplete Dungeon specialization: missing {missing}, generic {generic}, check initModel"
+    else print "Dungeon entry and {List.len seen - 1} reachable workers include direct initialization, update, subscriptions and view".
+
 # Root functions are emitted separately from the imported units. Inspect
 # main as well so an indirect launch is visible even with clean remarks.
 entry path =
@@ -55,7 +100,7 @@ entry path =
     (last,count,prior) = List.fold countLine ("",0,[]) lines;
     rows = finish last count prior;
     case List.filter (fn row -> (name,n) = row; name == "main") rows of
-        [row] -> (name,n) = row; if n == 0 then print "Dungeon main has zero static QA64 fallback sites" else error "Indirect Dungeon launch in main ({n} fallback sites)"
+        [row] -> (name,n) = row; if n == 0 then reachable lines else error "Indirect Dungeon launch in main ({n} fallback sites)"
       | _ -> error "Expected one Dungeon main routine".
 
 >! case args Unit of

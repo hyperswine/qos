@@ -1,10 +1,12 @@
 # The same inputs, rules and effects for the graphics and headless drivers.
 Game = use "std/game".
+Mvu = use "std/mvu".
 R = use "dungeonrules".
 Core = use "coreutil".
 
 Msg = Type (Tick | Press Int).
-app view = Game.app init update subs view.
+app view = Mvu.App init update subscriptions view.
+subscriptions m = Mvu.SubBatch (subs m).
 init flags = (R.initModel, Game.none).
 subs m = [Game.tick R.tickMs Tick, Game.keys (fn k -> Some (Press k))].
 update msg m =

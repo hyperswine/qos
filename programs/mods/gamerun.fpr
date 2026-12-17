@@ -60,8 +60,10 @@ silent name variation = GC.silent name variation.
 
 # Both entry points share the same session lifetime.
 driver config = Mvu.driver (launch config).
+launch config (Mvu.App initFn updateFn subsFn viewFn) =
+  sessionFor config initFn updateFn subsFn viewFn.
 run config app = Mvu.run (driver config) app.
-launch config app =
+sessionFor config initFn updateFn subsFn viewFn =
   hub = Services.withGraphics Services.boot config.width config.height;
   me = myself Unit;
   ep = Services.graphics hub config.name config.meshes me;
@@ -74,7 +76,7 @@ launch config app =
         results = AC.spawnWith (AC.Dynamic 64) MV.port;
         (Some (AC.spawnWith (AC.Dynamic 64) (storageWorker fs results)), Some results);
   cfg = {env = (me, worker, port), mt = hub.mt, tick = config.frame, input = Some (GX.frames graphics), render = GX.frames graphics};
-  result = Mvu.run (G.driver {frame = cfg, flags = config.flags, sound = config.sound, music = sndMusic}) app;
+  result = G.launchWith {frame = cfg, flags = config.flags, sound = config.sound, music = sndMusic} initFn updateFn subsFn viewFn;
   _ = (case worker of Some a -> kill a | None -> Unit);
   _ = (case port of Some a -> kill a | None -> Unit);
   _ = EC.close me session;
