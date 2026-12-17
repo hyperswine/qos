@@ -23,7 +23,7 @@ check path =
 routine line = case Str.words line of
     "#" :: "fn" :: ident :: _ -> (case Str.split 64 ident of first :: _ -> first | [] -> "")
   | _ -> "".
-finish name count rows = if List.has name hot then (name,count) :: rows else rows.
+finish name count rows = if name == "main" or List.has name hot then (name,count) :: rows else rows.
 countLine state line =
   (name,count,rows) = state;
   if Str.startsWith "# fn " line then (routine line,0,finish name count rows)
@@ -44,7 +44,22 @@ assembly manifest =
     _ = List.map (fn row -> (name,n) = row; print "{name} {n}") rows;
     print "Static QA64 callback fallback sites in the named frame and game functions".
 
+# Root functions are emitted separately from the imported units. Inspect
+# main as well so an indirect launch is visible even with clean remarks.
+entry path =
+  text = readPath path;
+  if not (Str.contains "# fn main " text and Str.contains "# fn view " text) then
+    error "Expected the Dungeon root assembly"
+  else
+    lines = Str.lines text;
+    (last,count,prior) = List.fold countLine ("",0,[]) lines;
+    rows = finish last count prior;
+    case List.filter (fn row -> (name,n) = row; name == "main") rows of
+        [row] -> (name,n) = row; print "Dungeon main has {n} static QA64 fallback sites"
+      | _ -> error "Expected one Dungeon main routine".
+
 >! case args Unit of
     [path] -> check path
   | [path,manifest] -> _ = check path; assembly manifest
-  | _ -> error "usage: sol tests/mvu-dispatch.sol REMARKS [QA64.s.units]".
+  | [path,manifest,root] -> _ = check path; _ = entry root; assembly manifest
+  | _ -> error "usage: sol tests/mvu-dispatch.sol REMARKS [QA64.s.units [QA64.s]]".
