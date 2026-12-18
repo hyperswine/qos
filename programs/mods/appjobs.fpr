@@ -17,12 +17,16 @@ T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
 Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+RP = use "runprog".
+RunPolicy = use "runpolicy".
+L = use "std/list".
+O = use "std/option".
 AK = use "appkit".
 # ns, storage, policies: None when the app runs without one
 run owner ns storage me = runWithPolicies None owner ns storage me.
 runWithPolicies policies owner ns storage me = runScoped policies "" owner ns storage me.
 runScoped policies appId owner ns storage me =
-  Worker last state = Sys.loop (Worker (CP.Snapshot 0 CP.defaults) ES.Vacant) (step policies appId owner ns storage me);
+  Worker last state programs = Sys.loop (Worker (CP.Snapshot 0 CP.defaults) ES.Vacant noPrograms) (step policies appId owner ns storage me);
   ES.ended state.
 execute me ns storage job state = executeWith CP.defaultIo me ns storage job state.
 executeWith : CP.IoPolicy -> Me -> Option (Actor EP.Ns) -> Option (Actor Wire.Rpc) -> AW.Job -> ES.State -> (Result AW.Snapshot String, ES.State) .
@@ -58,6 +62,8 @@ executeWith io me ns storage (AW.DeletePath path) state =
     (Err why, next) -> (Err why, next)
   | (Ok u, next) -> (Ok (AW.Done "deleted {path}"), next).
 executeWith io me ns storage (AW.ReadPath path) state = readPathWith io me ns path state.
+# the program jobs are the worker's own (programJob), never an endpoint's
+executeWith io me ns storage other state = (Err "not an endpoint job", state).
 
 # T.callUntil, not T.callWithin: that one starts an actor for every call, and
 # an actor's record outlives it
@@ -91,30 +97,90 @@ storeRemove ms me storage appId key = case storeAddress appId key of
 
 # ---- Helpers ----
 
-Worker 1 = Type (Worker CP.Snapshot ES.State).
+Worker 1 = Type (Worker CP.Snapshot ES.State Programs).
 step policies appId owner ns storage self context =
   me = T.me self;
-  Worker admitted state = context;
+  Worker admitted state programs = context;
   io = CP.io (CP.policy admitted);
   case receiveFromRes self (T.untyped (T.anyMe owner)) of
-    Err why -> (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state; (False, Worker admitted next)
+    Err why -> _ = stopAll me programs; (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state; (False, Worker admitted next noPrograms)
   | Ok borrowed ->
       request = keep borrowed;
       _ = drop borrowed;
       (from, token, command) = request;
       case command of
-        AW.Inspect -> (snapshot, next) = ES.inspect state; _ = AC.reply (from, token) (AW.Holding snapshot); (True, Worker admitted next)
-      | AW.InspectPolicy -> _ = AC.reply (from, token) (AW.Admitted admitted); (True, Worker admitted state)
-      | AW.Stop -> (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state;
-          _ = AC.reply (from, token) (AW.Stopped closed); (False, Worker admitted next)
+        AW.Inspect -> (snapshot, next) = ES.inspect state; _ = AC.reply (from, token) (AW.Holding snapshot); (True, Worker admitted next programs)
+      | AW.InspectPolicy -> _ = AC.reply (from, token) (AW.Admitted admitted); (True, Worker admitted state programs)
+      | AW.Stop -> _ = stopAll me programs; (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state;
+          _ = AC.reply (from, token) (AW.Stopped closed); (False, Worker admitted next noPrograms)
       | AW.Read tag job ->
-          case CP.current me policies of
-            Err why -> _ = AC.reply (from, token) (AW.Completed tag (Err why)); (True, Worker admitted state)
+          if isProgramJob job then
+            (result, kept) = programJob me job programs;
+            _ = AC.reply (from, token) (AW.Completed tag result);
+            (True, Worker admitted state kept)
+          else case CP.current me policies of
+            Err why -> _ = AC.reply (from, token) (AW.Completed tag (Err why)); (True, Worker admitted state programs)
           | Ok snapshot ->
               selected = CP.io (CP.policy snapshot);
               (result, next) = executeScoped selected appId me ns storage job state;
               _ = AC.reply (from, token) (AW.Completed tag result);
-              (True, Worker snapshot next).
+              (True, Worker snapshot next programs).
+
+# ---- programs: the app's processes (runprog), owned by its worker -------------------------
+# Each runs in a process actor of runprog's (RP.open), confined to the run
+# policy's default budget; the worker keeps their addresses and stops every
+# one when the app closes or its model actor ends.
+Programs = Type (Programs Int (List (Int, Actor RP.Cmd, Int))).
+noPrograms = Programs 1 Nil.
+
+isProgramJob (AW.StartProgram qa) = True.
+isProgramJob (AW.PollProgram id) = True.
+isProgramJob (AW.StopProgram id) = True.
+isProgramJob AW.Processes = True.
+isProgramJob other = False.
+
+programJob : Me -> AW.Job -> Programs -> (Result AW.Snapshot String, Programs) .
+programJob me (AW.StartProgram qa) programs =
+  Programs next live = programs;
+  case RunPolicy.admit (RunPolicy.Snapshot 0 RunPolicy.defaults) (Sys.memTotal Unit) of
+    Err why -> (Err why, programs)
+  | Ok admission ->
+      budget = RunPolicy.bytes admission;
+      if budget <= 0 then (Err "no memory to give it", programs)
+      else case RP.open me qa budget 80 24 of
+        Err why -> (Err why, programs)
+      | Ok (actor, pid) -> (Ok (AW.Program next pid), Programs (next + 1) ((next, actor, pid) :: live)).
+programJob me (AW.PollProgram id) programs =
+  Programs next live = programs;
+  case lookup id live of
+    None -> (Err "no program {id}", programs)
+  | Some actor -> case RP.pollActor me actor of
+      RP.Step text said running how ->
+        (Ok (AW.Output text running how), if running then programs else Programs next (without id live)).
+programJob me (AW.StopProgram id) programs =
+  Programs next live = programs;
+  case lookup id live of
+    None -> (Err "no program {id}", programs)
+  | Some actor -> last = RP.stopActor me (Some actor); (Ok (AW.Output last False "stopped"), Programs next (without id live)).
+programJob me AW.Processes programs =
+  Programs next live = programs;
+  n = Sys.actLive 0;
+  mine = live |> L.map (fn p -> (id, actor, pid) = p; "  program {id}  pid {pid}  running");
+  (Ok (AW.Lines (L.concat [["{n} actors live"], actorRows 0 n, if L.isEmpty mine then Nil else "this app's programs" :: mine]) "processes"), programs).
+programJob me other programs = (Err "not a program job", programs).
+
+actorRows : (i : Int | measure (n - i)) -> (n : Int) -> List String .
+actorRows i n = if i >= n then Nil else actorRow (Sys.actInfo i) :: actorRows (i + 1) n.
+actorRow (id :: st :: pa :: rest) = "  #{id}  {(if st == 0 then "RUN" else "BLK")}  parent #{pa}".
+actorRow other = "  ?".
+
+lookup id live = case L.find (fn p -> (k, a, pid) = p; k == id) live of
+    O.Some (k, a, pid) -> Some a
+  | O.None -> None.
+without id live = L.filter (fn p -> (k, a, pid) = p; k != id) live.
+
+stopAll me programs = Programs next live = programs;
+  live |> L.each (fn p -> (k, a, pid) = p; _ = RP.stopActor me (Some a); Unit).
 executeScoped io appId me ns storage (AW.StoreRead key) state =
   (storeRead (CP.readMs io) me storage appId key, state).
 executeScoped io appId me ns storage (AW.StoreWrite key text) state =

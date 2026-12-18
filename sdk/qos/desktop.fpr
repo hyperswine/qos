@@ -1,6 +1,7 @@
 # Intent: Public QOS Desktop SDK v2 (`sdk/qos/desktop.fpr`).
 # Exposes typed desktop events, jobs (clock, private storage, and since SDK
-# 0.9.0 the system log, disk statistics, files and the compiler), commands,
+# 0.9.0 the system log, disk statistics, files and the compiler; since 0.9.2
+# programs run as processes and the process list), commands,
 # standard evdev keycodes, the `text` panel builder, permission checks
 # (`needs`, `denied`) and wire translation (`fromWire`, `commands`,
 # `performLogs`) for generated desktop adapters.
@@ -31,12 +32,20 @@ Event = Type (Key Int | Tick | Resize Int Int | Pointer Int Int Int | Wheel Int 
 # Documents: ReadDocument answers Document REVISION TEXT; SaveDocument and
 # SaveRevision PATH REVISION TEXT (refused when the file changed since that
 # revision) answer SavedAt PATH REVISION; SaveRecovery writes a recovery record.
+# Programs: Start PACKAGE runs a plugin package (Compile "plugin:0:ID" of
+# qos/program's wrap) as a confined process of its own and answers Started ID
+# PID; Poll ID answers Output PRINTED RUNNING HOW (HOW is "" while it runs,
+# else "finished", "stopped" or why it ended); Stop ID ends it. The app's
+# programs end when the app closes. Processes answers Lines: the live actors
+# and the app's programs.
 Job = Type (Clock | Read String | Write String String | Remove String
           | Logs Int | Disk | ListUrls | ReadFile String | WriteFile String String | AppendFile String String
           | DeleteFile String | SaveFile String String | SaveFileIfUnchanged String String String | Compile String String
-          | ReadDocument String | SaveDocument String String | SaveRevision String String String | SaveRecovery String String).
-# Lines rows label (Logs, Disk, ListUrls); Text (ReadFile, Compile); Done what.
-Snapshot = Type (Time Int | Missing | Value String | Saved | Removed | Lines (List String) String | Text String | Done String | Document String String | SavedAt String String).
+          | ReadDocument String | SaveDocument String String | SaveRevision String String String | SaveRecovery String String
+          | Start String | Poll Int | Stop Int | Processes).
+# Lines rows label (Logs, Disk, ListUrls, Processes); Text (ReadFile, Compile); Done what.
+Snapshot = Type (Time Int | Missing | Value String | Saved | Removed | Lines (List String) String | Text String | Done String | Document String String | SavedAt String String
+          | Started Int Int | Output String Bool String).
 Cmd = Type (Fetch Int Job | Log String).
 
 # Standard evdev keycodes so desktop apps match named keys instead of raw ints.
@@ -86,6 +95,8 @@ fromWire (AW.Arrived token result) = Arrived token (case result of
   | Ok (AW.Done what) -> Ok (Done what)
   | Ok (AW.Document revision text) -> Ok (Document revision text)
   | Ok (AW.Saved path revision) -> Ok (SavedAt path revision)
+  | Ok (AW.Program id pid) -> Ok (Started id pid)
+  | Ok (AW.Output text running how) -> Ok (Output text running how)
   | Err why -> Err why
   | other -> Err "unsupported desktop SDK result").
 
@@ -109,6 +120,10 @@ wire (ReadDocument path) = AW.ReadDocument path.
 wire (SaveDocument path text) = AW.SaveDocument path text.
 wire (SaveRevision path revision text) = AW.SaveRevision path revision text.
 wire (SaveRecovery path text) = AW.SaveRecovery path text.
+wire (Start package) = AW.StartProgram package.
+wire (Poll id) = AW.PollProgram id.
+wire (Stop id) = AW.StopProgram id.
+wire Processes = AW.Processes.
 wire Clock = AW.Clock.
 wire (Read key) = AW.StoreRead key.
 wire (Write key text) = AW.StoreWrite key text.
@@ -131,6 +146,10 @@ needs (ReadDocument path) = (path, "read").
 needs (SaveDocument path text) = (path, "write").
 needs (SaveRevision path revision text) = (path, "write").
 needs (SaveRecovery path text) = (path, "write").
+needs (Start package) = ("/services/process", "use").
+needs (Poll id) = ("/services/process", "use").
+needs (Stop id) = ("/services/process", "use").
+needs Processes = ("/sys/process", "read").
 needs other = ("", "").
 
 # "" when the granted (URL, mode) pairs cover the job, else the refusal.
