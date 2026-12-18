@@ -1,0 +1,72 @@
+# Intent: Public QOS desktop widget kit v1 (`sdk/qos/ui.fpr`).
+# Exposes the desktop's look (pages, a console, a large display, labels and
+# its colours) and the view state every scrolling app carries (resize,
+# focus, keyboard, wheel and pointer scrolling), for desktop apps built with
+# the SDK (docs/2026-12-18-REAL-APPS.md).
+#
+# Apps import this and `qos/desktop`, never `programs/mods/*`: those are the
+# OS's private modules. This facade keeps its names and meanings across SDK
+# releases while the modules behind it change.
+#
+# The view state is a record an app's model includes: start from `rest w h`
+# and add the app's own fields, or list the same fields in `init`:
+#   w, h, focused, down, capture, wheel, scroll, dragY, dragScroll, dragged.
+
+AV = use "programs/mods/appview".
+ST = use "programs/mods/scrolltext".
+S = use "programs/mods/scene2d".
+C = use "programs/mods/interlock".
+
+# ---- Colours ----
+
+surface = C.surface.
+inset = C.inset.
+ink = C.ink.
+muted = C.muted.
+mint = C.mint.
+paper = C.paper.
+forest = C.forest.
+
+# ---- View state ----
+
+# the view fields at rest for a w x h viewport
+rest w h = AV.rest w h.
+# D.Resize: take the new size (an invalid one is ignored)
+resize w h m = AV.resize w h m.
+# D.Focus: focus gained or lost; drops any drag in progress
+focus active m = AV.focus active m.
+# scroll the rows by delta lines, kept within the page
+scroll rows delta m = AV.scroll rows delta m.
+# scroll so row `target` is at the top, kept within the page
+seek rows target m = AV.seek rows target m.
+# D.Wheel: one wheel step of dy
+wheel rows dy m = AV.wheel rows dy m.
+# D.Key: Up, Down, PageUp, PageDown, Home and End scroll; other keys change nothing
+keys rows k m = AV.navigate rows k m.
+# D.Pointer: the scroll bar and dragging the rows
+pointer rows x y buttons m = AV.pointer rows x y buttons m.
+# the row under (x, y) on a page, or -1
+rowAt m x y = AV.rowAt m x y.
+
+# ---- Views ----
+
+# a page: title, subtitle and scrolling rows, from the model's scroll offset
+page viewport title subtitle rows m = AV.frame viewport title subtitle rows m.scroll.
+# a page on the light paper theme (documents, the file browser)
+paperPage viewport title subtitle rows m =
+  (w, h) = viewport; a = AV.layout w h;
+  S.Box [S.Col, S.W w, S.H h, S.Pad a.margin, S.Bg C.paper, S.Clip]
+    [AV.sectionHeader True a title subtitle, S.Box [S.H (12 * a.scale / 1000)] Nil, ST.themedPane True a.metrics rows m.scroll].
+# a page of rows over a one-line prompt (a terminal); the model's h is the
+# rows' height, not the viewport's
+console viewport title subtitle rows prompt m = AV.console viewport title subtitle rows m.scroll prompt.
+# one large value (a time, a reading), a line under it, a few rows and a footer
+display viewport title subtitle value under rows foot =
+  (w, h) = viewport; a = AV.layout w h;
+  S.Box [S.Col, S.W w, S.H h, S.Pad a.margin, S.Bg C.surface, S.Clip]
+    [AV.header a title subtitle, S.Box [S.Grow] Nil,
+     S.Box [S.Row, S.Center] [AV.label a value C.mint (if w < 500 then 43 else 68) (w - 2 * a.margin)],
+     S.Box [S.Row, S.Center] [AV.label a under C.mint 22 (w - 2 * a.margin)],
+     S.Box [S.H (10 * a.scale / 1000)] Nil,
+     S.Box [S.Col, S.Gap (4 * a.scale / 1000)] (AV.lapRows a rows),
+     S.Box [S.Grow] Nil, AV.label a foot C.muted 16 (w - 2 * a.margin)].
