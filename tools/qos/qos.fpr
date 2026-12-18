@@ -113,6 +113,7 @@ runApp sdk where disk trace =
               C.check (String.len expected > 0 and H.isFile host and I.hashMatches (H.sha256File host) expected)
                 "matching prebuilt host {hostName} missing or changed; reinstall SDK"
               |> R.andThen (fn u2 ->
+                  _ = I.startCompiler sdk meta;
                   path = disk |> O.withDefault (C.join p.root (C.join "data" "{P.appText "id" p}.disk"));
                   newDisk path (P.diskMb p)
                   |> R.andThen (fn u3 -> H.realpath path)
@@ -197,6 +198,12 @@ command sdk ("run" :: rest) =
           else if O.isSome (value a "--disk") or flag a ["--trace"]
             then Err "--disk and --trace apply to qos run PROJECT (kind = \"app\")"
           else I.runMain sdk target).
+# for the SDK's compiler service (runtime/qos-fprd): one plugin program to an archive
+command sdk ("plugin" :: rest) =
+  withArgs rest Nil Nil 3 (fn a ->
+    case a.positional of
+        [source, out, id] -> B.plugin sdk source out id |> R.map (fn d -> Unit)
+      | _ -> usageError "usage: qos plugin SOURCE OUT.qa ID").
 # for the SDK stager: check a profile archive against an ABI, print "ID SHA256"
 command _ ("inspect" :: rest) =
   withArgs rest ["--abi"] ["--main"] 1 (fn a ->

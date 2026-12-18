@@ -83,7 +83,7 @@ import System.Timeout (timeout)
 
 -- ---- Entry point & CLI modes -----------------------------------------------
 
-data Opts = Opts {oSocket :: FilePath, oWork :: FilePath, oWatches :: [(String, FilePath)]}
+data Opts = Opts {oSocket :: FilePath, oWork :: FilePath, oWatches :: [(String, FilePath)], oUntil :: Maybe CPid}
 
 main :: IO ()
 main = do
@@ -92,22 +92,25 @@ main = do
   sock <- fromMaybe "/tmp/fprd.sock" <$> lookupEnv "FPRD_SOCK"
   work <- fromMaybe "/run/fpr-sdk-work" <$> lookupEnv "FPRD_WORK"
   case args of
-    "daemon" : rest -> case parseDaemon (Opts sock work []) rest of
+    "daemon" : rest -> case parseDaemon (Opts sock work [] Nothing) rest of
       Left e -> hPutStrLn stderr (e ++ "\n" ++ usage) >> exitWith (ExitFailure 2)
-      Right o -> daemon (oSocket o) (oWork o) (oWatches o)
+      Right o -> daemon (oSocket o) (oWork o) (oWatches o) (oUntil o)
     ["selftest"] -> selftest
     "request" : rest -> clientRequest sock rest
     ["--version"] -> putStrLn "qos-fprd (native compiler daemon, protocol of qos/portable/compile.c)"
     _ -> hPutStrLn stderr usage >> exitWith (ExitFailure 2)
 
 usage :: String
-usage = "usage: qos-fprd daemon [--socket PATH] [--work DIR] [--watch ID=FILE]... | qos-fprd selftest | qos-fprd request [--socket PATH] PROFILE [FILE]"
+usage = "usage: qos-fprd daemon [--socket PATH] [--work DIR] [--watch ID=FILE]... [--until-pid PID] | qos-fprd selftest | qos-fprd request [--socket PATH] PROFILE [FILE]"
 
 parseDaemon :: Opts -> [String] -> Either String Opts
 parseDaemon o args = case args of
   [] -> Right o {oWatches = reverse (oWatches o)}
   "--socket" : p : rest -> parseDaemon o {oSocket = p} rest
   "--work" : p : rest -> parseDaemon o {oWork = p} rest
+  "--until-pid" : n : rest
+    | not (null n) && all isDigit n -> parseDaemon o {oUntil = Just (fromInteger (read n))} rest
+    | otherwise -> Left "--until-pid takes a process id"
   "--watch" : w : rest -> case break (== '=') w of
     (name, '=' : file)
       | not (isId name) || null file -> Left "watch registration must be ID=FILE (id: lowercase, at most 16 characters)"
@@ -140,7 +143,8 @@ data Cfg = Cfg
     cfEnv :: [(String, String)], -- every child's environment
     cfTarget :: String, -- the plugin target this host's qosp runs
     cfWatches :: M.Map String FilePath,
-    cfChild :: IORef (Maybe CPid) -- the running build, killed with the daemon
+    cfChild :: IORef (Maybe CPid), -- the running build, killed with the daemon
+    cfQos :: Maybe FilePath -- the portable SDK's qos command, which packages plugins
   }
 
 -- the last package built under each id, with what it was built from
@@ -159,8 +163,11 @@ data Request
   | Watch String String
   | Unknown String
 
-daemon :: FilePath -> FilePath -> [(String, FilePath)] -> IO ()
-daemon path work watches = do
+-- With --until-pid the daemon belongs to one run (qos run starts it beside the
+-- host): it stops when that process is gone, and removes the socket's
+-- directory with the socket when nothing else is in it.
+daemon :: FilePath -> FilePath -> [(String, FilePath)] -> Maybe CPid -> IO ()
+daemon path work watches until = do
   cfg <- configure work watches
   st <- State <$> newIORef M.empty <*> newIORef M.empty
   main' <- myThreadId
@@ -170,6 +177,12 @@ daemon path work watches = do
   _ <- installHandler sigINT stop Nothing
   _ <- installHandler sigPIPE Ignore Nothing
   s <- listenOn path
+  forM_ until $ \owner -> forkIO $
+    let watch = do
+          threadDelay 500000
+          alive <- (signalProcess nullSignal owner >> pure True) `catch` \(_ :: IOException) -> pure False
+          if alive then watch else writeIORef stopping True >> throwTo main' UserInterrupt
+     in watch
   pid <- getProcessID
   ready <- lookupEnv "QOSP_READY_FILE"
   forM_ ready $ \f -> writeFile f (show pid ++ "\n")
@@ -183,6 +196,7 @@ daemon path work watches = do
         readIORef (cfChild cfg) >>= killGroup
         close s `catch` \(_ :: IOException) -> pure ()
         removeLink path `catch` \(_ :: IOException) -> pure ()
+        forM_ until $ \_ -> removeDirectory (takeDirectory path) `catch` \(_ :: IOException) -> pure ()
   r <- try (loop `finally` finish)
   case r of
     Left UserInterrupt -> do
@@ -405,14 +419,35 @@ sdkRoot = do
   ok <- doesFileExist (root </> "sdk.json")
   pure (if ok then Just root else Nothing)
 
+-- the portable SDK's libexec/qos-portable when this executable is its
+-- runtime/qos-fprd (checked first: that directory has an sdk.json too): the compiler in compiler/, the QOS modules in modules/
+portableRoot :: IO (Maybe FilePath)
+portableRoot = do
+  exe <- getExecutablePath >>= canonicalizePath
+  let root = takeDirectory (takeDirectory exe)
+  ok <- and <$> mapM doesFileExist [root </> "sdk.json", root </> "compiler/fpr", root </> "tools/qos"]
+  pure (if ok then Just root else Nothing)
+
 configure :: FilePath -> [(String, FilePath)] -> IO Cfg
 configure work watches = do
   createDirectoryIfMissing True work
   workAbs <- canonicalizePath work
   base <- getEnvironment
   sdk <- sdkRoot
-  (root, home, sets) <- case sdk of
-    Just r -> do
+  portable <- portableRoot
+  (root, home, sets) <- case (sdk, portable) of
+    (_, Just r) ->
+      pure
+        ( r </> "compiler",
+          r </> "modules",
+          -- as qos build sets them: the SDK's modules, never a checkout's
+          [ ("FPR_HOME", r </> "modules"),
+            ("FPR_PATH", r </> "compiler"),
+            ("FPR_FOREIGN", r </> "modules/core/foreign.fpr"),
+            ("FPRD_BUILD", workAbs </> "build")
+          ]
+        )
+    (Just r, Nothing) -> do
       let tmp = workAbs </> "tmp"
       createDirectoryIfMissing True tmp
       pure
@@ -441,7 +476,7 @@ configure work watches = do
             )
           ]
         )
-    Nothing -> do
+    (Nothing, Nothing) -> do
       root <- maybe (die "qos-fprd: set FPRISC_ROOT to the fprisc checkout (or run the SDK's bin/qos-fprd)") pure =<< lookupEnv "FPRISC_ROOT"
       home <- maybe (die "qos-fprd: set FPR_HOME to the qos checkout") pure =<< lookupEnv "FPR_HOME"
       build <- fromMaybe (workAbs </> "build") <$> lookupEnv "FPRD_BUILD"
@@ -455,7 +490,10 @@ configure work watches = do
             ("FPRD_BUILD", build)
           ]
         )
-  let env = M.toList (M.insert "LC_ALL" "C.UTF-8" (M.union (M.fromList sets) (M.fromList base)))
+  let inherited = case (sdk, portable) of
+        (_, Just _) -> filter (\(n, _) -> not ("FPR_" `isPrefixOf` n) && n `notElem` ["FPRISC_ROOT", "GHCRTS", "SOL"]) base
+        _ -> base
+      env = M.toList (M.insert "LC_ALL" "C.UTF-8" (M.union (M.fromList sets) (M.fromList inherited)))
       build = fromMaybe (workAbs </> "build") (lookup "FPRD_BUILD" env)
   createDirectoryIfMissing True build
   buildAbs <- canonicalizePath build
@@ -464,7 +502,10 @@ configure work watches = do
   let compiler = root </> "fpr"
   ok <- doesFileExist compiler
   unless ok (die ("qos-fprd: no compiler at " ++ compiler))
-  pure (Cfg root home compiler buildAbs env pluginTarget watchMap child)
+  let qos = case (sdk, portable) of
+        (_, Just r) -> Just (r </> "tools/qos")
+        _ -> Nothing
+  pure (Cfg root home compiler buildAbs env pluginTarget watchMap child qos)
 
 data Ran = Ran ExitCode B.ByteString -- the exit, then stderr followed by stdout
 
@@ -574,6 +615,10 @@ prelude cfg = "--prelude=" ++ (cfRoot cfg </> "core/prelude.fpr")
 -- packaging tools, the trust list and every module under the import roots,
 -- by path, mtime and size. An edit to any of them misses the package cache.
 reachable :: Cfg -> IO B.ByteString
+reachable cfg | Just qos <- cfQos cfg = do
+  -- an installed SDK is immutable; the stamp still follows its files
+  mods <- concat <$> mapM (walk ".fpr") [cfHome cfg, cfRoot cfg </> "std", cfRoot cfg </> "core"]
+  stamp (cfCompiler cfg : qos : mods)
 reachable cfg = do
   let home = cfHome cfg
       root = cfRoot cfg
@@ -588,7 +633,10 @@ reachable cfg = do
           ++ map (home </>) ("fpr-pkg.lock" : map (".fpr/deps/elfqar/" ++) ["elfqar.fpr", "elf.fpr", "reloc.fpr", "asm.fpr", "qar.fpr", "solio.sol"])
   links <- filter (\f -> "link-qosplug" `isPrefixOf` f && ".ld" `isSuffixOf` f) <$> listOr (home </> "qos/appside")
   mods <- concat <$> mapM (\d -> walk ".fpr" d) [home </> "std", home </> "programs/mods", root </> "std", root </> "core"]
-  let files = fixed ++ map ((home </> "qos/appside") </>) (sort links) ++ mods
+  stamp (fixed ++ map ((home </> "qos/appside") </>) (sort links) ++ mods)
+
+stamp :: [FilePath] -> IO B.ByteString
+stamp files = do
   lines' <- forM files $ \f -> do
     st <- try (getFileStatus f)
     pure $ case st of
@@ -621,7 +669,9 @@ buildPlugin cfg plugid source = do
   createDirectoryIfMissing True (takeDirectory qa)
   B.writeFile src source
   removeIfExists qa
-  r <- run cfg (cfHome cfg) 300 ["make", "-s", "plugin-qa", "PROG=" ++ src, "PLUG_OUT=" ++ qa, "BUILD=" ++ (b </> "fprd-objects")]
+  r <- run cfg (cfHome cfg) 300 $ case cfQos cfg of
+    Just qos -> [qos, "plugin", src, qa, plugid]
+    Nothing -> ["make", "-s", "plugin-qa", "PROG=" ++ src, "PLUG_OUT=" ++ qa, "BUILD=" ++ (b </> "fprd-objects")]
   built <- doesFileExist qa
   case r of
     Nothing -> pure (err "compile timed out")

@@ -6,14 +6,16 @@
 # QOS Portable SDK (no rebuilding of the compiler, hosts or Main).
 #
 #   sol tools/stage-portable-sdk.sol --fprisc ../fprisc-pin --compiler FPR \
-#     --profile PROFILE --lld LD.LLD --output PREFIX
+#     --profile PROFILE --lld LD.LLD [--fprd QOS-FPRD] --output PREFIX
 #
 # Run from inside the QOS checkout. The installed `qos` command is FP-RISC
 # (tools/qos/), compiled here by the SDK's own compiler and runtime, so the
 # SDK ships no Python. It needs Clang on PATH, and lld unless --lld gives the
 # static ld.lld the SDK ships (sol tools/build-sdk-lld.sol). --profile supplies the
 # matching prebuilt Main (main.qa); the hosts come from this tree's qos/qosp
-# and qos/qosp-gl, built beforehand. The SDK ships no desktop app archives:
+# and qos/qosp-gl, built beforehand. With a profile the compiler service
+# runtime/qos-fprd ships too (the Editor's builds; `qos run` starts it):
+# --fprd gives a prebuilt one, else tools/fprd/build.sol builds it here. The SDK ships no desktop app archives:
 # apps are projects of their own, built with `qos build` and added to a disk
 # as /apps/<id>.qa files (docs/2026-12-18-REAL-APPS.md).
 K = use "sdk/sdk".
@@ -66,7 +68,7 @@ main = parsed = K.need (CLI.parse options (args Unit));
       ("platformSha256", J.JStr (K.platformDigest platform))]
     + (if toolchain == [] then [] else [("toolchainFiles", J.JObj toolchain),
         ("toolchainLld", J.JStr (K.trimEnd (K.command ["{sdk}/toolchain/ld.lld", "--version"])))]));
-  meta = if profileDir == "" then meta0 else withProfile root compiler fprisc sdk profileDir "{abi}.{codegen}" meta0;
+  meta = if profileDir == "" then meta0 else withProfile root compiler fprisc sdk profileDir "{abi}.{codegen}" (opt parsed "fprd") meta0;
   _ = K.writeJson "{sdk}/sdk.json" meta;
   # Since 0.2.0 the package exports only `qos`; since 0.3.0 it is the native
   # command beside the private, hash-matched compiler.
@@ -82,7 +84,7 @@ api = "qos.desktop/2".
 session = "qos.app-session/6".
 
 options = [CLI.Option "fprisc" "" CLI.One, CLI.Option "compiler" "" CLI.One, CLI.Option "output" "" CLI.One,
-           CLI.Option "profile" "" CLI.One, CLI.Option "lld" "" CLI.One].
+           CLI.Option "profile" "" CLI.One, CLI.Option "lld" "" CLI.One, CLI.Option "fprd" "" CLI.One].
 
 machine u = case K.trimEnd (K.command ["/usr/bin/uname", "-m"]) of
     "arm64" -> "aarch64"
@@ -170,8 +172,22 @@ host root sdk abi name =
   _ = K.copy "{root}/qos/{name}" "{sdk}/runtime/{name}";
   (name, J.JStr (K.sha256 "{sdk}/runtime/{name}")).
 
-withProfile : String -> String -> String -> String -> String -> String -> J.Json -> J.Json .
-withProfile root compiler fprisc sdk profileDir abi meta0 =
+# the compiler daemon, linked against nothing outside the system on macOS
+shipDaemon root compiler fprisc sdk given =
+  dest = "{sdk}/runtime/qos-fprd";
+  _ = (if given != "" then K.copy (K.realpath given) dest
+       else
+         # build.sol leaves its objects beside the output: build outside the SDK
+         scratch = K.trimEnd (K.command ["/usr/bin/mktemp", "-d", "/tmp/qos-fprd-build.XXXXXX"]);
+         _ = K.commandIn root ["/usr/bin/env", "-u", "GHCRTS", compiler, "sol", "{root}/tools/fprd/build.sol", "{scratch}/qos-fprd", fprisc];
+         _ = K.copy "{scratch}/qos-fprd" dest;
+         _ = K.command ["/bin/rm", "-rf", scratch]; Unit);
+  _ = K.check "{dest} links libraries outside the system" (system Unit != "darwin" or systemOnly dest);
+  _ = K.check "{dest} is not this tree's daemon" (String.startsWith "qos-fprd" (K.trimEnd (K.command [dest, "--version"])));
+  ("qos-fprd", J.JStr (K.sha256 dest)).
+
+withProfile : String -> String -> String -> String -> String -> String -> String -> J.Json -> J.Json .
+withProfile root compiler fprisc sdk profileDir abi fprd meta0 =
   _ = K.copy "{profileDir}/main.qa" "{sdk}/profile/main.qa";
   (apps, files) = profile sdk abi;
   digest = case List.filter (fn row -> (n, _, _) = row; n == "main.qa") files of
@@ -180,7 +196,7 @@ withProfile root compiler fprisc sdk profileDir abi meta0 =
   plugins = List.fold (fn acc row -> (n, sid, h) = row;
       if n == "main.qa" then acc else "{acc}{sid}:{h}|") "|" files;
   _ = buildCommand root compiler fprisc "{sdk}/tools/qos" ["--cflag", "-DQOS_VERIFIED_MAIN=\"{digest}:{abi}\"", "--cflag", "-DQOS_VERIFIED_PLUGINS=\"{plugins}\""];
-  hosts = List.map (fn name -> host root sdk abi name) ["qosp", "qosp-gl"];
+  hosts = List.map (fn name -> host root sdk abi name) ["qosp", "qosp-gl"] + [shipDaemon root compiler fprisc sdk fprd];
   case meta0 of
     J.JObj kvs -> J.JObj (kvs + [("profileFiles", J.JObj (List.map (fn p -> (n, _, h) = p; (n, J.JStr h)) files)),
                                  ("profileApps", J.JArr (List.map J.JStr apps)),

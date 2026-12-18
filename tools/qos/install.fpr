@@ -239,6 +239,28 @@ mainPreflight sdk meta digest =
     |> R.map (fn app -> Unit).
 
 # Main on a disk; the host takes over this same locked open file
+# The compiler service (the Editor's builds and live checks): the SDK's
+# qos-fprd, started beside the host and gone with it. The shell's $PPID is
+# this process, which the host replaces, so --until-pid follows the host. A
+# run without it still starts; compile jobs then answer "no compiler server".
+startCompiler : String -> J.Value -> Unit .
+startCompiler sdk meta =
+  daemon = C.join sdk "runtime/qos-fprd";
+  expected = C.objectField "runtimeFiles" meta |> O.andThen (M.get "qos-fprd") |> O.andThen J.asString |> O.withDefault "";
+  if String.len expected == 0 or not (H.isFile daemon) then Unit
+  else if not (hashMatches (H.sha256File daemon) expected) then C.warn "qos: runtime/qos-fprd changed; reinstall the SDK (no compiler service)"
+  else
+    work = C.join (B.cacheHome Unit) "fprd";
+    case C.mkdirs work |> R.andThen (fn u -> H.tempDir "/tmp/qos-fprd-XXXXXX") of
+        Err e -> C.warn "qos: no compiler service ({e})"
+      | Ok dir ->
+          sock = C.join dir "sock";
+          line = "\"$0\" daemon --socket \"$1\" --work \"$2\" --until-pid $PPID < /dev/null > \"$2/daemon.log\" 2>&1 &";
+          case OS.run ["/bin/sh", "-c", line, daemon, sock, work] "" "" Nil 0 of
+              Ok (0, _, _) -> H.setEnv "FPRD_SOCK" sock
+            | Ok (_, _, e) -> C.warn "qos: no compiler service ({S.trim e})"
+            | Err e -> C.warn "qos: no compiler service ({e})".
+
 runMain : String -> String -> Result Unit String .
 runMain sdk destination =
   compatibleSdk sdk True |> R.andThen (fn meta ->
@@ -253,7 +275,7 @@ runMain sdk destination =
             expected = C.objectField "runtimeFiles" meta |> O.andThen (M.get "qosp-gl") |> O.andThen J.asString |> O.withDefault "";
             C.check (String.len expected > 0 and H.isFile host and hashMatches (H.sha256File host) expected)
               "matching prebuilt graphical host missing or changed; reinstall SDK")
-        |> R.andThen (fn u -> D.locked destination)
+        |> R.andThen (fn u -> _ = startCompiler sdk meta; D.locked destination)
         |> R.andThen (fn held ->
             (path, fd) = held;
             case openProfile fd meta of

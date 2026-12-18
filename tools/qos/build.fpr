@@ -240,47 +240,76 @@ requiredTable ps = if L.isEmpty ps then "" else
   "\n[permissions.required]\n{ps |> L.map (fn um -> (u, m) = um; "\"{u}\" = \"{m}\"\n") |> S.concat}".
 
 buildDesktop : String -> J.Value -> String -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String, permissions : List (String, String) } -> Bool -> (String, String, String, String) -> String -> Result String String .
-buildDesktop sdk meta fpr p verbose (arch, target, importsArch, triple) stamp =
+buildDesktop sdk meta fpr p verbose nat stamp =
+  (arch, _, _, _) = nat;
   C.check (not (L.any (fn c -> strIndexOf c p.entry >= 0) ["\"", "\\", "\n", "\r"])) "project path cannot contain quotes, backslashes or newlines"
   |> R.andThen (fn u -> outDir p)
   |> R.andThen (fn out ->
       _ = environment sdk;
       _ = if p.manifest == 2 then compilerSettings p else Unit;
       tools sdk meta |> R.andThen (fn tl ->
-        (clang, ld) = tl;
         withWork out ".desktop-" verbose (fn work log ->
           adapter = C.join work "entry.fpr";
-          asm = C.join work "app.s";
-          common = [ld, "-T", C.join sdk "support/link-qosplug.ld", "--emit-relocs", "--no-relax"];
-          first = C.join work "first.elf";
-          image = C.join work "image.elf";
-          moved = C.join work "moved.elf";
-          stub = C.join work "imports.s";
-          stubObj = C.join work "imports.o";
           C.readFile (C.join sdk "tools/desktop-adapter.fpr.in")
           |> R.andThen (fn template -> C.writeFile adapter (template |> S.replace "__ENTRY__" (C.withoutSuffix p.entry) |> S.replace "__PERMISSIONS__" (permittedLiteral p.permissions)))
-          |> R.andThen (fn u -> C.run log [fpr, "compile", "--target={target}", "--plugin", "--prelude={C.join sdk "compiler/core/prelude.fpr"}", adapter, asm] "")
-          |> R.andThen (fn u -> compileUnits log clang triple work asm)
-          |> R.andThen (fn objects ->
-              C.run log (L.concat [common, ["--defsym=PLUG_BASE=0", "--unresolved-symbols=ignore-all"], objects, ["-o", first]]) ""
-              |> R.andThen (fn u -> C.readFile first)
-              |> R.andThen (Asm.importStubs (Q.io Unit) importsArch)
-              |> R.andThen (C.writeFile stub)
-              |> R.andThen (fn u ->
-                  _ = C.logWrite log "mkimports: wrote {stub}\n";
-                  C.run log [clang, "--target={triple}", "-c", stub, "-o", stubObj] "")
-              |> R.andThen (fn u -> C.each (fn bd ->
-                  (base, dest) = bd;
-                  C.run log (L.concat [common, ["--defsym=PLUG_BASE={base}"], objects, [stubObj, "-o", dest]]) "") [("0", image), ("0x10000000", moved)])
-              |> R.andThen (fn u -> abiOf meta asm)
-              |> R.andThen (fn abi ->
-                  fields = [
-                    ("name", C.jsonStr (P.appText "name" p)), ("id", C.jsonStr (P.appText "id" p)),
-                    ("version", C.jsonStr (P.appText "version" p)), ("entry", C.jsonStr "fpr_modtab"),
-                    ("loadMode", C.jsonStr "plugin"), ("abi", C.jsonStr abi), ("architecture", C.jsonStr arch),
-                    ("desktopSession", C.jsonStr C.session), ("desktopApi", C.jsonStr C.api)];
-                  archive sdk work log (String.cat (fields |> L.map manifestLine |> S.concat) (requiredTable p.permissions)) image moved True)
-              |> R.andThen (fn qa -> publish qa out p stamp))))).
+          |> R.andThen (fn u -> linkPlugin sdk meta fpr tl nat work log adapter (fn abi -> String.cat (manifestFields [
+                ("name", C.jsonStr (P.appText "name" p)), ("id", C.jsonStr (P.appText "id" p)),
+                ("version", C.jsonStr (P.appText "version" p)), ("entry", C.jsonStr "fpr_modtab"),
+                ("loadMode", C.jsonStr "plugin"), ("abi", C.jsonStr abi), ("architecture", C.jsonStr arch),
+                ("desktopSession", C.jsonStr C.session), ("desktopApi", C.jsonStr C.api)]) (requiredTable p.permissions)))
+          |> R.andThen (fn qa -> publish qa out p stamp)))).
+
+manifestFields fields = fields |> L.map manifestLine |> S.concat.
+
+# One FP-RISC program to a relocatable plugin archive: compile, assemble, link
+# once to find the imports, link at base 0 and at the moved base, pack.
+# `manifest` is given the archive's ABI.
+linkPlugin : String -> J.Value -> String -> (String, String) -> (String, String, String, String) -> String -> { fd : Int, path : String, verbose : Bool } -> String -> (String -> String) -> Result String String .
+linkPlugin sdk meta fpr tl nat work log source manifest =
+  (clang, ld) = tl;
+  (_, target, importsArch, triple) = nat;
+  asm = C.join work "app.s";
+  common = [ld, "-T", C.join sdk "support/link-qosplug.ld", "--emit-relocs", "--no-relax"];
+  first = C.join work "first.elf";
+  image = C.join work "image.elf";
+  moved = C.join work "moved.elf";
+  stub = C.join work "imports.s";
+  stubObj = C.join work "imports.o";
+  C.run log [fpr, "compile", "--target={target}", "--plugin", "--prelude={C.join sdk "compiler/core/prelude.fpr"}", source, asm] ""
+  |> R.andThen (fn u -> compileUnits log clang triple work asm)
+  |> R.andThen (fn objects ->
+      C.run log (L.concat [common, ["--defsym=PLUG_BASE=0", "--unresolved-symbols=ignore-all"], objects, ["-o", first]]) ""
+      |> R.andThen (fn u -> C.readFile first)
+      |> R.andThen (Asm.importStubs (Q.io Unit) importsArch)
+      |> R.andThen (C.writeFile stub)
+      |> R.andThen (fn u ->
+          _ = C.logWrite log "mkimports: wrote {stub}\n";
+          C.run log [clang, "--target={triple}", "-c", stub, "-o", stubObj] "")
+      |> R.andThen (fn u -> C.each (fn bd ->
+          (base, dest) = bd;
+          C.run log (L.concat [common, ["--defsym=PLUG_BASE={base}"], objects, [stubObj, "-o", dest]]) "") [("0", image), ("0x10000000", moved)])
+      |> R.andThen (fn u -> abiOf meta asm)
+      |> R.andThen (fn abi -> archive sdk work log (manifest abi) image moved True)).
+
+# ---- qos plugin SOURCE OUT ID: the compiler service's package op --------------------------
+# What qos-fprd answers `plugin:<slot>:<id>` with in the portable SDK (the
+# checkout's daemon uses make plugin-qa): SOURCE, a whole plugin program, to
+# OUT, a plugin archive named ID. The log goes to OUT.log.
+plugin : String -> String -> String -> String -> Result String String .
+plugin sdk source out id =
+  C.check (Q.validId id) "plugin ID: use 1-64 ASCII letters, digits, underscores, dots or hyphens"
+  |> R.andThen (fn u -> native Unit)
+  |> R.andThen (fn nat ->
+      sdkMeta sdk |> R.andThen (fn meta ->
+        H.realpath (C.join sdk "compiler/fpr") |> R.mapError (fn e -> "SDK compiler missing; install a matching release set")
+        |> R.andThen (fn fpr ->
+            _ = environment sdk;
+            tools sdk meta |> R.andThen (fn tl ->
+              withWork (C.parent (C.absolute out)) ".plugin-" False (fn work log ->
+                linkPlugin sdk meta fpr tl nat work log source (fn abi -> manifestFields [
+                    ("name", C.jsonStr id), ("id", C.jsonStr id), ("entry", C.jsonStr "fpr_modtab"),
+                    ("version", C.jsonStr "1"), ("loadMode", C.jsonStr "plugin"), ("abi", C.jsonStr abi)])
+                |> R.andThen (fn qa -> OS.rename qa out |> R.mapError (fn e -> "{out}: {e}") |> R.map (fn u -> out))))))).
 
 archive : String -> String -> { fd : Int, path : String, verbose : Bool } -> String -> String -> String -> Bool -> Result String String .
 archive _ work log manifest image moved imports =
