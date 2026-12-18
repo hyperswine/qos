@@ -126,7 +126,7 @@ checks man want =
     contract man "architecture" want.architecture want.bundled,
     contract man "desktopSession" want.session want.bundled,
     contract man "desktopApi" want.api want.bundled,
-    ensure (noPermissions man) "desktop SDK does not support archive permission declarations"].
+    ensure (permissionsOk man) "archive permissions must be [permissions.required] entries of \"URL\" = \"read\", \"write\" or \"use\""].
 
 # Legacy onboard plugins come from the pinned profile with verified hashes;
 # external archives carry the whole desktop contract.
@@ -134,6 +134,16 @@ contract man field expected bundled =
   missing = O.isNone (J.field field man);
   ensure ((bundled and field != "architecture" and missing) or textIs man field expected)
           "incompatible/missing {field}; rebuild with this installed SDK".
+
+# Desktop archives may ask for permissions (SDK 0.9.0): only a
+# [permissions.required] table of URL = read | write | use.
+permissionsOk man = case J.field "permissions" man of
+    O.None -> True
+  | O.Some (J.Object m) -> L.all (fn k -> k == "required") (M.keys m) and (case M.get "required" m of
+        O.None -> True
+      | O.Some (J.Object r) -> L.all (fn v -> case v of J.Text t -> L.member t ["read", "write", "use"] | _ -> False) (M.values r)
+      | O.Some _ -> False)
+  | O.Some _ -> noPermissions man.
 
 noPermissions man = case J.field "permissions" man of
     O.None -> True

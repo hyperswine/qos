@@ -13,6 +13,7 @@
 #   w, h, focused, down, capture, wheel, scroll, dragY, dragScroll, dragged.
 
 AV = use "programs/mods/appview".
+L = use "programs/mods/shelllayout".
 ST = use "programs/mods/scrolltext".
 S = use "programs/mods/scene2d".
 C = use "programs/mods/interlock".
@@ -47,6 +48,21 @@ keys rows k m = AV.navigate rows k m.
 pointer rows x y buttons m = AV.pointer rows x y buttons m.
 # the row under (x, y) on a page, or -1
 rowAt m x y = AV.rowAt m x y.
+# the page's text metrics for the model's size: w, em, visible (rows per page)
+metrics m = AV.metrics m.
+# the scroll bar's rectangle, and whether (x, y) is inside a rectangle
+bar m = AV.bar m.
+inside r x y = L.inside r x y.
+# a scroll offset for n rows, kept within the page
+offset spec n requested = ST.offsetWith spec n requested.
+
+# ---- Text ----
+
+# text as lines, and lines (or text) wrapped to the page's width
+lines text = ST.lines text.
+wrap m rows = ST.wrapLinesWith (AV.metrics m) rows.
+wrapText m text = ST.wrapWith (AV.metrics m) text.
+count rows = ST.count rows.
 
 # ---- Views ----
 

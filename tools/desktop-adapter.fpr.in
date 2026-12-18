@@ -5,7 +5,18 @@ AS = use "programs/mods/appsession".
 AW = use "programs/mods/appwire".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
-issue me ctx cmds = _ = D.performLogs cmds; AS.issue me ctx (D.commands cmds).
+# The (URL, mode) pairs qos.toml's [permissions] asks for, filled in by qos build.
+permitted : List (String, String) .
+permitted = __PERMISSIONS__.
+issue me ctx cmds = _ = D.performLogs cmds; AS.issue me ctx (D.commands (allowed me cmds)).
+# A job the app did not ask for is answered at once with its refusal.
+allowed : Me -> (cmds : List D.Cmd | measure cmds) -> List D.Cmd .
+allowed me cmds = case cmds of
+    Nil -> Nil
+  | D.Fetch token job :: rest -> (case D.denied permitted job of
+        "" -> D.Fetch token job :: allowed me rest
+      | why -> _ = send (AC.answersTo me) (token, AW.Completed token (Err why)); allowed me rest)
+  | other :: rest -> other :: allowed me rest.
 appMain : Self (Actor (Int, AW.Reply), Int, AW.Request) -> Unit.
 appMain self =
   me = T.me self;
