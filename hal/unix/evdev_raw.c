@@ -162,8 +162,14 @@ int qos_evdev_decode_key(unsigned short code, int value,
     return 0; /* the modifier itself is not a keypress */
   }
   if (code == KEY_LEFTCTRL || code == KEY_RIGHTCTRL) {
-    if (value != 2) ctrl_held = value ? 1 : 0;
-    return 0;
+    if (value == 2) return 0;
+    int next = value ? 1 : 0;
+    if (next == ctrl_held) return 0;
+    ctrl_held = next;
+    *kind = 4;
+    *a = KEY_LEFTCTRL;
+    *c = next;
+    return 1;
   }
   if (code == KEY_LEFTALT || code == KEY_RIGHTALT) {
     if (value != 2) alt_held = value ? 1 : 0;

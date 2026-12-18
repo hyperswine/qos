@@ -1,5 +1,6 @@
 #: expect shelllayout: HOLDS
 unsafe extbase.
+H = use "../external/qos-guishell/src/hud".
 T = use "std/typedactor".
 S = use "../external/qos-guishell/src/guishell".
 L = use "../programs/mods/shelllayout".
@@ -11,6 +12,7 @@ B = use "../programs/mods/browserapp".
 AV = use "../programs/mods/appview".
 AW = use "../programs/mods/appwire".
 AP = use "../programs/mods/appclient".
+S2 = use "../programs/mods/scene2d".
 check tag True = Unit.
 check tag False = error "shelllayout: {tag}".
 # no service is called here: every handle is this actor, at the type it needs
@@ -104,4 +106,150 @@ main =
   (resized, _) = B.update (AW.Resize 640 480) pressed;
   (released, commands) = B.update (AW.Pointer (a.margin + 4) (a.top + 4) 0) resized;
   _ = check "child resize cancels row activation" (released.mode == 0 and commands == Nil and not released.down);
+  _ = hudSlice Unit;
   "shelllayout: HOLDS".
+
+hudSlice _ =
+  initial = I.init 1280 720;
+  (ctrlDown, _) = I.adapt 4 29 1 initial;
+  (ctrlRep, _) = I.adapt 4 29 2 initial;
+  (ctrlUp, _) = I.adapt 4 29 0 initial;
+  (rctrlDown, _) = I.adapt 4 97 1 initial;
+  _ = check "ctrl down/up events" (ctrlDown == (4, I.ctrlBase + 1, 1) and ctrlRep == (4, 0, 0) and ctrlUp == (4, I.ctrlBase, 1) and rctrlDown == (4, I.ctrlBase + 1, 1));
+  _ = check "ctrl decode" (I.decode (I.ctrlBase + 1) == I.ModCtrl True and I.decode I.ctrlBase == I.ModCtrl False);
+  l = L.layout 1280 720;
+  h0 = H.init l;
+  h1 = H.openWindow "browser" "Browser" False h0;
+  h2 = H.openWindow "editor" "Editor" True h1;
+  _ = check "two windows focused on second" (h2.focused == 2 and S.count h2.windows == 2 and S.count h2.recents == 2);
+  w2 = case H.findWin 2 h2.windows of Some w -> w | None -> error "missing win 2";
+  mb = L.hudMinBtn l w2.bounds;
+  xb = L.hudMaxBtn l w2.bounds;
+  cb = L.hudCloseBtn l w2.bounds;
+  _ = check "buttons expand left of minus" (cb.x < xb.x and xb.x < mb.x and cb.y == mb.y and xb.y == mb.y);
+  _ = check "hidden close/max receive no hit" (L.hudHitWin l 2 w2.bounds False (cb.x + 2) (cb.y + 2) == L.HWinDrag 2 and L.hudHitWin l 2 w2.bounds False (xb.x + 2) (xb.y + 2) == L.HWinDrag 2);
+  _ = check "revealed close/max receive hits" (L.hudHitWin l 2 w2.bounds True (cb.x + 2) (cb.y + 2) == L.HWinClose 2 and L.hudHitWin l 2 w2.bounds True (xb.x + 2) (xb.y + 2) == L.HWinMax 2);
+  # Pointer dwell on minus: 400 ms does not reveal or bump visualKey; 500 ms reveals
+  hovMin = H.onMove (mb.x + 4) (mb.y + 4) h2;
+  t400 = H.onTick 100 (H.onTick 100 (H.onTick 100 (H.onTick 100 hovMin)));
+  _ = check "dwell before deadline stays hidden and quiet" (not (H.isRevealed t400 2) and H.visualKey t400 == H.visualKey hovMin);
+  t500 = H.onTick 100 t400;
+  _ = check "dwell after 430ms reveals row" (H.isRevealed t500 2);
+  # Moving left across revealed row keeps it open; moving away dismisses
+  overClose = H.onMove (cb.x + 4) (cb.y + 4) t500;
+  _ = check "moving from minus to close keeps row open" (H.isRevealed overClose 2);
+  away = H.onMove (w2.bounds.x + 20) (w2.bounds.y + 100) overClose;
+  _ = check "moving away dismisses hover reveal" (not (H.isRevealed away 2));
+  # Ctrl hold + hover combined: releasing Ctrl keeps hover reveal; Escape dismisses all
+  both = H.onCtrl True overClose;
+  ctrlOff = H.onCtrl False both;
+  _ = check "releasing Ctrl waits for hover to end" (H.isRevealed ctrlOff 2);
+  esc = H.onEscape both;
+  _ = check "Escape always dismisses reveal" (not (H.isRevealed esc 2));
+  # Keyboard-only reveal works without hover
+  krev = H.toggleKeyReveal away;
+  _ = check "keyboard reveal works" (H.isRevealed krev 2 and not (H.isRevealed (H.onEscape krev) 2));
+  # Focus loss clears dwell and Ctrl
+  lost = H.onFocus False (H.onCtrl True hovMin);
+  _ = check "focus loss clears dwell and Ctrl" (not lost.dwellActive and not lost.ctrlHeld and not (H.isRevealed lost 2));
+  # Quick click on minus minimizes; Open island restores it
+  min1 = H.onUp (mb.x + 4) (mb.y + 4) (H.onDown (mb.x + 4) (mb.y + 4) h2);
+  _ = check "minus minimizes and shifts focus" (min1.focused == 1);
+  openBtn = L.hudOpenItem l 2 1;
+  restored = H.onUp (openBtn.x + 4) (openBtn.y + 4) (H.onDown (openBtn.x + 4) (openBtn.y + 4) min1);
+  _ = check "Open island restores minimized window" (restored.focused == 2);
+  # Maximize and restore bounds
+  maxed = H.toggleMaximizeWin 2 h2;
+  w2Max = case H.findWin 2 maxed.windows of Some w -> w | None -> error "missing maxed";
+  unmaxed = H.toggleMaximizeWin 2 maxed;
+  w2Rest = case H.findWin 2 unmaxed.windows of Some w -> w | None -> error "missing unmaxed";
+  _ = check "maximize and restore bounds" (w2Max.maximized and w2Max.bounds == L.hudMaxBounds l and not w2Rest.maximized and w2Rest.bounds == w2.bounds);
+  # Dirty close guard vs clean close (and Open vs Recents separation)
+  guarded = H.requestCloseWin 2 h2;
+  _ = check "dirty close enters guard without killing" (guarded.closeGuard == 2 and S.count guarded.windows == 2);
+  cancelledGuard = H.onEscape guarded;
+  _ = check "Escape cancels dirty close guard" (cancelledGuard.closeGuard == 0 and S.count cancelledGuard.windows == 2);
+  closedClean = H.requestCloseWin 1 h2;
+  _ = check "clean close removes from Open but keeps Recents" (S.count closedClean.windows == 1 and S.count closedClean.recents == 2);
+  # Pure HudCmd generation for live per-window appclient sessions
+  w1 = case H.findWin 1 h1.windows of Some w -> w | None -> error "missing win 1";
+  br1 = H.bodyRect l w1;
+  _ = check "openWindow queues HLaunch with body dims" (h1.cmds == [H.HLaunch 1 "browser" br1.w br1.h]);
+  br2 = H.bodyRect l w2;
+  cleanH2 = H.clearCmds h2;
+  bodyDown = H.onDown (br2.x + 12) (br2.y + 18) cleanH2;
+  _ = check "body press queues body-local Pointer down" (bodyDown.cmds == [H.HDeliver 2 (AW.Pointer 12 18 1)]);
+  bodyUp = H.onUp (br2.x + 12) (br2.y + 18) (H.clearCmds bodyDown);
+  _ = check "body release queues body-local Pointer up" (bodyUp.cmds == [H.HDeliver 2 (AW.Pointer 12 18 0)]);
+  keyed = H.onKey 30 cleanH2;
+  _ = check "onKey queues HDeliver Key to focused window" (keyed.cmds == [H.HDeliver 2 (AW.Key 30)]);
+  wheeled = H.onWheel 5 0 cleanH2;
+  _ = check "onWheel queues HDeliver Wheel to focused window" (wheeled.cmds == [H.HDeliver 2 (AW.Wheel 5 0)]);
+  maxCmds = H.toggleMaximizeWin 2 cleanH2;
+  br2Max = H.bodyRect l (case H.findWin 2 maxCmds.windows of Some w -> w | None -> error "missing maxed2");
+  _ = check "maximize queues HResize" (maxCmds.cmds == [H.HResize 2 br2Max.w br2Max.h]);
+  closeCmds = H.requestCloseWin 1 cleanH2;
+  _ = check "clean close queues HClose" (closeCmds.cmds == [H.HClose 1]);
+  # Live frame & error updates bump visualKey and render via scene2d.buildAtPos
+  liveFrame = AW.Frame 7 2 (S2.Box [S2.W br2.w, S2.H br2.h] [S2.Lbl [S2.Fs 14] "live app"]) Nil "Ready";
+  framed = H.applyFrame 2 liveFrame t500;
+  _ = check "applyFrame updates visualKey" (H.visualKey framed != H.visualKey t500);
+  erred = H.applyError 1 "offline" framed;
+  _ = check "applyError updates visualKey" (H.visualKey erred != H.visualKey framed);
+  ents = H.render erred "21:22" [("browser", "Browser"), ("editor", "Editor")];
+  _ = check "HUD renders non-empty scene with live frame" (ents != Nil);
+  # Slice 2: System HUD popover, wallpaper cycle, opaque chrome, always-show controls
+  sb = L.hudSystemBadge l;
+  sysOpened = H.onUp (sb.x + 4) (sb.y + 4) (H.onDown (sb.x + 4) (sb.y + 4) erred);
+  _ = check "System badge opens System popover" (sysOpened.sysOpen and not sysOpened.connOpen);
+  wpItem = L.hudSysItem l 0;
+  wp1 = H.onUp (wpItem.x + 4) (wpItem.y + 4) (H.onDown (wpItem.x + 4) (wpItem.y + 4) sysOpened);
+  wp2 = H.onUp (wpItem.x + 4) (wpItem.y + 4) (H.onDown (wpItem.x + 4) (wpItem.y + 4) wp1);
+  _ = check "wallpaper cycles Starless -> Star -> Plain" (wp1.wallpaper == H.WStar and wp2.wallpaper == H.WPlain);
+  opItem = L.hudSysItem l 1;
+  opq = H.onUp (opItem.x + 4) (opItem.y + 4) (H.onDown (opItem.x + 4) (opItem.y + 4) wp2);
+  _ = check "opaque chrome toggle works" opq.opaqueChrome;
+  acItem = L.hudSysItem l 2;
+  alw = H.onUp (acItem.x + 4) (acItem.y + 4) (H.onDown (acItem.x + 4) (acItem.y + 4) opq);
+  _ = check "alwaysShowControls reveals window controls without hover" (alw.alwaysShowControls and H.isRevealed (H.onEscape alw) 1);
+  # Connections HUD popover, probe command, and bounded fallback status
+  cb = L.hudConnBadge l;
+  connOpened = H.onUp (cb.x + 4) (cb.y + 4) (H.onDown (cb.x + 4) (cb.y + 4) (H.clearCmds sysOpened));
+  _ = check "Connections badge opens popover, closes System, queues HProbeConn" (connOpened.connOpen and not connOpened.sysOpen and connOpened.cmds == [H.HProbeConn]);
+  refBtn = L.hudConnRefreshBtn l;
+  refreshed = H.onUp (refBtn.x + 4) (refBtn.y + 4) (H.onDown (refBtn.x + 4) (refBtn.y + 4) (H.clearCmds connOpened));
+  _ = check "Connections refresh queues HProbeConn" (refreshed.cmds == [H.HProbeConn]);
+  online = H.applyConnStatus True "Network online" "eth0 up" connOpened;
+  _ = check "applyConnStatus updates status and visualKey" (online.connOnline and H.visualKey online != H.visualKey connOpened);
+  _ = check "Escape dismisses open popovers" (not (H.onEscape online).connOpen and not (H.onEscape sysOpened).sysOpen);
+  # Recents privacy: prune revoked grants and clear on profile switch (Open stays distinct)
+  pruned = H.pruneRecents (fn id -> id != "browser") h2;
+  _ = check "pruneRecents drops revoked entry without closing Open windows" (S.count pruned.recents == 1 and S.count pruned.windows == 2);
+  switched = H.switchProfile "guest" h2;
+  _ = check "switchProfile clears recents for privacy" (switched.profileId == "guest" and switched.recents == Nil);
+  clrBtn = L.hudRecentsClearBtn l;
+  clearedRc = H.onUp (clrBtn.x + 4) (clrBtn.y + 4) (H.onDown (clrBtn.x + 4) (clrBtn.y + 4) h2);
+  _ = check "Recents Clear button empties recents" (clearedRc.recents == Nil and S.count clearedRc.windows == 2);
+  # Compact viewport (320x240) suppresses decorative wallpaper & desktop chrome
+  tiny = H.onResize 320 240 wp1;
+  _ = check "compact viewport detected and renders cleanly" (L.hudCompact tiny.layout and H.render tiny "21:22" [("browser", "Browser")] != Nil);
+  # Popovers render cleanly in both glass and opaque modes
+  _ = check "System and Connections popovers render" (H.render sysOpened "21:22" [("browser", "Browser")] != Nil and H.render online "21:22" [("browser", "Browser")] != Nil);
+  # App-provided HUD controls (Editor: Menu/Out/Save; Browser/Files: Menu/</>) and non-overlapping tab pills
+  saveBtn = L.hudCtrlBtn l w2.bounds 2;
+  savedEd = H.onUp (saveBtn.x + 4) (saveBtn.y + 4) (H.onDown (saveBtn.x + 4) (saveBtn.y + 4) cleanH2);
+  _ = check "Editor Save HUD control delivers Ctrl+S" (savedEd.cmds == [H.HDeliver 2 (AW.Key (AW.ctrl AW.keyS))]);
+  manyTabs = H.setWindowTabs 2 ["main.fpr", "hud.fpr", "shell.fpr", "notes.txt", "README.md"] 0 cleanH2;
+  w2Tabs = case H.findWin 2 manyTabs.windows of Some w -> w | None -> error "missing tabs win";
+  visWide = L.hudVisibleTabs l w2Tabs.bounds 3 5;
+  _ = check "tab pills fit without colliding with action row" (visWide > 0 and visWide < 5 and (L.hudTabMoreBtn l w2Tabs.bounds 3 5).x + (L.hudTabMoreBtn l w2Tabs.bounds 3 5).w <= (L.hudCloseBtn l w2Tabs.bounds).x);
+  t1 = L.hudTabPill l w2Tabs.bounds 3 5 1;
+  pickedTab = H.onUp (t1.x + 4) (t1.y + 4) (H.onDown (t1.x + 4) (t1.y + 4) manyTabs);
+  w2Picked = case H.findWin 2 pickedTab.windows of Some w -> w | None -> error "missing picked tab";
+  _ = check "clicking visible tab selects it" (w2Picked.activeTab == 1);
+  moreBtn = L.hudTabMoreBtn l w2Tabs.bounds 3 5;
+  cycledTab = H.onUp (moreBtn.x + 4) (moreBtn.y + 4) (H.onDown (moreBtn.x + 4) (moreBtn.y + 4) pickedTab);
+  w2Cycled = case H.findWin 2 cycledTab.windows of Some w -> w | None -> error "missing cycled tab";
+  _ = check "clicking overflow pill cycles active tab" (w2Cycled.activeTab == 2);
+  _ = check "window with controls and overflow tabs renders cleanly" (H.render manyTabs "21:22" [("browser", "Browser"), ("editor", "Editor")] != Nil);
+  Unit.

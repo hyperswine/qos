@@ -44,6 +44,171 @@ hitPane l x y = if inside (left l) x y then Refresh else if inside (right l) x y
 hitApp l x y = if inside (left l) x y then Refresh else if inside (right l) x y then Home
   else if inside (content l) x y then Content else None.
 
+# ---- Desktop HUD geometry (shared by paint and hit-testing) -----------------
+HudTarget = Type (HNone | HShortcut Int | HRecent Int | HOpen Int
+                | HWinMin Int | HWinMax Int | HWinClose Int
+                | HWinDrag Int | HWinResize Int | HWinBody Int | HLauncher
+                | HSysBadge | HConnBadge | HSysItem Int | HConnRefresh | HRecentsClear
+                | HWinCtrl Int Int | HWinTab Int Int | HWinTabMore Int).
+
+hudDwellMs = 430.
+hudCompact l = l.w < 480 or l.h < 360.
+hudMinW l = min (max 160 (l.w - px l 24)) (px l 320).
+hudMinH l = min (max 120 (l.h - px l 24)) (px l 220).
+hudMaxBounds l =
+  padX = px l 16; padTop = px l 14; padBot = px l 66;
+  rect padX padTop (max (hudMinW l) (l.w - 2 * padX)) (max (hudMinH l) (l.h - padTop - padBot)).
+hudClampWin l r =
+  w = clamp (hudMinW l) (max (hudMinW l) l.w) r.w;
+  h = clamp (hudMinH l) (max (hudMinH l) l.h) r.h;
+  x = clamp 0 (max 0 (l.w - w)) r.x;
+  y = clamp 0 (max 0 (l.h - h)) r.y;
+  rect x y w h.
+hudDefaultWin l index =
+  w = clamp (hudMinW l) (max (hudMinW l) (l.w - px l 180)) (l.w * 56 / 100);
+  h = clamp (hudMinH l) (max (hudMinH l) (l.h - px l 120)) (l.h * 64 / 100);
+  step = px l 36;
+  x = px l 112 + (index % 4) * step;
+  y = px l 72 + (index % 4) * step;
+  hudClampWin l (rect x y w h).
+
+# Top-right window action row: minus never moves; maximize and close expand left.
+hudBtnSize l = px l 26.
+hudBtnGap l = px l 6.
+hudChromePad l = px l 12.
+hudChromeH l = px l 44.
+hudMinBtn l win =
+  s = hudBtnSize l; p = hudChromePad l;
+  rect (win.x + win.w - p - s) (win.y + p) s s.
+hudMaxBtn l win =
+  m = hudMinBtn l win; g = hudBtnGap l;
+  rect (m.x - g - m.w) m.y m.w m.h.
+hudCloseBtn l win =
+  mx = hudMaxBtn l win; g = hudBtnGap l;
+  rect (mx.x - g - mx.w) mx.y mx.w mx.h.
+hudActionRow l win =
+  c = hudCloseBtn l win; m = hudMinBtn l win;
+  rect c.x c.y (m.x + m.w - c.x) m.h.
+hudResizeGrip l win =
+  s = px l 18;
+  rect (win.x + win.w - s) (win.y + win.h - s) s s.
+hudDragZone l win =
+  rect win.x win.y win.w (min win.h (hudChromeH l)).
+
+# Upper-left app-provided controls and top-centre tab pills (never collide with action row).
+hudCtrlW l win = if win.w < px l 520 then px l 36 else px l 50.
+hudCtrlBtn l win i =
+  s = hudBtnSize l; p = hudChromePad l; g = hudBtnGap l; bw = hudCtrlW l win;
+  rect (win.x + p + i * (bw + g)) (win.y + p) bw s.
+hudTabZone l win nCtrls =
+  p = hudChromePad l; g = hudBtnGap l; bw = hudCtrlW l win;
+  leftEnd = win.x + p + (if nCtrls > 0 then nCtrls * (bw + g) + g else 0);
+  c = hudCloseBtn l win;
+  rightStart = c.x - g;
+  rect leftEnd (win.y + p) (max 0 (rightStart - leftEnd)) (hudBtnSize l).
+hudTabPillW l = px l 84.
+hudTabMoreW l = px l 34.
+hudVisibleTabs l win nCtrls totalTabs =
+  if totalTabs <= 0 then 0 else
+  z = hudTabZone l win nCtrls; g = hudBtnGap l; tw = hudTabPillW l; mw = hudTabMoreW l;
+  if z.w < px l 44 then 0
+  else
+    allNeed = totalTabs * tw + (totalTabs - 1) * g;
+    if allNeed <= z.w then totalTabs
+    else
+      avail = z.w - mw - g;
+      if avail < tw then 0
+      else min (totalTabs - 1) ((avail + g) / (tw + g)).
+hudTabPill l win nCtrls totalTabs i =
+  z = hudTabZone l win nCtrls; g = hudBtnGap l; tw = hudTabPillW l; mw = hudTabMoreW l;
+  vis = hudVisibleTabs l win nCtrls totalTabs;
+  hasMore = vis < totalTabs;
+  usedW = vis * tw + (if vis > 0 then (vis - 1) * g else 0) + (if hasMore then (if vis > 0 then g else 0) + mw else 0);
+  startX = z.x + max 0 ((z.w - usedW) / 2);
+  rect (startX + i * (tw + g)) z.y tw z.h.
+hudTabMoreBtn l win nCtrls totalTabs =
+  z = hudTabZone l win nCtrls; g = hudBtnGap l; tw = hudTabPillW l; mw = hudTabMoreW l;
+  vis = hudVisibleTabs l win nCtrls totalTabs;
+  usedW = vis * tw + (if vis > 0 then (vis - 1) * g else 0) + (if vis > 0 then g else 0) + mw;
+  startX = z.x + max 0 ((z.w - usedW) / 2);
+  rect (startX + vis * (tw + g)) z.y mw z.h.
+
+hudHitCtrls : _ -> Int -> _ -> Int -> (rem : Int | measure rem) -> Int -> Int -> HudTarget .
+hudHitCtrls l winId win i rem x y = if rem <= 0 then HNone else
+  if inside (hudCtrlBtn l win i) x y then HWinCtrl winId i
+  else hudHitCtrls l winId win (i + 1) (rem - 1) x y.
+
+hudHitTabs : _ -> Int -> _ -> Int -> Int -> Int -> (rem : Int | measure rem) -> Int -> Int -> HudTarget .
+hudHitTabs l winId win nCtrls totalTabs i rem x y = if rem <= 0 then HNone else
+  if inside (hudTabPill l win nCtrls totalTabs i) x y then HWinTab winId i
+  else hudHitTabs l winId win nCtrls totalTabs (i + 1) (rem - 1) x y.
+
+hudHitWin l winId win revealed x y = hudHitWinWith l winId win revealed 0 0 x y.
+hudHitWinWith l winId win revealed nCtrls totalTabs x y =
+  if not (inside win x y) then HNone
+  else if inside (hudMinBtn l win) x y then HWinMin winId
+  else if revealed and inside (hudMaxBtn l win) x y then HWinMax winId
+  else if revealed and inside (hudCloseBtn l win) x y then HWinClose winId
+  else case hudHitCtrls l winId win 0 nCtrls x y of
+    HNone ->
+      vis = hudVisibleTabs l win nCtrls totalTabs;
+      (case hudHitTabs l winId win nCtrls totalTabs 0 vis x y of
+        HNone ->
+          if totalTabs > vis and vis > 0 and inside (hudTabMoreBtn l win nCtrls totalTabs) x y then HWinTabMore winId
+          else if inside (hudResizeGrip l win) x y then HWinResize winId
+          else if inside (hudDragZone l win) x y then HWinDrag winId
+          else HWinBody winId
+      | target -> target)
+  | target -> target.
+
+# Desktop HUD islands (System, Connections, Open, Shortcuts, Recents, Popovers).
+hudSystemBadge l = rect (px l 18) (px l 16) (px l 164) (px l 44).
+hudSysPopover l =
+  sb = hudSystemBadge l;
+  w = min (max (px l 180) (l.w - px l 32)) (px l 248);
+  h = px l 204;
+  rect sb.x (sb.y + sb.h + px l 8) w h.
+hudSysItem l i =
+  p = hudSysPopover l;
+  pad = px l 10; rowH = px l 32; gap = px l 6;
+  rect (p.x + pad) (p.y + pad + i * (rowH + gap)) (max 1 (p.w - pad * 2)) rowH.
+hudConnBadge l = rect (px l 18) (max 0 (l.h - px l 54)) (px l 196) (px l 38).
+hudConnPopover l =
+  cb = hudConnBadge l;
+  w = min (max (px l 180) (l.w - px l 32)) (px l 256);
+  h = px l 126;
+  rect cb.x (max (px l 8) (cb.y - h - px l 8)) w h.
+hudConnRefreshBtn l =
+  p = hudConnPopover l;
+  pad = px l 10; bh = px l 30;
+  rect (p.x + pad) (p.y + p.h - pad - bh) (max 1 (p.w - pad * 2)) bh.
+hudOpenIsland l count =
+  itemW = px l 104; gap = px l 6; pad = px l 10; lead = px l 52;
+  shown = max 1 count;
+  rawW = pad * 2 + lead + shown * itemW + (shown - 1) * gap;
+  w = min (max (px l 160) (l.w - px l 36)) rawW;
+  h = px l 38;
+  rect ((l.w - w) / 2) (max 0 (l.h - h - px l 16)) w h.
+hudOpenItem l count i =
+  isl = hudOpenIsland l count;
+  pad = px l 10; lead = px l 52; gap = px l 6;
+  shown = max 1 count;
+  avail = max 1 (isl.w - pad * 2 - lead - (shown - 1) * gap);
+  itemW = avail / shown;
+  rect (isl.x + pad + lead + i * (itemW + gap)) (isl.y + px l 5) itemW (max 1 (isl.h - px l 10)).
+hudShortcut l i =
+  rect (px l 18) (px l 82 + i * px l 76) (px l 68) (px l 64).
+hudRecentsHeader l =
+  w = px l 166;
+  rect (max 0 (l.w - w - px l 18)) (px l 62) w (px l 24).
+hudRecentsClearBtn l =
+  hr = hudRecentsHeader l;
+  bw = px l 50;
+  rect (hr.x + hr.w - bw) hr.y bw hr.h.
+hudRecentItem l i =
+  w = px l 166;
+  rect (max 0 (l.w - w - px l 18)) (px l 92 + i * px l 54) w (px l 46).
+
 # ---- Helpers ----
 
 min a b = if a < b then a else b.

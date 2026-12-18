@@ -96,6 +96,9 @@ buildW vp root =
 # a game) starts above everything the first could reach
 buildAt vp root d0 =
   fin (node (C2 Nil Nil vp) root 0 0 d0).
+# positioned overlay/window layer at (x, y) and depth d0
+buildAtPos vp root x y d0 =
+  fin (node (C2 Nil Nil vp) root x y d0).
 
 rev : List a -> (xs : List a | measure xs) -> List a .
 rev acc xs = case xs of Nil -> acc | x :: r -> rev (x :: acc) r.
