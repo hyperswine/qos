@@ -18,6 +18,7 @@
 # is not isolation (docs/2026-12-18-REAL-APPS.md).
 
 AW = use "programs/mods/appwire".
+AK = use "programs/mods/appkit".
 S = use "programs/mods/scene2d".
 
 Event = Type (Key Int | Tick | Resize Int Int | Pointer Int Int Int | Wheel Int Int | Focus Bool | Cancel | Arrived Int (Result Snapshot String)).
@@ -27,11 +28,15 @@ Event = Type (Key Int | Tick | Resize Int Int | Pointer Int Int Int | Wheel Int 
 # SaveFile (a safety copy, the write, a read-back comparison) act on the file
 # namespaces (/home, /tmp); SaveFileIfUnchanged saves only when the file
 # still holds the expected text. Compile PROFILE SOURCE runs the compiler.
+# Documents: ReadDocument answers Document REVISION TEXT; SaveDocument and
+# SaveRevision PATH REVISION TEXT (refused when the file changed since that
+# revision) answer SavedAt PATH REVISION; SaveRecovery writes a recovery record.
 Job = Type (Clock | Read String | Write String String | Remove String
           | Logs Int | Disk | ListUrls | ReadFile String | WriteFile String String | AppendFile String String
-          | DeleteFile String | SaveFile String String | SaveFileIfUnchanged String String String | Compile String String).
+          | DeleteFile String | SaveFile String String | SaveFileIfUnchanged String String String | Compile String String
+          | ReadDocument String | SaveDocument String String | SaveRevision String String String | SaveRecovery String String).
 # Lines rows label (Logs, Disk, ListUrls); Text (ReadFile, Compile); Done what.
-Snapshot = Type (Time Int | Missing | Value String | Saved | Removed | Lines (List String) String | Text String | Done String).
+Snapshot = Type (Time Int | Missing | Value String | Saved | Removed | Lines (List String) String | Text String | Done String | Document String String | SavedAt String String).
 Cmd = Type (Fetch Int Job | Log String).
 
 # Standard evdev keycodes so desktop apps match named keys instead of raw ints.
@@ -43,6 +48,20 @@ keyS = AW.keyS.           keyD = AW.keyD.         keyG = AW.keyG.         keyH =
 keyC = AW.keyC.           keyN = AW.keyN.         keySpace = AW.keySpace. keyHome = AW.keyHome.   keyUp = AW.keyUp.
 keyPageUp = AW.keyPageUp. keyLeft = AW.keyLeft.   keyRight = AW.keyRight. keyEnd = AW.keyEnd.     keyDown = AW.keyDown.
 keyPageDown = AW.keyPageDown. keyDelete = AW.keyDelete.
+keyY = AW.keyY.           keyU = AW.keyU.         keyO = AW.keyO.         keyF = AW.keyF.         keyJ = AW.keyJ.
+keyK = AW.keyK.           keyZ = AW.keyZ.         keyX = AW.keyX.         keyV = AW.keyV.         keyB = AW.keyB.
+keyLBracket = AW.keyLBracket. keyRBracket = AW.keyRBracket.
+
+# A key event carries its modifiers: shift k, ctrl k, alt k and ctrlShift k
+# are the codes a key arrives with while those are held.
+shift k = AW.shift k.
+ctrl k = AW.ctrl k.
+alt k = AW.alt k.
+ctrlShift k = AW.ctrlShift k.
+# the text a key types (US layout, shift applied), or "" for none
+keyChar k = AK.keyChar k.
+# two digits, zero-padded (clock faces)
+pad2 n = AK.pad2 n.
 
 text viewport title subtitle rows =
   (w, h) = viewport;
@@ -65,6 +84,8 @@ fromWire (AW.Arrived token result) = Arrived token (case result of
   | Ok (AW.Lines rows label) -> Ok (Lines rows label)
   | Ok (AW.Text body) -> Ok (Text body)
   | Ok (AW.Done what) -> Ok (Done what)
+  | Ok (AW.Document revision text) -> Ok (Document revision text)
+  | Ok (AW.Saved path revision) -> Ok (SavedAt path revision)
   | Err why -> Err why
   | other -> Err "unsupported desktop SDK result").
 
@@ -84,6 +105,10 @@ wire (DeleteFile path) = AW.DeletePath path.
 wire (SaveFile path text) = AW.SaveFile path text.
 wire (SaveFileIfUnchanged path expected text) = AW.SaveFileIfUnchanged path expected text.
 wire (Compile profile source) = AW.Compile profile source.
+wire (ReadDocument path) = AW.ReadDocument path.
+wire (SaveDocument path text) = AW.SaveDocument path text.
+wire (SaveRevision path revision text) = AW.SaveRevision path revision text.
+wire (SaveRecovery path text) = AW.SaveRecovery path text.
 wire Clock = AW.Clock.
 wire (Read key) = AW.StoreRead key.
 wire (Write key text) = AW.StoreWrite key text.
@@ -102,6 +127,10 @@ needs (DeleteFile path) = (path, "write").
 needs (SaveFile path text) = (path, "write").
 needs (SaveFileIfUnchanged path expected text) = (path, "write").
 needs (Compile profile source) = ("/services/compiler", "use").
+needs (ReadDocument path) = (path, "read").
+needs (SaveDocument path text) = (path, "write").
+needs (SaveRevision path revision text) = (path, "write").
+needs (SaveRecovery path text) = (path, "write").
 needs other = ("", "").
 
 # "" when the granted (URL, mode) pairs cover the job, else the refusal.

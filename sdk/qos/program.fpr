@@ -1,0 +1,16 @@
+# Intent: Public program packaging v1 (`sdk/qos/program.fpr`): how an editor
+# turns an FP-RISC source with a `main` (or a std/hosted `app`) into what the
+# Compile job builds, and maps the compiler's line numbers back.
+# A facade over the OS's packaging (`programs/mods/runprog`); pure.
+
+RP = use "programs/mods/runprog".
+
+# whether the source lines define `main`, or an `app`
+hasMain lines = RP.hasMain lines.
+hasApp lines = RP.hasApp lines.
+# the source wrapped for building (wrap: a main; wrapApp: an app)
+wrap src = RP.wrap src.
+wrapApp src = RP.wrapApp src.
+# a line of the wrapped source -> the user's line, and the wrapper's entry line
+userLine src n = RP.userLine src n.
+entryLine src = RP.entryLine src.

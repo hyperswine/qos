@@ -1,0 +1,34 @@
+# Intent: Public 2D scene v1 (`sdk/qos/scene.fpr`): the boxes and labels a
+# desktop app's view is made of, for apps whose view is not a qos/ui page.
+# A facade over the OS's scene (`programs/mods/scene2d`) and its text face
+# (`programs/mods/fontm`); apps import this, never the modules behind it.
+#
+# A view is box ATTRS KIDS and label ATTRS TEXT. Sizes are logical pixels,
+# colours (r, g, b) in thousandths. textWidth is a string's width in
+# milli-em of the text face.
+
+S = use "programs/mods/scene2d".
+Fm = use "programs/mods/fontm".
+
+box attrs kids = S.Box attrs kids.
+label attrs text = S.Lbl attrs text.
+
+row = S.Row.
+col = S.Col.
+grow = S.Grow.
+center = S.Center.
+mid = S.Mid.
+clip = S.Clip.
+pad p = S.Pad p.
+gap g = S.Gap g.
+width n = S.W n.
+height n = S.H n.
+bg c = S.Bg c.
+fg c = S.Fg c.
+border c = S.Bord c.
+fontSize e = S.Fs e.
+round r = S.Round r.
+scroll x y = S.Scroll x y.
+ellipsis w = S.Ellip w.
+
+textWidth s = Fm.width s.

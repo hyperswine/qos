@@ -1,0 +1,71 @@
+# Intent: Public edit buffer v1 (`sdk/qos/editbuf.fpr`): lines, a cursor, a
+# selection and the edits a modern editor makes, as pure functions.
+# A facade over the OS's buffer (`programs/mods/editbuf`), for desktop apps
+# built with the SDK: apps import this, never the module behind it.
+#
+# A buffer is never empty (the empty text is one empty line); the cursor is a
+# row and a BYTE column on a UTF-8 boundary. `bounds b` is the selection as
+# (True, r1, c1, r2, c2), or (False, 0, 0, 0, 0) when nothing is selected.
+
+E = use "programs/mods/editbuf".
+
+bounds b = case E.selection b of
+    E.NoSpan -> (False, 0, 0, 0, 0)
+  | E.Span r1 c1 r2 c2 -> (True, r1, c1, r2, c2).
+
+append = E.append.
+at = E.at.
+backspace = E.backspace.
+before = E.before.
+clamp = E.clamp.
+colAt = E.colAt.
+count = E.count.
+deleteForward = E.deleteForward.
+deleteLines = E.deleteLines.
+deleteSelection = E.deleteSelection.
+docEnd = E.docEnd.
+docStart = E.docStart.
+down = E.down.
+dropN = E.dropN.
+duplicateLine = E.duplicateLine.
+empty = E.empty.
+endOfLine = E.endOfLine.
+endsWith = E.endsWith.
+findNext = E.findNext.
+fromText = E.fromText.
+gotoLine = E.gotoLine.
+gotoPos = E.gotoPos.
+hasSelection = E.hasSelection.
+home = E.home.
+imax = E.imax.
+imin = E.imin.
+indent = E.indent.
+insert = E.insert.
+isWord = E.isWord.
+left = E.left.
+line = E.line.
+lineText = E.lineText.
+moveLines = E.moveLines.
+moving = E.moving.
+newline = E.newline.
+nth = E.nth.
+occurrences = E.occurrences.
+outdent = E.outdent.
+page = E.page.
+prevB = E.prevB.
+reverse = E.reverse.
+right = E.right.
+selectAll = E.selectAll.
+selected = E.selected.
+selection = E.selection.
+shown = E.shown.
+spaces = E.spaces.
+splitLines = E.splitLines.
+startsWith = E.startsWith.
+take = E.take.
+toText = E.toText.
+trimEnd = E.trimEnd.
+up = E.up.
+wid = E.wid.
+wordLeft = E.wordLeft.
+wordRight = E.wordRight.
