@@ -56,7 +56,6 @@ jobs:
           cd "$FPR_HOME"
           # the packaging tools import elfqar (fpr-pkg.lock); .fpr/deps is ignored
           "$FPRISC_ROOT/fpr" pkg install
-          git apply --directory=.fpr/deps/elfqar tools/elfqar-0.1.0-string.patch
           "$SOL" tools/build-host.sol plain
           "$SOL" tools/build-host.sol gl
           mkdir -p "$RUNNER_TEMP/profile"

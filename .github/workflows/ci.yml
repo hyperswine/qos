@@ -51,7 +51,6 @@ jobs:
       - name: Install fpr packages
         run: |
           fprisc/fpr pkg install
-          git apply --directory=.fpr/deps/elfqar tools/elfqar-0.1.0-string.patch
       - name: Sol policy, host and bundle smoke
         env:
           SOL: /usr/local/bin/sol
@@ -193,7 +192,6 @@ jobs:
       - name: Install fpr packages
         run: |
           fprisc/fpr pkg install
-          git apply --directory=.fpr/deps/elfqar tools/elfqar-0.1.0-string.patch
       - name: Stage Portable SDK
         env:
           # Same roots as sol-native: the stager lives in this tree (sdk/sdk,
