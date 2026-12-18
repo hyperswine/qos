@@ -53,7 +53,10 @@ update (AW.Arrived token result) m = if token != m.token or not m.busy then (m, 
 update other m = (m, Nil).
 view vp m = (AV.frame vp "Files" (if m.mode == 0 then
     "{if m.dir == "" then "/" else m.dir}   {folders m.paths} folders, {ST.count m.paths - folders m.paths} files   ENTER OPEN   BKSP UP   R REFRESH"
-    else "{m.path}   {ST.count m.lines} lines, {String.len m.text} bytes   BKSP BACK") (rows m) m.scroll, Nil, AW.status m.phase).
+    else "{m.path}   {ST.count m.lines} lines, {String.len m.text} bytes   BKSP BACK") (rows m) m.scroll, Nil, location m).
+location m = case m.phase of
+    AW.Ready -> if m.mode != 0 then "File: {m.path}" else if m.dir == "" then "Folder: /" else "Folder: {m.dir}"
+  | other -> AW.status other.
 
 run me = AS.run me init update view.
 

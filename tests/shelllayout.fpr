@@ -1,5 +1,7 @@
 #: expect shelllayout: HOLDS
 unsafe extbase.
+List = use "std/list".
+P = use "../programs/mods/shellprofiles".
 H = use "../external/qos-guishell/src/hud".
 T = use "std/typedactor".
 S = use "../external/qos-guishell/src/guishell".
@@ -110,6 +112,7 @@ main =
   "shelllayout: HOLDS".
 
 hudSlice _ =
+  _ = profiles Unit;
   initial = I.init 1280 720;
   (ctrlDown, _) = I.adapt 4 29 1 initial;
   (ctrlRep, _) = I.adapt 4 29 2 initial;
@@ -123,6 +126,16 @@ hudSlice _ =
   h2 = H.openWindow "editor" "Editor" True h1;
   _ = check "two windows focused on second" (h2.focused == 2 and S.count h2.windows == 2 and S.count h2.recents == 2);
   w2 = case H.findWin 2 h2.windows of Some w -> w | None -> error "missing win 2";
+  _ = check "editor has two workspaces" (w2.tabs == ["Editor", "Editor 2"]);
+  files = H.openWindow "files" "Files" False h0;
+  _ = check "files has two workspaces" (case H.findWin 1 files.windows of Some w -> S.count w.tabs == 2 | None -> False);
+  switched = H.selectTab 2 1 (H.clearCmds h2);
+  _ = check "switch routed once" ((H.selectTab 2 1 switched).cmds == [H.HSwitch 2 0 1]);
+  restored = H.restoreOrOpen "editor" "Editor" (H.minimizeWin 2 (H.clearCmds switched));
+  _ = check "restore keeps existing tab and session" (restored.nextId == h2.nextId and restored.cmds == Nil and restored.focused == 2 and
+    (case H.findWin 2 restored.windows of Some w -> not w.minimized and w.activeTab == 1 and w.bounds == w2.bounds | None -> False));
+  reopened = H.restoreOrOpen "browser" "Browser" (H.clearCmds (H.requestCloseWin 1 restored));
+  _ = check "closed recent launches again" (reopened.nextId == h2.nextId + 1 and reopened.focused == h2.nextId);
   mb = L.hudMinBtn l w2.bounds;
   xb = L.hudMaxBtn l w2.bounds;
   cb = L.hudCloseBtn l w2.bounds;
@@ -193,6 +206,12 @@ hudSlice _ =
   # Live frame & error updates bump visualKey and render via scene2d.buildAtPos
   liveFrame = AW.Frame 7 2 (S2.Box [S2.W br2.w, S2.H br2.h] [S2.Lbl [S2.Fs 14] "live app"]) Nil "Ready";
   framed = H.applyFrame 2 liveFrame t500;
+  draft = H.applyFrame 2 (AW.Frame 7 3 (S2.Box Nil Nil) Nil "Unsaved: hello.txt") framed;
+  cleanOther = H.applyFrame 2 (AW.Frame 8 1 (S2.Box Nil Nil) Nil "Editing: other.txt") (H.selectTab 2 1 draft);
+  _ = check "unsaved inactive tab protects window" ((H.requestCloseWin 2 cleanOther).closeGuard == 2);
+  saved = H.applyFrame 2 (AW.Frame 7 4 (S2.Box Nil Nil) Nil "Editing: hello.txt") (H.selectTab 2 0 cleanOther);
+  _ = check "tab labels follow status and save clears guard" (case H.findWin 2 saved.windows of
+    Some w -> w.tabs == ["hello.txt","other.txt"] and not w.dirty | None -> False);
   _ = check "applyFrame updates visualKey" (H.visualKey framed != H.visualKey t500);
   erred = H.applyError 1 "offline" framed;
   _ = check "applyError updates visualKey" (H.visualKey erred != H.visualKey framed);
@@ -252,4 +271,34 @@ hudSlice _ =
   w2Cycled = case H.findWin 2 cycledTab.windows of Some w -> w | None -> error "missing cycled tab";
   _ = check "clicking overflow pill cycles active tab" (w2Cycled.activeTab == 2);
   _ = check "window with controls and overflow tabs renders cleanly" (H.render manyTabs "21:22" [("browser", "Browser"), ("editor", "Editor")] != Nil);
+  Unit.
+
+profiles _ =
+  p = P.choose P.Mobile P.init;
+  portrait = P.bounds (L.layout 390 844) p;
+  wide = P.bounds (L.layout 844 390) p;
+  home = S.changeSurface P.Mobile (S.resize env 390 844 (S.init env));
+  press = S.routeInput env (I.Down 245 184) home;
+  swipe = S.routeInput env (I.Up 112 184) (S.routeInput env (I.Move 130 184) press);
+  _ = check "swipe across app does not launch" (swipe.device.page == 1 and not swipe.device.app and swipe.hud.windows == Nil);
+  cancelled = S.routeInput env (I.Up 245 184) (S.routeInput env I.Cancel press);
+  _ = check "cancel revokes tap" (not cancelled.device.app and cancelled.hud.windows == Nil);
+  rotated = S.resize env 844 390 press;
+  _ = check "rotation drops gesture" (rotated.device.capture == P.Outside and rotated.device.surface == P.Mobile);
+  _ = check "mobile fills phone" (portrait == L.rect 0 0 390 844 and wide == L.rect 0 0 844 390);
+  _ = check "tap uses drawn icon rect" (P.hit portrait p (P.tile portrait 2).x (P.tile portrait 2).y == P.Launch 2);
+  _ = check "back and desktop" (P.hit wide p 22 360 == P.Back and P.hit portrait p 360 820 == P.Exit);
+  _ = check "mobile paging clamps" ((P.turn portrait 18 99 p).page == P.pages portrait 18 - 1);
+  _ = check "horizontal drag only" (P.swipe 70 24 {p | x = 150} == 1 and P.swipe 70 160 {p | x = 150} == 0);
+  _ = check "panel fits" (P.bounds (L.layout 320 240) (P.choose P.Panel p) == L.rect 0 0 320 240);
+  live = P.toggle p;
+  _ = check "missing is not zero" (P.reading live == "--" and P.status live == "NO DATA");
+  reading = P.accept live.sequence (Ok "20 237") live;
+  _ = check "live reading" (P.reading reading == "23.7" and P.status reading == "LIVE");
+  _ = check "old and malformed readings rejected" (P.accept live.sequence (Ok "19 340") reading == reading and
+    P.accept live.sequence (Ok "21 bad") reading == reading and P.accept 0 (Ok "21 220") reading == reading);
+  _ = check "bounded history" (S.count (P.sample {reading | samples = List.mapRange (fn i -> i) 1 120} 22 219).samples == 120);
+  stale = {reading | missed = 3};
+  _ = check "stale and recovery" (P.status stale == "STALE" and P.status (P.sample stale 23 221) == "LIVE");
+  _ = check "six shortcuts visible" (L.hudPins (L.layout 1280 720) == 6 and L.hudPins (L.layout 1920 1080) == 6);
   Unit.

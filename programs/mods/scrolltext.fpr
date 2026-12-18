@@ -8,6 +8,7 @@ profile base, effects.
 # Wrap by the renderer's proportional font metrics, with a hard break for
 # long URLs/tokens. Only visible rows become scene entities.
 S2 = use "scene2d".
+UI = use "interlock".
 Fm = use "fontm".
 
 count : (xs : List a | measure xs) -> Int .
@@ -44,14 +45,15 @@ wrapLinesWith : {w : Int, em : Int | r} -> (xs : List String | measure xs) -> Li
 wrapLinesWith s xs = case xs of Nil -> Nil | line :: rest -> append (wrapWith s line) (wrapLinesWith s rest).
 clickWith s n y = offsetWith s n (clamp 0 (s.h - 1) y * limitWith s n / S2.imax 1 (s.h - 1)).
 paneWith : {visible : Int, w : Int, h : Int, pitch : Int, em : Int | r} -> List String -> Int -> S2.Sn .
-paneWith s rows requested =
+paneWith s rows requested = themedPane False s rows requested.
+themedPane paper s rows requested =
   n = count rows; off = offsetWith s n requested;
   S2.Box [S2.Row, S2.W (s.w + 28), S2.H s.h, S2.Gap 16]
     [S2.Box [S2.Col, S2.W s.w, S2.H s.h, S2.Clip]
-       (if n == 0 then [rowWith s "No entries yet."] else rowTreesWith s (take (skip rows off) s.visible)),
-     S2.Box [S2.Col, S2.W 12, S2.H s.h, S2.Round 6, S2.Bg (32, 49, 78)]
+       (if n == 0 then [tintedRow paper s "No entries yet."] else tintedRows paper s (take (skip rows off) s.visible)),
+     S2.Box [S2.Col, S2.W 12, S2.H s.h, S2.Round 6, S2.Bg (if paper then (830, 876, 808) else UI.inset)]
        [S2.Box [S2.H (thumbTopWith s n off)] Nil,
-        S2.Box [S2.W 12, S2.H (thumbWith s n), S2.Round 6, S2.Bg (380, 800, 980)] Nil]].
+        S2.Box [S2.W 12, S2.H (thumbWith s n), S2.Round 6, S2.Bg (if paper then (306, 523, 408) else UI.mint)] Nil]].
 rangeWith : {visible : Int | r} -> List a -> Int -> String .
 rangeWith s rows requested = n = count rows; off = offsetWith s n requested;
   if n == 0 then "NO ENTRIES" else "{off + 1}-{clamp 0 n (off + s.visible)} / {n} LINES".
@@ -132,9 +134,9 @@ pane rows requested =
   S2.Box [S2.Row, S2.W 836, S2.H paneH, S2.Gap 16]
     [S2.Box [S2.Col, S2.W paneW, S2.H paneH, S2.Clip]
        (if n == 0 then [row "No entries yet."] else rowTrees (window rows off)),
-     S2.Box [S2.Col, S2.W 12, S2.H paneH, S2.Round 6, S2.Bg (32, 49, 78)]
+     S2.Box [S2.Col, S2.W 12, S2.H paneH, S2.Round 6, S2.Bg UI.inset]
        [S2.Box [S2.H (thumbTop n off)] Nil,
-        S2.Box [S2.W 12, S2.H (thumb n), S2.Round 6, S2.Bg (380, 800, 980)] Nil]].
+        S2.Box [S2.W 12, S2.H (thumb n), S2.Round 6, S2.Bg UI.mint] Nil]].
 range : List a -> Int -> String .
 range rows requested =
   n = count rows; off = offset n requested;
@@ -143,7 +145,9 @@ wrapParts : {w : Int, em : Int | r} -> (xs : List String | measure xs) -> List S
 wrapParts s xs = case xs of Nil -> Nil | line :: rest -> append (wrapLine line (s.w - 6) s.em) (wrapParts s rest).
 thumbWith s n = clamp (S2.imin 22 s.h) s.h (s.h * s.visible / S2.imax s.visible n).
 thumbTopWith s n off = (s.h - thumbWith s n) * offsetWith s n off / S2.imax 1 (limitWith s n).
-rowWith s text = S2.Box [S2.Col, S2.W s.w, S2.H s.pitch, S2.Pad 3]
-  [S2.Lbl [S2.Fs s.em, S2.Fg (940, 950, 990), S2.Ellip (s.w - 6)] text].
-rowTreesWith : {w : Int, pitch : Int, em : Int | r} -> (xs : List String | measure xs) -> List S2.Sn .
-rowTreesWith s xs = case xs of Nil -> Nil | line :: rest -> rowWith s line :: rowTreesWith s rest.
+rowWith s text = tintedRow False s text.
+tintedRow paper s text = S2.Box [S2.Col, S2.W s.w, S2.H s.pitch, S2.Pad 3]
+  [S2.Lbl [S2.Fs s.em, S2.Fg (if paper then UI.forest else UI.ink), S2.Ellip (s.w - 6)] text].
+rowTreesWith s xs = tintedRows False s xs.
+tintedRows : Bool -> {w : Int, pitch : Int, em : Int | r} -> (xs : List String | measure xs) -> List S2.Sn .
+tintedRows paper s xs = case xs of Nil -> Nil | line :: rest -> tintedRow paper s line :: tintedRows paper s rest.

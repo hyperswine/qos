@@ -11,7 +11,7 @@ AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 S2 = use "scene2d".
 Manifest = use "manifest".
-Cmd = Type (Open Int | OpenNamed String Int | Deliver AW.Event | Resize Int Int | Home | Stop | Inspect | PolicyNow | Using CP.Snapshot Cmd).
+Cmd = Type (Open Int | OpenNamed String Int | Deliver AW.Event | Resize Int Int | Home | Stop | Inspect | PolicyNow | Using CP.Snapshot Cmd | OpenEditorTab Int).
 # actor: the running app's, None between apps
 empty = {actor = None, session = 0, sequence = 0, revision = 0, cleanup = "", failures = 0, w = 960, h = 530, policy = CP.defaults, policyRevision = 0}.
 run owner ns storage w h me = runWithPolicies None owner ns storage w h me.
@@ -104,6 +104,7 @@ dispatchWith snapshot policies ns storage me state ret command =
       (next, answer) = case command of
           Open table -> launchWith p policies ns storage state.w state.h me table selected
         | OpenNamed appId table -> launchNamedWith p policies appId ns storage state.w state.h me table selected
+        | OpenEditorTab table -> launchEntryWith "appMainTab" p policies "editor" ns storage state.w state.h me table selected
         | Deliver event -> exchangeWith p me event selected
         | Resize newW newH ->
             sized = {selected | w = newW, h = newH};
@@ -114,10 +115,11 @@ dispatchWith snapshot policies ns storage me state ret command =
         | other -> (state, Err "invalid nested app-owner command");
       _ = AC.reply ret answer;
       (case command of Stop -> False | other -> True, next).
-findEntry table root i0 rows =
+findEntry table root i0 rows = findNamedEntry "appMain" table root i0 rows.
+findNamedEntry name table root i0 rows =
   (_, res) = Sys.loop (i0, Err "no app-session entry") (fn (i, _) ->
     if i >= rows then (False, (i, Err "no app-session entry"))
-    else if Mod.rowHash table i == root and Mod.rowName table i == "appMain" then
+    else if Mod.rowHash table i == root and Mod.rowName table i == name then
       (False, (i, (if Mod.rowArity table i == 1 then Ok (Mod.rowFn table i) else Err "appMain must take one actor argument")))
     else (True, (i + 1, Err "no app-session entry")));
   res.
@@ -126,9 +128,11 @@ launchNamedWith p policies appId ns storage w h me table old = case Manifest.val
     Err why -> (old, Err why)
   | Ok id -> launchAsWith p policies appId ns storage w h me table old.
 launchAsWith p policies appId ns storage w h me table old =
+  launchEntryWith "appMain" p policies appId ns storage w h me table old.
+launchEntryWith name p policies appId ns storage w h me table old =
   (idle, closed) = leaveWith p me old;
   if idle.failures >= CP.maxFailures (CP.recovery p) then (idle, Err "app recovery budget exhausted; raise maxFailures or restart Main") else
-    case entry table of
+    case findNamedEntry name table (Mod.hashAt table) 0 (Mod.rows table) of
       Err why -> (idle, Err why)
     | Ok start -> startAsWith p policies appId ns storage w h me start idle.
 startAsWith p policies appId ns storage w h me start idle =

@@ -188,6 +188,9 @@ static sw gfx_vec_int_at(V vec, uw i) {
 static int gfx_render_pass(uint64_t scenev, int64_t *draws_out, int64_t *dyn_bytes_out) {
   V scene = (V)scenev;
   if (!G.inited) fpr_cpanic("glRender: glInit first");
+#ifdef FPR_DESKTOP_GL
+  gfx_sync_target();
+#endif
   gfx_bind_thread();
   V *f = nfields(scene, "gfx: scene must be (Scene statics dynamics lights camera)");
   int draws = 0; sw dynBytes = 0;
@@ -307,7 +310,7 @@ static int gfx_render_pass(uint64_t scenev, int64_t *draws_out, int64_t *dyn_byt
   }
 
   glBindFramebuffer(GL_FRAMEBUFFER, G.fbo);
-  glViewport(0, 0, G.w, G.h);
+  glViewport(0, 0, G.pixelW, G.pixelH);
   glEnable(GL_DEPTH_TEST);
   glClearColor(sky.x, sky.y, sky.z, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -421,7 +424,7 @@ static void gfx_present(void) {
     glfwGetFramebufferSize(G.window, &fbw, &fbh);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, G.fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    glBlitFramebuffer(0, 0, G.w, G.h, 0, 0, fbw, fbh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBlitFramebuffer(0, 0, G.pixelW, G.pixelH, 0, 0, fbw, fbh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     glfwSwapBuffers(G.window);
     glfwPollEvents();
   }
@@ -512,6 +515,9 @@ static int retain_ui(V scene, V ui, int64_t dist) {
  * list is walked as dynamics; then the frame is presented. */
 int gfx_render_overlay(uint64_t scenev, uint64_t uiv, int64_t dist, int64_t *draws_out, int64_t *dyn_bytes_out) {
   if (!G.inited) fpr_cpanic("glRender: glInit first");
+#ifdef FPR_DESKTOP_GL
+  gfx_sync_target();
+#endif
   int64_t profile_start = gfx_profile_enabled() ? gfx_profile_us() : 0;
   if (retain_ui((V)scenev, (V)uiv, dist)) {
     *draws_out = 0; *dyn_bytes_out = 0;
@@ -533,7 +539,7 @@ int gfx_render_overlay(uint64_t scenev, uint64_t uiv, int64_t dist, int64_t *dra
   m4 view = m4lookAt((v3){0, 0, z}, (v3){0, 0, 0}, (v3){0, 1, 0});
   m4 proj = m4persp(0.927f, curAspect, 0.1f, 200.0f);
   glBindFramebuffer(GL_FRAMEBUFFER, G.fbo);
-  glViewport(0, 0, G.w, G.h);
+  glViewport(0, 0, G.pixelW, G.pixelH);
   glClear(GL_DEPTH_BUFFER_BIT);
   glUseProgram(G.prog);
   glUniform1i(G.uUnlit, getenv("FPR_GFX_UNLIT_UI") != NULL);
@@ -566,7 +572,7 @@ int gfx_render_overlay(uint64_t scenev, uint64_t uiv, int64_t dist, int64_t *dra
 int gfx_save_ppm(const char *path) {
   if (!G.inited) fpr_cpanic("glSavePpm: glInit first");
   gfx_bind_thread();
-  int w = G.w, h = G.h;
+  int w = G.pixelW, h = G.pixelH;
   unsigned char *pix = malloc((size_t)w * h * 4);
   if (!pix) return 1;
   glBindFramebuffer(GL_FRAMEBUFFER, G.fbo);

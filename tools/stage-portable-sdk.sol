@@ -42,6 +42,7 @@ main = parsed = K.need (CLI.parse options (args Unit));
   _ = List.fold (fn u folder -> modules "{fprisc}/{folder}" "{sdk}/compiler/{folder}") Unit ["core", "std", ".fpr"];
   _ = List.fold (fn u folder -> modules "{root}/{folder}" "{sdk}/modules/{folder}") Unit ["core", "std", "programs/mods", ".fpr"];
   _ = K.copy "{root}/external/qos-guishell/src/guishell.fpr" "{sdk}/modules/programs/mods/guishell.fpr";
+  _ = K.copy "{root}/external/qos-guishell/src/hud.fpr" "{sdk}/modules/programs/mods/hud.fpr";
   _ = modules "{root}/sdk" "{sdk}/modules";
   _ = List.fold (fn u name -> K.copy "{root}/tools/{name}" "{sdk}/tools/{name}") Unit ["desktop-adapter.fpr.in", "desktop-counter.fpr"];
   _ = buildCommand root compiler fprisc "{sdk}/tools/qos" [];

@@ -7,6 +7,7 @@ profile base, effects.
 # Pure child layout shared by app view and app input handlers.
 AW = use "appwire".
 S2 = use "scene2d".
+UI = use "interlock".
 ST = use "scrolltext".
 L = use "shelllayout".
 layout w h =
@@ -48,31 +49,32 @@ pointer rows x y buttons m =
   else if held.capture == 0 - 3 then
     seek rows (held.dragScroll + (held.dragY - y) / area.metrics.pitch) {held | dragged = True}
   else held.
-frame : (Int, Int) -> a -> b -> List String -> Int -> S2.Sn .
+frame : (Int, Int) -> String -> b -> List String -> Int -> S2.Sn .
 frame vp title subtitle rows off =
+  paper = title == "Files" or title == "Disk";
   (w, h) = vp; a = layout w h;
-  S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad a.margin, S2.Bg (18, 30, 60), S2.Clip]
-    [header a title subtitle, S2.Box [S2.H (12 * a.scale / 1000)] Nil, ST.paneWith a.metrics rows off].
+  S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad a.margin, S2.Bg (if paper then UI.paper else UI.surface), S2.Clip]
+    [sectionHeader paper a title subtitle, S2.Box [S2.H (12 * a.scale / 1000)] Nil, ST.themedPane paper a.metrics rows off].
 # a text pane over a one-line prompt (the Terminal): the pane gets h less
 # the prompt's row; the model's own h is that pane height
 console : (Int, Int) -> a -> b -> List String -> Int -> d -> S2.Sn .
 console vp title subtitle rows off prompt =
   (w, h) = vp; a0 = layout w h; ph = 34 * a0.scale / 1000; a = layout w (h - ph);
-  S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad a.margin, S2.Bg (18, 30, 60), S2.Clip]
+  S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad a.margin, S2.Bg UI.surface, S2.Clip]
     [header a title subtitle, S2.Box [S2.H (12 * a.scale / 1000)] Nil, ST.paneWith a.metrics rows off,
      S2.Box [S2.H (8 * a.scale / 1000)] Nil,
-     S2.Box [S2.Row, S2.W (w - 2 * a.margin), S2.H (ph - 8 * a.scale / 1000), S2.Pad (6 * a.scale / 1000), S2.Round (6 * a.scale / 1000), S2.Bg (28, 44, 84), S2.Mid]
-       [label a prompt (940, 950, 990) 16 (w - 2 * a.margin - 12 * a.scale / 1000)]].
+     S2.Box [S2.Row, S2.W (w - 2 * a.margin), S2.H (ph - 8 * a.scale / 1000), S2.Pad (6 * a.scale / 1000), S2.Round (6 * a.scale / 1000), S2.Bg UI.inset, S2.Mid]
+       [label a prompt UI.ink 16 (w - 2 * a.margin - 12 * a.scale / 1000)]].
 # the clock, a line under it (the stopwatch) and a few rows (its laps)
 clockWith : (Int, Int) -> a -> b -> List c -> d -> S2.Sn .
 clockWith vp time under rows foot = (w, h) = vp; a = layout w h;
-  S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad a.margin, S2.Bg (18, 30, 60), S2.Clip]
+  S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad a.margin, S2.Bg UI.surface, S2.Clip]
     [header a "Clock" "QOS runtime time: hours, minutes and seconds since boot", S2.Box [S2.Grow] Nil,
-     S2.Box [S2.Row, S2.Center] [label a time (940, 950, 990) 70 (w - 2 * a.margin)],
-     S2.Box [S2.Row, S2.Center] [label a under (380, 800, 980) 22 (w - 2 * a.margin)],
+     S2.Box [S2.Row, S2.Center] [label a time UI.mint (if w < 500 then 43 else 68) (w - 2 * a.margin)],
+     S2.Box [S2.Row, S2.Center] [label a under UI.mint 22 (w - 2 * a.margin)],
      S2.Box [S2.H (10 * a.scale / 1000)] Nil,
      S2.Box [S2.Col, S2.Gap (4 * a.scale / 1000)] (lapRows a rows),
-     S2.Box [S2.Grow] Nil, label a foot (530, 610, 750) 16 (w - 2 * a.margin)].
+     S2.Box [S2.Grow] Nil, label a foot UI.muted 16 (w - 2 * a.margin)].
 
 # ---- Helpers ----
 
@@ -82,14 +84,15 @@ clockWith vp time under rows foot = (w, h) = vp; a = layout w h;
 rest w h = {w = w, h = h, focused = True, down = False, capture = 0 - 1, wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False}.
 
 label a text color size width = S2.Lbl [S2.Fs (size * a.scale / 1000), S2.Fg color, S2.Ellip width] text.
-header a title subtitle = S2.Box [S2.Col, S2.W (a.w - 2 * a.margin), S2.H (60 * a.scale / 1000), S2.Gap (6 * a.scale / 1000)]
-  [label a title (940, 950, 990) 28 (a.w - 2 * a.margin), label a subtitle (380, 800, 980) 14 (a.w - 2 * a.margin)].
+header a title subtitle = sectionHeader False a title subtitle.
+sectionHeader paper a title subtitle = S2.Box [S2.Col, S2.W (a.w - 2 * a.margin), S2.H (60 * a.scale / 1000), S2.Gap (6 * a.scale / 1000)]
+  [label a title (if paper then UI.forest else UI.ink) 25 (a.w - 2 * a.margin), label a subtitle (if paper then (225, 408, 335) else UI.mint) 14 (a.w - 2 * a.margin)].
 lapRows : {scale : Int, w : Int, margin : Int | a} -> (rows : List b | measure rows) -> List S2.Sn .
 lapRows a rows = case rows of
     Nil -> Nil
-  | r :: rest -> S2.Box [S2.Row, S2.Center] [label a r (530, 610, 750) 16 (a.w - 2 * a.margin)] :: lapRows a rest.
+  | r :: rest -> S2.Box [S2.Row, S2.Center] [label a r UI.muted 16 (a.w - 2 * a.margin)] :: lapRows a rest.
 clock vp time keys = (w, h) = vp; a = layout w h;
-  S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad a.margin, S2.Bg (18, 30, 60), S2.Clip]
+  S2.Box [S2.Col, S2.W w, S2.H h, S2.Pad a.margin, S2.Bg UI.surface, S2.Clip]
     [header a "Clock" "QOS runtime time", S2.Box [S2.Grow] Nil,
-     S2.Box [S2.Row, S2.Center] [label a time (940, 950, 990) 70 (w - 2 * a.margin)],
-     S2.Box [S2.Grow] Nil, label a "{keys} KEYS SEEN" (530, 610, 750) 16 (w - 2 * a.margin)].
+     S2.Box [S2.Row, S2.Center] [label a time UI.mint (if w < 500 then 43 else 68) (w - 2 * a.margin)],
+     S2.Box [S2.Grow] Nil, label a "{keys} KEYS SEEN" UI.muted 16 (w - 2 * a.margin)].

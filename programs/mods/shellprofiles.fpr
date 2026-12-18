@@ -1,0 +1,173 @@
+# Surface choices are independent of identity. Only the device preview uses
+# these rectangles. Desktop windows keep their bounds while parked.
+profile extbase.
+L = use "shelllayout".
+S = use "scene2d".
+A = use "shellart".
+UI = use "interlock".
+List = use "std/list".
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Surface = Type (Desktop | Mobile | Panel).
+Target = Type (Outside | Canvas | Instrument | Exit | Back | Next | Previous | Launch Int | Recent Int | Content | Slot Int | Source | Rotate).
+init = {surface = Desktop, page = 0, landscape = False, app = False, capture = Outside,
+        x = 0, y = 0, swiped = False, live = False, sequence = 0, missed = 0,
+        stamp = 0, samples = fixture, nextRead = 0}.
+fixture = [236,235,236,234,233,232,234,231,230,228,229,226,224,225,226,224,223,222,220,221,219,221,220,219].
+cancel p = {p | capture = Outside, swiped = False}.
+choose surface p = cancel {p | surface = surface, app = False, page = 0}.
+toggle p = {p | live = not p.live, stamp = 0, missed = 0, sequence = p.sequence + 1,
+             samples = (if p.live then fixture else Nil), nextRead = 0}.
+# The wire carries a strictly increasing sample counter and tenths
+# Celsius. Require canonical digits and bounded fields before parsing.
+digits : String -> (n : Int | measure n) -> Bool .
+digits text n = if n <= 0 then True else
+  v = String.at text (n - 1);
+  v >= 48 and v <= 57 and digits text (n - 1).
+sample p stamp value =
+  if stamp <= p.stamp or value < 0 or value > 600 then p else
+  {p | samples = value :: List.take 119 p.samples, stamp = stamp, missed = 0}.
+accept gen result p =
+  if gen != p.sequence or not p.live then p else
+  case result of
+    Err why -> p
+  | Ok text ->
+      space = strIndexOf " " text;
+      n = String.len text;
+      if space < 1 or space > 15 or n <= space + 1 or n > space + 4 then p else
+      t = String.sub text 0 space; v = String.sub text (space + 1) (n - space - 1);
+      if digits t space and digits v (String.len v) then sample p (EP.parseNum t) (EP.parseNum v) else p.
+status p = if not p.live then "SAMPLE" else if p.samples == Nil then "NO DATA" else if p.missed >= 3 then "STALE" else "LIVE".
+reading p = case p.samples of Nil -> "--" | t :: rest -> "{t / 10}.{t % 10}".
+bounds l p =
+  panel = p.surface == Panel;
+  wide = p.landscape or l.h < 510;
+  w = L.min l.w (if panel then 320 else if wide then 844 else 390);
+  h = L.min l.h (if panel then 240 else if wide then 390 else 844);
+  L.rect ((l.w - w) / 2) ((l.h - h) / 2) w h.
+body r = L.rect r.x (r.y + 48) r.w (L.max 1 (r.h - 96)).
+columns r = if r.w >= 640 then 6 else 4.
+capacity r = columns r.
+pages r n = L.max 1 ((n + capacity r - 1) / capacity r).
+tile r i =
+  cols = columns r;
+  w = (r.w - 16) / cols;
+  L.rect (r.x + 8 + (i % cols) * w) (r.y + (if r.h >= 490 then 172 else 49) + (i / cols) * 78) w 76.
+recent r i = L.rect (r.x + 10 + i * ((r.w - 20) / 4)) (r.y + r.h - 124) ((r.w - 20) / 4) 72.
+bar r i = L.rect (r.x + i * (r.w / 4)) (r.y + r.h - 48) (r.w / 4) 48.
+slot r i =
+  width = L.min 152 ((r.w - 16) / 2);
+  L.rect (r.x + r.w / 2 - width + i * width) r.y width 48.
+detailsRect r = L.rect (r.x + 14) (r.y + 276) (r.w - 28) (if r.h >= 645 then 158 else 86).
+hitRow : _ -> _ -> Int -> Int -> (n : Int | measure n) -> _ .
+hitRow rect make x y n = if n <= 0 then Outside else
+  if L.inside (rect (n - 1)) x y then make (n - 1) else hitRow rect make x y (n - 1).
+hit r p x y =
+  if not (L.inside r x y) then Outside
+  else if p.surface == Panel then (if y < r.y + 44 then (if x < r.x + 160 then Exit else Source) else Outside)
+  else if L.inside (bar r 0) x y then Back
+  else if L.inside (bar r 3) x y then Exit
+  else if p.app then (if L.inside (body r) x y then Content else hitRow (slot r) Slot x y 2)
+  else if L.inside (bar r 1) x y then Previous
+  else if L.inside (bar r 2) x y then Next
+  else if y < r.y + 48 then (if x >= r.x + r.w - 96 then Rotate else Source)
+  else if r.h >= 490 and y < r.y + 158 then Instrument
+  else if r.h >= 550 and L.inside (detailsRect r) x y then Source
+  else case hitRow (tile r) Launch x y (capacity r) of
+    Outside -> (case hitRow (recent r) Recent x y 4 of Outside -> Canvas | t -> t)
+  | t -> t.
+turn r n delta p = {p | page = L.clamp 0 (pages r n - 1) (p.page + delta)}.
+swipe x y p =
+  dx = x - p.x; dy = y - p.y;
+  if dx > 40 and dx > dy and dx > 0 - dy then 0 - 1
+  else if dx < 0 - 40 and dx < dy and dx < 0 - dy then 1 else 0.
+
+# Shared widget and panel drawing. All geometry is in viewport pixels.
+at vp r d node = (es, _) = S.buildAtPos vp node r.x r.y d; es.
+box r color radius kids = S.Box [S.Col,S.W r.w,S.H r.h,S.Bg color,S.Round radius,S.Clip] kids.
+text size color width title = S.Lbl [S.Fs size,S.Fg color,S.Ellip (L.max 1 width)] title.
+caption vp r d size color title =
+  at vp r d (S.Box [S.Row,S.W r.w,S.H r.h,S.Center,S.Mid] [text size color (r.w - 4) title]).
+join : (xs : List (List a) | measure xs) -> List a .
+join xs = case xs of Nil -> Nil | a :: rest -> List.append a (join rest).
+# Draw a step trace with a bounded number of quads per sample.
+graph vp r samples =
+  n = List.length samples;
+  step = L.max 1 (r.w / L.max 1 n);
+  low = List.fold (fn a v -> L.min a v) 200 samples;
+  high = List.fold (fn a v -> L.max a v) 250 samples;
+  row = fn v -> r.y + r.h - L.clamp 2 (r.h - 2) ((v - low) * r.h / L.max 1 (high - low));
+  join (List.mapRange (fn i ->
+    v = List.getWithDefault 0 i samples;
+    y = row v; prior = row (List.getWithDefault v (i + 1) samples);
+    x = r.x + r.w - (i + 1) * step;
+    [S.exent vp x y step 2 10 (646,851,472,1000),
+     S.exent vp x (L.min prior y) 2 (2 + L.max prior y - L.min prior y) 10 (646,851,472,1000)]) 0 (n - 1)).
+degree vp x y fill = [S.discEnt vp x y 4 14 (926,964,914,1000), S.discEnt vp x y 2 15 fill].
+widget vp r p =
+  card = S.Box [S.Col,S.W r.w,S.H r.h,S.Pad 16,S.Round 18,S.Bg UI.surface,S.Gap 6] [
+    text 12 UI.mint (r.w - 32) "GREENHOUSE 01   /   {status p}",
+    text 34 UI.ink (r.w - 32) "{reading p}  C",
+    text 11 UI.muted (r.w - 32) "Air temperature"
+  ];
+  join [at vp r 6 card, degree vp (r.x + 22 + S.propW (reading p) 34) (r.y + 49) UI.surface,
+        graph vp (L.rect (r.x + r.w / 2) (r.y + 41) (r.w / 2 - 18) 53) p.samples].
+panelView vp r p =
+  data = L.rect (r.x + 18) (r.y + 49) (r.w - 36) 82;
+  chart = L.rect (r.x + 18) (r.y + 140) (r.w - 36) 54;
+  footer = L.rect r.x (r.y + 198) r.w 38;
+  note = if p.live then (if p.samples == Nil then "Waiting for sensor" else "Sample {p.stamp}   /   {p.missed} missed") else "Fixture   /   tap SAMPLE for live";
+  peak = List.fold (fn hi v -> L.max v hi) 0 p.samples;
+  floorValue = List.fold (fn lo v -> L.min v lo) 600 p.samples;
+  join [at vp r 2 (box r (46,84,69) 0 Nil),
+    A.mark vp (r.x + 12) (r.y + 10) 24 6,
+    caption vp (L.rect (r.x + 36) r.y 140 44) 6 12 UI.ink "QOS   /   DESKTOP",
+    caption vp (L.rect (r.x + 180) r.y 130 44) 6 12 UI.mint (status p),
+    at vp data 5 (S.Box [S.Col,S.Gap 6] [text 12 UI.muted data.w "GREENHOUSE 01    /    AIR TEMPERATURE",
+        text 43 UI.ink data.w "{reading p}  C"]),
+    degree vp (data.x + 7 + S.propW (reading p) 43) (data.y + 31) (46,84,69),
+    (if p.samples == Nil then Nil else caption vp (L.rect (r.x + r.w - 116) (r.y + 74) 100 32) 8 12 UI.mint "HIGH {peak / 10}.{peak % 10}"),
+    (if p.samples == Nil then Nil else caption vp (L.rect (r.x + r.w - 116) (r.y + 100) 100 32) 8 12 UI.muted "LOW  {floorValue / 10}.{floorValue % 10}"),
+    graph vp chart p.samples, caption vp footer 6 12 UI.muted note].
+badge vp r title color glyph =
+  at vp r 6 (S.Box [S.Col,S.W r.w,S.H r.h,S.Mid,S.Center,S.Gap 4] [
+    S.Box [S.Row,S.W 42,S.H 42,S.Round 13,S.Bg color,S.Center,S.Mid] [text 15 UI.ink 40 glyph],
+    text 12 UI.forest (r.w - 4) title]).
+icons vp rect entries color glyph =
+  join (List.mapRange (fn i ->
+    (_, title) = List.getWithDefault ("","") i entries;
+    badge vp (rect i) title (color title) (glyph title)) 0 (List.length entries - 1)).
+mobileHome vp r p clock apps recentApps color glyph =
+  current = List.take (capacity r) (List.drop (p.page * capacity r) apps);
+  big = r.h >= 550;
+  widgetBox = L.rect (r.x + 14) (r.y + 48) (r.w - 28) 110;
+  bottom = r.y + r.h - 124;
+  rec = L.rect (r.x + 10) bottom (r.w - 20) 72;
+  details = detailsRect r;
+  link = if p.live then "Use sample readings" else "Connect to live readings";
+  meshScale = r.w * 1000 / 1300;
+  mesh = if r.h < 645 then Nil else A.strokes vp r.x (r.y + r.h - 378) meshScale 8 31 (790,849,779,1000) A.facets;
+  detailCard = if r.h < 645 then
+      S.Box [S.Col,S.W details.w,S.Pad 14,S.Gap 7,S.Round 14,S.Bg (865,911,841)] [
+        text 15 UI.forest (details.w - 28) "Greenhouse    /    {status p}",
+        text 12 UI.forest (details.w - 28) "{link}    >"]
+    else S.Box [S.Col,S.W details.w,S.H details.h,S.Pad 18,S.Gap 10,S.Round 20,S.Bg (985,989,964)] [
+      text 11 (278,451,364) (details.w - 36) "ENVIRONMENT    /    {status p}",
+      text 20 UI.forest (details.w - 36) "Greenhouse baseline",
+      text 13 (249,378,301) (details.w - 36) "{List.length p.samples} readings. Tap the chart for details.",
+      S.Box [S.W (details.w - 36),S.H 1,S.Bg (823,876,806)] Nil,
+      text 13 UI.forest (details.w - 36) "{link}    >"];
+  join [at vp r 2 (box r UI.paper 0 Nil), mesh,
+    caption vp (L.rect r.x r.y 144 48) 6 14 UI.forest "QOS   {clock}",
+    caption vp (L.rect (r.x + r.w - 95) r.y 92 48) 6 13 UI.forest "Rotate",
+    (if r.h >= 490 then widget vp widgetBox p else Nil),
+    icons vp (tile r) current color glyph,
+    (if big then at vp details 12 detailCard else Nil),
+    (if big then caption vp (L.rect r.x (r.y + 243) r.w 28) 6 12 UI.forest "Page {p.page + 1} of {pages r (List.length apps)}" else Nil),
+    caption vp (L.rect r.x (bottom - 42) r.w 32) 6 12 UI.forest (if big then "Recent apps" else "Recent apps    /    Page {p.page + 1} of {pages r (List.length apps)}"),
+    at vp rec 4 (box rec (862,905,844) 16 Nil),
+    icons vp (recent r) (List.take 4 recentApps) color glyph].
+navigation vp r app =
+  join [caption vp (bar r 0) 30 14 UI.forest (if app then "Home" else "Back"),
+    (if app then Nil else caption vp (bar r 1) 30 14 UI.forest "Previous"),
+    (if app then Nil else caption vp (bar r 2) 30 14 UI.forest "Next"),
+    caption vp (bar r 3) 30 14 UI.forest "Desktop"].

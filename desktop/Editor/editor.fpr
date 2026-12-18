@@ -10,4 +10,8 @@ AW = use "../../programs/mods/appwire".
 appMain : Self (Actor (Int, AW.Reply), Int, AW.Request) -> Unit .
 appMain me = A.run me.
 
+# A second independent buffer, including its own recovery journal.
+appMainTab : Self (Actor (Int, AW.Reply), Int, AW.Request) -> Unit .
+appMainTab me = A.runSlot ".tab2" me.
+
 main = Unit.

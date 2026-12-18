@@ -7,6 +7,7 @@
 # The existing MVU port is a string-pair wire; decoding validates its header.
 profile extbase.
 
+EC = use "epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 PN = use "panemvu".
 EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
@@ -72,6 +73,7 @@ readRequest ns owner budget me state request =
   (gen, source) = request;
   result = if source == 1
       then listRoot budget (T.me me) ns
+      else if source == 3 then telemetry (T.me me) ns
       else Ok (join (Sys.logSnap 0));
   case T.tell owner (Completed (T.address me) gen source result) of
       Ok u -> (True, state)
@@ -79,6 +81,17 @@ readRequest ns owner budget me state request =
 # T.callUntil, not T.callWithin: that one starts an actor for every read, and an
 # actor's record outlives it. This worker takes its requests by sender, so a late
 # answer is never read as one.
+# Panel reads run on the existing cancellable worker, outside the frame loop.
+telemetry me ns = case AC.deadlineAfter 800 of
+    Err why -> Err why
+  | Ok until -> case EC.openUntil until me ns "/services/greenhouse/temperature" "read" of
+      Err why -> Err why
+    | Ok ep ->
+        (r, ep2) = EC.readUntil until me ep 0;
+        _ = EC.closeUntil until me ep2;
+        case r of
+          Ok (EP.IStr bytes) -> if String.len bytes <= 19 then Ok bytes else Err "long sample"
+        | other -> Err "sample unavailable".
 listRoot budget me ns = case AC.deadlineAfter budget of
     Err why -> Err why
   | Ok until -> EP.flat (T.callUntil until me ns (EP.NsList "/")).
@@ -103,9 +116,9 @@ header tag text end = if end < 0
       split = findSpace line 0;
       gen = String.sub line 0 (if split < 0 then 0 else split);
       src = String.sub line (split + 1) (String.len line - split - 1);
-      valid = split > 0 and split <= 18 and digits gen 0 and (src == "1" or src == "2");
+      valid = split > 0 and split <= 18 and digits gen 0 and (src == "1" or src == "2" or src == "3");
       g = if valid then EP.parseNum gen else 0;
-      s = if src == "1" then 1 else 2;
+      s = if src == "1" then 1 else if src == "2" then 2 else 3;
       if valid and g > 0 and line == "{g} {s}"
         then
           body = String.sub text (end + 1) (String.len text - end - 1);

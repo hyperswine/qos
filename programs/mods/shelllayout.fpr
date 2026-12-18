@@ -60,9 +60,10 @@ hudMaxBounds l =
   rect padX padTop (max (hudMinW l) (l.w - 2 * padX)) (max (hudMinH l) (l.h - padTop - padBot)).
 hudClampWin l r =
   w = clamp (hudMinW l) (max (hudMinW l) l.w) r.w;
-  h = clamp (hudMinH l) (max (hudMinH l) l.h) r.h;
+  floorY = if hudCompact l then l.h else l.h - px l 60;
+  h = clamp (hudMinH l) (max (hudMinH l) floorY) r.h;
   x = clamp 0 (max 0 (l.w - w)) r.x;
-  y = clamp 0 (max 0 (l.h - h)) r.y;
+  y = clamp 0 (max 0 (floorY - h)) r.y;
   rect x y w h.
 hudDefaultWin l index =
   w = clamp (hudMinW l) (max (hudMinW l) (l.w - px l 180)) (l.w * 56 / 100);
@@ -166,7 +167,7 @@ hudSystemBadge l = rect (px l 18) (px l 16) (px l 164) (px l 44).
 hudSysPopover l =
   sb = hudSystemBadge l;
   w = min (max (px l 180) (l.w - px l 32)) (px l 248);
-  h = px l 204;
+  h = px l 280;
   rect sb.x (sb.y + sb.h + px l 8) w h.
 hudSysItem l i =
   p = hudSysPopover l;
@@ -196,8 +197,9 @@ hudOpenItem l count i =
   avail = max 1 (isl.w - pad * 2 - lead - (shown - 1) * gap);
   itemW = avail / shown;
   rect (isl.x + pad + lead + i * (itemW + gap)) (isl.y + px l 5) itemW (max 1 (isl.h - px l 10)).
+hudPins l = clamp 1 6 ((l.h - px l 134) / px l 70).
 hudShortcut l i =
-  rect (px l 18) (px l 82 + i * px l 76) (px l 68) (px l 64).
+  rect (px l 18) (px l 82 + i * px l 70) (px l 68) (px l 64).
 hudRecentsHeader l =
   w = px l 166;
   rect (max 0 (l.w - w - px l 18)) (px l 62) w (px l 24).

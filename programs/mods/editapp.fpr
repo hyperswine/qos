@@ -52,6 +52,7 @@ PC = use "preferencecontrol".
 PS = use "preferencestore".
 Fm = use "fontm".
 S2 = use "scene2d".
+UI = use "interlock".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 RP = use "runprog".
@@ -227,7 +228,7 @@ keepSession now m =
   key = "{m.path}|{m.version}|{m.savedVersion}";
   if (now or m.idle >= 5) and key != m.recorded and (now or not (pendingKind State.KeepSession m.pending)) then
     record = recoveryRecord m;
-    path = Prefs.recoveryPath m.preferences;
+    path = String.cat (Prefs.recoveryPath m.preferences) m.recoverySuffix;
     issue State.KeepSession m.version path (AW.SaveRecovery path record) {m | recorded = key}
   else (m, Nil).
 pendingKind : _ -> (zs : List _ | measure zs) -> _ .
@@ -262,19 +263,20 @@ controlled until client expected action revision m =
   else Ok (transition action m).
 
 # This actor owns the child model. Transport and effects exchange data only.
-run self =
+run self = runSlot "" self.
+runSlot suffix self =
   me = T.me self;
   case AS.start self of
     Err why -> Unit
   | Ok ctx ->
       case PS.current (AC.nowMs Unit + PC.controlMs) me ctx.ns ctx.storage "editor" of
         Err why -> _ = AS.abandon me ctx; _ = Sys.logAt 2 why; Unit
-      | Ok snapshot -> runLoaded me ctx snapshot.
+      | Ok snapshot -> runLoaded suffix me ctx snapshot.
 applyPreferences p m = case Prefs.validate p of Err why -> Err why
   | Ok valid ->
       changedPath = Prefs.recoveryPath p != Prefs.recoveryPath m.preferences;
       if changedPath and recoveryBusy m then Err "finish pending restore/save/recovery work before changing recoveryPath"
-      else if Prefs.recoveryPath p == m.path then Err "recoveryPath cannot overwrite the open document"
+      else if String.cat (Prefs.recoveryPath p) m.recoverySuffix == m.path then Err "recoveryPath cannot overwrite the open document"
       else if not (History.fits (Prefs.retention p) (Prefs.undoDepth p) (E.count m.undo) and History.fits (Prefs.retention p) (Prefs.undoDepth p) (E.count m.redo) and History.fits (Prefs.retention p) (Prefs.outputLines p) (E.count m.out)) then Err "history=preserve refuses a limit below retained history"
       else output = trimOutput (Prefs.outputLines p) m.out;
         Ok {m | preferences = valid, undo = E.take (Prefs.undoDepth p) m.undo, redo = E.take (Prefs.undoDepth p) m.redo,
@@ -295,10 +297,11 @@ recoveryRecord m = case m.baseline of
 sessionPath = Prefs.recoveryPath Prefs.defaults.
 persistedInit (PS.Editor (Prefs.Snapshot rev p)) = initWith rev p.
 persistedInit other = error "wrong Editor preference type".
-initWith rev p =
-  sessionPath = Prefs.recoveryPath p;
+initWith rev p = initSlot "" rev p.
+initSlot suffix rev p =
+  sessionPath = String.cat (Prefs.recoveryPath p) suffix;
   (terminal, _) = Terminal.init;
-  ({terminal = terminal, notes = Nil, notesVersion = 0 - 1, preferences = p, preferenceRevision = rev, preferenceAdapter = None, preferencePersistence = PS.mode None, policyNamespace = None, runAdmission = RunPolicy.Unadmitted, buf = E.empty, baseline = Nil, document = 0, path = "", version = 0, savedVersion = 0, nextStamp = 1, recorded = "", idle = 0,
+  ({recoverySuffix = suffix, terminal = terminal, notes = Nil, notesVersion = 0 - 1, preferences = p, preferenceRevision = rev, preferenceAdapter = None, preferencePersistence = PS.mode None, policyNamespace = None, runAdmission = RunPolicy.Unadmitted, buf = E.empty, baseline = Nil, document = 0, path = "", version = 0, savedVersion = 0, nextStamp = 1, recorded = "", idle = 0,
          top = 0, left = 0, undo = Nil, redo = Nil, lastKind = State.NoEdit, clip = "",
          mode = State.Editing, query = "", files = Nil, listed = False, pick = 0, findText = "", msg = "", warn = False,
          out = Nil, outOpen = False, confirm = State.NoConfirmation, pending = [{token = 1, kind = State.RestoreSession, document = 0, submitted = "", version = 0, path = sessionPath, wrapped = False, grant = FA.NoGrant}],
@@ -746,13 +749,17 @@ wheelBy dy m = amount = m.wheel - dy * 3; g = geo m;
   {m | wheel = amount % 10, top = E.clamp 0 (E.imax 0 (E.count m.buf.lines - g.rows)) (m.top + amount / 10)}.
 
 # ---- the view --------------------------------------------------------------------
-bg = (18, 30, 60). ink = (930, 940, 970). dim = (530, 610, 750). accent = (380, 800, 980).
+bg = UI.surface. ink = UI.ink. dim = UI.muted. accent = UI.mint.
 warmC = (1000, 640, 430). gutterC = (360, 440, 600). gutterCur = (760, 830, 940).
-curLineBg = (30, 50, 95). selBg = (150, 300, 470). commentC = (470, 600, 540). stringC = (990, 770, 520). keywordC = (760, 650, 1000).
+curLineBg = UI.inset. selBg = (144, 351, 282). commentC = (470, 600, 540). stringC = (990, 770, 520). keywordC = (760, 650, 1000).
 lbl g size color text = S2.Lbl [S2.Fs (size * g.s / 1000), S2.Fg color] text.
 lblW g size color width text = S2.Lbl [S2.Fs (size * g.s / 1000), S2.Fg color, S2.Ellip width] text.
 gapBox h = S2.Box [S2.H h] Nil.
 
+header m g | g.contentW < 520 =
+  S2.Box [S2.Row, S2.W g.contentW, S2.H g.headH, S2.Mid, S2.Gap 8]
+    [lblW g 16 ink (g.contentW / 2) (if dirty m then "+ {name m}" else name m),
+     S2.Box [S2.Grow] Nil, lbl g 12 dim "Ln {m.buf.row + 1}, Col {m.buf.col + 1}"].
 header m g =
   dotS = 9 * g.s / 1000;
   where = (if m.path == "" then "not saved yet" else dirOf m.path);
@@ -892,7 +899,7 @@ pickRows m g zs i = case zs of
 
 bottom m g = if m.mode != State.Editing then promptBar m g else statusBar m g.
 statusBar m g =
-  hints = (if worksheet m then "^S save   ^O open   ^B annotate   ^R run worksheet   ^J output" else if m.running and m.appRun then "^J keys   ^R stop" else if m.running then "^R stop   ^J output   ^S save" else "^S save   ^O open   ^N new   ^F find   ^B build   ^R run   ^J output");
+  hints = (if g.contentW < 520 then (if m.running then "^R stop" else "^S save   ^O open") else if worksheet m then "^S save   ^O open   ^B annotate   ^R run worksheet   ^J output" else if m.running and m.appRun then "^J keys   ^R stop" else if m.running then "^R stop   ^J output   ^S save" else "^S save   ^O open   ^N new   ^F find   ^B build   ^R run   ^J output");
   hintsW = Fm.width hints * (12 * g.s / 1000) / 1000;
   S2.Box [S2.Row, S2.W g.contentW, S2.H g.barH, S2.Mid, S2.Gap (12 * g.s / 1000)]
     [status m g (E.imax 1 (g.contentW - hintsW - 24 * g.s / 1000)), S2.Box [S2.Grow] Nil, lbl g 12 dim hints].
@@ -901,7 +908,7 @@ status m g width = here = problemAt m;
   if String.len here > 0 then lblW g 14 warmC width "Line {m.buf.row + 1}: {here}"
   else lblW g 14 (if m.warn then warmC else ink) width m.msg.
 promptBar m g =
-  S2.Box [S2.Row, S2.W g.contentW, S2.H g.barH, S2.Pad (8 * g.s / 1000), S2.Round (8 * g.s / 1000), S2.Bg (28, 44, 84), S2.Mid, S2.Gap (10 * g.s / 1000)]
+  S2.Box [S2.Row, S2.W g.contentW, S2.H g.barH, S2.Pad (8 * g.s / 1000), S2.Round (8 * g.s / 1000), S2.Bg UI.inset, S2.Mid, S2.Gap (10 * g.s / 1000)]
     [lbl g 13 accent (promptLabel m.mode), lbl g 15 ink m.query, caret g, S2.Box [S2.Grow] Nil, lbl g 12 dim (promptHint m)].
 promptLabel State.OpenPrompt = "Open".
 promptLabel State.SaveAsPrompt = "Save as".
@@ -984,8 +991,10 @@ controlStep me ctx model adapter0 = case adapter0 of None ->
               _ = AS.issue me next commands;
               _ = AC.reply (from, id) (Ok (inspect next.revision fresh));
               (True, (next, fresh, adapter0))).
-runLoaded me ctx snapshot =
-      (initial, commands) = persistedInit snapshot;
+runLoaded suffix me ctx snapshot =
+      (initial, commands) = case snapshot of
+          PS.Editor (Prefs.Snapshot rev p) -> initSlot suffix rev p
+        | other -> error "wrong Editor preference type";
       (model, ignored) = update (AW.Resize ctx.w ctx.h) {initial | policyNamespace = ctx.ns};
       case Control.start me ctx.ns ctx.session of
         Err why -> _ = AS.abandon me ctx; _ = Sys.logAt 2 why; Unit
@@ -1023,7 +1032,9 @@ step me state =
           (fresh2, commands) = update event model;
           _ = AS.issue me next commands;
           (tree, vals) = view (next.w, next.h) fresh2;
-          _ = AC.reply ret (AW.Frame next.session next.revision tree vals (AW.status fresh2.phase));
+          title = if dirty fresh2 then "Unsaved: {name fresh2}" else "Editing: {name fresh2}";
+          status = case fresh2.phase of AW.Ready -> title | other -> AW.status other;
+          _ = AC.reply ret (AW.Frame next.session next.revision tree vals status);
           (True, (next, fresh2, adapter))
         else _ = AC.reply ret (AW.Refused "stale session or sequence"); (True, state).
 

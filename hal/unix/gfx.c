@@ -139,7 +139,8 @@ static struct {
   /* the clip rect in force while walking a list (world x0 y0 x1 y1);
    * Ent "clip" pos 0 (w, h, 1) c sets it, a zero-width one clears it */
   float clip[4];
-  int w, h, initW, initH;
+  int w, h, initW, initH; /* logical window size */
+  int pixelW, pixelH;     /* actual colour and depth attachments */
   mesh_t *meshes; int nmeshes, mesh_cap;
   int staticCompiled;
   uint64_t lastStatics; /* value identity of the compiled statics list */
@@ -169,7 +170,15 @@ static void gfx_cursor_cb(GLFWwindow *window, double x, double y);
 static void gfx_scroll_cb(GLFWwindow *window, double xoff, double yoff);
 static void gfx_mouse_cb(GLFWwindow *window, int button, int action, int mods);
 static void gfx_focus_cb(GLFWwindow *window, int focused);
+#include "gfx_pixels.h"
 static void gfx_size_cb(GLFWwindow *window, int w, int h);
+static int gfx_target_dirty;
+static void gfx_framebuffer_cb(GLFWwindow *window, int w, int h) {
+  (void)window; (void)w; (void)h;
+  gfx_target_dirty = 1;
+  retained_ui_valid = 0;
+}
+static void gfx_sync_target(void);
 #endif
 
 static int gfx_input_poll_raw(int64_t *kind_out, int64_t *a_out, int64_t *c_out);
@@ -274,7 +283,12 @@ static void gfx_key_cb(GLFWwindow *window, int key, int scancode, int action, in
     /* Native modifier facts rehydrate the shared decoder after focus changes.
      * The decoder still owns all keycode biasing and caps-lock semantics. */
     gfx_event_push(4, 42, (mods & GLFW_MOD_SHIFT) != 0);
-    gfx_event_push(4, 29, (mods & GLFW_MOD_CONTROL) != 0);
+    /* A combined Ctrl snapshot masquerading as left Ctrl would leave
+     * a phantom key held after releasing right Ctrl. */
+    if (code != 29 && code != 97) {
+      gfx_event_push(4, 29, glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS);
+      gfx_event_push(4, 97, glfwGetKey(window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS);
+    }
     gfx_event_push(4, 56, (mods & GLFW_MOD_ALT) != 0);
     gfx_event_push(4, code, action == GLFW_REPEAT ? 2 : action != GLFW_RELEASE);
   }
@@ -344,16 +358,20 @@ static void gfx_size_cb(GLFWwindow *window, int w, int h) {
     gfx_event_push(5, w, h);
 }
 
-static void gfx_resize_target(int w, int h) {
-  if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return;
-  glBindTexture(GL_TEXTURE_2D, G.fboColor);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
-  glBindRenderbuffer(GL_RENDERBUFFER, G.fboDepth);
-  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+/* GLFW can change the backing scale without a logical resize. Reallocate
+ * only on the graphics owner, once per frame after queued resize events. */
+static void gfx_sync_target(void) {
+  if (!gfx_target_dirty) return;
+  gfx_target_dirty = 0;
+  int w, h;
+  gfx_desktop_pixels(&w, &h);
+  if (w == G.pixelW && h == G.pixelH) return;
+  gfx_bind_thread();
+  gfx_target_storage(w, h);
   glBindFramebuffer(GL_FRAMEBUFFER, G.fbo);
   if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
     fpr_cpanic("gfx: resized framebuffer incomplete");
-  G.w = w; G.h = h; retained_ui_valid = 0;
+  retained_ui_valid = 0;
 }
 
 static int gfx_input_poll_raw(int64_t *kind_out, int64_t *a_out, int64_t *c_out) {
@@ -367,7 +385,11 @@ static int gfx_input_poll_raw(int64_t *kind_out, int64_t *a_out, int64_t *c_out)
   while (gfx_event_read != gfx_event_write) {
     gfx_event_t event = gfx_events[gfx_event_read];
     gfx_event_read = (gfx_event_read + 1) % GFX_EVENT_CAP;
-    if (event.kind == 5) gfx_resize_target((int)event.a, (int)event.c);
+    if (event.kind == 5) {
+      G.w = (int)event.a; G.h = (int)event.c;
+      gfx_target_dirty = 1;
+      retained_ui_valid = 0;
+    }
     if (event.kind == 4) {
       if (qos_evdev_decode_key((unsigned short)event.a, (int)event.c, kind_out, a_out, c_out)) return 1;
       continue;

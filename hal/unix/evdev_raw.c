@@ -79,7 +79,7 @@ static int ev_nfds;
 static int ev_tried;
 static unsigned char buf[sizeof(struct input_event) * 32];
 static size_t buflen;
-static int shift_held, ctrl_held, alt_held, caps_on;
+static int shift_held, ctrl_mask, alt_held, caps_on;
 
 static struct { unsigned short code; int value; } inj_ring[INJ_CAP];
 static unsigned inj_r, inj_w;
@@ -163,9 +163,13 @@ int qos_evdev_decode_key(unsigned short code, int value,
   }
   if (code == KEY_LEFTCTRL || code == KEY_RIGHTCTRL) {
     if (value == 2) return 0;
-    int next = value ? 1 : 0;
-    if (next == ctrl_held) return 0;
-    ctrl_held = next;
+    /* Only the first press and last release change logical Ctrl. */
+    int bit = code == KEY_LEFTCTRL ? 1 : 2;
+    int was = ctrl_mask != 0;
+    if (value) ctrl_mask |= bit;
+    else ctrl_mask &= ~bit;
+    int next = ctrl_mask != 0;
+    if (next == was) return 0;
     *kind = 4;
     *a = KEY_LEFTCTRL;
     *c = next;
@@ -181,7 +185,7 @@ int qos_evdev_decode_key(unsigned short code, int value,
   }
   int bias = 0;
   if (shift_held) bias += 1000;
-  if (ctrl_held) bias += 4000;
+  if (ctrl_mask) bias += 4000;
   if (alt_held) bias += 8000;
   if (caps_on && !shift_held && is_letter_code(code)) bias += 1000;
   if (caps_on && shift_held && is_letter_code(code)) bias -= 1000;
@@ -192,7 +196,7 @@ int qos_evdev_decode_key(unsigned short code, int value,
 }
 
 void qos_evdev_reset_modifiers(void) {
-  shift_held = ctrl_held = alt_held = 0;
+  shift_held = ctrl_mask = alt_held = 0;
   inj_r = inj_w;
 }
 
