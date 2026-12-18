@@ -102,3 +102,11 @@ The desktop GL host keeps the window, pointer and layout in GLFW logical coordin
 Set `FPR_GFX_RENDER_SCALE=1` for one pixel per logical unit or `FPR_GFX_RENDER_SCALE=2` for twice the logical width and height. Leave it unset for native backing resolution. This applies to the whole desktop GL host, including 3D apps. Doubling both dimensions quadruples the fragment count for full-screen passes. Oversized targets fall back to native or logical resolution within the 8192 per-axis limit. PPM snapshots use the actual render dimensions. The startup log reports logical, display and render sizes.
 
 Local check on the M4 at a 1280 × 720 logical and physical window. Replayed F2, Files, Enter and Ctrl against the same shell and disk. Compared the original and revised text at 1280 × 720 with a 2560 × 1440 render reduced to the window size. The revised native version made small labels clearer. The 2× version also smoothed diagonal edges. Only the 1× display was physically available. The size-selection regression is in `tests/gfx-pixels.c`.
+
+### Desktop interaction
+
+- Right-click empty desktop space to choose Dust Mesh, Dust Mesh (Star) or Plain for this session. Escape dismisses the picker.
+- In Files, select a file with the arrow keys and press Space or click Peek. Space returns to the same selection. Enter opens the file. Preview uses the existing namespace read and limits the displayed excerpt to 2,048 bytes.
+- Terminal follows new output. Scroll up to read history. End, scrolling to the bottom or submitting a command resumes following.
+- The shell requests a 16.67 ms frame interval. The GL host combines adjacent unread cursor motions while retaining button boundaries. Actual frame times depend on the workload and display.
+- A GLFW close request becomes input kind 11. The shell handles it as quit, stops hosted sessions and runs Portable shutdown.

@@ -42,21 +42,21 @@ init = ({preferences = Prefs.defaults, preferenceRevision = 0, preferenceAdapter
          wheel = 0, scroll = 0, dragY = 0, dragScroll = 0, dragged = False, follow = True}, Nil).
 
 # ---- the session ------------------------------------------------------------------
-update (AW.Resize w h) m = (AV.resize w (h - promptHeight w h) {m | full = h}, Nil).
+update (AW.Resize w h) m = next = AV.resize w (h - promptHeight w h) {m | full = h}; (if m.follow then bottom next else next, Nil).
 update (AW.Focus active) m = (AV.focus active m, Nil).
 update AW.Cancel m = (AV.focus m.focused m, Nil).
 update AW.Tick m = (m, Nil).
-update (AW.Wheel dy dx) m = (unfollow (AV.wheel (rows m) dy m), Nil).
-update (AW.Pointer x y buttons) m = (unfollow (AV.pointer (rows m) x y buttons m), Nil).
+update (AW.Wheel dy dx) m = (trackScroll (AV.wheel (rows m) dy m), Nil).
+update (AW.Pointer x y buttons) m = (trackScroll (AV.pointer (rows m) x y buttons m), Nil).
 update (AW.Key k) m | k == AW.keyEnter = submit m.input {m | input = "", histAt = 0 - 1, draft = ""}.
 update (AW.Key k) m | k == AW.keyBackspace = ({m | input = dropLast m.input}, Nil).
 update (AW.Key k) m | k == AW.keyUp = (recall (m.histAt + 1) m, Nil).
 update (AW.Key k) m | k == AW.keyDown = (recall (m.histAt - 1) m, Nil).
-update (AW.Key k) m | k == AW.keyPageUp = spec = AV.metrics m; (unfollow (AV.scroll (rows m) (0 - spec.visible) m), Nil).
-update (AW.Key k) m | k == AW.keyPageDown = spec = AV.metrics m; (unfollow (AV.scroll (rows m) spec.visible m), Nil).
-update (AW.Key k) m | k == AW.keyHome = (unfollow (AV.seek (rows m) 0 m), Nil).
+update (AW.Key k) m | k == AW.keyPageUp = spec = AV.metrics m; (trackScroll (AV.scroll (rows m) (0 - spec.visible) m), Nil).
+update (AW.Key k) m | k == AW.keyPageDown = spec = AV.metrics m; (trackScroll (AV.scroll (rows m) spec.visible m), Nil).
+update (AW.Key k) m | k == AW.keyHome = (trackScroll (AV.seek (rows m) 0 m), Nil).
 update (AW.Key k) m | k == AW.keyEnd = (bottom {m | follow = True}, Nil).
-update (AW.Key k) m | k == AW.ctrl AW.keyL = ({m | out = Nil, scroll = 0}, Nil).
+update (AW.Key k) m | k == AW.ctrl AW.keyL = ({m | out = Nil, follow = True, scroll = 0}, Nil).
 update (AW.Key k) m | k == AW.ctrl AW.keyU = ({m | input = ""}, Nil).
 update (AW.Key k) m = c = AK.keyChar k;
   if String.len c == 0 or String.len c > Prefs.inputBytes m.preferences - String.len m.input then (m, Nil) else ({m | input = String.cat m.input c}, Nil).
@@ -69,7 +69,7 @@ update other m = (m, Nil).
 submit line m | String.len (trim line) == 0 = (m, Nil).
 submit line m | m.running = (say ["(busy: a command is still running)"] m, Nil).
 submit line m =
-  next = say ["$ {line}"] {m | hist = take (Prefs.historyEntries m.preferences) (line :: m.hist), queue = Nil};
+  next = say ["$ {line}"] {m | follow = True, hist = take (Prefs.historyEntries m.preferences) (line :: m.hist), queue = Nil};
   case Qsh.checked line m.vars of
     Err why -> (failedLine why next, Nil)
   | Ok cmds -> runQueue {next | queue = cmds}.
@@ -113,7 +113,7 @@ configurePreferences until client text m = case Prefs.parse text of Err why -> E
 promptRows = 1.
 
 promptHeight w h = l = L.layout w (h + 70); 34 * l.scale / 1000.
-unfollow m = {m | follow = False}.
+trackScroll m = endPos = bottom m; {m | follow = m.scroll == endPos.scroll}.
 bottom m = AV.seek (rows m) (ST.count (rows m)) m.
 rows m = ST.wrapLinesWith (AV.metrics m) m.out.
 recall at m =

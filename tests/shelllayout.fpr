@@ -10,6 +10,7 @@ I = use "../programs/mods/shellinput".
 PN = use "../programs/mods/panemvu".
 ST = use "../programs/mods/scrolltext".
 QS = use "../programs/mods/qsys".
+TM = use "../programs/mods/termapp".
 B = use "../programs/mods/browserapp".
 AV = use "../programs/mods/appview".
 AW = use "../programs/mods/appwire".
@@ -95,6 +96,18 @@ main =
   _ = check "wheel cancels child capture before scrolling" (not wheeledApp.down and wheeledApp.appCommands == [AP.Deliver AW.Cancel, AP.Deliver (AW.Wheel 10 0)]);
   (b, _) = B.init;
   (paths, _) = B.update (AW.Arrived 1 (Ok (AW.Lines ["/one", "/two"] ""))) b;
+  (selected, _) = B.update (AW.Key AW.keyDown) paths;
+  (peek, reqs) = B.update (AW.Key AW.keySpace) selected;
+  (loaded, _) = B.update (AW.Arrived peek.token (Ok (AW.Text "hello"))) peek;
+  (back, _) = B.update (AW.Key AW.keySpace) loaded;
+  _ = check "preview keeps directory selection" (reqs == [AW.Fetch peek.token (AW.ReadPath "/two")] and loaded.text == "hello" and back.mode == 0 and back.cursor == 1);
+  (term, _) = TM.init;
+  (small, _) = TM.update (AW.Resize 480 160) term;
+  full = TM.say ["1","2","3","4","5","6","7","8","9","10"] small;
+  (hovered, _) = TM.update (AW.Pointer 10 10 0) full;
+  (history, _) = TM.update (AW.Key AW.keyHome) hovered;
+  (listing, _) = TM.submit "ls" history;
+  _ = check "hover follows, history pauses, command resumes" (hovered.follow and not history.follow and listing.follow and listing.scroll > 0);
   a = AV.layout paths.w paths.h;
   (pressed, _) = B.update (AW.Pointer (a.margin + 4) (a.top + 4) 1) paths;
   (reading, commands) = B.update (AW.Pointer (a.margin + 4) (a.top + 4) 0) pressed;
@@ -122,6 +135,13 @@ hudSlice _ =
   _ = check "ctrl decode" (I.decode (I.ctrlBase + 1) == I.ModCtrl True and I.decode I.ctrlBase == I.ModCtrl False);
   l = L.layout 1280 720;
   h0 = H.init l;
+  ((_, context, press), held) = I.adapt 3 2 0 initial;
+  (releasedRight, _) = I.adapt 3 0 0 held;
+  _ = check "right press only" (press == 1 and I.decode context == I.Context 640 360 and releasedRight == (4, 0, 0));
+  menu = H.onContext 640 360 h0;
+  row = L.hudWallpaperRow l (L.hudWallpaper l 640 360) 2;
+  plain = H.onUp row.x row.y (H.onDown row.x row.y menu);
+  _ = check "desktop wallpaper selection" (plain.wallpaper == H.WPlain and plain.wallMenu == None);
   h1 = H.openWindow "browser" "Browser" False h0;
   h2 = H.openWindow "editor" "Editor" True h1;
   _ = check "two windows focused on second" (h2.focused == 2 and S.count h2.windows == 2 and S.count h2.recents == 2);
@@ -254,7 +274,7 @@ hudSlice _ =
   _ = check "compact viewport detected and renders cleanly" (L.hudCompact tiny.layout and H.render tiny "21:22" [("browser", "Browser")] != Nil);
   # Popovers render cleanly in both glass and opaque modes
   _ = check "System and Connections popovers render" (H.render sysOpened "21:22" [("browser", "Browser")] != Nil and H.render online "21:22" [("browser", "Browser")] != Nil);
-  # App-provided HUD controls (Editor: Menu/Out/Save; Browser/Files: Menu/</>) and non-overlapping tab pills
+  # App-provided HUD controls (Editor: Menu/Out/Save; Browser/Files: Peek/</>) and non-overlapping tab pills
   saveBtn = L.hudCtrlBtn l w2.bounds 2;
   savedEd = H.onUp (saveBtn.x + 4) (saveBtn.y + 4) (H.onDown (saveBtn.x + 4) (saveBtn.y + 4) cleanH2);
   _ = check "Editor Save HUD control delivers Ctrl+S" (savedEd.cmds == [H.HDeliver 2 (AW.Key (AW.ctrl AW.keyS))]);

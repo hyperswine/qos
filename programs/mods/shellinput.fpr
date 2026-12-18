@@ -7,7 +7,7 @@
 # fixed stride: queued positions never acquire a new meaning after resize.
 # These reserved virtual keys never overlap evdev's modifier-biased keys.
 L = use "shelllayout".
-Event = Type (Move Int Int | Down Int Int | Up Int Int | Focus Bool | Cancel | ModCtrl Bool | Key Int).
+Event = Type (Context Int Int | Move Int Int | Down Int Int | Up Int Int | Focus Bool | Cancel | ModCtrl Bool | Key Int).
 pack base x y = base + y * stride + x.
 decode k = if k == focusBase then Focus False else if k == focusBase + 1 then Focus True
   else if k == focusBase + 2 then Cancel
@@ -15,11 +15,13 @@ decode k = if k == focusBase then Focus False else if k == focusBase + 1 then Fo
   else if k >= upBase and k < upBase + stride * stride then point Up (k - upBase)
   else if k >= downBase and k < downBase + stride * stride then point Down (k - downBase)
   else if k >= moveBase and k < moveBase + stride * stride then point Move (k - moveBase)
+  else if k >= contextBase and k < contextBase + stride * stride then point Context (k - contextBase)
   else Key k.
 init w h = {w = w, h = h, x = w / 2, y = h / 2, buttons = 0, absolute = False, active = True}.
 # Returns native Poll reply plus the successor adapter state; no I/O.
 adapt kind a b st = case kind of
-    10 -> ((4, focusBase + 2, 1), {st | buttons = 0})
+    11 -> ((4, closeBase, 1), st)
+  | 10 -> ((4, focusBase + 2, 1), {st | buttons = 0})
   | 5 -> if L.valid a b then ((5, a, b), {init a b | active = st.active}) else ((0, 0, 0), st)
   | 8 -> ((4, focusBase + (if a == 0 then 0 else 1), 1), {st | active = a != 0, buttons = 0, absolute = False})
   | 2 -> if not st.active or st.absolute then ((4, 0, 0), st) else position False (st.x + a) (st.y - b) st
@@ -27,7 +29,7 @@ adapt kind a b st = case kind of
   | 9 -> if not st.active then ((4, 0, 0), st) else position True (a * (st.w - 1) / 65535) (b * (st.h - 1) / 65535) st
   | 3 -> if not st.active then ((4, 0, 0), {st | buttons = 0}) else
       was = st.buttons % 2; now = a % 2;
-      code = if was == now then (4, 0, 0) else (4, pack (if now == 1 then downBase else upBase) st.x st.y, 1);
+      code = if st.buttons == 0 and a == 2 then (4, pack contextBase st.x st.y, 1) else if was == now then (4, 0, 0) else (4, pack (if now == 1 then downBase else upBase) st.x st.y, 1);
       (code, {st | buttons = a})
   | 4 -> if not st.active then ((4, 0, 0), st) else
       if a == 29 or a == 97 then
@@ -41,6 +43,7 @@ adapt kind a b st = case kind of
 # ---- Helpers ----
 
 stride = 8192. moveBase = 1000000. downBase = 100000000. upBase = 200000000.
+contextBase = 400000000. closeBase = 300000020.
 focusBase = 300000000. ctrlBase = 300000010.
 point ctor n = ctor (n % stride) (n / stride).
 position absolute x y st =

@@ -48,7 +48,7 @@ hitApp l x y = if inside (left l) x y then Refresh else if inside (right l) x y 
 HudTarget = Type (HNone | HShortcut Int | HRecent Int | HOpen Int
                 | HWinMin Int | HWinMax Int | HWinClose Int
                 | HWinDrag Int | HWinResize Int | HWinBody Int | HLauncher
-                | HSysBadge | HConnBadge | HSysItem Int | HConnRefresh | HRecentsClear
+                | HWallpaper Int | HSysBadge | HConnBadge | HSysItem Int | HConnRefresh | HRecentsClear
                 | HWinCtrl Int Int | HWinTab Int Int | HWinTabMore Int).
 
 hudDwellMs = 430.
@@ -226,3 +226,10 @@ hitTiles l page count x y slot =
       if index < count and inside (tile l curSlot) x y then (False, (curSlot, Tile index))
       else (True, (curSlot + 1, None)));
   target.
+
+hudWallpaper l x y =
+  w = min l.w (px l 216); h = min l.h (px l 128);
+  rect (clamp 0 (l.w - w) x) (clamp 0 (l.h - h) y) w h.
+hudWallpaperRow l p i =
+  pad = px l 10;
+  rect (p.x + pad) (p.y + pad + i * (px l 32 + px l 6)) (p.w - pad * 2) (px l 32).

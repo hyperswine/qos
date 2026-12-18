@@ -20,8 +20,15 @@ update (AW.Focus active) m = (AV.focus active m, Nil).
 update AW.Cancel m = (AV.focus m.focused m, Nil).
 update AW.Tick m | not m.focused = (m, Nil).
 
-update (AW.Key k) m | k == AW.keyBackspace = if m.mode == 0 then (up m, Nil) else
-  ({m | mode = 0, scroll = 0, stale = m.busy, phase = AW.Ready, down = False, capture = 0 - 1}, Nil).
+update (AW.Key k) m | k == AW.keySpace and m.mode == 0 =
+  (name, kind) = nth m.paths m.cursor;
+  if m.busy or m.paths == Nil or kind != 0 then (m, Nil) else
+  path = "{m.dir}/{name}";
+  fetch (AW.ReadPath path) {m | mode = 2, path = path, text = "", lines = Nil, scroll = 0}.
+update (AW.Key k) m | k == AW.keyEnter and m.mode == 2 and not m.busy =
+  fetch (AW.ReadPath m.path) {m | mode = 1, text = "", lines = Nil, scroll = 0}.
+update (AW.Key k) m | k == AW.keyBackspace or (k == AW.keySpace and m.mode != 0) = if m.mode == 0 then (up m, Nil) else
+  (move 0 {m | mode = 0, text = "", lines = Nil, scroll = 0, stale = m.busy, phase = AW.Ready, down = False, capture = 0 - 1}, Nil).
 update (AW.Key k) m | k == AW.keyUp = (move (0 - 1) m, Nil).
 update (AW.Key k) m | k == AW.keyDown = (move 1 m, Nil).
 update (AW.Key k) m | k == AW.keyPageUp = spec = AV.metrics m; (move (0 - spec.visible) m, Nil).
@@ -47,12 +54,20 @@ update (AW.Arrived token result) m = if token != m.token or not m.busy then (m, 
   if m.stale then ({m | busy = False, stale = False}, Nil) else case result of
     Ok (AW.Lines lines total) -> paths = children lines m.dir;
       ({m | all = lines, paths = paths, cursor = clamp m.cursor (ST.count paths), busy = False, phase = AW.Ready}, Nil)
-  | Ok (AW.Text text) -> ({m | text = text, lines = ST.lines text, busy = False, phase = AW.Ready}, Nil)
+  | Ok (AW.Text body) ->
+      text = if m.mode != 2 then body else
+        snippet = String.sub body 0 (L.min 2048 (String.len body));
+        if binary snippet (String.len snippet) then "[Binary data]" else if String.len body > 2048 then String.cat snippet "\n[more...]" else snippet;
+      ({m | text = text, lines = ST.lines text, busy = False, phase = AW.Ready}, Nil)
   | Err why -> ({m | busy = False, phase = AW.Failed why}, Nil)
   | other -> ({m | busy = False, phase = AW.Failed "invalid browser result"}, Nil).
 update other m = (m, Nil).
+binary : String -> (n : Int | measure n) -> Bool .
+binary s n = if n <= 0 then False else c = String.at s (n - 1);
+  if c < 32 and c != 9 and c != 10 and c != 13 then True else binary s (n - 1).
+view vp m | m.mode == 2 = (AV.frame vp "Preview" "SPACE BACK   ENTER OPEN   {m.path}" (rows m) m.scroll, Nil, location m).
 view vp m = (AV.frame vp "Files" (if m.mode == 0 then
-    "{if m.dir == "" then "/" else m.dir}   {folders m.paths} folders, {ST.count m.paths - folders m.paths} files   ENTER OPEN   BKSP UP   R REFRESH"
+    "{if m.dir == "" then "/" else m.dir}   SPACE PREVIEW   ENTER OPEN   BKSP UP   R REFRESH"
     else "{m.path}   {ST.count m.lines} lines, {String.len m.text} bytes   BKSP BACK") (rows m) m.scroll, Nil, location m).
 location m = case m.phase of
     AW.Ready -> if m.mode != 0 then "File: {m.path}" else if m.dir == "" then "Folder: /" else "Folder: {m.dir}"
@@ -130,7 +145,7 @@ append : (xs : List a | measure xs) -> List a -> List a .
 append xs ys = case xs of Nil -> ys | x :: r -> x :: append r ys.
 folders : (xs : List (String, Int) | measure xs) -> Int .
 folders xs = case xs of Nil -> 0 | (n, k) :: rest -> k + folders rest.
-move delta m = if m.mode == 1 then AV.scroll (rows m) delta m else
+move delta m = if m.mode != 0 then AV.scroll (rows m) delta m else
   c = clamp (m.cursor + delta) (ST.count m.paths); spec = AV.metrics m;
   off = if c < m.scroll then c else if c >= m.scroll + spec.visible then c - spec.visible + 1 else m.scroll;
   {m | cursor = c, scroll = ST.offsetWith spec (ST.count m.paths) off}.

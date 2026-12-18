@@ -307,7 +307,19 @@ static void gfx_pointer_position(GLFWwindow *window, double x, double y) {
 }
 
 static void gfx_cursor_cb(GLFWwindow *window, double x, double y) {
-  if (gfx_live_input() && gfx_have_cursor) gfx_event_push(2, (int64_t)(x - gfx_cursor_x), (int64_t)(gfx_cursor_y - y));
+  if (gfx_live_input() && gfx_have_cursor) {
+    /* Collapse only complete, unread motion pairs. Preserve relative travel
+     * and the latest absolute position without crossing a button edge. */
+    unsigned n = (gfx_event_write + GFX_EVENT_CAP - gfx_event_read) % GFX_EVENT_CAP;
+    unsigned prev = (gfx_event_write + GFX_EVENT_CAP - 2) % GFX_EVENT_CAP;
+    gfx_event_t *rel = &gfx_events[prev], *abspos = &gfx_events[(prev + 1) % GFX_EVENT_CAP];
+    int64_t dx = (int64_t)(x - gfx_cursor_x), dy = (int64_t)(gfx_cursor_y - y);
+    if (n >= 2 && rel->kind == 2 && abspos->kind == 7) {
+      rel->a += dx;
+      rel->c += dy;
+      gfx_event_write = (prev + 1) % GFX_EVENT_CAP;
+    } else gfx_event_push(2, dx, dy);
+  }
   gfx_cursor_x = x; gfx_cursor_y = y; gfx_have_cursor = 1;
   gfx_pointer_position(window, x, y);
 }
@@ -377,6 +389,13 @@ static void gfx_sync_target(void) {
 static int gfx_input_poll_raw(int64_t *kind_out, int64_t *a_out, int64_t *c_out) {
   gfx_bind_thread();
   glfwPollEvents(); /* fires the callbacks: keys inject into evdev_raw */
+  /* Let the shell drain its sessions and shut down Portable normally. */
+  if (G.window && glfwWindowShouldClose(G.window)) {
+    glfwSetWindowShouldClose(G.window, GLFW_FALSE);
+    *kind_out = 11;
+    *a_out = *c_out = 0;
+    return 1;
+  }
   /* keys come back through the ONE decoder (modifier biasing, replay
    * precedence); the local queue keeps only mouse + char events */
   if (!gfx_live_input() && qos_evdev_poll(kind_out, a_out, c_out)) return 1;
