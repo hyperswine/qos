@@ -1,0 +1,24 @@
+# Intent: Public qsh language v1 (`sdk/qos/qsh.fpr`): the small shell of the
+# Terminal and the Editor's worksheets, for desktop apps built with the SDK.
+# Exposes parsing a line into commands and pipelines, variable expansion, and
+# the pure text stages (echo, grep, head, tail, count, sort, rev, nl, uniq).
+#
+# A facade over the OS's qsh frontend (`programs/mods/qshsyntax`): apps
+# import this, never the module behind it. A line is `;`-separated commands,
+# each `|`-separated stages; `let x = pipeline` binds lines, `$x` splices them.
+# Words that touch the namespace (ls, cat, write, ...) are the app's own.
+
+Q = use "programs/mods/qshsyntax".
+W = use "programs/mods/qshworksheet".
+
+# a line -> its commands (each the source of one command), or the first error;
+# vars are the (name, lines) bindings so far
+checked line vars = Q.checked line vars.
+# one command -> (the `let` target or "", its stages as word lists)
+parse command vars = Q.parse command vars.
+# a pure text stage over input lines; Err for an unknown word
+textStage word args input = Q.textStage word args input.
+sort lines = Q.sort lines.
+uniq lines = Q.uniq lines.
+# a worksheet: the annotations (results) shown beside its lines
+annotations lines = W.annotations lines.

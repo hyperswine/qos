@@ -1,18 +1,42 @@
 # Intent: Public QOS Desktop SDK v2 (`sdk/qos/desktop.fpr`).
-# Exposes typed desktop events, storage/clock jobs, commands, standard evdev
-# keycodes, the `text` panel builder, and wire translation (`fromWire`,
-# `commands`, `performLogs`) for generated desktop adapters.
+# Exposes typed desktop events, jobs (clock, private storage, and since SDK
+# 0.9.0 the system log, disk statistics, files and the compiler), commands,
+# standard evdev keycodes, the `text` panel builder, permission checks
+# (`needs`, `denied`) and wire translation (`fromWire`, `commands`,
+# `performLogs`) for generated desktop adapters.
 #
 # Public desktop API v2. Wire conversion stays in the generated adapter.
 # Storage is bound by Main to the installed manifest ID, independent of app
 # version/source filename. Cooperative native plugins are not isolated.
+#
+# Permissions: a job beyond the clock and private storage names a URL and a
+# mode ("read", "write" or "use"), and the app must ask for it in qos.toml's
+# [permissions] table, which `qos build` records in the archive's
+# [permissions.required]. The generated adapter answers a job the app did
+# not ask for with Err "not permitted: MODE URL" instead of running it.
+# Plugins share Main's address space, so this keeps declarations honest; it
+# is not isolation (docs/2026-12-18-REAL-APPS.md).
 
 AW = use "programs/mods/appwire".
+AK = use "programs/mods/appkit".
 S = use "programs/mods/scene2d".
 
 Event = Type (Key Int | Tick | Resize Int Int | Pointer Int Int Int | Wheel Int Int | Focus Bool | Cancel | Arrived Int (Result Snapshot String)).
-Job = Type (Clock | Read String | Write String String | Remove String).
-Snapshot = Type (Time Int | Missing | Value String | Saved | Removed).
+# Logs n: the system log at severity n (0 normal, 1 warnings, 2 errors, 3
+# host), newest first. Disk: storage statistics. ListUrls: every URL in the
+# namespace. ReadFile, WriteFile (replace), AppendFile, DeleteFile and
+# SaveFile (a safety copy, the write, a read-back comparison) act on the file
+# namespaces (/home, /tmp); SaveFileIfUnchanged saves only when the file
+# still holds the expected text. Compile PROFILE SOURCE runs the compiler.
+# Documents: ReadDocument answers Document REVISION TEXT; SaveDocument and
+# SaveRevision PATH REVISION TEXT (refused when the file changed since that
+# revision) answer SavedAt PATH REVISION; SaveRecovery writes a recovery record.
+Job = Type (Clock | Read String | Write String String | Remove String
+          | Logs Int | Disk | ListUrls | ReadFile String | WriteFile String String | AppendFile String String
+          | DeleteFile String | SaveFile String String | SaveFileIfUnchanged String String String | Compile String String
+          | ReadDocument String | SaveDocument String String | SaveRevision String String String | SaveRecovery String String).
+# Lines rows label (Logs, Disk, ListUrls); Text (ReadFile, Compile); Done what.
+Snapshot = Type (Time Int | Missing | Value String | Saved | Removed | Lines (List String) String | Text String | Done String | Document String String | SavedAt String String).
 Cmd = Type (Fetch Int Job | Log String).
 
 # Standard evdev keycodes so desktop apps match named keys instead of raw ints.
@@ -24,6 +48,20 @@ keyS = AW.keyS.           keyD = AW.keyD.         keyG = AW.keyG.         keyH =
 keyC = AW.keyC.           keyN = AW.keyN.         keySpace = AW.keySpace. keyHome = AW.keyHome.   keyUp = AW.keyUp.
 keyPageUp = AW.keyPageUp. keyLeft = AW.keyLeft.   keyRight = AW.keyRight. keyEnd = AW.keyEnd.     keyDown = AW.keyDown.
 keyPageDown = AW.keyPageDown. keyDelete = AW.keyDelete.
+keyY = AW.keyY.           keyU = AW.keyU.         keyO = AW.keyO.         keyF = AW.keyF.         keyJ = AW.keyJ.
+keyK = AW.keyK.           keyZ = AW.keyZ.         keyX = AW.keyX.         keyV = AW.keyV.         keyB = AW.keyB.
+keyLBracket = AW.keyLBracket. keyRBracket = AW.keyRBracket.
+
+# A key event carries its modifiers: shift k, ctrl k, alt k and ctrlShift k
+# are the codes a key arrives with while those are held.
+shift k = AW.shift k.
+ctrl k = AW.ctrl k.
+alt k = AW.alt k.
+ctrlShift k = AW.ctrlShift k.
+# the text a key types (US layout, shift applied), or "" for none
+keyChar k = AK.keyChar k.
+# two digits, zero-padded (clock faces)
+pad2 n = AK.pad2 n.
 
 text viewport title subtitle rows =
   (w, h) = viewport;
@@ -43,17 +81,72 @@ fromWire (AW.Arrived token result) = Arrived token (case result of
   | Ok (AW.StoreValue text) -> Ok (Value text)
   | Ok AW.StoreSaved -> Ok Saved
   | Ok AW.StoreRemoved -> Ok Removed
+  | Ok (AW.Lines rows label) -> Ok (Lines rows label)
+  | Ok (AW.Text body) -> Ok (Text body)
+  | Ok (AW.Done what) -> Ok (Done what)
+  | Ok (AW.Document revision text) -> Ok (Document revision text)
+  | Ok (AW.Saved path revision) -> Ok (SavedAt path revision)
   | Err why -> Err why
   | other -> Err "unsupported desktop SDK result").
 
 commands : (cs : List Cmd | measure cs) -> List AW.Cmd .
 commands cs = case cs of
     Nil -> Nil
-  | Fetch token Clock :: rest -> AW.Fetch token AW.Clock :: commands rest
-  | Fetch token (Read key) :: rest -> AW.Fetch token (AW.StoreRead key) :: commands rest
-  | Fetch token (Write key text) :: rest -> AW.Fetch token (AW.StoreWrite key text) :: commands rest
-  | Fetch token (Remove key) :: rest -> AW.Fetch token (AW.StoreRemove key) :: commands rest
+  | Fetch token job :: rest -> AW.Fetch token (wire job) :: commands rest
   | Log _ :: rest -> commands rest.
+
+wire (Logs n) = AW.Logs n.
+wire Disk = AW.Disk.
+wire ListUrls = AW.ListRoot.
+wire (ReadFile path) = AW.ReadPath path.
+wire (WriteFile path text) = AW.WritePath path text.
+wire (AppendFile path text) = AW.AppendPath path text.
+wire (DeleteFile path) = AW.DeletePath path.
+wire (SaveFile path text) = AW.SaveFile path text.
+wire (SaveFileIfUnchanged path expected text) = AW.SaveFileIfUnchanged path expected text.
+wire (Compile profile source) = AW.Compile profile source.
+wire (ReadDocument path) = AW.ReadDocument path.
+wire (SaveDocument path text) = AW.SaveDocument path text.
+wire (SaveRevision path revision text) = AW.SaveRevision path revision text.
+wire (SaveRecovery path text) = AW.SaveRecovery path text.
+wire Clock = AW.Clock.
+wire (Read key) = AW.StoreRead key.
+wire (Write key text) = AW.StoreWrite key text.
+wire (Remove key) = AW.StoreRemove key.
+
+# ---- Permissions ----
+
+# The (URL, mode) a job needs; ("", "") for the clock and private storage.
+needs (Logs n) = ("/sys/log", "read").
+needs Disk = ("/sys/disk", "read").
+needs ListUrls = ("/", "read").
+needs (ReadFile path) = (path, "read").
+needs (WriteFile path text) = (path, "write").
+needs (AppendFile path text) = (path, "write").
+needs (DeleteFile path) = (path, "write").
+needs (SaveFile path text) = (path, "write").
+needs (SaveFileIfUnchanged path expected text) = (path, "write").
+needs (Compile profile source) = ("/services/compiler", "use").
+needs (ReadDocument path) = (path, "read").
+needs (SaveDocument path text) = (path, "write").
+needs (SaveRevision path revision text) = (path, "write").
+needs (SaveRecovery path text) = (path, "write").
+needs other = ("", "").
+
+# "" when the granted (URL, mode) pairs cover the job, else the refusal.
+# A URL covers itself and everything under it ("/" covers all); "write"
+# also allows reading.
+denied : List (String, String) -> Job -> String .
+denied granted job =
+  (url, mode) = needs job;
+  if url == "" or covered granted url mode then "" else "not permitted: {mode} {url} (add it to [permissions] in qos.toml)".
+
+covered : (granted : List (String, String) | measure granted) -> String -> String -> Bool .
+covered granted url mode = case granted of
+    Nil -> False
+  | (g, m) :: rest -> (under g url and (m == mode or (m == "write" and mode == "read"))) or covered rest url mode.
+
+under g url = g == "/" or g == url or (String.len url > String.len g and String.sub url 0 (String.len g + 1) == String.cat g "/").
 
 # Pure log extraction so the generated adapter performs prints outside update.
 performLogs : (cs : List Cmd | measure cs) -> Unit .

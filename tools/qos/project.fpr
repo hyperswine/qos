@@ -12,7 +12,7 @@ R = use "std/result".
 S = use "std/string".
 V = use "std/semver".
 
-Project = Record { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String }.
+Project = Record { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String, permissions : List (String, String) }.
 
 empty = J.Object (M.empty S.compare).
 keys (J.Object m) = M.keys m.
@@ -68,7 +68,7 @@ loadV1 root data =
   else identity app
     |> R.andThen (fn u -> C.check (isText "kind" app "desktop" and isText "target" build "qos-portable") "SDK v2 supports kind=desktop and target=qos-portable only")
     |> R.andThen (fn u -> entryFile root build)
-    |> R.map (fn entry -> { root = root, manifest = 1, app = app, build = build, run = empty, sdk = empty, platform = empty, entry = entry }).
+    |> R.map (fn entry -> { root = root, manifest = 1, app = app, build = build, run = empty, sdk = empty, platform = empty, entry = entry, permissions = Nil }).
 
 identity app =
   if not (Q.validId (text "id" app |> O.withDefault ""))
@@ -98,7 +98,8 @@ v2Tables = [
   ("build", (["entry", "target"], ["optimize", "compiler-memory-mb"])),
   ("run", (Nil, ["display", "disk-mb", "port"])),
   ("sdk", (["version"], Nil)),
-  ("platform", (Nil, ["override", "c-sources"]))].
+  ("platform", (Nil, ["override", "c-sources"])),
+  ("permissions", (Nil, Nil))].
 
 tableNames = v2Tables |> L.map (fn t -> (n, _) = t; n).
 rules name = v2Tables |> L.find (fn t -> (n, _) = t; n == name) |> O.map (fn t -> (_, r) = t; r) |> O.withDefault (Nil, Nil).
@@ -121,12 +122,13 @@ v2Tables2 root data =
   names = minus (keys data) ["manifest"];
   unknown = minus names tableNames;
   if not (L.isEmpty unknown) then
-    Err "qos.toml v2 has [app] and [build], and optionally [run] and [sdk]; unknown tables are refused: {commas unknown}"
+    Err "qos.toml v2 has [app] and [build], and optionally [run], [sdk], [platform] and [permissions]; unknown tables are refused: {commas unknown}"
   else if not (L.member "app" names and L.member "build" names) then
     Err "qos.toml v2 requires [app] and [build]"
   else C.each (fn n -> tableKeys n (get n data)) names |> R.andThen (fn u -> v2Values root data).
 
 tableKeys name table | not (isTable table) = Err "[{name}] must be a TOML table".
+tableKeys "permissions" table = Ok Unit.
 tableKeys name table =
   (required, optional) = rules name;
   missing = minus required (keys table);
@@ -155,6 +157,7 @@ v2Values root data =
   run = J.field "run" data |> O.withDefault empty;
   pin = J.field "sdk" data |> O.withDefault empty;
   platform = J.field "platform" data |> O.withDefault empty;
+  asked = J.field "permissions" data |> O.withDefault empty;
   identity app
   |> R.andThen (fn u -> C.check (isText "kind" app "desktop" or isText "kind" app "app") "app.kind must be \"desktop\" (a Main plugin) or \"app\" (a standalone process image)")
   |> R.andThen (fn u -> C.check (isText "target" build "qos-portable") "build.target must be \"qos-portable\"")
@@ -167,8 +170,30 @@ v2Values root data =
   |> R.andThen (fn p -> C.check (L.isEmpty (keys pin) or sdkPin (text "version" pin)) "sdk.version must be \"X.Y.Z\" (that release or a later compatible one) or \"=X.Y.Z\" (exactly)")
   |> R.andThen (fn u -> C.check (L.isEmpty (keys platform) or isText "kind" app "app") "[platform] applies to kind = \"app\"; a desktop app links no platform files")
   |> R.andThen (fn u -> platformLists root platform)
-  |> R.andThen (fn u -> entryFile root build)
-  |> R.map (fn entry -> { root = root, manifest = 2, app = app, build = build, run = run, sdk = pin, platform = platform, entry = entry }).
+  |> R.andThen (fn u -> C.check (L.isEmpty (keys asked) or isText "kind" app "desktop") "[permissions] applies to kind = \"desktop\"")
+  |> R.andThen (fn u -> permissions asked)
+  |> R.andThen (fn granted -> entryFile root build
+      |> R.map (fn entry -> { root = root, manifest = 2, app = app, build = build, run = run, sdk = pin, platform = platform, entry = entry, permissions = granted })).
+
+# [permissions]: "URL" = "read" | "write" | "use", as the archive's
+# [permissions.required] (docs/2026-07-19-QA-FORMAT.md). A URL is "/" or
+# "/"-separated segments of A-Z a-z 0-9 _ - . with no empty or ".." segment.
+permissions : J.Value -> Result (List (String, String)) String .
+permissions table = case table of
+    J.Object m -> M.entries m |> R.traverse permission
+  | _ -> Err "[permissions] must be a TOML table".
+
+permission : (String, J.Value) -> Result (String, String) String .
+permission kv = case kv of
+    (url, J.Text mode) ->
+      if not (validUrl url) then Err "permissions: {url} is not a URL such as /sys/log or /home"
+      else if not (L.member mode ["read", "write", "use"]) then Err "permissions: {url} must be \"read\", \"write\" or \"use\""
+      else Ok (url, mode)
+  | (url, _) -> Err "permissions: {url} must be \"read\", \"write\" or \"use\"".
+
+validUrl url = url == "/" or (S.startsWith "/" url and not (S.endsWith "/" url)
+  and L.all (fn seg -> seg != "" and seg != ".." and S.allChars urlChar seg) (L.drop 1 (S.split "/" url))).
+urlChar c = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 or c == 45 or c == 46.
 
 sdkPin (O.Some t) = V.parsePin t |> R.isOk.
 sdkPin O.None = False.

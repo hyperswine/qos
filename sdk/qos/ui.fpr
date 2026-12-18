@@ -13,6 +13,7 @@
 #   w, h, focused, down, capture, wheel, scroll, dragY, dragScroll, dragged.
 
 AV = use "programs/mods/appview".
+L = use "programs/mods/shelllayout".
 ST = use "programs/mods/scrolltext".
 S = use "programs/mods/scene2d".
 C = use "programs/mods/interlock".
@@ -47,6 +48,21 @@ keys rows k m = AV.navigate rows k m.
 pointer rows x y buttons m = AV.pointer rows x y buttons m.
 # the row under (x, y) on a page, or -1
 rowAt m x y = AV.rowAt m x y.
+# the page's text metrics for the model's size: w, em, visible (rows per page)
+metrics m = AV.metrics m.
+# the scroll bar's rectangle, and whether (x, y) is inside a rectangle
+bar m = AV.bar m.
+inside r x y = L.inside r x y.
+# a scroll offset for n rows, kept within the page
+offset spec n requested = ST.offsetWith spec n requested.
+
+# ---- Text ----
+
+# text as lines, and lines (or text) wrapped to the page's width
+lines text = ST.lines text.
+wrap m rows = ST.wrapLinesWith (AV.metrics m) rows.
+wrapText m text = ST.wrapWith (AV.metrics m) text.
+count rows = ST.count rows.
 
 # ---- Views ----
 
@@ -58,8 +74,9 @@ paperPage viewport title subtitle rows m =
   S.Box [S.Col, S.W w, S.H h, S.Pad a.margin, S.Bg C.paper, S.Clip]
     [AV.sectionHeader True a title subtitle, S.Box [S.H (12 * a.scale / 1000)] Nil, ST.themedPane True a.metrics rows m.scroll].
 # a page of rows over a one-line prompt (a terminal); the model's h is the
-# rows' height, not the viewport's
+# rows' height, not the viewport's: the viewport's height less promptHeight
 console viewport title subtitle rows prompt m = AV.console viewport title subtitle rows m.scroll prompt.
+promptHeight w h = a = L.layout w (h + 70); 34 * a.scale / 1000.
 # one large value (a time, a reading), a line under it, a few rows and a footer
 display viewport title subtitle value under rows foot =
   (w, h) = viewport; a = AV.layout w h;
@@ -70,3 +87,5 @@ display viewport title subtitle value under rows foot =
      S.Box [S.H (10 * a.scale / 1000)] Nil,
      S.Box [S.Col, S.Gap (4 * a.scale / 1000)] (AV.lapRows a rows),
      S.Box [S.Grow] Nil, AV.label a foot C.muted 16 (w - 2 * a.margin)].
+# the shell's layout for a viewport: .scale (thousandths) and .margin
+layout w h = AV.layout w h.
