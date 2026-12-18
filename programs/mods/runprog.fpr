@@ -1,7 +1,7 @@
 # Intent: Process runner for Editor's Run action (programs as isolated processes).
 # Owns: source wrapping (entry/app), process spawn/poll/tell/stop lifecycle, and actor adapters.
 # Contract: exports Proc, Step (Running, Ended), Tell, wrap/wrapApp, hasMain/hasApp, open, start, poll*, tell*, stop*, pidOf.
-# Neighbors: programs/mods/editapp.fpr, programs/mods/plug.fpr.
+# Neighbors: sdk/qos/program.fpr, programs/mods/plug.fpr.
 
 # runprog.fpr -- a program as a process of its own: the Editor's Run
 # (docs/2026-10-16-EDITOR.md; tests/runprog.fpr checks it in QOS).

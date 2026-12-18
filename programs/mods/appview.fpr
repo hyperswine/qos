@@ -1,7 +1,7 @@
 # Intent: Pure child viewport layout and pointer/scroll geometry shared by hosted apps.
 # Owns: header/console/bar frame metrics, hit-testing, scroll/wheel/seek/navigate/focus helpers.
 # Contract: exports layout, metrics, frame, bar, console, clockWith, resize, focus, scroll, seek, wheel, pointer, rowAt, navigate.
-# Neighbors: programs/mods/scene2d.fpr, programs/mods/scrolltext.fpr, programs/mods/browserapp.fpr.
+# Neighbors: programs/mods/scene2d.fpr, programs/mods/scrolltext.fpr, sdk/qos/ui.fpr.
 
 profile base, effects.
 # Pure child layout shared by app view and app input handlers.

@@ -1,9 +1,0 @@
-# Intent: Desktop Files app entry point (`programs/mods/browserapp.fpr`).
-# Exposes a single `appMain` entry; all subsequent communication is versioned data.
-A = use "../../programs/mods/browserapp".
-AW = use "../../programs/mods/appwire".
-
-appMain : Self (Actor (Int, AW.Reply), Int, AW.Request) -> Unit .
-appMain me = A.run me.
-
-main = Unit.

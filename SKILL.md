@@ -280,8 +280,8 @@ S="$FPRISC_ROOT/fpr"                   # run from the QOS root
 - Results at the pin: `plic`, `blockrange` and both image checks (3 of 3 each, about 3 minutes each) pass. `epmemory` is a known failure (22 retained message roots). The
   [native record](docs/2026-11-30-NATIVE-WORD.md) says 26 fixtures do not build natively, many because they need Portable-only primitives (not rerun here); its rv32 failure no
   longer reproduces at the pin.
-- Contributor apps in `desktop/<Name>/` (`app.toml` plus an entry exporting `appMain`) use `tools/desktop-apps.sol`, not `qos build` ([apps as
-  files](docs/2026-11-27-APPS-AS-FILES.md)). Four of six were built at the pin. **Unverified**: `qbuild.sol profile`, `package-portable-sdk.sol`, the `disk` form of `desktop-apps.sol`, and all board and Pi steps.
+- Desktop apps are projects of their own (hyperswine/qos-clock, qos-logs, qos-disk, qos-files, qos-terminal, qos-editor), built with `qos build` against the
+  SDK and added with `qos disk add` ([real apps](docs/2026-12-18-REAL-APPS.md)). **Unverified**: `qbuild.sol profile` and all board and Pi steps.
 - To stage a development SDK without Main (as CI does), set `FPR_HOME=$PWD` and `FPR_PATH=$PWD/programs:$FPRISC_ROOT`, then run `"$S" sol tools/stage-portable-sdk.sol --fprisc
   "$FPRISC_ROOT" --compiler "$S" --output /new/prefix`. It needs the submodule; without it: `Main source is missing`. The staged `qos new` and `qos build` work, and its
   version reads `development`.

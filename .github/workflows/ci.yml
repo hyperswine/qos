@@ -86,7 +86,9 @@ jobs:
               exit 1
             fi
           }
-          for app in desktop/*/*.fpr apps/hello_proc.fpr; do
+          # desktop apps are projects of their own now (docs/2026-12-18-REAL-APPS.md):
+          # check the public SDK modules they build against
+          for app in sdk/qos/*.fpr apps/hello_proc.fpr; do
             check_file "$app"
           done
           tmp=$(mktemp -d)

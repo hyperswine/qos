@@ -14,8 +14,8 @@
 # static ld.lld the SDK ships (sol tools/build-sdk-lld.sol). --profile supplies the
 # matching prebuilt Main (main.qa); the hosts come from this tree's qos/qosp
 # and qos/qosp-gl, built beforehand. The SDK ships no desktop app archives:
-# apps are built on their own and added to a disk as /apps/<Name>.qa files
-# (tools/desktop-apps.sol, docs/2026-11-27-APPS-AS-FILES.md).
+# apps are projects of their own, built with `qos build` and added to a disk
+# as /apps/<id>.qa files (docs/2026-12-18-REAL-APPS.md).
 K = use "sdk/sdk".
 J = use "lib/json".
 CLI = use "sol/lib/cli".

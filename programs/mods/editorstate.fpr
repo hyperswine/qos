@@ -1,7 +1,7 @@
 # Intent: Pure Editor control state, job kinds, prompt modes, and confirmation ADTs.
 # Owns: JobKind, PromptMode, Confirmation, EditKind, Action, PendingJob, Snapshot, and text/wire codecs.
 # Invariant: job kinds describe in-flight work and cannot be silently overwritten while a reply is pending.
-# Neighbors: programs/mods/editapp.fpr, programs/mods/editorcontrol.fpr.
+# Neighbors: programs/mods/editorcontrol.fpr.
 
 # Editor control state. Job kinds describe outstanding work, not settings that
 # may be overwritten while a reply is in flight.

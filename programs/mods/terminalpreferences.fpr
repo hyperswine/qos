@@ -1,7 +1,7 @@
 # Intent: Typed Terminal preference schema, defaults, validation, and wire codecs.
 # Owns: TerminalPreferences/Snapshot types, inputBytes/outputLines/historyEntries bounds, and parse/encode/render.
 # Contract: exports Preferences, Snapshot, defaults, field accessors, validate, parse, encode, render, schema.
-# Neighbors: programs/mods/preferencehistory.fpr, programs/mods/preferencestore.fpr, programs/mods/termapp.fpr.
+# Neighbors: programs/mods/preferencehistory.fpr, programs/mods/preferencestore.fpr.
 
 Text = use "policytext".
 History = use "preferencehistory".
