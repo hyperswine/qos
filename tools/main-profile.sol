@@ -1,6 +1,6 @@
 # Intent: Build Main and all desktop apps, writing each app to the disk image under /apps/<Name>.qa.
 # Owns: end-to-end Main Profile host + desktop app + disk assembly.
-# Neighbors: tools/desktop-apps.sol, tools/desktop-disk.sol, programs/main.fpr.
+# Neighbors: tools/desktop-disk.sol, programs/main.fpr.
 
 # Build Main and every desktop app; add each app to the disk as /apps/<Name>.qa.
 # An existing disk keeps its user files; its apps are replaced.
@@ -27,12 +27,12 @@ profileBuild argv =
   runner = K.solCommand root;
   buildEnv = (if arch == "" then [] else [("APP_HOST",arch)]) + (if cc == "" then [] else [("QOS_RV64_CC",cc)]) + env;
   _ = execute root env ["make","-s","fpr"];
-  # every desktop app on its own (desktop/<Name>), then each added to the
-  # disk as the file /apps/<Name>.qa (docs/2026-11-27-APPS-AS-FILES.md)
-  _ = execute root buildEnv (runner + ["{root}/tools/desktop-apps.sol","build","{out}/apps"]);
   _ = execute root buildEnv (runner + ["{root}/tools/build-checkout-app.sol","app",source,"{out}/main.qa","{out}/shell-build",""]);
+  # an empty Main disk: desktop apps are projects of their own, each built
+  # with `qos build` and added with `qos disk add` or tools/desktop-disk.sol
+  # add (docs/2026-12-18-REAL-APPS.md)
   disk = "{out}/Main.disk";
-  _ = execute root env (runner + ["{root}/tools/desktop-apps.sol","disk",disk,"{out}/apps","32"]);
+  _ = (if K.pathExists disk then Unit else execute root env (runner + ["{root}/tools/desktop-disk.sol","create",disk,"32"]));
   _ = K.writeText "{out}/.target" "{if arch == "" then "host" else arch}:{cc}\n";
   _ = print "Main Profile: {out}/main.qa";
   if CLI.flag "run" parsed then

@@ -1,7 +1,7 @@
 # Intent: Session-local Editor inspection and prompt-transition control service over leased endpoints.
 # Owns: control endpoint registration, watcher cleanup on Editor exit, and Inspect/Change dispatch.
 # Contract: exports url, schemaUrl, start, Inspect, and Change.
-# Neighbors: programs/mods/editapp.fpr, programs/mods/editorstate.fpr, programs/mods/ep.fpr.
+# Neighbors: programs/mods/editorstate.fpr, programs/mods/ep.fpr.
 
 # Session-local inspection and prompt transitions, over ordinary leased
 # endpoints. A parked watcher removes the endpoints if the Editor dies.

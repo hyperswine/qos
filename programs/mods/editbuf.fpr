@@ -5,7 +5,7 @@
 
 # editbuf.fpr -- the Editor's text buffer: lines, a cursor, a selection and
 # the edits a modern editor makes, as pure functions (no service, no actor).
-# programs/mods/editapp.fpr is the app around it (docs/2026-10-16-EDITOR.md).
+# The Editor app (hyperswine/qos-editor) is the app around it, through sdk/qos/editbuf.fpr.
 #
 # A buffer is a list of lines -- never empty: the empty text is one empty
 # line -- and a cursor: a row and a BYTE column, always on a UTF-8 boundary.

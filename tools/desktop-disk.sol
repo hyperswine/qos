@@ -1,6 +1,6 @@
 # Intent: Build a Main Profile disk image storing desktop apps as ordinary files under /apps.
 # Owns: disk sizing, app record packing, and QLog-seeded image assembly.
-# Neighbors: tools/desktop-apps.sol, tools/qlog-seed.sol, tools/mkdisk.sol.
+# Neighbors: tools/main-profile.sol, tools/qlog-seed.sol, tools/mkdisk.sol.
 
 # desktop-disk.sol -- a Main disk whose apps are ordinary files under /apps.
 #
