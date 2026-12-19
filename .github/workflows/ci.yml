@@ -142,6 +142,53 @@ jobs:
           sol tools/native-image-check.sol rv64
           sol tools/native-image-check.sol rv32
 
+  # The type-check steps above cover the SDK modules and a few services only:
+  # compile every programs/*.fpr and tests/*.fpr for QOS Portable too, so a
+  # change that breaks them cannot leave CI green. Its own job, so it runs
+  # beside sol-native instead of after it.
+  qa64-corpus:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: sh
+    steps:
+      - name: Native build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git curl ca-certificates make gcc pkg-config ghc cabal-install libghc-megaparsec-dev libghc-network-dev libghc-utf8-string-dev libgit2-dev libarchive-dev libcurl4-openssl-dev libegl-dev libgl-dev jq
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Read compiler pin
+        id: pin
+        run: echo "revision=$(jq -r .revision fprisc.lock.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: hyperswine/fprisc
+          ref: ${{ steps.pin.outputs.revision }}
+          path: fprisc
+      - name: Build pinned compiler
+        working-directory: fprisc
+        run: |
+          rm -f cabal.project.freeze
+          i=1
+          while true; do
+            cabal update && break
+            if [ "$i" -ge 3 ]; then exit 1; fi
+            i=$((i+1))
+            sleep 20
+          done
+          make fpr
+      - name: Every program and test compiles for qa64
+        run: |
+          export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
+          export FPR_HOME="$GITHUB_WORKSPACE"
+          # sol/lib comes from the fprisc tree
+          export FPR_PATH="$GITHUB_WORKSPACE/fprisc"
+          "$FPRISC_ROOT/fpr" sol tools/corpus-check.sol --jobs "$(nproc)"
+
   # Stage a Portable SDK on GitHub's macos-15 (Apple Silicon) and smoke
   # `qos new` / `qos build`. Official package-portable-sdk.sol requires
   # Mach-O minos 27 and a prebuilt Main profile; GitHub-hosted runners
