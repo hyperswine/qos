@@ -251,7 +251,7 @@ buildDesktop sdk meta fpr p verbose nat stamp =
         withWork out ".desktop-" verbose (fn work log ->
           adapter = C.join work "entry.fpr";
           C.readFile (C.join sdk "tools/desktop-adapter.fpr.in")
-          |> R.andThen (fn template -> C.writeFile adapter (template |> S.replace "__ENTRY__" (C.withoutSuffix p.entry) |> S.replace "__PERMISSIONS__" (permittedLiteral p.permissions)))
+          |> R.andThen (fn template -> C.writeFile adapter (template |> S.replace "__ENTRY__" (adapterEntry p) |> S.replace "__PERMISSIONS__" (permittedLiteral p.permissions)))
           |> R.andThen (fn u -> linkPlugin sdk meta fpr tl nat work log adapter (fn abi -> String.cat (manifestFields [
                 ("name", C.jsonStr (P.appText "name" p)), ("id", C.jsonStr (P.appText "id" p)),
                 ("version", C.jsonStr (P.appText "version" p)), ("entry", C.jsonStr "fpr_modtab"),
@@ -260,6 +260,14 @@ buildDesktop sdk meta fpr p verbose nat stamp =
           |> R.andThen (fn qa -> publish qa out p stamp)))).
 
 manifestFields fields = fields |> L.map manifestLine |> S.concat.
+
+# The adapter's `use` of the app, relative to the adapter in
+# ROOT/build/.desktop-XXXXXX/. The adapter is the plugin's top module, and
+# its content hash is the plugin image's module hash (fpr_modtab), so an
+# absolute path here would make the same commit build to different bytes in
+# different folders. project.fpr has checked that the entry is inside ROOT.
+adapterEntry : { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String, permissions : List (String, String) } -> String .
+adapterEntry p = String.cat "../../" (C.relativeTo p.root (C.withoutSuffix p.entry)).
 
 # One FP-RISC program to a relocatable plugin archive: compile, assemble, link
 # once to find the imports, link at base 0 and at the moved base, pack.

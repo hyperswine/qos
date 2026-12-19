@@ -228,6 +228,15 @@ jobs:
           printf 'main = print "process app".\n' > main.fpr
           printf 'manifest = 2\n\n[app]\nid = "smoke.process"\nname = "Process"\nversion = "0.1.0"\nkind = "app"\n\n[build]\nentry = "main.fpr"\ntarget = "qos-portable"\n' > qos.toml
           qos build
+      # qos-distribution rebuilds each pinned app in its own folder and
+      # requires the release's sha256, so a build must not depend on where
+      # the project is.
+      - name: Same .qa bytes from two folders
+        env:
+          FPR_PATH: ${{ github.workspace }}/fprisc
+        run: |
+          export PATH="$RUNNER_TEMP/qos-portable-prefix/bin:$(brew --prefix lld)/bin:$PATH"
+          "$GITHUB_WORKSPACE/fprisc/fpr" sol tools/reproducible-build-check.sol qos
       - name: Report packaging and Main-disk limits
         run: |
           echo "package-portable-sdk.sol is not run on this runner:"
