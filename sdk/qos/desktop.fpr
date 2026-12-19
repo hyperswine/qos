@@ -20,6 +20,7 @@
 
 AW = use "programs/mods/appwire".
 AK = use "programs/mods/appkit".
+PG = use "std/hosted".
 S = use "programs/mods/scene2d".
 
 Event = Type (Key Int | Tick | Resize Int Int | Pointer Int Int Int | Wheel Int Int | Focus Bool | Cancel | Arrived Int (Result Snapshot String)).
@@ -38,14 +39,25 @@ Event = Type (Key Int | Tick | Resize Int Int | Pointer Int Int Int | Wheel Int 
 # else "finished", "stopped" or why it ended); Stop ID ends it. The app's
 # programs end when the app closes. Processes answers Lines: the live actors
 # and the app's programs.
+# Apps (std/hosted's shape, qos/program's wrapApp): StartApp PACKAGE COLS ROWS
+# starts one sized for a panel (Started ID PID); PollApp ID answers AppOutput
+# PRINTED RUNNING HOW FRAMES REQUESTS, the frames (a line each) and file
+# requests it sent since the last poll, oldest first. SendKey ID KEY,
+# SendSize ID COLS ROWS and SendAnswer ID TOKEN ANSWER (a request's token)
+# answer Done. The program holds no file capability: its host decides each
+# Request and does the work with its own jobs.
 Job = Type (Clock | Read String | Write String String | Remove String
           | Logs Int | Disk | ListUrls | ReadFile String | WriteFile String String | AppendFile String String
           | DeleteFile String | SaveFile String String | SaveFileIfUnchanged String String String | Compile String String
           | ReadDocument String | SaveDocument String String | SaveRevision String String String | SaveRecovery String String
-          | Start String | Poll Int | Stop Int | Processes).
+          | Start String | Poll Int | Stop Int | Processes
+          | StartApp String Int Int | PollApp Int | SendKey Int Int | SendSize Int Int Int | SendAnswer Int Int Answer).
+Request = Type (ReadRequest String | WriteRequest String String | AppendRequest String String | RemoveRequest String | ListRequest String).
+Answer = Type (AnswerText String | AnswerDone | AnswerNames (List String) | AnswerFailed String).
 # Lines rows label (Logs, Disk, ListUrls, Processes); Text (ReadFile, Compile); Done what.
 Snapshot = Type (Time Int | Missing | Value String | Saved | Removed | Lines (List String) String | Text String | Done String | Document String String | SavedAt String String
-          | Started Int Int | Output String Bool String).
+          | Started Int Int | Output String Bool String
+          | AppOutput String Bool String (List (List String)) (List (Int, Request))).
 Cmd = Type (Fetch Int Job | Log String).
 
 # Standard evdev keycodes so desktop apps match named keys instead of raw ints.
@@ -97,6 +109,7 @@ fromWire (AW.Arrived token result) = Arrived token (case result of
   | Ok (AW.Saved path revision) -> Ok (SavedAt path revision)
   | Ok (AW.Program id pid) -> Ok (Started id pid)
   | Ok (AW.Output text running how) -> Ok (Output text running how)
+  | Ok (AW.AppOutput text running how frames asks) -> Ok (AppOutput text running how frames (asks |> List.map (fn a -> (t, r) = a; (t, request r))))
   | Err why -> Err why
   | other -> Err "unsupported desktop SDK result").
 
@@ -124,6 +137,11 @@ wire (Start package) = AW.StartProgram package.
 wire (Poll id) = AW.PollProgram id.
 wire (Stop id) = AW.StopProgram id.
 wire Processes = AW.Processes.
+wire (StartApp package cols rows) = AW.StartApp package cols rows.
+wire (PollApp id) = AW.PollApp id.
+wire (SendKey id key) = AW.TellProgram id (PG.KeyIn key).
+wire (SendSize id cols rows) = AW.TellProgram id (PG.Resize cols rows).
+wire (SendAnswer id token answer) = AW.TellProgram id (PG.Answer token (reply answer)).
 wire Clock = AW.Clock.
 wire (Read key) = AW.StoreRead key.
 wire (Write key text) = AW.StoreWrite key text.
@@ -150,6 +168,11 @@ needs (Start package) = ("/services/process", "use").
 needs (Poll id) = ("/services/process", "use").
 needs (Stop id) = ("/services/process", "use").
 needs Processes = ("/sys/process", "read").
+needs (StartApp package cols rows) = ("/services/process", "use").
+needs (PollApp id) = ("/services/process", "use").
+needs (SendKey id key) = ("/services/process", "use").
+needs (SendSize id cols rows) = ("/services/process", "use").
+needs (SendAnswer id token answer) = ("/services/process", "use").
 needs other = ("", "").
 
 # "" when the granted (URL, mode) pairs cover the job, else the refusal.
@@ -175,6 +198,16 @@ performLogs cs = case cs of
   | _ :: rest -> performLogs rest.
 
 # ---- Helpers ----
+
+request (PG.ReadReq path) = ReadRequest path.
+request (PG.WriteReq path text) = WriteRequest path text.
+request (PG.AppendReq path text) = AppendRequest path text.
+request (PG.RemoveReq path) = RemoveRequest path.
+request (PG.ListReq prefix) = ListRequest prefix.
+reply (AnswerText text) = PG.Text text.
+reply AnswerDone = PG.Done.
+reply (AnswerNames names) = PG.Names names.
+reply (AnswerFailed why) = PG.Failed why.
 
 label size text = S.Lbl [S.Fs size, S.Fg (940, 950, 990)] text.
 

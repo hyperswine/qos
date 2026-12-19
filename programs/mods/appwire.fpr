@@ -10,6 +10,7 @@
 S2 = use "scene2d".
 EP = use "ep".
 CP = use "apppolicy".
+PG = use "std/hosted".
 Event = Type (Key Int | Tick | Resize Int Int | Pointer Int Int Int | Wheel Int Int | Focus Bool | Cancel | Arrived Int (Result Snapshot String)).
 # WritePath replaces a file's text (an open in the "replace" mode, then one
 # write), AppendPath adds to it (creating it), DeletePath removes it: the
@@ -23,11 +24,18 @@ Event = Type (Key Int | Tick | Resize Int Int | Pointer Int Int Int | Wheel Int 
 # id pid. PollProgram id answers Output printed running how (how is "" while
 # it runs); StopProgram id ends it (Output last False "stopped"). Processes
 # lists the system's live actors and the app's programs.
+# StartApp PACKAGE COLS ROWS starts a std/hosted app (qos/program's wrapApp)
+# the same way, sized for a panel; PollApp id answers AppOutput printed
+# running how FRAMES ASKS (the frames and file requests it sent since the
+# last poll, oldest first); TellProgram id x hands it a key, a size or an
+# answer (Done "").
 Job = Type (Clock | Logs Int | ListRoot | ReadPath String | Disk | WritePath String String | AppendPath String String | DeletePath String
           | SaveFile String String | Compile String String | StoreRead String | StoreWrite String String | StoreRemove String | SaveFileIfUnchanged String String String | SaveRecovery String String | SaveDocument String String | ReadDocument String | SaveRevision String String String
-          | StartProgram String | PollProgram Int | StopProgram Int | Processes).
+          | StartProgram String | PollProgram Int | StopProgram Int | Processes
+          | StartApp String Int Int | PollApp Int | TellProgram Int (PG.ToProgram Int)).
 Snapshot = Type (Time Int | Lines (List String) String | Text String | Done String | StoreMissing | StoreValue String | StoreSaved | StoreRemoved | Document String String | Saved String String
-          | Program Int Int | Output String Bool String).
+          | Program Int Int | Output String Bool String
+          | AppOutput String Bool String (List (List String)) (List (Int, PG.Req))).
 Cmd = Type (Fetch Int Job).
 Request = Type (Event Int Int Event | Close Int | CloseWith Int Int Int).
 Reply = Type (Frame Int Int S2.Sn (List String) String | Closed Int (Result Unit String) | Refused String | Completed Int (Result Snapshot String) | Stopped (Result Unit String)

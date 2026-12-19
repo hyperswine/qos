@@ -19,6 +19,7 @@ SP = use "std/storageprotocol".
 Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 RP = use "runprog".
 RunPolicy = use "runpolicy".
+PG = use "std/hosted".
 L = use "std/list".
 O = use "std/option".
 AK = use "appkit".
@@ -137,37 +138,61 @@ isProgramJob (AW.StartProgram qa) = True.
 isProgramJob (AW.PollProgram id) = True.
 isProgramJob (AW.StopProgram id) = True.
 isProgramJob AW.Processes = True.
+isProgramJob (AW.StartApp qa cols rows) = True.
+isProgramJob (AW.PollApp id) = True.
+isProgramJob (AW.TellProgram id x) = True.
 isProgramJob other = False.
 
 programJob : Me -> AW.Job -> Programs -> (Result AW.Snapshot String, Programs) .
-programJob me (AW.StartProgram qa) programs =
+programJob me (AW.StartProgram qa) programs = startSized me qa 80 24 programs.
+programJob me (AW.StartApp qa cols rows) programs = startSized me qa (if cols > 0 then cols else 80) (if rows > 0 then rows else 24) programs.
+programJob me (AW.PollApp id) programs =
+  Programs next live = programs;
+  case lookup id live of
+    None -> (Err "no program {id}", programs)
+  | Some actor -> case RP.pollActor me actor of
+      RP.Step text said running how ->
+        (Ok (AW.AppOutput text running how (framesOf said) (asksOf said)), if running then programs else Programs next (without id live)).
+programJob me (AW.TellProgram id x) programs =
+  Programs next live = programs;
+  case lookup id live of
+    None -> (Err "no program {id}", programs)
+  | Some actor -> _ = RP.tellActor (Some actor) x; (Ok (AW.Done ""), programs).
+programJob me other programs = programJobs me other programs.
+
+framesOf said = said |> L.filterMap (fn x -> case x of PG.Frame lines -> O.Some lines | other -> O.None).
+asksOf said = said |> L.filterMap (fn x -> case x of PG.Ask token req -> O.Some (token, req) | other -> O.None).
+
+startSized : Me -> String -> Int -> Int -> Programs -> (Result AW.Snapshot String, Programs) .
+startSized me qa cols rows programs =
   Programs next live = programs;
   case RunPolicy.admit (RunPolicy.Snapshot 0 RunPolicy.defaults) (Sys.memTotal Unit) of
     Err why -> (Err why, programs)
   | Ok admission ->
       budget = RunPolicy.bytes admission;
       if budget <= 0 then (Err "no memory to give it", programs)
-      else case RP.open me qa budget 80 24 of
+      else case RP.open me qa budget cols rows of
         Err why -> (Err why, programs)
       | Ok (actor, pid) -> (Ok (AW.Program next pid), Programs (next + 1) ((next, actor, pid) :: live)).
-programJob me (AW.PollProgram id) programs =
+programJobs : Me -> AW.Job -> Programs -> (Result AW.Snapshot String, Programs) .
+programJobs me (AW.PollProgram id) programs =
   Programs next live = programs;
   case lookup id live of
     None -> (Err "no program {id}", programs)
   | Some actor -> case RP.pollActor me actor of
       RP.Step text said running how ->
         (Ok (AW.Output text running how), if running then programs else Programs next (without id live)).
-programJob me (AW.StopProgram id) programs =
+programJobs me (AW.StopProgram id) programs =
   Programs next live = programs;
   case lookup id live of
     None -> (Err "no program {id}", programs)
   | Some actor -> last = RP.stopActor me (Some actor); (Ok (AW.Output last False "stopped"), Programs next (without id live)).
-programJob me AW.Processes programs =
+programJobs me AW.Processes programs =
   Programs next live = programs;
   n = Sys.actLive 0;
   mine = live |> L.map (fn p -> (id, actor, pid) = p; "  program {id}  pid {pid}  running");
   (Ok (AW.Lines (L.concat [["{n} actors live"], actorRows 0 n, if L.isEmpty mine then Nil else "this app's programs" :: mine]) "processes"), programs).
-programJob me other programs = (Err "not a program job", programs).
+programJobs me other programs = (Err "not a program job", programs).
 
 actorRows : (i : Int | measure (n - i)) -> (n : Int) -> List String .
 actorRows i n = if i >= n then Nil else actorRow (Sys.actInfo i) :: actorRows (i + 1) n.
