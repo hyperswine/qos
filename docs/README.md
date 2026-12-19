@@ -287,3 +287,4 @@ Pages that were added without an index entry (indexed 6 December 2026):
 ## 19 December
 
 - [Folder-independent desktop builds](2026-12-19-FOLDER-INDEPENDENT-BUILDS.md): why `qos build` gave different `.qa` bytes in different folders (the generated adapter imported the app by absolute path, and the adapter's hash is the image's module hash), the relative-path fix, and `tools/reproducible-build-check.sol`.
+- [Linux SDKs again](2026-12-19-LINUX-SDK.md): `linux-sdk.yml` builds the pinned compiler itself (fprisc packaging/linux, libraries bundled) and then the arm64 and x86-64 SDKs; the stager ships the compiler's `lib/`, and the runtime packages to install on Debian.

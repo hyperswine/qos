@@ -122,7 +122,9 @@ package root prefix version output licenses =
   _ = K.check "toolchain/ld.lld does not match sdk.json"
         (shipsLld == False or K.text "ld.lld" (K.field "toolchainFiles" meta) == K.sha256 "{sdk}/toolchain/ld.lld");
   _ = K.check "toolchain/ld.lld ships without the LLVM license" (shipsLld == False or K.isFile "{sdk}/toolchain/LICENSE-LLVM.txt");
-  binaries = ["compiler/fpr", "runtime/qosp", "runtime/qosp-gl", "tools/qos"] + (if shipsLld then ["toolchain/ld.lld"] else []);
+  # on Linux the daemon (GHC runtime: libgmp, libffi, libnuma) is listed too
+  daemon = if linux and K.isFile "{sdk}/runtime/qos-fprd" then ["runtime/qos-fprd"] else [];
+  binaries = ["compiler/fpr", "runtime/qosp", "runtime/qosp-gl", "tools/qos"] + daemon + (if shipsLld then ["toolchain/ld.lld"] else []);
   # do not advertise older systems than the binaries actually target
   minimum = List.fold (fn best b -> m = if linux then linuxFloor machine "{sdk}/{b}" else minos "{sdk}/{b}"; if newer m best then m else best) "0" binaries;
   _ = K.check "review formula minimum macOS before packaging binaries for another OS version" (linux or List.take 1 (String.split 46 minimum) == ["27"]);

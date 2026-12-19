@@ -12,10 +12,10 @@
 # rebuilds every pinned app in its own folder and requires the release's
 # sha256. Prints PASS/FAIL per kind and fails if either differs.
 B = use "sol/lib/build".
+K = use "sdk/sdk".
 
-sha path = case String.words (B.query ["shasum", "-a", "256", path]) of
-    h :: _ -> h
-  | [] -> error "shasum: no output for {path}".
+# in Sol, not shasum: a Debian runner has no perl tools
+sha path = K.sha256 path.
 
 # build one project in each folder; -> PASS/FAIL and whether they match
 pair qos name first second qa =
