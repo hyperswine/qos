@@ -12,7 +12,7 @@ AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 Request = Type (Inspect Int | Change Int AnyActor String).
 controlMs = 250.
-url app session = "/apps/{app}/{session}/preferences".
+url app session = "/run/{app}/{session}/preferences".
 schemaUrl path = "{path}/schema".
 # None: an app without a namespace has no such endpoint. The app takes the
 # adapter's requests by sender (receiveFromNow), as (from, id, Request).
@@ -87,12 +87,15 @@ served owner path schema self state command =
   (after, serial) = Endpoint.dispatch (read owner path schema) (write owner path) (T.me self) now live next command;
   (after, serial, (cursor + 1) % 64).
 
+# The owner never calls its own endpoint: it would wait on itself.
 read owner base schema until me client path =
-  if path == schemaUrl base then Ok (EP.IStr "{schema}controlMs={controlMs}; registration and removal transport bound\n")
+  if T.same client (T.anyMe owner) then Err "the owner reads its own preferences directly"
+  else if path == schemaUrl base then Ok (EP.IStr "{schema}controlMs={controlMs}; registration and removal transport bound\n")
   else if path == base then answer (AC.callUntil until me (AC.answersTo owner) (Inspect until))
   else Err "no such preference endpoint".
 write owner base until me client path value =
-  if path != base then Err "preference schema is read-only" else
+  if T.same client (T.anyMe owner) then Err "the owner writes its own preferences directly"
+  else if path != base then Err "preference schema is read-only" else
   case value of
     EP.IStr text -> if String.len text > 1536 then Err "preference update exceeds 1536 bytes" else answer (AC.callUntil until me (AC.answersTo owner) (Change until client text))
   | other -> Err "preference update wants IStr".

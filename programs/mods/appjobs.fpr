@@ -1,6 +1,6 @@
 # Intent: Persistent per-app I/O worker owned by one app model actor.
 # Owns: bounded endpoint open/read/write/remove/compile jobs and endpoint cleanup budgets.
-# Contract: exports run, runScoped, runWithPolicies, execute, executeWith, and store* helpers.
+# Contract: exports run, runScoped, runSession, runWithPolicies, execute, executeWith, and store* helpers.
 # Invariant: uncertain opens block further endpoint reuse until cleanup resolves them.
 
 # One persistent I/O worker owned by one app model actor. Endpoint
@@ -19,6 +19,9 @@ SP = use "std/storageprotocol".
 Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 RP = use "runprog".
 RunPolicy = use "runpolicy".
+XP = use "editorpolicy".
+PC = use "preferencecontrol".
+PS = use "preferencestore".
 PG = use "std/hosted".
 L = use "std/list".
 O = use "std/option".
@@ -26,8 +29,11 @@ AK = use "appkit".
 # ns, storage, policies: None when the app runs without one
 run owner ns storage me = runWithPolicies None owner ns storage me.
 runWithPolicies policies owner ns storage me = runScoped policies "" owner ns storage me.
-runScoped policies appId owner ns storage me =
-  Worker last state programs = Sys.loop (Worker (CP.Snapshot 0 CP.defaults) ES.Vacant noPrograms) (step policies appId owner ns storage me);
+runScoped policies appId owner ns storage me = runSession 0 policies appId owner ns storage me.
+# session: the app session's id, which names its live preference endpoint
+# (/run/ID/SESSION/preferences); 0 serves none
+runSession session policies appId owner ns storage me =
+  Worker last state programs prefs = Sys.loop (Worker (CP.Snapshot 0 CP.defaults) ES.Vacant noPrograms NoPrefs) (step (Scope session policies appId ns storage) owner me);
   ES.ended state.
 execute me ns storage job state = executeWith CP.defaultIo me ns storage job state.
 executeWith : CP.IoPolicy -> Me -> Option (Actor EP.Ns) -> Option (Actor Wire.Rpc) -> AW.Job -> ES.State -> (Result AW.Snapshot String, ES.State) .
@@ -98,38 +104,162 @@ storeRemove ms me storage appId key = case storeAddress appId key of
 
 # ---- Helpers ----
 
-Worker 1 = Type (Worker CP.Snapshot ES.State Programs).
-step policies appId owner ns storage self context =
+Worker 1 = Type (Worker CP.Snapshot ES.State Programs Prefs).
+Scope = Type (Scope Int (Option (Actor CP.Request)) String (Option (Actor EP.Ns)) (Option (Actor Wire.Rpc))).
+step scope owner self context =
   me = T.me self;
-  Worker admitted state programs = context;
+  Worker admitted state programs prefs = context;
+  case prefs of
+    NoPrefs -> (case receiveFromRes self (T.untyped (T.anyMe owner)) of
+        Err why -> ended me admitted state programs prefs
+      | Ok borrowed -> request = keep borrowed; _ = drop borrowed; handle scope owner me request (Worker admitted state programs prefs))
+  | Prefs adapter app tag asks pending url schema -> case receiveFromNow self (T.untyped (T.anyMe owner)) of
+      Ok borrowed -> request = keep borrowed; _ = drop borrowed; handle scope owner me request (Worker admitted state programs prefs)
+    | Err none -> if not (Sys.alive (AC.answersTo owner)) then ended me admitted state programs prefs
+        else case receiveFromNow (AC.answers me) adapter of
+          Ok borrowed -> asked = keep borrowed; _ = drop borrowed; (True, Worker admitted state programs (forward me asked prefs))
+        | Err none2 -> _ = park me; (True, Worker admitted state programs prefs).
+# the app ended (or its mailbox did): stop its programs, close its endpoints
+ended me admitted state programs prefs =
   io = CP.io (CP.policy admitted);
-  case receiveFromRes self (T.untyped (T.anyMe owner)) of
-    Err why -> _ = stopAll me programs; (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state; (False, Worker admitted next noPrograms)
-  | Ok borrowed ->
-      request = keep borrowed;
-      _ = drop borrowed;
-      (from, token, command) = request;
-      case command of
-        AW.Inspect -> (snapshot, next) = ES.inspect state; _ = AC.reply (from, token) (AW.Holding snapshot); (True, Worker admitted next programs)
-      | AW.InspectPolicy -> _ = AC.reply (from, token) (AW.Admitted admitted); (True, Worker admitted state programs)
-      | AW.Stop -> _ = stopAll me programs; (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state;
-          _ = AC.reply (from, token) (AW.Stopped closed); (False, Worker admitted next noPrograms)
-      | AW.Read tag job ->
-          if isProgramJob job then
-            (result, kept) = programJob me job programs;
-            _ = AC.reply (from, token) (AW.Completed tag result);
-            (True, Worker admitted state kept)
-          else case CP.current me policies of
-            Err why -> _ = AC.reply (from, token) (AW.Completed tag (Err why)); (True, Worker admitted state programs)
-          | Ok snapshot ->
-              selected = CP.io (CP.policy snapshot);
-              (result, next) = executeScoped selected appId me ns storage job state;
-              _ = AC.reply (from, token) (AW.Completed tag result);
-              (True, Worker snapshot next programs).
+  _ = stopAll me programs;
+  (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state;
+  (False, Worker admitted next noPrograms prefs).
+handle scope owner me request context =
+  Scope session policies appId ns storage = scope;
+  Worker admitted state programs prefs = context;
+  io = CP.io (CP.policy admitted);
+  (from, token, command) = request;
+  case command of
+    AW.Inspect -> (snapshot, next) = ES.inspect state; _ = AC.reply (from, token) (AW.Holding snapshot); (True, Worker admitted next programs prefs)
+  | AW.InspectPolicy -> _ = AC.reply (from, token) (AW.Admitted admitted); (True, Worker admitted state programs prefs)
+  | AW.Stop -> _ = stopAll me programs; (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me state;
+      _ = AC.reply (from, token) (AW.Stopped closed); (False, Worker admitted next noPrograms prefs)
+  | AW.Read tag job ->
+      if isProgramJob job then
+        (result, kept) = programJob me ns job programs;
+        _ = AC.reply (from, token) (AW.Completed tag result);
+        (True, Worker admitted state kept prefs)
+      else if ownJob prefs job then (True, Worker admitted state programs (ownRequest me from token tag job prefs))
+      else if isPreferenceJob job then
+        (result, nextPrefs) = preferenceJob session appId me ns from tag job prefs;
+        _ = AC.reply (from, token) (AW.Completed tag result);
+        (True, Worker admitted state programs nextPrefs)
+      else case CP.current me policies of
+        Err why -> _ = AC.reply (from, token) (AW.Completed tag (Err why)); (True, Worker admitted state programs prefs)
+      | Ok snapshot ->
+          selected = CP.io (CP.policy snapshot);
+          (result, next) = executeScoped selected appId me ns storage job state;
+          _ = AC.reply (from, token) (AW.Completed tag result);
+          (True, Worker snapshot next programs prefs).
+# Nothing to do: park until a message or 16 ms, as the app's own loop does.
+park me = case Sys.waitInbox (T.toInt (AC.answersTo me)) (AC.nowMs Unit + 16) of
+    0 -> Sys.sleepUs 16000
+  | other -> Unit.
 
+# ---- preferences: the app's saved defaults and its live endpoint ---------------------
+# ServePreferences registers /run/ID/SESSION/preferences (and /schema, which
+# answers the schema the app gave) with preferencecontrol's adapter. Each read
+# or write of it reaches the app as one more result of the ServePreferences
+# job (PreferenceAsked ASK TEXT; TEXT "" is a read); the app's
+# AnswerPreference ASK RESULT is what the caller gets. Writes are system-only
+# and refused here before they reach the app; an answer after the caller's
+# deadline is dropped. The endpoint goes when the worker ends: the adapter
+# watches it. Saved defaults are /services/preferences/ID (preferencestore).
+Prefs = Type (NoPrefs | Prefs (Actor EP.Ep) (Actor (Int, AW.Reply)) Int Int (List (Int, Asker, Int)) String String).
+# who waits for a preference answer: a caller of the endpoint, or the app
+# itself, reading or writing its own endpoint as a file (its job's reply)
+Asker = Type (Caller (Actor (Int, Result String String)) Int | Local (Actor (Int, AW.Reply)) Int Int Bool).
+isPreferenceJob AW.LoadPreferences = True.
+isPreferenceJob (AW.SavePreferences text) = True.
+isPreferenceJob (AW.ServePreferences schema) = True.
+isPreferenceJob (AW.AnswerPreference ask result) = True.
+isPreferenceJob other = False.
+preferenceJob : Int -> String -> Me -> Option (Actor EP.Ns) -> Actor (Int, AW.Reply) -> Int -> AW.Job -> Prefs -> (Result AW.Snapshot String, Prefs) .
+preferenceJob session appId me ns app tag AW.LoadPreferences prefs = (loadPreferences me ns appId, prefs).
+preferenceJob session appId me ns app tag (AW.SavePreferences text) prefs = (savePreferences me ns appId text, prefs).
+preferenceJob session appId me ns app tag (AW.ServePreferences schema) prefs = case prefs of
+    Prefs adapter a t asks pending u sc -> (Err "preferences are already served", prefs)
+  | NoPrefs -> if session <= 0 or ns == None then (Err "no live preferences without an app session and namespace", prefs) else
+      case M.validId appId of
+        Err why -> (Err why, prefs)
+      | Ok id -> url = PC.url id session;
+          case PC.start me ns url schema of
+            Err why -> (Err why, prefs)
+          | Ok None -> (Err "no namespace", prefs)
+          | Ok (Some adapter) -> (Ok (AW.Serving url), Prefs adapter app tag 1 Nil url schema).
+preferenceJob session appId me ns app tag (AW.AnswerPreference ask result) prefs = case prefs of
+    NoPrefs -> (Err "preferences are not served", prefs)
+  | Prefs adapter a t asks pending u sc -> case L.find (fn p -> (k, who, until) = p; k == ask) pending of
+      None -> (Err "no preference request {ask} (answered, or its caller gave up)", prefs)
+    | Some (k, who, until) ->
+        left = L.filter (fn p -> (k2, w2, u2) = p; k2 != ask) pending;
+        if AC.nowMs Unit >= until then (Err "preference request {ask} expired", Prefs adapter a t asks left u sc)
+        else _ = answerAsker who result; (Ok (AW.Done ""), Prefs adapter a t asks left u sc).
+preferenceJob session appId me ns app tag other prefs = (Err "not a preference job", prefs).
+answerAsker (Caller from id) result = AC.reply (from, id) result.
+answerAsker (Local from token tag write) result = AC.reply (from, token) (AW.Completed tag (case result of
+    Ok text -> if write then Ok (AW.Done "preferences changed") else Ok (AW.Text text)
+  | Err why -> Err why)).
+refuseAsker who why = answerAsker who (Err why).
+# a request from the endpoint's adapter, handed to the app
+forward me asked prefs = case prefs of
+    NoPrefs -> prefs
+  | Prefs adapter app tag ask pending u sc ->
+      (from, id, request) = asked;
+      case request of
+        PC.Inspect until -> handOn me prefs (Caller from id) False until ""
+      | PC.Change until client text ->
+          if Sys.pidOf client != 0 then _ = AC.reply (from, id) (Err "preferences are system-only"); prefs
+          else handOn me prefs (Caller from id) True until text.
+# The app's own read or write of its endpoint: its worker is the endpoint's
+# owner, so it must not open the endpoint (it would wait on itself); the
+# request goes to the app as any other, and the answer is the job's reply.
+ownJob : Prefs -> AW.Job -> Bool .
+ownJob (Prefs adapter app tag ask pending url schema) (AW.ReadPath path) = path == url or path == PC.schemaUrl url.
+ownJob (Prefs adapter app tag ask pending url schema) (AW.WritePath path text) = path == url or path == PC.schemaUrl url.
+ownJob prefs job = False.
+ownRequest me from token tag job prefs = case prefs of
+    NoPrefs -> prefs
+  | Prefs adapter app t ask pending url schema -> case AC.deadlineAfter PC.controlMs of
+      Err why -> _ = refuseAsker (Local from token tag False) why; prefs
+    | Ok until -> case job of
+        AW.ReadPath path -> if path == url then handOn me prefs (Local from token tag False) False until ""
+          else _ = AC.reply (from, token) (AW.Completed tag (Ok (AW.Text "{schema}controlMs={PC.controlMs}; registration and removal transport bound\n"))); prefs
+      | AW.WritePath path text -> if path == url then handOn me prefs (Local from token tag True) True until text
+          else _ = refuseAsker (Local from token tag True) "preference schema is read-only"; prefs
+      | other -> _ = refuseAsker (Local from token tag False) "not a preference request"; prefs.
+handOn me prefs who write until text = case prefs of
+    NoPrefs -> prefs
+  | Prefs adapter app tag ask pending url schema ->
+      now = AC.nowMs Unit;
+      live = L.filter (fn p -> (k, w, u) = p; u > now) pending;
+      if now >= until then _ = refuseAsker who "preference request expired"; Prefs adapter app tag ask live url schema
+      else if write and String.len text == 0 then _ = refuseAsker who "an empty preference update"; Prefs adapter app tag ask live url schema
+      else case send app (Sys.nextId Unit, AW.Completed tag (Ok (AW.PreferenceAsked ask text))) of
+        Err why -> _ = refuseAsker who "the app is gone: {why}"; Prefs adapter app tag ask live url schema
+      | Ok u -> Prefs adapter app tag (ask + 1) ((ask, who, until) :: live) url schema.
+loadPreferences me ns appId = case (ns, M.validId appId) of
+    (None, v) -> Err noNamespace
+  | (Some a, Err why) -> Err why
+  | (Some a, Ok id) -> case AC.deadlineAfter PC.controlMs of
+      Err why -> Err why
+    | Ok until -> case ED.readOnceUntil until me a (PS.url id) of
+        Ok (EP.IStr text) -> Ok (AW.StoreValue text)
+      | Ok other -> Err "invalid preference store response"
+      | Err why -> if strIndexOf PS.missingText why >= 0 then Ok AW.StoreMissing else Err "load preferences: {why}".
+savePreferences me ns appId text = case (ns, M.validId appId) of
+    (None, v) -> Err noNamespace
+  | (Some a, Err why) -> Err why
+  | (Some a, Ok id) -> case AC.deadlineAfter PC.controlMs of
+      Err why -> Err why
+    | Ok until -> case ED.writeOnceUntil until me a (PS.url id) (EP.IStr text) of
+        Ok (EP.IStr saved) -> if saved == text then Ok AW.StoreSaved else Err "the preference store saved something else"
+      | Ok other -> Err "invalid preference store response"
+      | Err why -> Err "save preferences: {why}".
 # ---- programs: the app's processes (runprog), owned by its worker -------------------------
-# Each runs in a process actor of runprog's (RP.open), confined to the run
-# policy's default budget; the worker keeps their addresses and stops every
+# Each runs in a process actor of runprog's (RP.open), confined to the live
+# run policy's budget; the worker keeps their addresses and stops every
 # one when the app closes or its model actor ends.
 Programs = Type (Programs Int (List (Int, Actor RP.Cmd, Int))).
 noPrograms = Programs 1 Nil.
@@ -138,35 +268,45 @@ isProgramJob (AW.StartProgram qa) = True.
 isProgramJob (AW.PollProgram id) = True.
 isProgramJob (AW.StopProgram id) = True.
 isProgramJob AW.Processes = True.
+isProgramJob AW.RunBudget = True.
 isProgramJob (AW.StartApp qa cols rows) = True.
 isProgramJob (AW.PollApp id) = True.
 isProgramJob (AW.TellProgram id x) = True.
 isProgramJob other = False.
 
-programJob : Me -> AW.Job -> Programs -> (Result AW.Snapshot String, Programs) .
-programJob me (AW.StartProgram qa) programs = startSized me qa 80 24 programs.
-programJob me (AW.StartApp qa cols rows) programs = startSized me qa (if cols > 0 then cols else 80) (if rows > 0 then rows else 24) programs.
-programJob me (AW.PollApp id) programs =
+programJob : Me -> Option (Actor EP.Ns) -> AW.Job -> Programs -> (Result AW.Snapshot String, Programs) .
+programJob me ns (AW.StartProgram qa) programs = startSized me ns qa 80 24 programs.
+programJob me ns (AW.StartApp qa cols rows) programs = startSized me ns qa (if cols > 0 then cols else 80) (if rows > 0 then rows else 24) programs.
+programJob me ns AW.RunBudget programs = case runAdmission me ns of
+    Err why -> (Err why, programs)
+  | Ok a -> (Ok (AW.Budget (RunPolicy.admittedRevision a) (RunPolicy.bytes a)), programs).
+programJob me ns (AW.PollApp id) programs =
   Programs next live = programs;
   case lookup id live of
     None -> (Err "no program {id}", programs)
   | Some actor -> case RP.pollActor me actor of
       RP.Step text said running how ->
         (Ok (AW.AppOutput text running how (framesOf said) (asksOf said)), if running then programs else Programs next (without id live)).
-programJob me (AW.TellProgram id x) programs =
+programJob me ns (AW.TellProgram id x) programs =
   Programs next live = programs;
   case lookup id live of
     None -> (Err "no program {id}", programs)
   | Some actor -> _ = RP.tellActor (Some actor) x; (Ok (AW.Done ""), programs).
-programJob me other programs = programJobs me other programs.
+programJob me ns other programs = programJobs me other programs.
 
 framesOf said = said |> L.filterMap (fn x -> case x of PG.Frame lines -> O.Some lines | other -> O.None).
 asksOf said = said |> L.filterMap (fn x -> case x of PG.Ask token req -> O.Some (token, req) | other -> O.None).
 
-startSized : Me -> String -> Int -> Int -> Programs -> (Result AW.Snapshot String, Programs) .
-startSized me qa cols rows programs =
+# The budget is the live run policy's (/services/run-policy, read just
+# before the start); without a namespace, its defaults. A policy that
+# cannot be read refuses the start rather than guessing a budget.
+runAdmission me ns = case XP.currentRun me ns of
+    Err why -> Err "run policy: {why}"
+  | Ok snapshot -> RunPolicy.admit snapshot (Sys.memTotal Unit).
+startSized : Me -> Option (Actor EP.Ns) -> String -> Int -> Int -> Programs -> (Result AW.Snapshot String, Programs) .
+startSized me ns qa cols rows programs =
   Programs next live = programs;
-  case RunPolicy.admit (RunPolicy.Snapshot 0 RunPolicy.defaults) (Sys.memTotal Unit) of
+  case runAdmission me ns of
     Err why -> (Err why, programs)
   | Ok admission ->
       budget = RunPolicy.bytes admission;

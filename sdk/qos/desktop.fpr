@@ -1,7 +1,8 @@
 # Intent: Public QOS Desktop SDK v2 (`sdk/qos/desktop.fpr`).
 # Exposes typed desktop events, jobs (clock, private storage, and since SDK
 # 0.9.0 the system log, disk statistics, files and the compiler; since 0.9.2
-# programs run as processes and the process list), commands,
+# programs run as processes and the process list; since 0.9.4 the run budget
+# and preferences, saved and live), commands,
 # standard evdev keycodes, the `text` panel builder, permission checks
 # (`needs`, `denied`) and wire translation (`fromWire`, `commands`,
 # `performLogs`) for generated desktop adapters.
@@ -46,18 +47,35 @@ Event = Type (Key Int | Tick | Resize Int Int | Pointer Int Int Int | Wheel Int 
 # SendSize ID COLS ROWS and SendAnswer ID TOKEN ANSWER (a request's token)
 # answer Done. The program holds no file capability: its host decides each
 # Request and does the work with its own jobs.
+# RunBudget answers Budget REVISION BYTES: the memory the live run policy
+# (/services/run-policy) gives a program started now, and that policy's
+# revision. Start and StartApp use the same policy, read as they start.
+# Preferences (no permission: they are the app's own): LoadPreferences
+# answers Value TEXT, the app's saved defaults (/services/preferences/ID),
+# or Missing; SavePreferences TEXT answers Saved. TEXT is one line that
+# starts `revision=N`, and a save must be the saved revision plus one (1 when
+# none is saved). ServePreferences SCHEMA answers Serving URL and publishes
+# the app's live preferences there (/run/ID/SESSION/preferences, and SCHEMA
+# at URL/schema); each `cat` or `write` of it then arrives under the same
+# token as PreferenceAsked ASK TEXT (TEXT "" for a read, else the new
+# preferences, from a system process; others are refused before they reach
+# the app). AnswerPreference ASK (Ok TEXT) or (Err WHY) answers it (Done).
+# The app reading or writing its own endpoint as a file (ReadFile,
+# WriteFile) is handed the same request. The endpoint goes when the app closes.
 Job = Type (Clock | Read String | Write String String | Remove String
           | Logs Int | Disk | ListUrls | ReadFile String | WriteFile String String | AppendFile String String
           | DeleteFile String | SaveFile String String | SaveFileIfUnchanged String String String | Compile String String
           | ReadDocument String | SaveDocument String String | SaveRevision String String String | SaveRecovery String String
           | Start String | Poll Int | Stop Int | Processes
-          | StartApp String Int Int | PollApp Int | SendKey Int Int | SendSize Int Int Int | SendAnswer Int Int Answer).
+          | StartApp String Int Int | PollApp Int | SendKey Int Int | SendSize Int Int Int | SendAnswer Int Int Answer
+          | RunBudget | LoadPreferences | SavePreferences String | ServePreferences String | AnswerPreference Int (Result String String)).
 Request = Type (ReadRequest String | WriteRequest String String | AppendRequest String String | RemoveRequest String | ListRequest String).
 Answer = Type (AnswerText String | AnswerDone | AnswerNames (List String) | AnswerFailed String).
 # Lines rows label (Logs, Disk, ListUrls, Processes); Text (ReadFile, Compile); Done what.
 Snapshot = Type (Time Int | Missing | Value String | Saved | Removed | Lines (List String) String | Text String | Done String | Document String String | SavedAt String String
           | Started Int Int | Output String Bool String
-          | AppOutput String Bool String (List (List String)) (List (Int, Request))).
+          | AppOutput String Bool String (List (List String)) (List (Int, Request))
+          | Budget Int Int | Serving String | PreferenceAsked Int String).
 Cmd = Type (Fetch Int Job | Log String).
 
 # Standard evdev keycodes so desktop apps match named keys instead of raw ints.
@@ -110,6 +128,9 @@ fromWire (AW.Arrived token result) = Arrived token (case result of
   | Ok (AW.Program id pid) -> Ok (Started id pid)
   | Ok (AW.Output text running how) -> Ok (Output text running how)
   | Ok (AW.AppOutput text running how frames asks) -> Ok (AppOutput text running how frames (asks |> List.map (fn a -> (t, r) = a; (t, request r))))
+  | Ok (AW.Budget revision bytes) -> Ok (Budget revision bytes)
+  | Ok (AW.Serving url) -> Ok (Serving url)
+  | Ok (AW.PreferenceAsked ask text) -> Ok (PreferenceAsked ask text)
   | Err why -> Err why
   | other -> Err "unsupported desktop SDK result").
 
@@ -142,6 +163,11 @@ wire (PollApp id) = AW.PollApp id.
 wire (SendKey id key) = AW.TellProgram id (PG.KeyIn key).
 wire (SendSize id cols rows) = AW.TellProgram id (PG.Resize cols rows).
 wire (SendAnswer id token answer) = AW.TellProgram id (PG.Answer token (reply answer)).
+wire RunBudget = AW.RunBudget.
+wire LoadPreferences = AW.LoadPreferences.
+wire (SavePreferences text) = AW.SavePreferences text.
+wire (ServePreferences schema) = AW.ServePreferences schema.
+wire (AnswerPreference ask result) = AW.AnswerPreference ask result.
 wire Clock = AW.Clock.
 wire (Read key) = AW.StoreRead key.
 wire (Write key text) = AW.StoreWrite key text.
@@ -173,6 +199,7 @@ needs (PollApp id) = ("/services/process", "use").
 needs (SendKey id key) = ("/services/process", "use").
 needs (SendSize id cols rows) = ("/services/process", "use").
 needs (SendAnswer id token answer) = ("/services/process", "use").
+needs RunBudget = ("/services/run-policy", "read").
 needs other = ("", "").
 
 # "" when the granted (URL, mode) pairs cover the job, else the refusal.

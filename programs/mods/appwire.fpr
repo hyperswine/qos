@@ -29,13 +29,22 @@ Event = Type (Key Int | Tick | Resize Int Int | Pointer Int Int Int | Wheel Int 
 # running how FRAMES ASKS (the frames and file requests it sent since the
 # last poll, oldest first); TellProgram id x hands it a key, a size or an
 # answer (Done "").
+# RunBudget answers Budget REVISION BYTES: what the live run policy would
+# give a program started now. LoadPreferences answers StoreValue TEXT or
+# StoreMissing (the app's saved defaults, /services/preferences/ID);
+# SavePreferences TEXT answers StoreSaved. ServePreferences SCHEMA answers
+# Serving URL, then once more, under the same token, for each read or write
+# of that endpoint: PreferenceAsked ASK TEXT ("" a read); AnswerPreference
+# ASK RESULT gives the caller its answer (Done "").
 Job = Type (Clock | Logs Int | ListRoot | ReadPath String | Disk | WritePath String String | AppendPath String String | DeletePath String
           | SaveFile String String | Compile String String | StoreRead String | StoreWrite String String | StoreRemove String | SaveFileIfUnchanged String String String | SaveRecovery String String | SaveDocument String String | ReadDocument String | SaveRevision String String String
           | StartProgram String | PollProgram Int | StopProgram Int | Processes
-          | StartApp String Int Int | PollApp Int | TellProgram Int (PG.ToProgram Int)).
+          | StartApp String Int Int | PollApp Int | TellProgram Int (PG.ToProgram Int)
+          | RunBudget | LoadPreferences | SavePreferences String | ServePreferences String | AnswerPreference Int (Result String String)).
 Snapshot = Type (Time Int | Lines (List String) String | Text String | Done String | StoreMissing | StoreValue String | StoreSaved | StoreRemoved | Document String String | Saved String String
           | Program Int Int | Output String Bool String
-          | AppOutput String Bool String (List (List String)) (List (Int, PG.Req))).
+          | AppOutput String Bool String (List (List String)) (List (Int, PG.Req))
+          | Budget Int Int | Serving String | PreferenceAsked Int String).
 Cmd = Type (Fetch Int Job).
 Request = Type (Event Int Int Event | Close Int | CloseWith Int Int Int).
 Reply = Type (Frame Int Int S2.Sn (List String) String | Closed Int (Result Unit String) | Refused String | Completed Int (Result Snapshot String) | Stopped (Result Unit String)

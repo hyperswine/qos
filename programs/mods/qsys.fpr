@@ -813,7 +813,7 @@ claimApps me ns appsA apps = case apps of
 bootDiskUrls : Me -> Actor EP.Ns -> Actor Wire.Rpc -> Unit .
 bootDiskUrls me ns st =
   _ = claim me ns "/services/storage" (Wire.spawn 8 Wire.inboxBytes (Endpoint.simple (stR st) (stW st)));
-  _ = claim me ns "/services/preferences" (Wire.spawn 8 Wire.inboxBytes (Preferences.serve ns (Some st)));
+  _ = claim me ns "/services/preferences" (Wire.spawn 8 Wire.inboxBytes (Preferences.serve (Some st)));
   known = filesKnownAtBoot me st;
   mgr = Wire.spawn 8 Wire.inboxBytes (filesManaged st ns known);
   _ = claim me ns "/tmp" mgr;

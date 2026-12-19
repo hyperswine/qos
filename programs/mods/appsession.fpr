@@ -115,7 +115,7 @@ beginPayload me parent id payload =
   (session, (w, h), (ns, storage, policies, appId)) = payload;
   if session > 0 and L.valid w h
     then
-      worker = spawn (AJ.runScoped policies appId me ns storage);
+      worker = spawn (AJ.runSession session policies appId me ns storage);
       ctx = {appId = appId, parent = parent, session = session, worker = worker, policies = policies, ns = ns, storage = storage, w = w, h = h, revision = 1, sequence = 0};
       case AC.reply (T.untyped (T.any parent), id) (AW.magic, AW, session) of
         Err why -> _ = finish me ctx; Err "startup refused"
