@@ -287,3 +287,4 @@ Pages that were added without an index entry (indexed 6 December 2026):
 ## 19 December
 
 - [Folder-independent desktop builds](2026-12-19-FOLDER-INDEPENDENT-BUILDS.md): why `qos build` gave different `.qa` bytes in different folders (the generated adapter imported the app by absolute path, and the adapter's hash is the image's module hash), the relative-path fix, and `tools/reproducible-build-check.sol`.
+- [Typed resource sessions across local and remote providers](2026-12-19-RESOURCE-SESSIONS-PROPOSAL.md) — proposal for direct sessions, FPRLive mounts and storage providers.
