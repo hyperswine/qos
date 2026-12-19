@@ -283,3 +283,7 @@ Pages that were added without an index entry (indexed 6 December 2026):
 ## 18 December
 
 - [Real apps: every desktop app is its own SDK project](2026-12-18-REAL-APPS.md): the owner's direction that apps live in their own repositories and build with the SDK alone; Clock moved first (`qos-clock`, SDK 0.7.0); `qos/ui`, URL grants and a compilation service come next.
+
+## 19 December
+
+- [Folder-independent desktop builds](2026-12-19-FOLDER-INDEPENDENT-BUILDS.md): why `qos build` gave different `.qa` bytes in different folders (the generated adapter imported the app by absolute path, and the adapter's hash is the image's module hash), the relative-path fix, and `tools/reproducible-build-check.sol`.
