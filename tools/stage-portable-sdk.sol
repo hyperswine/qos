@@ -40,6 +40,10 @@ main = parsed = K.need (CLI.parse options (args Unit));
   prefixReal = K.realpath prefix;
   sdk = "{prefixReal}/libexec/qos-portable";
   _ = K.copy compiler "{sdk}/compiler/fpr";
+  # a Linux release compiler finds its bundled libraries in $ORIGIN/lib
+  # (fprisc tools/toolchain-elf.sol), notices in lib/licenses: ship them
+  bundled = "{K.parent compiler}/lib";
+  _ = (if K.pathExists bundled then K.copyTree bundled "{sdk}/compiler/lib" else Unit);
   _ = K.copy "{fprisc}/LICENSE" "{sdk}/compiler/LICENSE";
   _ = List.fold (fn u folder -> modules "{fprisc}/{folder}" "{sdk}/compiler/{folder}") Unit ["core", "std", ".fpr"];
   _ = List.fold (fn u folder -> modules "{root}/{folder}" "{sdk}/modules/{folder}") Unit ["core", "std", "programs/mods", ".fpr"];
