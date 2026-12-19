@@ -185,6 +185,8 @@ jobs:
         run: |
           export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
           export FPR_HOME="$GITHUB_WORKSPACE"
+          # sol/lib comes from the fprisc tree
+          export FPR_PATH="$GITHUB_WORKSPACE/fprisc"
           "$FPRISC_ROOT/fpr" sol tools/corpus-check.sol --jobs "$(nproc)"
 
   # Stage a Portable SDK on GitHub's macos-15 (Apple Silicon) and smoke
