@@ -287,3 +287,4 @@ Pages that were added without an index entry (indexed 6 December 2026):
 ## 19 December
 
 - [Folder-independent desktop builds](2026-12-19-FOLDER-INDEPENDENT-BUILDS.md): why `qos build` gave different `.qa` bytes in different folders (the generated adapter imported the app by absolute path, and the adapter's hash is the image's module hash), the relative-path fix, and `tools/reproducible-build-check.sol`.
+- [Every program and test compiles in CI](2026-12-19-QA64-CORPUS-CHECK.md): `tools/corpus-check.sol` and the `qa64-corpus` job compile all of `programs/` and `tests/` for QOS Portable; before it, CI checked only the SDK modules and a few services.
