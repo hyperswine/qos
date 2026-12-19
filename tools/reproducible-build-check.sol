@@ -3,7 +3,11 @@
 
 # Folder-independent app builds.
 #
-#   sol tools/reproducible-build-check.sol [QOS]     (QOS: the qos command; default `qos` on PATH)
+#   sol tools/reproducible-build-check.sol [QOS] [--desktop-only]
+#
+# QOS is the qos command (default `qos` on PATH). --desktop-only skips the
+# process pair, for an SDK on a host where kind = "app" does not build yet
+# (x86-64: its platform files are AArch64).
 #
 # `qos new` makes a desktop app; a copy of it goes to a second folder whose
 # path differs in name and length, and each copy is built there. Then the
@@ -30,7 +34,12 @@ pair qos name first second qa =
 
 process = "manifest = 2\n\n[app]\nid = \"repro.process\"\nname = \"Process\"\nversion = \"0.1.0\"\nkind = \"app\"\n\n[build]\nentry = \"main.fpr\"\ntarget = \"qos-portable\"\n".
 
->! qos = case args Unit of [] -> "qos" | [q] -> q | _ -> error "usage: sol tools/reproducible-build-check.sol [QOS]";
+>! (qos, desktopOnly) = case args Unit of
+      [] -> ("qos", False)
+    | ["--desktop-only"] -> ("qos", True)
+    | [q] -> (q, False)
+    | [q, "--desktop-only"] -> (q, True)
+    | _ -> error "usage: sol tools/reproducible-build-check.sol [QOS] [--desktop-only]";
   work = B.query ["mktemp", "-d", "/tmp/qos-repro.XXXXXX"];
   # different names AND lengths, so neither the path nor its length can leak unnoticed
   one = "{work}/a";
@@ -38,9 +47,10 @@ process = "manifest = 2\n\n[app]\nid = \"repro.process\"\nname = \"Process\"\nve
   _ = B.command ["mkdir", "-p", one, two];
   _ = B.command [qos, "new", "{one}/counter"];
   desktop = pair qos "desktop app" "{one}/counter" "{two}/counter" "counter.qa";
-  _ = B.command ["mkdir", "-p", "{one}/process"];
-  _ = writeNow "{one}/process/main.fpr" "main = print \"process app\".\n";
-  _ = writeNow "{one}/process/qos.toml" process;
-  proc = pair qos "process app" "{one}/process" "{two}/process" "repro.process.qa";
+  proc = if desktopOnly then True else
+    _ = B.command ["mkdir", "-p", "{one}/process"];
+    _ = writeNow "{one}/process/main.fpr" "main = print \"process app\".\n";
+    _ = writeNow "{one}/process/qos.toml" process;
+    pair qos "process app" "{one}/process" "{two}/process" "repro.process.qa";
   _ = B.command ["rm", "-rf", work];
-  if desktop and proc then print "reproducible builds: 2 passed" else error "reproducible builds: a project built to different bytes in different folders".
+  if desktop and proc then print "reproducible builds: {if desktopOnly then 1 else 2} passed" else error "reproducible builds: a project built to different bytes in different folders".

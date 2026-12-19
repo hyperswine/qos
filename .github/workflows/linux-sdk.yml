@@ -40,6 +40,7 @@ jobs:
   compiler:
     if: github.event_name == 'pull_request' || inputs.mode == 'build'
     strategy:
+      fail-fast: false
       matrix:
         include:
           - platform: linux-arm64
@@ -103,6 +104,7 @@ jobs:
   sdk:
     needs: compiler
     strategy:
+      fail-fast: false
       matrix:
         include:
           - platform: linux-arm64
@@ -175,7 +177,9 @@ jobs:
           qos disk create test.disk
           qos disk add test.disk check-sdk/build/check-sdk.qa
           # qos-distribution's --from-source requires folder-independent builds
-          FPR_PATH="$GITHUB_WORKSPACE/fprisc" "$GITHUB_WORKSPACE/fprisc/fpr" sol "$GITHUB_WORKSPACE/qos/tools/reproducible-build-check.sol" qos
+          # kind = "app" builds need an AArch64 host for now
+          only=$([ "$platform" = linux-x86_64 ] && echo --desktop-only || true)
+          FPR_PATH="$GITHUB_WORKSPACE/fprisc" "$GITHUB_WORKSPACE/fprisc/fpr" sol "$GITHUB_WORKSPACE/qos/tools/reproducible-build-check.sol" qos $only
       - uses: actions/upload-artifact@v4
         with:
           name: qos-${{ matrix.platform }}
