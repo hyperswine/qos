@@ -80,6 +80,7 @@ jobs:
               set -eu
               git config --global --add safe.directory /src
               cp -a /src /build-fprisc && cd /build-fprisc
+              git config --global --add safe.directory /build-fprisc
               [ -f /root/.cabal/packages/hackage.haskell.org/01-index.tar ] || cabal update >/dev/null
               make fpr
               ./fpr --version
