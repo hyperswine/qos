@@ -5,6 +5,7 @@ stage qos fpr sdk kind py =
   _ = sourceTree qos "{sdk}/qos" ["core","std","programs/mods"];
   _ = command ["cp","-pL","{qos}/external/qos-guishell/src/guishell.fpr","{sdk}/qos/programs/mods/guishell.fpr"];
   _ = command ["cp","-pL","{qos}/external/qos-guishell/src/hud.fpr","{sdk}/qos/programs/mods/hud.fpr"];
+  _ = command ["cp","-pL","{qos}/external/qos-guishell/src/hudfold.fpr","{sdk}/qos/programs/mods/hudfold.fpr"];
   _ = sourceTree fpr "{sdk}/fprisc" ["core","std"];
   _ = sources fpr "{sdk}/fprisc" "sol/lib" ["-name","*.sol"];
   _ = stageFiles qos "{sdk}/qos" "." ["Makefile","dependency.mk","qos-app.mk"];
