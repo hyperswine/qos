@@ -99,6 +99,10 @@ Tested on the M4 Portable GL host with a disposable six-app disk. Input used key
 
 The desktop GL host keeps the window, pointer and layout in GLFW logical coordinates. Both GL passes rasterise into colour and depth attachments sized to the display framebuffer by default. The embedded EGL path retains its previous dimensions and shader. The desktop text pass uses the existing DejaVu Sans Bold distance atlas with a narrower, direction-independent smoothing band.
 
+The desktop GL host uses up to 4× multisampling for overlays on an empty 2D scene, including Main. This smooths geometry such as rounded borders and icons. The resolve combines samples within each backing pixel before presentation and snapshots. Glyphs retain their existing distance-field shader. Games with a populated base scene and the embedded EGL path are unchanged.
+
+Set `FPR_GFX_UI_MSAA=0` before launch to disable this additional colour and depth buffer. It is allocated on demand, recreated after a backing-size change and skipped above 8,294,400 backing pixels, when the hardware lacks multisampling or when the target is incomplete.
+
 Set `FPR_GFX_RENDER_SCALE=1` for one pixel per logical unit or `FPR_GFX_RENDER_SCALE=2` for twice the logical width and height. Leave it unset for native backing resolution. This applies to the whole desktop GL host, including 3D apps. Doubling both dimensions quadruples the fragment count for full-screen passes. Oversized targets fall back to native or logical resolution within the 8192 per-axis limit. PPM snapshots use the actual render dimensions. The startup log reports logical, display and render sizes.
 
 Local check on the M4 at a 1280 × 720 logical and physical window. Replayed F2, Files, Enter and Ctrl against the same shell and disk. Compared the original and revised text at 1280 × 720 with a 2560 × 1440 render reduced to the window size. The revised native version made small labels clearer. The 2× version also smoothed diagonal edges. Only the 1× display was physically available. The size-selection regression is in `tests/gfx-pixels.c`.

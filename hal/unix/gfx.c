@@ -126,6 +126,8 @@ static struct {
   int inited;
 #ifdef FPR_DESKTOP_GL
   GLFWwindow *window;
+  GLuint uiFbo, uiColor, uiDepth;
+  int uiTried;
 #else
   EGLDisplay dpy; EGLContext ctx;
 #endif

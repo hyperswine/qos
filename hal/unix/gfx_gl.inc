@@ -274,9 +274,51 @@ static void gfx_desktop_pixels(int *w, int *h) {
   qos_hostlog("[desktopgl] logical %dx%d, display %dx%d, render %dx%d",
               G.w, G.h, fw, fh, *w, *h);
 }
+
+/* Multisample coverage at native pixel centres. Keep the usual single-sample
+ * target for readback, presentation and 3D. Never filter neighbouring pixels
+ * or change the SDF shader. Allocate once per backing size, on first UI use. */
+static void gfx_drop_ui_target(void) {
+  if (G.uiFbo) glDeleteFramebuffers(1, &G.uiFbo);
+  if (G.uiColor) glDeleteRenderbuffers(1, &G.uiColor);
+  if (G.uiDepth) glDeleteRenderbuffers(1, &G.uiDepth);
+  G.uiFbo = G.uiColor = G.uiDepth = 0;
+}
+
+static GLuint gfx_ui_target(void) {
+  if (G.uiTried) return G.uiFbo;
+  G.uiTried = 1;
+  const char *setting = getenv("FPR_GFX_UI_MSAA");
+  if (setting && !strcmp(setting, "0")) return 0;
+  GLint samples = 0;
+  glGetIntegerv(GL_MAX_SAMPLES, &samples);
+  samples = gfx_ui_samples(G.pixelW, G.pixelH, samples);
+  if (!samples) return 0;
+  glGenFramebuffers(1, &G.uiFbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, G.uiFbo);
+  glGenRenderbuffers(1, &G.uiColor);
+  glBindRenderbuffer(GL_RENDERBUFFER, G.uiColor);
+  glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, G.pixelW, G.pixelH);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, G.uiColor);
+  glGenRenderbuffers(1, &G.uiDepth);
+  glBindRenderbuffer(GL_RENDERBUFFER, G.uiDepth);
+  glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, G.pixelW, G.pixelH);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, G.uiDepth);
+  GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+  glBindFramebuffer(GL_FRAMEBUFFER, G.fbo);
+  if (status != GL_FRAMEBUFFER_COMPLETE) {
+    qos_hostlog("[desktopgl] UI MSAA unavailable (0x%x), using single sampling", status);
+    gfx_drop_ui_target();
+  }
+  return G.uiFbo;
+}
 #endif
 
 static void gfx_target_storage(int w, int h) {
+#ifdef FPR_DESKTOP_GL
+  gfx_drop_ui_target();
+  G.uiTried = 0;
+#endif
   glBindTexture(GL_TEXTURE_2D, G.fboColor);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
   glBindRenderbuffer(GL_RENDERBUFFER, G.fboDepth);
