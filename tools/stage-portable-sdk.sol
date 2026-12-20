@@ -40,11 +40,16 @@ main = parsed = K.need (CLI.parse options (args Unit));
   prefixReal = K.realpath prefix;
   sdk = "{prefixReal}/libexec/qos-portable";
   _ = K.copy compiler "{sdk}/compiler/fpr";
+  # a Linux release compiler finds its bundled libraries in $ORIGIN/lib
+  # (fprisc tools/toolchain-elf.sol), notices in lib/licenses: ship them
+  bundled = "{K.parent compiler}/lib";
+  _ = (if K.pathExists bundled then K.copyTree bundled "{sdk}/compiler/lib" else Unit);
   _ = K.copy "{fprisc}/LICENSE" "{sdk}/compiler/LICENSE";
   _ = List.fold (fn u folder -> modules "{fprisc}/{folder}" "{sdk}/compiler/{folder}") Unit ["core", "std", ".fpr"];
   _ = List.fold (fn u folder -> modules "{root}/{folder}" "{sdk}/modules/{folder}") Unit ["core", "std", "programs/mods", ".fpr"];
   _ = K.copy "{root}/external/qos-guishell/src/guishell.fpr" "{sdk}/modules/programs/mods/guishell.fpr";
   _ = K.copy "{root}/external/qos-guishell/src/hud.fpr" "{sdk}/modules/programs/mods/hud.fpr";
+  _ = K.copy "{root}/external/qos-guishell/src/hudfold.fpr" "{sdk}/modules/programs/mods/hudfold.fpr";
   _ = modules "{root}/sdk" "{sdk}/modules";
   _ = List.fold (fn u name -> K.copy "{root}/tools/{name}" "{sdk}/tools/{name}") Unit ["desktop-adapter.fpr.in", "desktop-counter.fpr"];
   _ = buildCommand root compiler fprisc "{sdk}/tools/qos" [];

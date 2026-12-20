@@ -538,9 +538,37 @@ int gfx_render_overlay(uint64_t scenev, uint64_t uiv, int64_t dist, int64_t *dra
   if (curAspect < refAspect && curAspect > 0.0f) z *= refAspect / curAspect;
   m4 view = m4lookAt((v3){0, 0, z}, (v3){0, 0, 0}, (v3){0, 1, 0});
   m4 proj = m4persp(0.927f, curAspect, 0.1f, 200.0f);
-  glBindFramebuffer(GL_FRAMEBUFFER, G.fbo);
+  /* An empty 2D base is just the clear colour set by gfx_render_pass.
+   * Never replace a populated scene or change game overlay compositing. */
+  GLuint target = G.fbo;
+#ifdef FPR_DESKTOP_GL
+  V *base = nfields((V)scenev, "gfx: expected scene");
+  if (ISINT(base[3]) && nil_list(base[0]) && nil_list(base[1])) {
+    GLuint aa = gfx_ui_target();
+    if (aa) {
+      target = aa;
+      /* MSAA exposes even subpixel cracks between the straight bands and
+       * quarter discs of a rounded box. Leave glyph positions untouched. */
+      for (int i = 0; i < G.nmeshes; i++) {
+        mesh_t *m = &G.meshes[i];
+        if (strcmp(m->name, "quad") && strcmp(m->name, "corner") && strcmp(m->name, "arc")) continue;
+        for (int j = 0; j < m->nstage; j++) {
+          float *model = m->stage[j].model;
+          if (model[10] != 0.001f || model[1] != 0 || model[2] != 0 || model[6] != 0) continue;
+          if (dist != 25 * G.h) continue;
+          float step = (z - model[14]) / G.h;
+          model[12] = gfx_ui_aligned(model[12], step * 0.5f);
+          model[13] = gfx_ui_aligned(model[13], step * 0.5f);
+          model[0] = gfx_ui_aligned(model[0], step);
+          model[5] = gfx_ui_aligned(model[5], step);
+        }
+      }
+    }
+  }
+#endif
+  glBindFramebuffer(GL_FRAMEBUFFER, target);
   glViewport(0, 0, G.pixelW, G.pixelH);
-  glClear(GL_DEPTH_BUFFER_BIT);
+  glClear(GL_DEPTH_BUFFER_BIT | (target == G.fbo ? 0 : GL_COLOR_BUFFER_BIT));
   glUseProgram(G.prog);
   glUniform1i(G.uUnlit, getenv("FPR_GFX_UNLIT_UI") != NULL);
   glUniform1i(G.uHemi, 0);
@@ -554,6 +582,14 @@ int gfx_render_overlay(uint64_t scenev, uint64_t uiv, int64_t dist, int64_t *dra
   glUniform2f(G.uFogRange, 1000.0f, 2000.0f);
   for (int i = 0; i < G.nmeshes; i++) d2 += draw_opaque_dyn(&G.meshes[i], &b2);
   d2 += draw_translucent(&view, &proj, (v3){0, 0, 0}, 1000.0f, 2000.0f, &b2);
+#ifdef FPR_DESKTOP_GL
+  if (target != G.fbo) {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, G.fbo);
+    glBlitFramebuffer(0, 0, G.pixelW, G.pixelH, 0, 0, G.pixelW, G.pixelH,
+                      GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, G.fbo);
+  }
+#endif
   *draws_out += d2;
   *dyn_bytes_out += b2;
   if (trace) { clock_gettime(CLOCK_MONOTONIC, &drawn); qos_hostlog("[gfx] frame drawn"); }

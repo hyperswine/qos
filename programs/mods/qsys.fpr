@@ -751,11 +751,9 @@ appsText apps path = case apps of
 
 attachAll me st = attachIdx me st (storage me st (SP.ReadLatest "apps/index")).
 attachIdx me st r = case r of
-    Err e -> attachNone e
+    Err e -> if FS.missing e then Nil else
+      _ = Sys.logAt 2 "system: cannot read legacy apps/index ({e})"; Nil
   | Ok idx -> attachIds me st (lines idx).
-attachNone e =
-  _ = Sys.logAt 1 "system: no apps/index on the disk ({e})";
-  Nil.
 attachIds : Me -> Actor Wire.Rpc -> (ids : List String | measure ids) -> List App .
 attachIds me st ids = case ids of
     Nil -> Nil
