@@ -1,0 +1,71 @@
+unsafe program.
+# Exercise the installed SDK package on a single-hart virt32 machine.
+# Give the application a real namespace and Files service, never the disk.
+NI = use "nativeimage".
+M = use "../programs/mods/manifest".
+AC = use "std/actor".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Endpoint = use "../programs/mods/epservice".
+Files = use "../programs/mods/files".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+Sys.bindNs : Actor EP.Ns -> Unit .
+Sys.arenaFree : Int -> Int .
+Sys.retireActors : Int -> Int .
+Sys.reservePid : Unit -> Int .
+Sys.killPid : (pid : Int | pid > 0) -> String -> Int .
+
+must (Ok x) = x.
+must (Err why) = error why.
+
+launch me ns qa =
+  manifest = must (M.parseQa qa);
+  grants = M.req manifest;
+  _ = if M.id manifest == "counter" and M.mode manifest == "process" and grants == [("/services/files/counter","rw")] then Unit else error "unexpected counter manifest";
+  pid = Sys.reservePid Unit;
+  _ = must (EP.grant me ns pid grants);
+  (ok, why, root) = NI.placeAs (M.capsBlob (M.id manifest) grants) pid qa;
+  if ok == 2 then (pid, root) else error "counter placement: {why}".
+
+reclaim me ns pid =
+  _ = must (EP.grant me ns pid Nil);
+  if NI.settle 0 400 then Sys.retireActors pid else error "counter image still resident".
+
+# Poll the owner's view of the durable record. A clean process exit is
+# insufficient here, so require killPid to find at least one live actor.
+waitSaved me fs attempts =
+  if attempts <= 0 then error "counter did not save" else
+  case FS.readLatest me fs "counter/value" of
+      Ok "1" -> Unit
+    | Err "no such file" -> _ = Sys.sleepUs 10000; waitSaved me fs (attempts - 1)
+    | other -> error "unexpected first save: {other}".
+
+main =
+  me = myself Unit;
+  fs = FS.serve (device "blk");
+  start = Wire.now Unit;
+  _ = print "counter load free={Sys.arenaFree 0}";
+  # Reading and verifying a full package can take longer than the normal
+  # small-record deadline on the 54 MHz multicycle CPU.
+  until = must (Wire.deadline 120000);
+  qa = must (FS.rpcUntil until me fs 1 "apps/counter.qa" "");
+  _ = print "counter read bytes={String.len qa} ms={Wire.now Unit - start} free={Sys.arenaFree 0}";
+  ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;
+  _ = must (EP.register me ns "/services/files" (Wire.spawn 8 Wire.inboxBytes (Files.serve (Some fs))));
+  _ = Sys.bindNs ns;
+  placed = Wire.now Unit;
+  (pid, root) = launch me ns qa;
+  _ = print "counter placed ms={Wire.now Unit - placed} free={Sys.arenaFree 0}";
+  _ = waitSaved me fs 500;
+  _ = print "counter saved ms={Wire.now Unit - placed}";
+  _ = Sys.sleepUs 50000;
+  killed = if pid > 0 then Sys.killPid pid "counter restart" else 0;
+  _ = print "first saved=1 killed={killed}";
+  _ = reclaim me ns pid;
+  (secondPid, secondRoot) = launch me ns qa;
+  second = NI.result me secondRoot;
+  _ = reclaim me ns secondPid;
+  stored = must (FS.readLatest me fs "counter/value");
+  protected = FS.readLatest me fs "other/value";
+  valid = killed > 0 and second == "counter: recovered=1 saved=2 denied=yes" and stored == "2" and protected == Err "no such file";
+  "nativecounter: {second} stored={stored} protected={protected} {if valid then "HOLDS" else "FAILED"}".

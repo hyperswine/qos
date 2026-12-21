@@ -13,7 +13,15 @@
 #include "qlink_sruart.h"
 #include "qlink_port.h"
 
+#ifdef SPECTRE_MPU
+#include "mpu.h"
+/* Bit 2 keeps byte 0x03 in the QLink stream instead of resetting the CPU. */
+#define UART ((volatile uint32_t *)MPU_UART)
+#define UART_CONTROL_BASE 4u
+#else
 #define UART ((volatile uint32_t *)0x10000000u)
+#define UART_CONTROL_BASE 0u
+#endif
 qport_t qlink_board_port;
 static uint32_t (*clock_ms)(void);
 
@@ -53,5 +61,5 @@ static int sr_rx(void *ctx) { (void)ctx; return (UART[1] & 2) ? (int)(UART[2] & 
 static int sr_tx_ready(void *ctx) { (void)ctx; return (int)(UART[1] & 1); }
 static void sr_tx(void *ctx, uint8_t b) { (void)ctx; UART[0] = b; }
 /* CTRL (+0xc) bit 0: interrupt (PLIC source 10) while received bytes wait */
-static void sr_arm(void *ctx, int rx) { (void)ctx; UART[3] = rx ? 1u : 0u; }
+static void sr_arm(void *ctx, int rx) { (void)ctx; UART[3] = UART_CONTROL_BASE | (rx ? 1u : 0u); }
 static uint32_t sr_now(void *ctx) { (void)ctx; return clock_ms(); }

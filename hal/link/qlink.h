@@ -90,6 +90,7 @@ struct qlink {
   uint8_t frame[QLINK_PAYLOAD_MAX + 8];
   uint16_t flen;
   uint8_t in_frame, escaped;
+  uint8_t separate_flags; /* peer always emits both delimiters, raw UART between frames */
 };
 
 void qlink_init(qlink_t *q, const qlink_config_t *cfg);

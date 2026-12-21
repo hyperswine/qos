@@ -1,0 +1,58 @@
+unsafe program.
+# Run the unmodified M1 package through the loader on every launch. Keep
+# only the original archive warm. The sector volume starts with value 1.
+C = use "nativecounter".
+QL = use "../programs/mods/qlog".
+NI = use "nativeimage".
+AC = use "std/actor".
+T = use "std/typedactor".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Endpoint = use "../programs/mods/epservice".
+Files = use "../programs/mods/files".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+Sys.bindNs : Actor EP.Ns -> Unit .
+Sys.arenaFree : Int -> Int .
+Sys.counterMetric : Int -> Int .
+
+# Retain the first and the immediately previous handle across launches.
+# A new process must never acquire a stale actor's identity or mailbox.
+dead None root = Unit.
+dead (Some old) root =
+  if T.same old root or EP.live old then error "actor identity reused" else
+  case send (T.untyped old) Unit of
+      Err "dead actor" -> Unit
+    | _ -> error "retired actor accepted a message".
+
+step me ns qa (n,first,last) =
+  before = Sys.arenaFree 0;
+  begin = Wire.now Unit;
+  (pid, root) = C.launch me ns qa;
+  placed = Wire.now Unit;
+  _ = dead first root;
+  _ = dead last root;
+  reply = NI.result me root;
+  done = Wire.now Unit;
+  retired = C.reclaim me ns pid;
+  _ = if reply == "counter: recovered={n} saved={n+1} denied=yes" then Unit else error "run {n}: {reply}";
+  free = Sys.arenaFree 0;
+  _ = print "cycle {n} before={before} free={free} place={placed - begin} reply={done - begin} peak={Sys.counterMetric 1} retired={retired} cached={Sys.counterMetric 4}";
+  oldest = if n == 1 then Some root else first;
+  (n < 110, (n+1,oldest,Some root)).
+
+main =
+  me = myself Unit;
+  fs = Wire.spawn 8 Wire.inboxBytes (QL.smallBoard (device "blk"));
+  start = Wire.now Unit;
+  _ = print "soak arena={Sys.counterMetric 0} free={Sys.arenaFree 0}";
+  until = C.must (Wire.deadline 120000);
+  qa = C.must (FS.rpcUntil until me fs 1 "apps/counter.qa" "");
+  _ = print "soak read bytes={String.len qa} ms={Wire.now Unit - start} free={Sys.arenaFree 0}";
+  ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;
+  _ = C.must (EP.register me ns "/services/files" (Wire.spawn 8 Wire.inboxBytes (Files.serve (Some fs))));
+  _ = Sys.bindNs ns;
+  (count,_,_) = Sys.loop (1,None,None) (step me ns qa);
+  final = C.must (FS.readLatest me fs "counter/value");
+  check = FS.readLatest me fs "other/value";
+  _ = print "soak peak={Sys.counterMetric 1} maxStack={Sys.counterMetric 2} reservedStacks={Sys.counterMetric 3}";
+  if count == 111 and final == "111" and check == Err "no such file" then "countersoak: 110 replies HOLDS" else error "countersoak: bad final state".

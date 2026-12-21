@@ -16,8 +16,10 @@
  * (endpoint and namespace requests, storage, app sessions). Nothing else in
  * an image says it, so it is part of the identity the loader checks: raise it
  * whenever such a request or answer changes. 1: typed actor handles.
+ * 2: shared boot includes kernel console and time callbacks.
+ * 3: Graphics Render includes indexed models in the shared surface item type.
  * tools/native-abi.sol reads it from here. */
-#define QOS_MESSAGE_ABI 1u
+#define QOS_MESSAGE_ABI 3u
 #define QOS_NET_BOOT_ABI 0x4e455431UL
 typedef struct {
   fpr_plane_actors_t *actors;  /* the scheduler contract (fpr.h) */
@@ -30,5 +32,7 @@ typedef struct {
   uw net_abi;
   V (*net_owner)(void);
   const char *refused;         /* set by the entry: why it did not start */
+  void (*putc)(char);
+  uint64_t (*mtime)(void);
 } qos_shared_boot_t;
 #endif

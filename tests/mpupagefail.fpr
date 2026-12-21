@@ -1,0 +1,46 @@
+# QEMU snapshot only. Exercise a real native model, refused writes,
+# changed records, re-admission and image release without an HDMI script.
+profile extbase.
+unsafe program.
+P = use "../bsp/spectre-mpu/paged".
+D = use "../bsp/spectre-mpu/desktop".
+HUD = use "../bsp/spectre-mpu/hud".
+Win = use "../bsp/spectre-mpu/windows".
+W = use "../programs/mods/windowwire".
+AW = use "../programs/mods/appwire".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+SP = use "std/storageprotocol#b3:f9a10c6fdc49c83e98ff8a298c9d7eff".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+T = use "std/typedactor".
+C = use "nativecounter".
+Sys.images : Int -> Int .
+
+deny self = case receive self of
+    Wire.TimedRpc from id until tag key data -> Wire.reply (from,id,True) (SP.failure SP.DataPartitionFull "test disk full")
+  | _ -> error "unexpected legacy request".
+
+model me root = C.must (P.flatten (T.call me (T.untyped root) W.Checkpoint)).
+trial me ns fs =
+  (pid,root) = Win.place me ns "clock" Nil 393216;
+  _ = C.must (T.call me (T.untyped root) (W.Deliver 1 (AW.Resize 540 360)));
+  before = model me root;
+  denied = Wire.spawn 2 Wire.inboxBytes deny;
+  kept = P.parkBelow 8388608 me ns denied "clock" pid root;
+  _ = case kept of P.Live old _ -> if old == pid and model me root == before then Unit else error "save failure changed state"
+                 | _ -> error "lost resident process";
+  saved = P.parkBelow 8388608 me ns fs "clock" pid root;
+  _ = if Sys.images 0 == 0 then Unit else error "image remained";
+  key = P.url "clock";
+  bytes = C.must (FS.readLatest me fs key);
+  _ = C.must (FS.append me fs key (String.cat "X" (String.sub bytes 1 (String.len bytes - 1))));
+  _ = case P.recover me ns fs "clock" Nil 393216 saved of
+        Err "changed checkpoint" -> Unit
+      | _ -> error "corrupt checkpoint accepted";
+  _ = if Sys.images 0 == 0 then Unit else error "change admitted process";
+  _ = C.must (FS.append me fs key bytes);
+  (next,again) = C.must (P.recover me ns fs "clock" Nil 393216 saved);
+  _ = if next != pid and model me again == before then Unit else error "wrong model after retry";
+  _ = P.unload me ns next;
+  if Sys.images 0 == 0 then "page failure recovery HOLDS" else error "process leaked".
+
+main = D.withStorage HUD.start trial.

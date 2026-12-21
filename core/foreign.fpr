@@ -40,6 +40,7 @@ blkWriteRecord : Device -> Int -> String -> String -> Int .
 # blkWaitInbox me until: park until a message or the std/actor deadline (ms since boot)
 blkWaitInbox : Int -> Int -> Int .
 blkReadRange : Device -> Int -> Int -> String .
+blkReadRecord : Device -> Int -> Int -> String .
 blkRead : a -> Int -> b .
 blkWrite : a -> Int -> b -> Unit .
 # 0 = durable host barrier, 1 = unsupported, negative = failed/outcome unknown.

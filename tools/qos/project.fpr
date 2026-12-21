@@ -170,10 +170,25 @@ v2Values root data =
   |> R.andThen (fn p -> C.check (L.isEmpty (keys pin) or sdkPin (text "version" pin)) "sdk.version must be \"X.Y.Z\" (that release or a later compatible one) or \"=X.Y.Z\" (exactly)")
   |> R.andThen (fn u -> C.check (L.isEmpty (keys platform) or isText "kind" app "app") "[platform] applies to kind = \"app\"; a desktop app links no platform files")
   |> R.andThen (fn u -> platformLists root platform)
-  |> R.andThen (fn u -> C.check (L.isEmpty (keys asked) or isText "kind" app "desktop") "[permissions] applies to kind = \"desktop\"")
-  |> R.andThen (fn u -> permissions asked)
+  |> R.andThen (fn u -> if isText "kind" app "desktop" then permissions asked
+      else processPermissions (text "id" app |> O.withDefault "") asked)
   |> R.andThen (fn granted -> entryFile root build
       |> R.map (fn entry -> { root = root, manifest = 2, app = app, build = build, run = run, sdk = pin, platform = platform, entry = entry, permissions = granted })).
+
+# Until more services are available on both targets, standalone apps
+# may request only their own Files prefix. Never turn this into a root grant.
+processPermissions id asked =
+  files = "/services/files/{id}";
+  graphics = "/services/graphics/{id}";
+  names = keys asked;
+  if L.isEmpty names then Ok Nil
+  else if names == [files] and isText files asked "rw" then Ok [(files,"rw")]
+  else if names == [graphics] and isText graphics asked "rw" then Ok [(graphics,"rw")]
+  else if (names == [files,graphics] or names == [graphics,files]) and isText files asked "rw" and isText graphics asked "rw"
+    then Ok [(files,"rw"),(graphics,"rw")]
+  else if (names == [files,graphics] or names == [graphics,files]) and isText files asked "read" and isText graphics asked "rw"
+    then Ok [(files,"read"),(graphics,"rw")]
+  else Err "standalone [permissions] supports private Files (read or rw) and Graphics (rw)".
 
 # [permissions]: "URL" = "read" | "write" | "use", as the archive's
 # [permissions.required] (docs/2026-07-19-QA-FORMAT.md). A URL is "/" or

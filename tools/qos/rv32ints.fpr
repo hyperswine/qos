@@ -1,0 +1,50 @@
+# Build-time advice, not a second parser. Int literals are exact even when
+# the target needs a box. Inspect project sources only. Ignore quoted text,
+# comments, decimal floating literals and digits embedded in identifiers.
+C = use "common".
+Ord = use "std/order".
+S = use "std/string".
+
+at text i = if i < 0 or i >= String.len text then 0 else String.at text i.
+digit c = c >= 48 and c <= 57.
+ident c = digit c or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95.
+floating text i =
+  c = at text i;
+  a = at text (i+1);
+  (c == 46 and digit a) or ((c == 102 or c == 100) and not (ident a)) or
+  ((c == 101 or c == 69) and (digit a or ((a == 45 or a == 43) and digit (at text (i+2))))).
+
+number path text i row col =
+  (end,first) = Sys.loop (i,i) (fn pair ->
+    (n,k) = pair;
+    c = at text n;
+    (digit c,if not (digit c) then pair else (n+1,if n == k and c == 48 then k+1 else k)));
+  neg = at text (i - 1) == 45;
+  bound = if neg then "1073741824" else "1073741823";
+  width = end - first;
+  big = width > 10 or (width == 10 and S.compare (String.sub text first 10) bound == Ord.Greater);
+  column = if neg then col - 1 else col;
+  _ = if big and not (floating text end) then
+        C.warn "{path}:{row}:{column}: warning: Int literal outside RV32 immediate range [-1073741824,1073741823], requires boxing"
+      else Unit;
+  end.
+
+scan path text =
+  _ = Sys.loop (0,1,1,0) (fn state ->
+    (i,row,col,mode) = state;
+    if i >= String.len text then (False,state) else
+    c = at text i;
+    if c == 10 then (True,(i+1,row+1,1,if mode == 1 then 0 else mode)) else
+    next = if mode == 1 then 1 else if mode == 3 then 2 else
+           if c == 34 then (if mode == 2 then 0 else 2) else
+           if mode == 2 then (if c == 92 then 3 else 2) else if c == 35 then 1 else 0;
+    prior = at text (i - 1);
+    end = if mode == 0 and digit c and not (ident prior) and prior != 46
+          then number path text i row col else i+1;
+    (True,(end,row,col+end - i,next)));
+  Unit.
+
+check root rel =
+  if not (S.endsWith ".fpr" rel) then Unit else
+  path = C.join root rel;
+  case C.readFile path of Ok text -> scan path text | Err _ -> Unit.

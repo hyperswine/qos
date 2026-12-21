@@ -1,0 +1,86 @@
+# Time-share one executable region. No app addresses or views cross a
+# handoff. The supervisor holds only the layout bytes and stable proxies.
+profile extbase.
+unsafe program.
+P = use "paged".
+D = use "desktop".
+Win = use "windows".
+HUD = use "hud".
+W = use "../../programs/mods/windowwire".
+NI = use "../../tests/nativeimage".
+C = use "../../tests/nativecounter".
+T = use "std/typedactor".
+A = use "std/actor".
+Sys.mpuLoaded : Int -> Int .
+Sys.mpuReport : String -> Int .
+Sys.mpuDiscardRecord : Int -> Int .
+
+# A checkpoint via this proxy is a request to park. Never disclose
+# the snapshot bytes. Only the supervisor retains a handle after Main exits.
+freeze me ns fs id (P.Live pid root) = P.parkBelow 8388608 me ns fs id pid root.
+freeze me ns fs id seat = seat.
+ack (P.Live _ _) = Err "checkpoint refused".
+ack _ = Ok (W.Page 0 0 0 "").
+
+proxy threshold state =
+  me = myself Unit;
+  (ns,fs,id,rights,budget,seat) = A.boundary me state;
+  next = case receive (A.answers me) of
+      W.Checkpoint to ->
+        parked = freeze me ns fs id seat;
+        _ = T.reply to (ack parked);
+        parked
+    | msg -> P.handleAt threshold me ns fs id rights budget seat msg;
+  (True,(ns,fs,id,rights,budget,next)).
+gateway threshold ns fs id rights budget =
+  T.any (A.spawnWith (A.Dynamic 8) (fn self ->
+    _ = Sys.loop (ns,fs,id,rights,budget,P.Empty) (proxy threshold);
+    Unit)).
+park me address = case P.flatten (T.call me (T.untyped address) W.Checkpoint) of
+    Ok _ -> True
+  | Err why -> _ = Sys.mpuReport "handoff refused {why}"; False.
+
+releaseMain me ns pid =
+  _ = Sys.loop 400 (fn left ->
+    if Sys.mpuLoaded pid == 0 then (False,left) else
+    if left <= 0 then error "shell still live" else
+    _ = Sys.sleepUs 20000;
+    (True,left - 1));
+  Win.retire me ns pid.
+
+game me ns clock files =
+  if not (park me clock and park me files) then Unit else
+  if not (NI.settle 0 400) then error "desktop images still live" else
+  _ = D.step (D.diskPackageWith 2744320) me ns ("terra","save");
+  _ = Sys.mpuDiscardRecord 0;
+  Unit.
+
+session me ns clock files layout =
+  (pid,shell) = C.must (Win.tryPlaceWith 1294336 me ns "main" (D.allowed "browse" "main") 917504);
+  _ = C.must (send (T.untyped shell) [("clock",clock),("files",files),("terra",T.anyMe me)]);
+  _ = C.must (send (T.untyped shell) layout);
+  reply = NI.result me shell;
+  _ = releaseMain me ns pid;
+  if String.len reply < 8 or String.len reply > 8192 or String.sub reply 0 6 != "terra:" then (False,reply) else
+  _ = Sys.mpuReport "desktop suspended bytes={String.len reply}";
+  _ = game me ns clock files;
+  (True,String.sub reply 6 (String.len reply - 6)).
+
+# Do not retain the supervisor's old layout or launch replies across
+# games. Return all live addresses through the pool boundary.
+cycle state =
+  me = myself Unit;
+  (ns,clock,files,layout) = A.boundary me state;
+  (again,reply) = session me ns clock files layout;
+  (again,(ns,clock,files,reply)).
+
+desktop me ns fs = desktopAt (fn u -> 393216) me ns fs.
+desktopAt threshold me ns fs =
+  clock = gateway threshold ns fs "clock" Nil 393216;
+  files = gateway threshold ns fs "files" [("/services/files/files","read")] 524288;
+  (_,clockEnd,filesEnd,reply) = Sys.loop (ns,clock,files,"") cycle;
+  _ = P.shutdown (myself Unit) clockEnd;
+  _ = P.shutdown (myself Unit) filesEnd;
+  reply.
+
+main = D.withStorage HUD.start desktop.

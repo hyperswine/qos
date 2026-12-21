@@ -1,0 +1,106 @@
+profile extbase.
+unsafe program.
+G = use "../bsp/spectre-mpu/graphics".
+GX = use "../programs/mods/graphics".
+S = use "std/surface".
+MV = use "std/gameframe".
+T = use "std/typedactor".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+AC = use "std/actor".
+Sys.mpuReport : String -> Int .
+Sys.mpuVideo : Int -> Int .
+Sys.counterMetric : Int -> Int .
+
+frame me target items =
+  start = Wire.now Unit;
+  reply = T.call me target (MV.Render Unit (items,(Nil,0),0) 0 0);
+  ms = Wire.now Unit - start;
+  _ = Sys.mpuReport "surface reply={reply} ms={ms} frame={Sys.mpuVideo 0} hi={Sys.mpuVideo 1} lo={Sys.mpuVideo 2} misses={Sys.mpuVideo 3} status={Sys.mpuVideo 4}";
+  reply.
+
+scene n = [
+  S.Fill -23 -10 1070 98 171, S.Fill 113 117 809 343 132,
+  S.Fill 114 118 807 341 0, S.Fill 1001 581 400 100 239,
+  S.Label 39 35 "QOS  /  SPECTRE-MPU",
+  S.Label 157 165 "COUNTER", S.Label 157 206 "Value  {n}",
+  S.Label 157 405 "ENTER   Increment",
+  S.Icon 121 57 7 3 "!!%%%!!!!%%%!!!!%%%!!"].
+
+Sys.mpuReadSlot : Int -> Int .
+awaitEnter me target count =
+  if count >= 300 then error "missing QLink key" else
+  _ = if Sys.mpuReadSlot 0 == 1 then Unit else error "SD slot read";
+  reply = T.call me target MV.Poll;
+  _ = if count % 30 == 0 or reply != Ok (0,0,0) then Sys.mpuReport "poll {count} {reply}" else 0;
+  case reply of
+      Ok (4,28,1) -> count + 1
+    | _ -> _ = Sys.sleepUs 30000; awaitEnter me target (count+1).
+
+# A second process starts unfocused. After F1 it owns the next render.
+# Kill it without Close and require focus to return to the original owner.
+client target boss self =
+  me = T.me self;
+  initial = T.call me target MV.Poll;
+  ignored = frame me target (scene 1);
+  _ = send boss (initial == Ok (8,0,0) and ignored == Ok (0,0));
+  _ = receive self;
+  focused = T.call me target MV.Poll;
+  drawn = frame me target (scene 1);
+  _ = send boss (focused == Ok (8,1,0) and drawn == Ok (1,614400));
+  _ = receive self;
+  _ = Sys.mpuFault 1;
+  _ = frame me target (scene 2);
+  error "client unexpectedly survived fault".
+
+away me target n =
+  if n >= 250 then error "no focus transfer" else
+  case T.call me target MV.Poll of
+      Ok (8,0,0) -> Unit
+    | _ -> _ = Sys.sleepUs 30000; away me target (n+1).
+
+exercise me target =
+  child = Sys.spawnApp (client target (AC.answersTo me));
+  _ = if receiveFromRes (AC.answers me) child == Ok True then Unit else error "background client drew";
+  _ = Sys.mpuReport "waiting for F1";
+  _ = away me target 0;
+  _ = send child 1;
+  _ = if receiveFromRes (AC.answers me) child == Ok True then Unit else error "foreground client failed";
+  _ = send child 2;
+  _ = case receiveFromRes (AC.answers me) child of
+      Err _ -> Unit
+    | Ok _ -> error "client survived";
+  _ = Sys.sleepUs 50000;
+  prior = (Sys.mpuVideo 1,Sys.mpuVideo 2);
+  gain = T.call me target MV.Poll;
+  _ = Sys.mpuReport "focus after kill={gain}";
+  gain == Ok (8,1,0) and prior == (25450,38354) and Sys.mpuFault 3 == 1.
+
+Sys.mpuFault : Int -> Int .
+Sys.killPid : (pid : Int | pid > 0) -> String -> Int .
+checkpoint u =
+  pid = Sys.mpuFault 0;
+  if pid <= 0 then True else
+  reserve = Sys.mpuFault 2;
+  killed = if pid > 0 then Sys.killPid pid "mid-frame fault" else 0;
+  _ = Sys.mpuReport "fault after 40 tiles killed={killed} lowFree={reserve}";
+  if killed == 1 and reserve > 0 and reserve < 262144 then False else error "fault injection failed".
+
+main =
+  me = myself Unit;
+  _ = print "graphics arena={Sys.counterMetric 0}";
+  target = GX.frames (G.startWith G.input checkpoint);
+  dims = T.call me target MV.Dims;
+  a = frame me target (scene 1);
+  sigA = (Sys.mpuVideo 1, Sys.mpuVideo 2);
+  _ = Sys.mpuReport "waiting for Enter";
+  reads = awaitEnter me target 0;
+  _ = Sys.mpuReport "graphics SD reads={reads} Enter down";
+  rejected = frame me target [S.Icon 0 0 33 1 "x"];
+  held = (Sys.mpuVideo 1, Sys.mpuVideo 2) == sigA;
+  b = frame me target (scene 2);
+  sigB = (Sys.mpuVideo 1, Sys.mpuVideo 2);
+  restored = exercise me target;
+  c = frame me target (scene 2);
+  _ = Sys.mpuReport "graphics peak={Sys.counterMetric 1}";
+  if restored and c == b and sigA == (25450,38354) and held and sigB == (12632,34803) and dims == Ok (1024,600) and a == Ok (1,614400) and rejected == Ok (-1,0) and b == a and Sys.mpuVideo 3 == 0
+  then _ = Sys.mpuReport "mpugraphics: HOLDS"; "passed" else _ = Sys.mpuReport "display failure"; error "display failure".

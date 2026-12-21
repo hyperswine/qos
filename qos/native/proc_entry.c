@@ -49,6 +49,14 @@ static const unsigned char *g_caps_bytes;
 static uw g_caps_len;
 /* the storage syscall (System.qa's trampoline): tag 2 = kv append,
  * tag 3 = kv replay.  The FPRISC surface is Sys.storeReq. */
+#ifdef QOS_PROCESS_HOST_IO
+/* The process has no UART of its own. The kernel owns its serial protocol
+ * and converts raw CLINT ticks to the common 10 MHz timebase. */
+static void (*process_putc)(char);
+static uint64_t (*process_mtime)(void);
+void hal_putc(char c) { if (process_putc) process_putc(c); }
+uint64_t hal_mtime(void) { return process_mtime ? process_mtime() : 0; }
+#endif
 static sw (*g_syscall)(uw, const char *, uw, char *, uw);
 static V (*g_net_owner)(void);
 static V g_reply;
@@ -92,6 +100,15 @@ V fpr_process_entry(void *heap_base, uw heap_size, fpr_grant_t (*grow)(uw want_b
      * with our pid and runs whenever a hart picks it up.  Pools grow
      * from the shared buddy (fpr_alloc's fpr_plane_memory branch), so the
      * kernel reaps our acbs exactly like its own. */
+#ifdef QOS_PROCESS_HOST_IO
+    if (!sb->putc || !sb->mtime) {
+      sb->refused = "missing host console or timebase";
+      sb->root = 0;
+      return V_UNIT;
+    }
+    process_putc = sb->putc;
+    process_mtime = sb->mtime;
+#endif
     g_caps_bytes = caps;
     g_caps_len = caps_len;
     g_syscall = syscall_fn;

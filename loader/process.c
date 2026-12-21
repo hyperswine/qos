@@ -18,6 +18,24 @@
  * last actor of its process has been reclaimed. */
 
 #include "fpr.h"
+#if defined(MPU_GAME) && !defined(MPU_HANDOFF)
+#include "game_slot.h"
+#endif
+#ifdef MPU_HANDOFF
+#include "../bsp/spectre-mpu/overlay.h"
+#endif
+static void release_process_block(void *blk) {
+#ifdef MPU_HANDOFF
+  if (overlay_contains(blk)) { mpu_release_window(blk); return; }
+#endif
+  buddy_free(blk);
+}
+static uw process_block_size(void *blk) {
+#ifdef MPU_HANDOFF
+  if (overlay_contains(blk)) return mpu_window_size(blk);
+#endif
+  return buddy_block_usable_size(blk);
+}
 #include "../qos/app_id.h"  /* what an id may be: placement refuses the rest */
 #include "../qos/store_abi.h"
 /* ---- the shared plane (transparent process ACBs) --------------------
@@ -141,7 +159,11 @@ sw qos_store_call(uw tag, const char *pay, uw plen, char *out, uw outcap) {
   V payv = (V)fpr_mkstr((const uint8_t *)pay, plen);
   /* the calling PROCESS ACB is the replyTo -- kv IO is an ordinary actor
    * round trip (a blocking receive frees the hart) */
-  void *me = fpr_hart()->current;
+#ifdef FPR_PROCESS_HANDLES
+  V me = fpr_current_handle();
+#else
+  V me = (V)fpr_hart()->current;
+#endif
   V id = fpr_g_Sys_x2enextId_call1(V_UNIT);
   uint64_t until = hal_mtime() / 10 + 10000000; /* same default as storage.fpr */
   V msg = mkrpc((V)me, id, TAG((sw)until), TAG((sw)tag), urlv, payv);
@@ -263,6 +285,13 @@ static V g_sys_place_image_at(V qastr, V extv, V numsv, V capsv, V pidv, V diges
   if (idlen) __builtin_memcpy(store_url + 6 + idlen, store_url + 5, idlen);
   __builtin_memcpy(store_url + 6 + 2 * idlen, ".kv", 3);
   uw head = (sizeof(proc_image_t) + store_url_len + 15) & ~(uw)15;
+#ifdef MPU_WINDOWS
+  /* The launch arena is temporary, but Sys.caps may be called for the
+   * lifetime of the image. Keep the capability text in the image head. */
+  str_t *launch_caps=(str_t *)capsv;
+  if (launch_caps->len>2048) return refuse("window capabilities too large");
+  head=(head+launch_caps->len+15)&~(uw)15;
+#endif
   if (head > ~(uw)0 - 4096 || memsz > ~(uw)0 - head - 4096)
     return refuse("native image memory size out of range");
 #ifdef QOS_PROCESS_TEST
@@ -270,15 +299,54 @@ static V g_sys_place_image_at(V qastr, V extv, V numsv, V capsv, V pidv, V diges
 #endif
 
   /* the block: the record, then the image at the next 4 KiB boundary */
-  void *blk = buddy_alloc(head + 4096 + memsz);
+  uw allocation = head + 4096 + memsz;
+#if defined(MPU_GAME) && !defined(MPU_HANDOFF)
+  int resident = (uintptr_t)qa == GAME_BASE + 4080;
+  if (resident) allocation = head;
+#endif
+#ifdef MPU_WINDOWS
+  /* The block already holds a verified QAR2. Move IMAGE down over the
+   * header, saving RELOC first because zeroing BSS may overwrite it. */
+  extern void *mpu_take_archive(str_t *);
+  void *blk=mpu_take_archive(qa);
+  int staged=blk!=0;
+  if (!blk) blk=buddy_alloc(allocation);
+#else
+  void *blk = buddy_alloc(allocation);
+#endif
   if (!blk) return refuse("no memory for the image");
   proc_image_t *pi = (proc_image_t *)blk;
   unsigned char *img = (unsigned char *)(((uw)blk + head + 4095) & ~(uw)4095);
+  const unsigned char *relocations = qa->bytes + roff;
+#ifdef MPU_WINDOWS
+  static unsigned char relocation_copy[32768];
+  if (staged) {
+    uw available=process_block_size(blk);
+    uw offset=(uw)img-(uw)blk;
+    if (img!=(unsigned char *)qa || offset>available || memsz>available-offset ||
+        rlen>sizeof relocation_copy) {
+      release_process_block(blk);
+      return refuse("staged image exceeds window");
+    }
+    __builtin_memcpy(relocation_copy,relocations,rlen);
+    relocations=relocation_copy;
+  }
+#endif
+#if defined(MPU_GAME) && !defined(MPU_HANDOFF)
+  if (resident) {
+    if (!slot_prepare(qa,ioff,ilen,roff,rlen,memsz)) {
+      release_process_block(blk);
+      return refuse("unsupported resident image");
+    }
+    img = GAME_IMG;
+    relocations = slot.backup;
+  }
+#endif
   fpr_qaimg_t q = {(uw)img, nums[1], nums[2], nums[3], memsz};
   fpr_elf_load_t r = fpr_qaimg_place(&q, qa->bytes + ioff, ilen, img, memsz);
-  const char *bad = r.ok ? fpr_qaimg_relocate(img, ilen, qa->bytes + roff, rlen) : r.err;
+  const char *bad = r.ok ? fpr_qaimg_relocate(img, ilen, relocations, rlen) : r.err;
   if (bad) {
-    buddy_free(blk);
+    release_process_block(blk);
     return refuse(bad);
   }
   /* new instructions in memory the I-cache may remember as something else */
@@ -290,7 +358,16 @@ static V g_sys_place_image_at(V qastr, V extv, V numsv, V capsv, V pidv, V diges
   }
   uw pid = UNTAG(pidv) ? (uw)UNTAG(pidv) : __atomic_fetch_add(&g_next_pid, 1, __ATOMIC_RELAXED);
   pi->im.lo = (char *)blk - sizeof(uw);  /* the block's own header */
-  pi->im.hi = (char *)blk + buddy_block_usable_size(blk);
+  pi->im.hi = (char *)blk + process_block_size(blk);
+#ifdef MPU_HANDOFF
+  if (staged) pi->im.lo = (char *)blk;
+#endif
+#if defined(MPU_GAME) && !defined(MPU_HANDOFF)
+  if (resident) {
+    pi->im.lo = (char *)img;
+    pi->im.hi = (char *)img + memsz;
+  }
+#endif
   pi->im.pid = pid;
   pi->im.owner = pi;
   pi->block = blk;
@@ -308,6 +385,8 @@ static V g_sys_place_image_at(V qastr, V extv, V numsv, V capsv, V pidv, V diges
   pi->sb.ns = (void *)g_ns;
   pi->sb.net_abi = QOS_NET_BOOT_ABI;
   pi->sb.net_owner = qos_net_owner_value;
+  pi->sb.putc = hal_putc;
+  pi->sb.mtime = hal_mtime;
   if (!fpr_pid_quiet) fpr_pid_quiet = image_quiet;
   /* registered BEFORE the root is spawned: from here its cells are statics
    * to the kernel, and what leaves the process is decided against its pid */
@@ -317,11 +396,16 @@ static V g_sys_place_image_at(V qastr, V extv, V numsv, V capsv, V pidv, V diges
    * pid and returns.  heap_base/heap_size/grow belong to the retired
    * nested-scheduler path and are unused on the shared plane. */
   str_t *cs = (str_t *)capsv;
+  const unsigned char *caps_data=cs->bytes;
+#ifdef MPU_WINDOWS
+  __builtin_memcpy(pi->store_url+store_url_len,cs->bytes,cs->len);
+  caps_data=(const unsigned char *)(pi->store_url+store_url_len);
+#endif
   V (*entry)(void *, uw, fpr_grant_t (*)(uw), const unsigned char *, uw,
              sw (*)(uw, const char *, uw, char *, uw), void *) =
       (V (*)(void *, uw, fpr_grant_t (*)(uw), const unsigned char *, uw,
              sw (*)(uw, const char *, uw, char *, uw), void *))r.entry;
-  entry(r.image_end, 0, loader_grow_memory, cs->bytes, cs->len, qos_store_call, &pi->sb);
+  entry(r.image_end, 0, loader_grow_memory, caps_data, cs->len, qos_store_call, &pi->sb);
 #ifdef QOS_PROCESS_TEST
   /* (retired) tools/placement-uaf-check.py: let the root run and end first */
   if (g_test_place_delay_us) fpr_actor_sleep_us(g_test_place_delay_us);
@@ -359,6 +443,18 @@ static V g_sys_place_image_at(V qastr, V extv, V numsv, V capsv, V pidv, V diges
   return mktup3v(TAG(2), (V)fpr_mkstr((const uint8_t *)pm, pn), root);
 }
 FPR_FN(fpr_g_Sys_x2eplaceImageAt, g_sys_place_image_at, 6);
+
+/* Kernel only. Reclaim execution records after the process has exited
+ * and the launcher has withdrawn its grants and released its image. */
+static V g_sys_retire_actors(V pidv) {
+#ifdef FPR_PROCESS_HANDLES
+  if (ISINT(pidv) && UNTAG(pidv) > 0) return TAG(fpr_retire_process(UNTAG(pidv)));
+#else
+  (void)pidv;
+#endif
+  return TAG(0);
+}
+FPR_FN(fpr_g_Sys_x2eretireActors, g_sys_retire_actors, 1);
 
 /* Sys.reservePid: the launcher takes the pid BEFORE placement, so the
  * namespace can hold the process's grants before its first instruction */
@@ -401,6 +497,15 @@ FPR_FN(fpr_g_Sys_x2ebindNs, g_sys_bind_ns, 1);
 static V g_sys_init(V d) { (void)d; fpr_proc_arena_init(); return V_UNIT; }
 /* Sys.images : Int -> Int -- process images loaded now (each goes when its
  * process has ended) */
+#ifdef MPU_HANDOFF
+static V mpu_loaded(V pid) {
+  fpr_lock(&g_img_lock);
+  int active=image_of_pid(UNTAG(pid))!=0;
+  fpr_unlock(&g_img_lock);
+  return TAG(active);
+}
+FPR_FN(fpr_g_Sys_x2empuLoaded, mpu_loaded, 1);
+#endif
 static V g_sys_images(V d) { (void)d; return TAG((sw)fpr_image_count()); }
 /* introspection: how much of the buddy (the heap) is currently free */
 static V g_sys_arena_free(V d) { (void)d; return TAG((sw)buddy_free_bytes()); }
@@ -502,11 +607,14 @@ static void image_quiet(uw pid) {
   fpr_image_remove(&pi->im);
   fpr_unlock(&g_img_lock);
   void *blk = pi->block;
+#if defined(MPU_GAME) && !defined(MPU_HANDOFF)
+  if ((void *)pi->im.lo == (void *)GAME_IMG) slot_restore();
+#endif
 #ifdef QOS_PROCESS_TEST
   /* a freed record reads as garbage, so a read after the free is seen */
   for (uw i = 0; i < sizeof(proc_image_t); i++) ((volatile unsigned char *)pi)[i] = 0xA5;
 #endif
-  buddy_free(blk);
+  release_process_block(blk);
 }
 
 static void shared_on_exit(void) {}  /* the root's exit; the image goes with the pid */

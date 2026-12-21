@@ -1,0 +1,51 @@
+# Public, single-foreground session. Application identity comes from its
+# installed archive. No process handles, device registers or policy here.
+profile extbase.
+S = use "qos/surface".
+Display = use "qos/display".
+SI = use "programs/mods/shellinput".
+EP = use "programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+
+Event = Type (Idle | Key Int | Down Int Int | Up Int Int | Focus Bool | Cancel | Close).
+now u = Wire.now Unit.
+read me ns id path = case EP.readOnce me ns "/services/files/{id}/{path}/latest" of
+    Ok (EP.IStr text) -> Ok text
+  | Err why -> Err why
+  | other -> Err "unexpected Files response".
+draw me target scene = case S.draw me target scene of
+    Ok (n,_) -> if n <= 0 then error "frame refused" else Unit
+  | Err why -> error why.
+input me target state = case S.poll me target of
+    Err why -> error why
+  | Ok (kind,a,b) ->
+    ((tag,key,value),next) = SI.adapt kind a b state;
+    event = if tag != 4 or value != 1 then Idle else case SI.decode key of
+        SI.Key k -> if k == 1 or k == SI.closeBase then Close else Key k
+      | SI.Down x y -> Down x y
+      | SI.Up x y -> Up x y
+      | SI.Focus active -> Focus active
+      | SI.Cancel -> Cancel
+      | _ -> Idle;
+    (event,next).
+
+session action me ns target =
+  (w,h) = case S.dims me target of Ok dims -> dims | Err why -> error why;
+  action me ns target (w,h) (SI.init w h).
+withSession id action = Display.withFiles id (fn me ns -> S.withSession me ns id (session action me ns)).
+
+# Main's tile coordinates and hit tests use the same layout as Portable.
+L = use "programs/mods/shelllayout".
+layout w h = L.layout w h.
+tile l n = L.tile l n.
+hit l count x y = case L.hitHome l 0 count x y of
+    L.Tile n -> n
+  | _ -> 0 - 1.
+
+# The server owns the append. Only acknowledge after Files commits it.
+save me ns id path data =
+  case EP.writeOnce me ns "/services/files/{id}/{path}/append" (EP.IStr data) of
+      Ok _ -> Ok Unit
+    | Err why -> Err why.
+elapsed start now = if now >= start then now - start else (1073741823 - start) + 1 + now.
+advance start step = if start > 1073741823 - step then step - (1073741823 - start) - 1 else start + step.

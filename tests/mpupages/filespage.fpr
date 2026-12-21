@@ -1,0 +1,10 @@
+# Companion schema for the unmodified files desktop source.
+profile extbase.
+App = use "files".
+Wire = use "std/wire".
+Model = Record {cursor:Int,mode:Int,dir:String,all:List String,paths:List (String,Int),text:String,lines:List String,path:String,token:Int,busy:Bool,stale:Bool,phase:App.Phase,
+ w:Int,h:Int,focused:Bool,down:Bool,capture:Int,wheel:Int,scroll:Int,dragY:Int,dragScroll:Int,dragged:Bool}.
+Envelope = Record {model:Model}.
+codec = @Envelope.model.
+save m = Ok (Wire.pickle Wire.Fast codec m).
+load bytes = Wire.unpickle codec bytes.

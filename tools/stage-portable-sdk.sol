@@ -8,6 +8,11 @@
 #   sol tools/stage-portable-sdk.sol --fprisc ../fprisc-pin --compiler FPR \
 #     --profile PROFILE --lld LD.LLD [--fprd QOS-FPRD] --output PREFIX
 #
+# Optional --rv32-bin DIR installs the matching assembler, linker, runtime
+# and ABI for riscv32-qos. Build qos/qosp first even without --profile.
+# This is a local development kit. Review redistributable toolchain licenses
+# and sources separately before packaging a public release.
+#
 # Run from inside the QOS checkout. The installed `qos` command is FP-RISC
 # (tools/qos/), compiled here by the SDK's own compiler and runtime, so the
 # SDK ships no Python. It needs Clang on PATH, and lld unless --lld gives the
@@ -19,6 +24,7 @@
 # apps are projects of their own, built with `qos build` and added to a disk
 # as /apps/<id>.qa files (docs/2026-12-18-REAL-APPS.md).
 K = use "sdk/sdk".
+RV32 = use "sdk/rv32".
 J = use "lib/json".
 CLI = use "sol/lib/cli".
 
@@ -52,6 +58,8 @@ main = parsed = K.need (CLI.parse options (args Unit));
   _ = K.copy "{root}/external/qos-guishell/src/hudfold.fpr" "{sdk}/modules/programs/mods/hudfold.fpr";
   _ = modules "{root}/sdk" "{sdk}/modules";
   _ = List.fold (fn u name -> K.copy "{root}/tools/{name}" "{sdk}/tools/{name}") Unit ["desktop-adapter.fpr.in", "desktop-counter.fpr"];
+  rvbin = opt parsed "rv32-bin";
+  nativeFiles = if rvbin == "" then [] else RV32.stage root sdk fprisc compiler (K.realpath rvbin) (system Unit == "darwin");
   _ = buildCommand root compiler fprisc "{sdk}/tools/qos" [];
   lld = opt parsed "lld";
   toolchain = if lld == "" then [] else shipLinker root sdk lld;
@@ -71,9 +79,16 @@ main = parsed = K.need (CLI.parse options (args Unit));
       ("dependencies", J.JArr (List.map J.JStr dependencies)),
       ("platformFiles", J.JObj (List.map (fn p -> (n, h) = p; (n, J.JStr h)) platform)),
       ("platformSha256", J.JStr (K.platformDigest platform))]
+    + nativeFiles
     + (if toolchain == [] then [] else [("toolchainFiles", J.JObj toolchain),
         ("toolchainLld", J.JStr (K.trimEnd (K.command ["{sdk}/toolchain/ld.lld", "--version"])))]));
-  meta = if profileDir == "" then meta0 else withProfile root compiler fprisc sdk profileDir "{abi}.{codegen}" (opt parsed "fprd") meta0;
+  # Install just the requested hosts, independently of the Main profile.
+  display = opt parsed "surface-host";
+  _ = K.check "--surface-host gl needs --rv32-bin" (display == "" or (display == "gl" and rvbin != ""));
+  hosts = if display == "gl" then ["qosp","qosp-gl"] else ["qosp"];
+  meta = if profileDir == "" and rvbin != "" then
+           (case meta0 of J.JObj kvs -> J.JObj (kvs + [("runtimeFiles", J.JObj (List.map (host root sdk "{abi}.{codegen}") hosts))]) | _ -> error "expected SDK metadata")
+         else if profileDir == "" then meta0 else withProfile root compiler fprisc sdk profileDir "{abi}.{codegen}" (opt parsed "fprd") meta0;
   _ = K.writeJson "{sdk}/sdk.json" meta;
   # Since 0.2.0 the package exports only `qos`; since 0.3.0 it is the native
   # command beside the private, hash-matched compiler.
@@ -88,7 +103,7 @@ main = parsed = K.need (CLI.parse options (args Unit));
 api = "qos.desktop/2".
 session = "qos.app-session/6".
 
-options = [CLI.Option "fprisc" "" CLI.One, CLI.Option "compiler" "" CLI.One, CLI.Option "output" "" CLI.One,
+options = [CLI.Option "surface-host" "" CLI.One, CLI.Option "rv32-bin" "" CLI.One, CLI.Option "fprisc" "" CLI.One, CLI.Option "compiler" "" CLI.One, CLI.Option "output" "" CLI.One,
            CLI.Option "profile" "" CLI.One, CLI.Option "lld" "" CLI.One, CLI.Option "fprd" "" CLI.One].
 
 machine u = case K.trimEnd (K.command ["/usr/bin/uname", "-m"]) of

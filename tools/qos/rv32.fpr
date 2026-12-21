@@ -1,0 +1,150 @@
+# RV32 Native process packages. Runtime, binutils and ABI metadata are a
+# single SDK input. The two links must differ only by relocatable data words.
+B = use "build".
+Ints = use "rv32ints".
+C = use "common".
+H = use "host".
+P = use "project".
+Q = use "qa".
+Qar = use "elfqar/qar".
+L = use "std/list".
+M = use "std/sortedmap".
+O = use "std/option".
+OS = use "std/os".
+R = use "std/result".
+S = use "std/string".
+
+isa = "rv32imc_zicsr_zifencei".
+inputs sdk meta =
+  case C.objectField "rv32Files" meta of
+    O.None -> Err "this SDK lacks the riscv32-qos toolchain"
+  | O.Some files ->
+      hashes = C.textMap files;
+      C.check (L.length hashes == M.size files and C.textIs "rv32Sha256" meta (B.platformDigest hashes)) "RV32 SDK inventory mismatch"
+      |> R.andThen (fn u -> C.each (fn n -> C.check (M.member n files) "RV32 SDK lacks {n}") ["as","ld","libgcc.a","runtime.o","link-app.ld","abi.txt"])
+      |> R.andThen (fn u -> C.each (fn pair ->
+          (n,h) = pair;
+          C.digest "{sdk}/rv32/{n}" |> R.andThen (fn actual -> C.check (actual == h) "RV32 SDK file changed: {n}")) hashes)
+      |> R.andThen (fn u -> C.readFile "{sdk}/rv32/abi.txt")
+      |> R.andThen (fn text -> case B.lines text of
+          [native,actors,memory,message,march] ->
+            C.check (march == isa and L.all Q.nat [native,actors,memory,message]) "unsupported RV32 SDK ABI record"
+            |> R.map (fn u -> (native,actors,memory,message))
+        | _ -> Err "invalid RV32 SDK ABI record").
+
+outputDir p board =
+  B.outDir p |> R.andThen (fn out ->
+    root = C.join out "riscv32-qos";
+    dest = C.join root board;
+    C.check (H.kind root != 2 and H.kind dest != 2) "native output directory cannot be a symlink"
+    |> R.andThen (fn u -> C.mkdirs dest)
+    |> R.map (fn u -> dest)).
+
+assemble log target work asm =
+  C.readFile "{asm}.units" |> R.andThen (fn units ->
+    C.mapR (fn pair ->
+      (i,src) = pair;
+      obj = "{work}/unit-{i}.o";
+      C.run log ["{target}/as","-march={isa}","-mabi=ilp32","-o",obj,src] ""
+      |> R.map (fn u -> obj)) (L.indexed (asm :: B.lines units))).
+
+link log target objs base elf =
+  C.run log (L.concat [
+    ["{target}/ld","-m","elf32lriscv","--emit-relocs","--gc-sections","--no-relax","--no-warn-rwx-segments",
+     "--defsym=PROC_IMAGE_BASE={base}","--defsym=_heap_start=_proc_image_end","--defsym=_heap_end=_proc_image_end",
+     "--defsym=_proc_arena_end=_proc_image_end","-T","{target}/link-app.ld","{target}/runtime.o"],
+    objs,["{target}/libgcc.a","-o",elf]]) "".
+
+pack meta p board versions work =
+  (native,actors,memory,message) = versions;
+  extra = "nativeabi {native}\nplaneactors {actors}\nplanememory {memory}\n";
+  fields = [("name",C.jsonStr (P.appText "name" p)),("id",C.jsonStr (P.appText "id" p)),
+    ("version",C.jsonStr (P.appText "version" p)),("entry",C.jsonStr "n/a"),("loadMode",C.jsonStr "process"),
+    ("target",C.jsonStr "riscv32-qos"),("board",C.jsonStr board),("isa",C.jsonStr isa),("callingConvention",C.jsonStr "ilp32"),
+    ("messageAbi",message),("sdkCompilerSha256",C.jsonStr (C.textOr "" "compilerSha256" meta)),
+    ("sdkPlatformSha256",C.jsonStr (C.textOr "" "rv32Sha256" meta))];
+  manifest = String.cat (fields |> L.map B.manifestLine |> S.concat) (B.requiredTable p.permissions);
+  C.readFile "{work}/first.elf" |> R.andThen (fn first ->
+    C.readFile "{work}/moved.elf" |> R.andThen (fn moved ->
+      Qar.write (Q.io Unit) manifest first {relocatable=True,moved=O.Some moved,delta=B.movedDeltaInt,imports=False,extra=extra})).
+
+publish meta board out work p bytes =
+  id = P.appText "id" p;
+  dest = "{out}/{id}.qa";
+  Q.sections bytes |> R.andThen (fn parts -> Q.loadFields (Q.part parts "LOAD"))
+  |> R.andThen (fn fields ->
+    size = Q.num fields "memsz";
+    C.check (size > 0 and (board == "virt32" or size <= 7340032)) "process image exceeds Spectre-MPU's 7 MiB system region"
+    |> R.andThen (fn u -> C.writeFile "{work}/app.qa" bytes)
+    |> R.andThen (fn u -> OS.rename "{work}/app.qa" dest)
+    |> R.map (fn u ->
+        _ = C.say "Built {dest} ({String.len bytes} bytes, {size} resident before placement and dynamic allocation)";
+        _ = C.say "Compiler {C.textOr "" "compilerSha256" meta}, RV32 inputs {C.textOr "" "rv32Sha256" meta}";
+        _ = C.say "Required grants {p.permissions}, no packaged assets, {String.len bytes - Q.num fields "imagesz"} bytes outside IMAGE";
+        _ = C.say "riscv32-qos {isa} ilp32, one hart, initial stack 16376 bytes, heap shared with the kernel";
+        dest)).
+
+# A native desktop runs as a foreground process. The desktop root-read
+# permission is projected onto its own read-only export of Files. Never
+# give the process a wildcard grant or silently discard other requests.
+# Window clients send AppWire views to Main and never open Graphics.
+windowMode u = O.withDefault "" (C.env "QOS_RV32_WINDOWED").
+windowed u = windowMode u == "1" or windowMode u == "paged".
+foreground p =
+  id = P.appText "id" p;
+  surface = ("/services/graphics/{id}","rw");
+  graphics = if windowed Unit then Nil else [surface];
+  if P.appText "kind" p != "desktop" then Ok p
+  else if L.isEmpty p.permissions then Ok {p | permissions = graphics}
+  else if p.permissions == [("/","read")] then
+    _ = C.say "Native desktop reads only the /services/files/{id} export";
+    Ok {p | permissions = ("/services/files/{id}","read") :: graphics}
+  else Err "Native foreground supports clock and read-only file browsing".
+
+entry p work =
+  if P.appText "kind" p != "desktop" then Ok p.entry else
+  # One extra pair of directories under build/ for target and board.
+  source = "../../{B.adapterEntry p}";
+  id = P.appText "id" p;
+  adapter = "{work}/entry.fpr";
+  driver = if windowed Unit then "window" else "foreground";
+  start = if windowMode Unit == "paged" then "Page = use \"{source}page\".\nmain = F.runWith \"{id}\" M.init M.update M.view Page.save Page.load."
+          else "main = F.run \"{id}\" M.init M.update M.view.";
+  C.check (not (L.any (fn c -> strIndexOf c source >= 0) ["\"", "\\", "\n", "\r"])) "unsupported character in desktop source path"
+  |> R.andThen (fn u -> C.writeFile adapter "profile extbase.\nM = use \"{source}\".\nF = use \"qos/{driver}\".\n{start}\n")
+  |> R.map (fn u -> adapter).
+
+compile sdk meta p board versions verbose out =
+  _ = B.environment sdk;
+  _ = H.setEnv "FPR_PATH" "{sdk}/compiler:{sdk}/modules/programs:{sdk}/modules/native";
+  _ = B.compilerSettings p;
+  _ = L.each (Ints.check p.root) (B.projectFiles p.root);
+  target = C.join sdk "rv32";
+  B.withWork out ".rv32-" verbose (fn work log ->
+    asm = "{work}/app.s";
+    entry p work |> R.andThen (fn src -> C.run log ["{sdk}/compiler/fpr","compile","--system=qos-native","--target=rv32","--profile=extbase",
+        "--prelude={sdk}/compiler/core/prelude.fpr",src,asm] p.root)
+    |> R.andThen (fn u -> B.abiOf meta asm)
+    |> R.andThen (fn u -> assemble log target work asm)
+    |> R.andThen (fn objs ->
+        link log target objs "0" "{work}/first.elf"
+        |> R.andThen (fn u -> link log target objs B.movedDelta "{work}/moved.elf"))
+    |> R.andThen (fn u -> pack meta p board versions work)
+    |> R.andThen (publish meta board out work p)).
+
+build sdk where compiler verbose board =
+  C.check (board == "tangnano20k" or board == "virt32") "riscv32-qos requires --board tangnano20k or --board virt32"
+  |> R.andThen (fn u -> B.sdkMeta sdk)
+  |> R.andThen (fn meta ->
+    B.native Unit |> R.andThen (fn archs -> (arch,_,_,_) = archs; B.compatible meta arch)
+    |> R.andThen (fn u -> H.realpath "{sdk}/compiler/fpr")
+    |> R.andThen (fn fpr -> B.sameCompiler compiler fpr |> R.andThen (fn u -> C.digest fpr))
+    |> R.andThen (fn digest -> C.check (C.textIs "compilerSha256" meta digest) "SDK compiler changed")
+    |> R.andThen (fn u -> inputs sdk meta)
+    |> R.andThen (fn versions ->
+      P.load where |> R.andThen foreground |> R.andThen (fn p ->
+        P.checkSdkVersion p.sdk meta
+        |> R.andThen (fn u -> C.check (p.manifest == 2) "riscv32-qos needs a manifest = 2 project")
+        |> R.andThen (fn u -> C.check (L.isEmpty (P.keys p.platform)) "Portable platform overrides cannot be linked into RV32")
+        |> R.andThen (fn u -> outputDir p board)
+        |> R.andThen (compile sdk meta p board versions verbose)))).

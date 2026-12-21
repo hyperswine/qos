@@ -1,0 +1,28 @@
+# Run one installed SDK image without Files, display, or any endpoint
+# grants. The upper two MiB hold the unchanged QAR2 archive. This is a
+# qualification kernel, independent of the SD boot volume.
+profile extbase.
+unsafe program.
+NI = use "nativeimage".
+M = use "../programs/mods/manifest".
+AC = use "std/actor".
+Sys.mpuArchive : Unit -> String .
+Sys.counterMetric : Int -> Int .
+Sys.reservePid : Unit -> Int .
+Sys.arenaFree : Int -> Int .
+
+main =
+  me = myself Unit;
+  _ = print "parity arena={Sys.counterMetric 0}";
+  qa = Sys.mpuArchive Unit;
+  manifest = case M.parseQa qa of Ok m -> m | Err why -> error why;
+  id = M.id manifest;
+  _ = if M.req manifest != Nil or M.mode manifest != "process" then error "requires headless process with no grants" else Unit;
+  _ = print "parity load {id} bytes={String.len qa} free={Sys.arenaFree 0}";
+  start = AC.nowMs Unit;
+  (ok,why,root) = NI.placeAs (M.capsBlob id Nil) (Sys.reservePid Unit) qa;
+  _ = if ok != 2 then error "placement failed {why}" else Unit;
+  _ = print "parity placed ms={AC.nowMs Unit - start} free={Sys.arenaFree 0}";
+  answer = NI.result me root;
+  _ = print "parity done {answer} peak={Sys.counterMetric 1} stack={Sys.counterMetric 2} elapsed={AC.nowMs Unit - start}";
+  answer.

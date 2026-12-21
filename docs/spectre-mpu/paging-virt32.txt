@@ -1,0 +1,39 @@
+paged-final
+desktop arena=5095424
+placed main pid=1 free=3350528
+placed clock pid=2 free=2580480
+placed files pid=3 free=1437696
+evicted files pid=3 freeBefore=1433600 freeAfter=2469888
+placed files pid=4 free=1372160
+restored files pid=4 bytes=285 revision=5
+127 63 19 1564 133 2363 3989504
+hud: HOLDS
+stress2
+desktop arena=5095424
+placed main pid=1 free=3350528
+placed clock pid=2 free=2580480
+placed files pid=3 free=1437696
+evicted files pid=3 freeBefore=1433600 freeAfter=2469888
+test temporary background allocation in bytes
+1114112
+evicted clock pid=2 freeBefore=1372160 freeAfter=1896448
+placed files pid=4 free=1916928
+restored files pid=4 bytes=285 revision=5
+127 63 19 1564 133 2363 4014080
+127 63 20 1564 133 2363 4014080
+placed clock pid=5 free=1363968
+restored clock pid=5 bytes=209 revision=9
+127 63 21 1564 133 2363 4014080
+127 63 22 1575 133 2369 4014080
+127 63 23 1575 133 2369 4014080
+evicted clock pid=5 freeBefore=1409024 freeAfter=1929216
+127 63 24 1575 133 2369 4014080
+hud: HOLDS
+failure
+desktop arena=5103616
+placed clock pid=1 free=3883008
+kept clock save failed test disk full
+evicted clock pid=1 freeBefore=3854336 freeAfter=4378624
+placed clock pid=2 free=3817472
+restored clock pid=2 bytes=175 revision=1
+[fpr] main => page failure recovery HOLDS

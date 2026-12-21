@@ -30,9 +30,15 @@ start : Me -> Result Context String .
 start caller = startWith caller defaultBlock.
 
 startWith : Me -> (Int -> Me -> Device -> Actor (Actor (Int, Result IO.Reply String), Int, IO.Request)) -> Result Context String .
-startWith caller makeBlock =
+startWith caller makeBlock = startServices True caller makeBlock.
+
+# Headless standalone apps may need Files without a network listener.
+startOffline : Me -> Result Context String .
+startOffline caller = startServices False caller defaultBlock.
+
+startServices withNetwork caller makeBlock =
   hart = if Sys.harts Unit > 1 then 1 else 0;
-  admin = AC.spawnWithOn hart (AC.Static 16) (actor (AC.answersTo caller) hart makeBlock);
+  admin = AC.spawnWithOn hart (AC.Static 16) (actor withNetwork (AC.answersTo caller) hart makeBlock);
   case receiveFromRes (AC.answers caller) admin of
       Err why -> Err "lifecycle: startup failed: {why}"
     | Ok borrowed -> answer = keep borrowed; _ = drop borrowed; answer.
@@ -49,10 +55,10 @@ defaultBlock hart admin dev = IO.serveWithOn hart admin dev unsupported unsuppor
 
 unsupported q = Err "block: native budgets unsupported".
 
-actor : Actor (Result Context String) -> Int -> (Int -> Me -> Device -> Actor (Actor (Int, Result IO.Reply String), Int, IO.Request)) -> Self (Actor (Int, Result String String), Int, Request) -> Unit .
-actor caller hart makeBlock self =
+actor : Bool -> Actor (Result Context String) -> Int -> (Int -> Me -> Device -> Actor (Actor (Int, Result IO.Reply String), Int, IO.Request)) -> Self (Actor (Int, Result String String), Int, Request) -> Unit .
+actor withNetwork caller hart makeBlock self =
   me = T.me self;
-  net = case Net.start me of Ok a -> Some a | Err why -> _ = Sys.logAt 2 "network: offline ({why})"; None;
+  net = if not withNetwork then None else case Net.start me of Ok a -> Some a | Err why -> _ = Sys.logAt 2 "network: offline ({why})"; None;
   dev = device "blk";
   disk = makeBlock hart me dev;
   ready = case IO.capacity me disk of

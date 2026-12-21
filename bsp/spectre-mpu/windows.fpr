@@ -1,0 +1,68 @@
+# Three independently loaded Native process images on one actor plane.
+# Only Main can present. Hand it the two root addresses after admission.
+profile extbase.
+unsafe program.
+D = use "desktop".
+HUD = use "hud".
+NI = use "../../tests/nativeimage".
+C = use "../../tests/nativecounter".
+M = use "../../programs/mods/manifest".
+T = use "std/typedactor".
+EP = use "../../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Sys.confine : (pid : Int | pid > 0) -> (budget : Int | budget > 0) -> Result String String .
+Sys.mpuDiscardRecord : Int -> Int .
+Sys.arenaFree : Int -> Int .
+Sys.mpuReport : String -> Int .
+Sys.retireActors : Int -> Int .
+Sys.killPid : (pid : Int | pid > 0) -> String -> Int .
+
+load limit me ns id rights =
+  case D.diskPackageWith limit id of
+      Err why -> Err why
+    | Ok qa -> case M.parseQa qa of
+          Err why -> Err why
+        | Ok manifest ->
+          if M.id manifest != id or M.mode manifest != "process" or M.req manifest != rights
+          then Err "invalid process manifest {id}"
+          else D.place me ns id rights qa.
+
+tryPlace me ns id rights budget =
+  tryPlaceWith 1015808 me ns id rights budget.
+tryPlaceWith limit me ns id rights budget =
+  result = Sys.arena (fn u -> load limit me ns id rights);
+  _ = Sys.mpuDiscardRecord 0;
+  case result of
+      Err why -> Err why
+    | Ok (pid,root) ->
+      if pid <= 0 or budget <= 0 then error "bad process" else
+      case Sys.confine pid budget of
+          Err why ->
+            _ = Sys.killPid pid "budget failure";
+            _ = C.must (EP.grant me ns pid Nil);
+            Err why
+        | Ok _ ->
+          _ = Sys.mpuReport "placed {id} pid={pid} free={Sys.arenaFree 0}";
+          Ok (pid,root).
+
+place me ns id rights budget = C.must (tryPlace me ns id rights budget).
+
+stop pid = if pid <= 0 then 0 else Sys.killPid pid "desktop ended".
+retire me ns pid =
+  _ = C.must (EP.grant me ns pid Nil);
+  Sys.retireActors pid.
+
+desktop me ns =
+  (mainPid,shell) = place me ns "main" (D.allowed "browse" "main") 786432;
+  (clockPid,clock) = place me ns "clock" Nil 196608;
+  (filesPid,files) = place me ns "files" [("/services/files/files","read")] 262144;
+  _ = C.must (send (T.untyped shell) [("clock",clock),("files",files)]);
+  answer = NI.result me shell;
+  _ = stop clockPid;
+  _ = stop filesPid;
+  _ = if NI.settle 0 400 then Unit else error "desktop processes still live";
+  _ = retire me ns clockPid;
+  _ = retire me ns filesPid;
+  _ = retire me ns mainPid;
+  answer.
+
+main = D.supervised HUD.start desktop.

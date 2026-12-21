@@ -1,0 +1,13 @@
+# Benchmark-only directory. Leave both immutable SD volumes untouched.
+# F6 asks the next loss of focus to exercise the actual checkpoint path.
+profile extbase.
+unsafe program.
+Card = use "../bsp/spectre-mpu/handoffcard".
+H = use "../bsp/spectre-mpu/handoff".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Sys.mpuThreshold : Unit -> Int .
+rows = "/Row01\n/Row02\n/Row03\n/Row04\n/Row05\n/Row06\n/Row07\n/Row08\n/Row09\n/Row10\n/Row11\n/Row12\n/Row13\n/Row14\n/Row15\n/Row16\n/Row17\n/Row18\n/Row19\n/Row20\n/Row21\n/Row22\n/Row23\n/Row24\n".
+fixture pages apps until me client url =
+  if url == "/services/files/files/index/latest" then Ok (EP.IStr rows)
+  else Card.matchRead pages apps until me client url.
+main = Card.run fixture (H.desktopAt (fn u -> Sys.mpuThreshold Unit)).

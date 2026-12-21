@@ -471,7 +471,7 @@ buildApp sdk meta fpr p verbose (arch, target, _, triple) stamp =
       |> R.andThen (fn out ->
           _ = environment sdk;
           # an app may use the onboard programs' modules (mods/...), as Main does
-          _ = H.setEnv "FPR_PATH" "{C.join sdk "compiler"}:{C.join sdk "modules/programs"}";
+          _ = H.setEnv "FPR_PATH" "{C.join sdk "compiler"}:{C.join sdk "modules/programs"}:{sdk}/modules/portable";
           _ = compilerSettings p;
           tools sdk meta |> R.andThen (fn tl ->
             (clang, ld) = tl;
@@ -517,5 +517,5 @@ buildApp sdk meta fpr p verbose (arch, target, _, triple) stamp =
                                  ("optimize", C.jsonStr (P.optimize p))],
                                 case C.textField "release" meta of O.Some r -> [("sdkRelease", C.jsonStr r)] | O.None -> Nil,
                                 if P.memoryMb p > 0 then [("compilerMemoryMb", str (P.memoryMb p))] else Nil];
-                              archive sdk work log (String.cat (fields |> L.map manifestLine |> S.concat) tables) image moved False)
+                              archive sdk work log (String.cat (fields |> L.map manifestLine |> S.concat) (String.cat (requiredTable p.permissions) tables)) image moved False)
                           |> R.andThen (fn qa -> publish qa out p stamp))))))))).

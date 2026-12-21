@@ -1,0 +1,98 @@
+#pragma once
+#include "page_store.h"
+/* C never overlaps either desktop volume or the writable journal. Its
+ * index contains one sector offset and compressed byte count per page. */
+#define HANDOFF_MARKER (DESKTOP_HEADER+2u)
+#define HANDOFF_START (PAGE_APPS+DESKTOP_APP_BLOCKS)
+#define HANDOFF_LIMIT (PAGE_LOG-HANDOFF_START)
+#define HANDOFF_PAGES 1536u
+#define HANDOFF_INDEX (HANDOFF_PAGES/128u)
+#define PAGED_CRC 0x2aecb05eu
+_Static_assert(HANDOFF_PAGES*8<=PAGE_INDEX,"virtual device overlap");
+_Static_assert(HANDOFF_LIMIT==6656u,"game region");
+static inline int handoff_sector(uint32_t lba) {
+  return lba==HANDOFF_MARKER || lba-HANDOFF_START<HANDOFF_LIMIT;
+}
+static void handoff_marker(uint32_t *data,unsigned n,uint32_t crc) {
+  desktop_marker(data,crc);
+  data[0]=0x33574451u;
+  data[3]=HANDOFF_START;
+  data[4]=n;
+  data[7]=HANDOFF_PAGES;
+}
+static inline unsigned handoff_mount(unsigned last,card_read get,uint32_t crc) {
+  uint32_t data[128],expected[128];
+  if (!page_mounted(last,get,PAGED_CRC) || !get(HANDOFF_MARKER,data)) return 0;
+  unsigned n=data[4];
+  if (n<=HANDOFF_INDEX || n>HANDOFF_LIMIT) return 0;
+  handoff_marker(expected,n,crc);
+  return desktop_match(data,expected) ? n : 0;
+}
+static inline int handoff_install(unsigned last,card_read get,card_write put,
+                                  card_source source,unsigned n,uint32_t crc) {
+  uint32_t data[128],check[128];
+  if (n<=HANDOFF_INDEX || n>HANDOFF_LIMIT || !page_mounted(last,get,PAGED_CRC)) return 0;
+  for (unsigned i=HANDOFF_MARKER;i<DESKTOP_BLOCK;i++) if (!erased_sector(get,i)) return 0;
+  for (unsigned i=HANDOFF_START;i<PAGE_LOG;i++) if (!erased_sector(get,i)) return 0;
+  for (unsigned i=0;i<n;i++) {
+    source(i,data);
+    if (!put(HANDOFF_START+i,data) || !get(HANDOFF_START+i,check) || !desktop_match(data,check)) return 0;
+  }
+  handoff_marker(data,n,crc);
+  return put(HANDOFF_MARKER,data) && handoff_mount(last,get,crc)==n;
+}
+
+/* LZ4 raw block subset, no external dictionary. Both lengths and offsets
+ * are hostile even on a CRC-pinned card. Accept only a complete page. */
+static int run_length(const uint8_t **p,const uint8_t *end,unsigned *len) {
+  if (*len!=15) return 1;
+  unsigned next;
+  do {
+    if (*p==end) return 0;
+    next=*(*p)++;
+    *len+=next;
+  } while (next==255);
+  return *len<=4096;
+}
+static int unpack_page(uint8_t *out,const uint8_t *p,unsigned n) {
+  if (!n || n>4096) return 0;
+  if (n==4096) { __builtin_memcpy(out,p,n); return 1; }
+  const uint8_t *end=p+n;
+  unsigned used=0;
+  while (p<end) {
+    unsigned token=*p++,lit=token>>4,match=token&15;
+    if (!run_length(&p,end,&lit) || lit>(unsigned)(end-p) || lit>4096-used) return 0;
+    __builtin_memcpy(out+used,p,lit);
+    p+=lit; used+=lit;
+    if (p==end) return used==4096;
+    if (end-p<2) return 0;
+    unsigned back=p[0]+256u*p[1];
+    p+=2;
+    if (!back || back>used || !run_length(&p,end,&match) || match+4>4096-used) return 0;
+    for (unsigned i=0;i<match+4;i++,used++) out[used]=out[used-back];
+  }
+  return 0;
+}
+typedef struct {
+  uint32_t index[HANDOFF_PAGES],raw[1024];
+  uint8_t page[4096];
+  unsigned sectors,cached;
+} handoff_disk;
+static inline int handoff_read(handoff_disk *d,card_read get,unsigned sector,uint8_t *out) {
+  unsigned i=sector/8;
+  if (i>=HANDOFF_PAGES || d->sectors<=HANDOFF_INDEX || d->sectors>HANDOFF_LIMIT) return 0;
+  if (d->cached!=i+1) {
+    d->cached=0;
+    unsigned v=d->index[i],off=v&65535,n=v>>16,blocks=(n+511)/512;
+    if (!v) __builtin_memset(d->page,0,4096);
+    else {
+      if (!n || n>4096 || off<HANDOFF_INDEX || off>d->sectors-blocks) return 0;
+      for (unsigned j=0;j<blocks;j++)
+        if (!get(HANDOFF_START+off+j,d->raw+j*128)) return 0;
+      if (!unpack_page(d->page,(uint8_t *)d->raw,n)) return 0;
+    }
+    d->cached=i+1;
+  }
+  __builtin_memcpy(out,d->page+512*(sector%8),512);
+  return 1;
+}

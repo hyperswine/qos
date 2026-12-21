@@ -48,7 +48,7 @@ buildNative kernelOverride xlen =
     testSrc
   ];
   RT.command env (["riscv64-unknown-elf-gcc"] + cflags +
-    ["-Wl,--gc-sections", "-T", "{fpr}/machine/virt/link.ld", "-I{fpr}/runtime", "-I{fpr}/machine/virt"] +
+    ["-Wl,--gc-sections", "-T", setting "NATIVE_LINK_SCRIPT" "{fpr}/machine/virt/link.ld", "-I{fpr}/runtime", "-I{fpr}/machine/virt"] +
     linkInputs + ["-lgcc", "-o", kernel]).
 
 # ---- Helpers ----

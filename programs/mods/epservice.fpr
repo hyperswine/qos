@@ -54,9 +54,23 @@ nsStep self (NsSt ents grants tidy) =
 
 # The rules are EP.nsMsg's; this state also carries when to reclaim.
 nsMsg : NsSt -> EP.Ns -> NsSt .
-nsMsg (NsSt ents grants tidy) q =
-  EP.NsSt es gs = EP.nsMsg (EP.NsSt ents grants) q;
-  NsSt es gs tidy.
+nsMsg (NsSt ents grants tidy) q = case q of
+    NsGrant pid gs to ->
+      # grantsOf uses the first row for a PID and defaults to Nil.
+      # Remove obsolete rows so revoked processes retain no grant history.
+      next = case gs of
+          Nil -> withoutPid grants pid
+        | _ -> (pid, EP.copyGrants gs) :: withoutPid grants pid;
+      T.reply to (Ok 1) >> NsSt ents next tidy
+  | other ->
+      EP.NsSt es gs = EP.nsMsg (EP.NsSt ents grants) other;
+      NsSt es gs tidy.
+
+withoutPid : (xs : List (Int, List (String, String)) | measure xs) -> Int -> List (Int, List (String, String)) .
+withoutPid xs pid = case xs of
+    Nil -> Nil
+  | row :: rest -> (p, _) = row;
+      if p == pid then withoutPid rest pid else row :: withoutPid rest pid.
 
 lsStep : Actor EP.Ns -> Self EP.Ep -> (List (Int, String), Int, AC.Tidy) -> (Bool, (List (Int, String), Int, AC.Tidy)) .
 lsStep ns self (hs, next, tidy) =

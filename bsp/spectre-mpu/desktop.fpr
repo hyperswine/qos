@@ -1,0 +1,135 @@
+# Spectre single-foreground supervisor. Only Main can request a launch.
+# Reap the outgoing image and revoke its grants before the next archive
+# is read. Applications get the bounded Graphics service and their own
+# Files export, never the package store or another app's private records.
+profile extbase.
+unsafe program.
+G = use "graphics".
+C = use "../../tests/nativecounter".
+NI = use "../../tests/nativeimage".
+M = use "../../programs/mods/manifest".
+AC = use "std/actor".
+EP = use "../../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Endpoint = use "../../programs/mods/epservice".
+Files = use "../../programs/mods/files".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+QL = use "../../programs/mods/qlog".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+Str = use "std/string".
+Sys.confine : (pid : Int | pid > 0) -> (budget : Int | budget > 0) -> Result String String .
+Sys.bindNs : Actor EP.Ns -> Unit .
+Sys.reservePid : Unit -> Int .
+Sys.arenaFree : Int -> Int .
+Sys.counterMetric : Int -> Int .
+Sys.mpuReport : String -> Int .
+Sys.mpuVideo : Int -> Int .
+
+browseRead fs until me client url =
+  route = if url == "/services/files/main/index/latest" then "/services/files/apps/index/latest" else url;
+  Files.readRecordUntil (Some fs) until me client route.
+browseWrite fs until me client url data = Files.writeRecordUntil (Some fs) until me client url data.
+surface id = ("/services/graphics/{id}","rw").
+allowed "browse" id = [("/services/files/{id}","read"),surface id].
+allowed "surface" id = [surface id].
+allowed "save" id = [("/services/files/{id}","rw"),surface id].
+allowed _ _ = Nil.
+
+place me ns id rights qa =
+  pid = Sys.reservePid Unit;
+  _ = C.must (EP.grant me ns pid rights);
+  (ok,why,root) = NI.placeAs (M.capsBlob id rights) pid qa;
+  if ok == 2 then Ok (pid,root)
+  else _ = C.must (EP.grant me ns pid Nil); Err "bad image {why}".
+
+archive limit dev head url =
+  # The RAM install disk contains only individually framed records. Fail
+  # closed on packed or malformed entries instead of using a stale prefix.
+  (end,page,len) = Sys.loop (1,0,0) (fn state ->
+    (i,p,n) = state;
+    if i >= head then (False,state) else case QL.parseHdrH (QL.pageRead dev i) of
+        Err _ -> (False,(0,0,0))
+      | Ok (QL.RecH tag pages size key hash) ->
+        if (tag != "QREC" and tag != "QDEL") or pages < 0 or pages > head - i - 1 or size < 0 or size > pages*4096
+        then (False,(0,0,0)) else
+        nextPage = i + pages + 1;
+        if key == url then (True,(nextPage,i + 1,if tag == "QDEL" then 0 else size))
+        else (True,(nextPage,p,n)));
+  if end != head or len < 1 or len > limit then Err "invalid package extent"
+  else Ok (blkReadRecord (device "blk") page len).
+
+diskPackage id = diskPackageWith 655360 id.
+diskPackageWith limit id =
+  # With no active app, walk the committed volume directly. Relocation
+  # needs only one archive and no large IPC reply or index cache.
+  deviceView = QL.direct (device "blk");
+  QL.Meta head _ _ _ _ _ _ = C.must (QL.openMeta deviceView);
+  archive limit deviceView head "apps/{id}.qa".
+
+launch package me ns id profileName =
+  case package id of
+      Err why -> Err "read failed {why}"
+    | Ok qa -> case M.parseQa qa of
+        Err why -> Err "bad image {why}"
+      | Ok manifest ->
+        _ = Sys.mpuReport "archive {id} bytes={String.len qa} free={Sys.arenaFree 0}";
+        rights = allowed profileName id;
+        if M.id manifest != id or M.mode manifest != "process" then Err "bad identity" else
+        if M.req manifest != rights then Err "refused grant" else
+        place me ns id rights qa.
+
+# A closed application cannot chain-launch. Only a validated Main result
+# can select a process, and no request is allowed to grant wildcard rights.
+home = ("main","browse").
+next reply = case Str.split " " reply of
+    [profileName,id] -> if M.validId id == Ok id and id != "main" then (id,profileName) else home
+  | _ -> home.
+
+# Keep only the handle and PID across the arena boundary. In particular
+# the .qa input buffer must be reusable before the first application frame.
+foreground package me ns id profileName =
+  case Sys.arena (fn u -> launch package me ns id profileName) of
+      Err why -> why
+    | Ok (pid,root) ->
+      _ = Sys.mpuReport "placed {id} free={Sys.arenaFree 0}";
+      answer = if pid <= 0 then error "invalid pid" else
+        case Sys.confine pid (if profileName == "isolated" then 32768 else 786432) of
+            Ok _ -> NI.result me root
+          | Err why -> _ = Sys.killPid pid "budget failure"; "budget failed {why}";
+      _ = C.reclaim me ns pid;
+      answer.
+
+step package me ns (id,profileName) =
+  _ = Sys.mpuReport "loading {id} free={Sys.arenaFree 0}";
+  _ = if id == "terra" then Sys.mpuVideo 9 else 0;
+  reply = foreground package me ns id profileName;
+  _ = if id == "terra" then Sys.mpuReport "display faces={Sys.mpuVideo 4} tile={Sys.mpuVideo 5} commands={Sys.mpuVideo 6} flips={Sys.mpuVideo 7} scans={Sys.mpuVideo 8}" else 0;
+  _ = if id == "terra" then Sys.mpuReport "gpu qgs={Sys.mpuVideo 19} prepMax={Sys.mpuVideo 10} flipMax={Sys.mpuVideo 11} skipped={Sys.mpuVideo 12} busy={Sys.mpuVideo 13} fetchWait={Sys.mpuVideo 14} setup={Sys.mpuVideo 15} setupWait={Sys.mpuVideo 16} parallel={Sys.mpuVideo 17} copyOverlap={Sys.mpuVideo 18}" else 0;
+  _ = Sys.mpuReport "exit {id} {reply} peak={Sys.counterMetric 1} cached={Sys.counterMetric 4} misses={Sys.mpuVideo 3}";
+  if id != "main" then (True,home) else
+  task = next reply;
+  if task == home then (False,home) else (True,task).
+
+main = run diskPackage.
+run package = runWith package G.start.
+runWith package startGraphics = supervised startGraphics (single package).
+single package me ns =
+  _ = Sys.loop home (step package me ns);
+  "Main failed".
+supervised startGraphics supervisor = withStorage startGraphics (fn me ns fs -> supervisor me ns).
+withStorage startGraphics supervisor =
+  withSources startGraphics (fn fs -> (browseRead fs,browseWrite fs)) supervisor.
+withSources startGraphics routes supervisor =
+  me = myself Unit;
+  _ = print "desktop arena={Sys.counterMetric 0}";
+  fs = Wire.spawn 8 Wire.inboxBytes (QL.smallBoard (device "blk"));
+  # Force the cold QLog scan to finish before relocation monopolises the
+  # hart. Otherwise an outstanding Block request can expire during placement.
+  until = C.must (Wire.deadline 120000);
+  _ = C.must (FS.rpcUntil until me fs 5 "" "");
+  _ = print "desktop storage ready";
+  ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;
+  (reader,writer) = routes fs;
+  _ = C.must (EP.register me ns "/services/files" (Wire.spawn 8 Wire.inboxBytes (Endpoint.simpleUntil reader writer)));
+  _ = C.must (EP.register me ns "/services/graphics" (startGraphics G.input));
+  _ = Sys.bindNs ns;
+  supervisor me ns fs.

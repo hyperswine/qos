@@ -1,0 +1,48 @@
+# Native desktop adapter. Each .qa owns its own model and Files grant.
+# A view is data. Only the shell holds a lease on the scanout surface.
+profile extbase.
+A = use "std/actor".
+T = use "std/typedactor".
+AW = use "programs/mods/appwire".
+D = use "qos/desktop".
+F = use "qos/foreground".
+P = use "qos/process".
+
+W = use "programs/mods/windowwire".
+
+step me ns id init update view save load (state,rev) =
+  case receive (A.answers me) of
+      W.Checkpoint to ->
+        result = case state of
+            None -> Err "window has no model"
+          | Some (w,h,m) -> case save m of
+                Err why -> Err why
+              | Ok bytes -> Ok (W.Page w h rev bytes);
+        _ = T.reply to result;
+        (True,(state,rev))
+    | W.Restore (W.Page w h revision bytes) to ->
+        restored = case state of
+            Some _ -> Err "window already active"
+          | None -> if w <= 0 or h <= 0 or revision <= 0 then Err "invalid checkpoint" else load bytes;
+        (case restored of
+            Err why -> _ = T.reply to (Err why); (True,(state,rev))
+          | Ok model -> _ = T.reply to (Ok Unit); (True,(Some (w,h,model),revision)))
+    | W.Reset sid to -> _ = T.reply to (AW.Closed sid (Ok Unit)); (True,(None,0))
+    | W.Deliver sid event to ->
+      (w,h,model) = case state of
+          None -> (960,530,F.dispatch me ns id update init)
+        | Some live -> live;
+      (width,height) = case event of AW.Resize x y -> (x,y) | _ -> (w,h);
+      next = F.dispatch me ns id update (update (D.fromWire event) model);
+      (tree,vals,status) = view (width,height) next;
+      revision = if rev >= 1000000000 then 1 else rev + 1;
+      _ = T.reply to (AW.Frame sid revision tree vals status);
+      (True,(Some (width,height,next),revision)).
+
+runWith id init update view save load =
+  P.withFiles id (fn me ns ->
+    _ = Sys.loop (None,0) (step me ns id init update view save load);
+    "closed {id}").
+
+run id init update view = runWith id init update view
+  (fn m -> Err "no window codec") (fn bytes -> Err "no window codec").

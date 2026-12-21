@@ -1,0 +1,62 @@
+unsafe program.
+# One mounted test volume and one running kernel. Return only a phase
+# number across the region boundary so the two archives never coexist.
+M = use "../programs/mods/manifest".
+C = use "nativecounter".
+QL = use "../programs/mods/qlog".
+NI = use "nativeimage".
+AC = use "std/actor".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Endpoint = use "../programs/mods/epservice".
+Files = use "../programs/mods/files".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+Sys.bindNs : Actor EP.Ns -> Unit .
+Sys.arenaFree : Int -> Int .
+Sys.counterMetric : Int -> Int .
+
+package me fs path =
+  until = C.must (Wire.deadline 120000);
+  C.must (FS.rpcUntil until me fs 1 path "").
+
+installed = "apps/counter.qa".
+
+phase me fs ns 0 =
+  qa = package me fs installed;
+  (pid, _) = C.launch me ns qa;
+  _ = C.waitSaved me fs 500;
+  killed = if pid > 0 then Sys.killPid pid "app upgrade" else 0;
+  _ = C.reclaim me ns pid;
+  _ = print "upgrade first saved=1 killed={killed}";
+  if killed > 0 then (True,1) else error "expected live process".
+
+phase me fs ns 1 =
+  next = package me fs "staging/update.qa";
+  manifest = C.must (M.parseQa next);
+  _ = if M.id manifest == "counter" and M.version manifest == "1.0.1" then Unit else error "bad update";
+  until = C.must (Wire.deadline 120000);
+  _ = C.must (FS.rpcUntil until me fs 2 installed next);
+  _ = print "upgrade installed bytes={String.len next}";
+  (True,2).
+
+phase me fs ns _ =
+  qa = package me fs installed;
+  version = M.version (C.must (M.parseQa qa));
+  (pid, root) = C.launch me ns qa;
+  reply = NI.result me root;
+  _ = C.reclaim me ns pid;
+  _ = print "upgrade version={version} result={reply}";
+  if version == "1.0.1" and reply == "counter-v2: recovered=1 saved=2 denied=yes"
+  then (False,3) else error "wrong replacement".
+
+main =
+  me = myself Unit;
+  fs = Wire.spawn 8 Wire.inboxBytes (QL.smallBoard (device "blk"));
+  _ = print "upgrade arena={Sys.counterMetric 0}";
+  ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;
+  _ = C.must (EP.register me ns "/services/files" (Wire.spawn 8 Wire.inboxBytes (Files.serve (Some fs))));
+  _ = Sys.bindNs ns;
+  end = Sys.loop 0 (phase me fs ns);
+  saved = C.must (FS.readLatest me fs "counter/value");
+  check = FS.readLatest me fs "other/value";
+  if end == 3 and saved == "2" and check == Err "no such file" then "counterupgrade: HOLDS" else error "upgrade lost data".

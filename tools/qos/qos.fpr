@@ -1,6 +1,7 @@
 # qos.fpr -- the `qos` command-line entry point for the QOS Portable SDK.
 
 B = use "build".
+RV = use "rv32".
 C = use "common".
 Cli = use "std/cli".
 H = use "host".
@@ -29,6 +30,7 @@ helpText = S.concat [
   "commands:\n",
   "  new DEST                         a desktop app project\n",
   "  build [PROJECT] [-v] [-f]        build build/ID.qa (skip if up to date; -f forces rebuild)\n",
+  "  build [PROJECT] --target riscv32-qos --board tangnano20k|virt32\n",
   "  disk create DEST [--size MIB]    a new, empty Main disk\n",
   "  disk add DISK APP.qa [URL]       add or replace an app file (default /apps/<APP>.qa)\n",
   "  install APP.qa DISK              install or update a desktop app on a Main disk\n",
@@ -163,8 +165,16 @@ command sdk ("new" :: rest) =
         [dest] -> scaffold sdk dest
       | _ -> usageError "the following arguments are required: destination").
 command sdk ("build" :: rest) =
-  withArgs rest ["--compiler"] ["-v", "--verbose", "-f", "--force"] 1 (fn a ->
-    B.build sdk (argOr a 0 ".") (value a "--compiler") (flag a ["-v", "--verbose"]) (flag a ["-f", "--force"]) |> R.map (fn d -> Unit)).
+  withArgs rest ["--compiler", "--target", "--board"] ["-v", "--verbose", "-f", "--force"] 1 (fn a ->
+    project = argOr a 0 ".";
+    compiler = value a "--compiler";
+    verbose = flag a ["-v", "--verbose"];
+    board = value a "--board";
+    (case O.withDefault "qos-portable" (value a "--target") of
+        "riscv32-qos" -> RV.build sdk project compiler verbose (O.withDefault "" board)
+      | "qos-portable" -> if O.isSome board then Err "--board requires --target riscv32-qos" else
+          B.build sdk project compiler verbose (flag a ["-f", "--force"])
+      | t -> Err "unknown build target {t}") |> R.map (fn d -> Unit)).
 command sdk ("disk" :: "create" :: rest) =
   withArgs rest ["--profile", "--size"] Nil 1 (fn a ->
     case (a.positional, value a "--profile", value a "--size") of

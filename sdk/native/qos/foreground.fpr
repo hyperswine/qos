@@ -1,0 +1,88 @@
+# Native adapter for the Clock and read-only browser desktop jobs. Reuse
+# the project model, update and view, including its own row hit testing.
+profile extbase.
+D = use "qos/desktop".
+UI = use "qos/ui".
+F = use "qos/session".
+S = use "qos/surface".
+Surface = use "std/surface".
+Scene = use "programs/mods/scene2d".
+List = use "std/list".
+Str = use "std/string".
+
+job _ _ _ D.Clock = Ok (D.Time (F.now Unit / 1000)).
+job me ns id D.ListUrls = case F.read me ns id "index" of
+    Ok lines -> Ok (D.Lines (List.filter (fn s -> s != "") (Str.split "\n" lines)) "Files")
+  | Err why -> Err why.
+job me ns id (D.ReadFile path) =
+  if String.len path < 2 or String.at path 0 != 47 then Err "invalid path" else
+  case F.read me ns id (String.sub path 1 (String.len path)) of
+      Ok text -> Ok (D.Text text)
+    | Err why -> Err why.
+job _ _ _ other = Err "job unavailable on this board".
+
+dispatch me ns id update (model,cmds) = case cmds of
+    Nil -> model
+  | [D.Fetch token req] ->
+      (next,more) = update (D.Arrived token (job me ns id req)) model;
+      (case more of Nil -> next | _ -> error "chained jobs unavailable")
+  | _ -> error "unsupported desktop command batch".
+
+# The hardware commits at most 192 sprites including glyphs. Keep the
+# first two lines for the app header, then use the SDK row geometry.
+clean : String -> Int -> (rem : Int | measure rem) -> String .
+clean text i rem = if rem <= 0 then "" else if i >= String.len text then "" else
+  c = String.at text i;
+  ch = if c < 32 or c > 126 then "?" else String.sub text i 1;
+  String.cat ch (clean text (i + 1) (rem - 1)).
+labels : (n : Int | measure n) -> List Scene.Sn -> List String -> List String .
+labels n nodes acc = if n <= 0 then acc else case nodes of
+    Nil -> acc
+  | node :: rest -> case node of
+      Scene.Lbl attrs text -> labels (n - 1) rest (text :: acc)
+    | Scene.Box attrs children -> labels (n - 1) (List.append children rest) acc
+    | _ -> labels (n - 1) rest acc.
+rows : {top : Int, margin : Int, metrics : {pitch : Int | a} | b} -> Int -> Int -> (texts : List String | measure texts) -> List Surface.Item .
+rows spec index left texts =
+  if left <= 0 then Nil else case texts of
+      Nil -> Nil
+    | line :: rest ->
+      y = if index == 0 then 18 else if index == 1 then 50 else spec.top + (index - 2)*spec.metrics.pitch;
+      size = if index == 1 then 42 else 54;
+      text = clean line 0 (if size < left then size else left);
+      S.label spec.margin y text :: rows spec (index + 1) (left - String.len text) rest.
+
+paint me target (w,h) view m =
+  (tree,_,status) = view (w,h) m;
+  lines = List.reverse (labels 256 [tree] Nil);
+  F.draw me target (S.fill 0 0 w 78 171 :: S.fill 0 (h - 26) w 26 132 ::
+    S.label 20 (h - 22) (clean status 0 28) :: S.label (w - 180) (h - 22) "ESC  Main" ::
+    rows (UI.layout w h) 0 150 lines).
+
+step me ns id target dims update view (m,ptr,last) =
+  (event,p) = F.input me target ptr;
+  now = F.now Unit;
+  if event == F.Close then _ = update (D.Focus False) m; (False,(m,p,last)) else
+  if event == F.Idle and now >= last and now - last < 1000 then
+    _ = Sys.sleepUs 20000; (True,(m,p,last)) else
+  action = case event of
+      F.Key k -> D.Key k
+    | F.Down x y -> D.Pointer x y 1
+    | F.Up x y -> D.Pointer x y 0
+    | F.Focus active -> D.Focus active
+    | F.Cancel -> D.Cancel
+    | _ -> D.Tick;
+  next = dispatch me ns id update (update action m);
+  _ = if event == F.Idle and id != "clock" then Unit else paint me target dims view next;
+  _ = if event == F.Idle then Unit else print "foreground {id} {event}";
+  (True,(next,p,if event == F.Idle then now else last)).
+
+start id init update view me ns target dims ptr =
+  (w,h) = dims;
+  m = dispatch me ns id update init;
+  first = dispatch me ns id update (update (D.Resize w h) m);
+  _ = paint me target dims view first;
+  _ = print "foreground {id} ready";
+  _ = Sys.loop (first,ptr,F.now Unit) (step me ns id target dims update view);
+  "closed {id}".
+run id init update view = F.withSession id (start id init update view).

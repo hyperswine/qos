@@ -1,0 +1,18 @@
+manifest = 2
+
+[app]
+id = "counter"
+name = "Counter"
+version = "1.0.0"
+kind = "app"
+
+[build]
+entry = "main.fpr"
+target = "qos-portable"
+
+[run]
+display = "none"
+disk-mb = 8
+
+[permissions]
+"/services/files/counter" = "rw"

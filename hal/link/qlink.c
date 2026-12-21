@@ -57,8 +57,9 @@ void qlink_input(qlink_t *q, const uint8_t *bytes, size_t n) {
   for (size_t i = 0; i < n; i++) {
     uint8_t b = bytes[i];
     if (b == 0x7e) {
-      if (q->in_frame && q->flen) frame_done(q);
-      q->in_frame = 1; q->flen = 0; q->escaped = 0;
+      int end = q->in_frame && q->flen;
+      if (end) frame_done(q);
+      q->in_frame = !(end && q->separate_flags); q->flen = 0; q->escaped = 0;
       continue;
     }
     if (!q->in_frame) { if (q->cfg.raw) q->cfg.raw(q->cfg.ctx, b); continue; }

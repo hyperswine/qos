@@ -1,0 +1,8 @@
+# The test profile limits this process to 32 KiB of dynamic allocations.
+# Force a real allocation larger than that budget.
+profile extbase.
+Str = use "std/string".
+AC = use "std/actor".
+main =
+  s = Str.repeat (2048 + AC.nowMs Unit % 16) "0123456789abcdef0123456789abcdef";
+  "unexpected success {String.len s} bytes".

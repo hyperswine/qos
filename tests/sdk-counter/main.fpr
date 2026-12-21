@@ -1,0 +1,34 @@
+profile extbase.
+Process = use "qos/process".
+T = use "std/typedactor".
+L = use "std/list".
+EP = use "programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+
+Request = Type (Increment Int (Reply Int)).
+worker self = case receive self of
+  Increment n reply ->
+    values = n :: (n + 1) :: Nil;
+    _ = Sys.sleepUs 10000;
+    _ = T.reply reply (L.fold (fn acc x -> if x > acc then x else acc) n values);
+    Unit.
+
+record = "/services/files/counter/value".
+run me ns =
+  before = case EP.readOnce me ns "{record}/latest" of
+      Err "no such file" -> 0
+    | Ok (EP.IStr bytes) -> n = EP.parseNum bytes; if n >= 0 and n < 1000000 and bytes == "{n}" then n else error "invalid saved counter"
+    | other -> error "counter read: {other}";
+  n = case T.call me (spawn worker) (Increment before) of Ok answer -> answer | Err why -> error why;
+  _ = case EP.writeOnce me ns "{record}/append" (EP.IStr "{n}") of
+      Ok _ -> Unit
+    | Err why -> error "counter save: {why}";
+  _ = case EP.writeOnce me ns "/services/files/other/value/append" (EP.IStr "forbidden") of
+      Err "not granted: /services/files/other/value/append (write)" -> Unit
+    | _ -> error "expected namespace denial";
+  answer = "counter: recovered={before} saved={n} denied=yes";
+  _ = print answer;
+  # Leave the first launch alive so the harness can kill it after the save.
+  _ = if n == 1 then Sys.sleepUs 15000000 else Unit;
+  answer.
+
+main = Process.withFiles "counter" run.

@@ -1,0 +1,7 @@
+# The loader binds the namespace and records this pid's grants before entry.
+profile extbase.
+EP = use "programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Sys.ns : Int -> Actor EP.Ns .
+
+withFiles : String -> (Me -> Actor EP.Ns -> String) -> String .
+withFiles prefix action = action (myself Unit) (Sys.ns 0).

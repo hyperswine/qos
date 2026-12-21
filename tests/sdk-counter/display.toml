@@ -1,0 +1,19 @@
+manifest = 2
+
+[app]
+id = "counter"
+name = "Counter"
+version = "1.0.0"
+kind = "app"
+
+[build]
+entry = "display.fpr"
+target = "qos-portable"
+
+[run]
+display = "gl"
+disk-mb = 8
+
+[permissions]
+"/services/files/counter" = "rw"
+"/services/graphics/counter" = "rw"

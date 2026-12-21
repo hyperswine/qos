@@ -1,0 +1,46 @@
+# Scene2D uses unprojected entities in 25ths of a pixel. The sentinel
+# belongs to this board profile. Other clients retain the Surface ABI.
+profile extbase.
+unsafe program.
+G = use "graphics".
+D = use "desktop".
+GX = use "../../programs/mods/graphics".
+T = use "std/typedactor".
+AC = use "std/actor".
+EP = use "../../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+S2 = use "../../programs/mods/scene2d".
+Sys.mpuEntity : a -> b -> c -> d -> e -> Int .
+Sys.mpuReport : String -> Int .
+Sys.mpuVideo : Int -> Int .
+Sys.counterMetric : Int -> Int .
+Sys.mpuDraw : Int -> Int -> Int -> Int -> Int -> String -> Int .
+
+submit left ents = case ents of
+    Nil -> True
+  | S2.Ent mesh pos yaw scale color :: rest ->
+    if left <= 0 or Sys.mpuEntity mesh pos yaw scale color != 1 then False
+    else submit (left - 1) rest
+  | _ -> False.
+
+render items ents dist =
+  if dist != 0 - 1 then G.render (fn u -> True) items ents dist else
+  _ = Sys.mpuDraw 0 0 0 0 0 "";
+  if not (submit 1200 ents) then (-1,0) else
+  if Sys.mpuDraw 4 0 0 0 0 "" != 1 then (-2,0) else
+  if Sys.mpuDraw 5 0 0 0 0 "" != 1 then (-2,0) else
+  _ = Sys.mpuReport "hud presented peak={Sys.counterMetric 1} misses={Sys.mpuVideo 3} scan={Sys.mpuVideo 0} hi={Sys.mpuVideo 1} lo={Sys.mpuVideo 2}";
+  (1,614400).
+
+# Graphics dispatch borrows frame messages. Their slabs count against
+# the sender even when the receiver has allocated very little locally.
+# Preserve session state and release the entire borrow after each render.
+hudLoop : unsafe Self EP.Ep -> GX.Gs -> Unit .
+hudLoop self st =
+  next = GX.dispatch st (T.take self);
+  hudLoop self (AC.boundary (T.me self) next).
+
+start poll =
+  be = {init = fn w h -> (1024,600), mesh = fn name data -> 0, render = render, poll = poll, snap = fn path -> 0};
+  AC.spawnWith (AC.Static 2) (fn self -> hudLoop self (GX.Gs 1024 600 be Nil 0 1 0 Nil Nil Nil AC.tidySmall)).
+
+main = D.runWith (D.diskPackageWith 917504) start.

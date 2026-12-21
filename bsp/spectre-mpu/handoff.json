@@ -1,0 +1,7 @@
+{"board":"spectre_mpu_handoff","about":"Packed read-only desktop and game volume and separate desktop checkpoint QLog.",
+ "devices":[
+   {"name":"blk","driver":"sd_spi","params":{"lba0":0,"pages":1536,"read_only":1}},
+   {"name":"pages","driver":"sd_spi","params":{"lba0":14848,"pages":192}},
+   {"name":"con0","driver":"qlink_con","params":{"port":"&qlink_board_port","init":"0"},"when":"SPECTRE_QLINK"},
+   {"name":"net","driver":"nonet"}
+ ]}

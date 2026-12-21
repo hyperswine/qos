@@ -1,0 +1,23 @@
+# A standalone Portable process owns its service hub. Run the application
+# under a fresh pid so it has only its Files prefix, even in a headless run.
+profile extbase.
+Services = use "programs/mods/services".
+EP = use "programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+AC = use "std/actor".
+T = use "std/typedactor".
+
+run action ns report self =
+  _ = receive self;
+  _ = send report (action (T.me self) ns);
+  Unit.
+
+withFiles : String -> (Me -> Actor EP.Ns -> String) -> String .
+withFiles prefix action =
+  me = myself Unit;
+  url = "/services/files/{prefix}";
+  _ = if Sys.caps Unit == "{prefix}\n{url} rw\n" then Unit else error "missing Files grant for {prefix}";
+  hub = Services.offline;
+  child = Services.launch me hub ((url, "rw") :: Nil) (run action hub.ns (AC.answersTo me));
+  answer = case receiveFromRes (AC.answers me) child of Ok s -> s | Err why -> error why;
+  _ = case Services.stop me hub of Ok _ -> Unit | Err why -> error why;
+  answer.
