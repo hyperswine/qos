@@ -1,0 +1,325 @@
+# Intent: Crash-safe KV database provider mounted over an exclusive,
+# range-limited block capability (std/blockio) and exposed via typed resource
+# sessions (programs/mods/resourcesession.fpr).
+# Ownership: Enforces exclusive writable page-range ownership (refusing
+# overlapping writers), implements two-slot checksummed superblock commits with
+# interrupted-commit recovery, and serves contract "db/kv-v1" under /mydb/<key>.
+
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Core = use "coreutil#b3:af0bd54e7488fa08a7ba64f2aa7dbbbe".
+B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+RS = use "resourcesession".
+
+# ---- Exclusive Range Ownership Lock ----
+# Prevents overlapping writable owners on a block device.
+
+RangeEntry = Type (RangeEntry String Int Int). # (ownerName, startPage, endPageExclusive)
+RangeLock = Type (Claim String Int Int (Reply (Result Int String))
+                | Release String (Reply (Result Int String))).
+
+rangeLock : Self RangeLock -> Unit .
+rangeLock self = _ = Sys.loop Nil (rlStep self); Unit.
+
+claimRange : Me -> Actor RangeLock -> String -> Int -> Int -> Result Int String .
+claimRange me lock owner startPage pageCount =
+  if pageCount < 2 then Err "range too small: need at least 2 pages"
+  else flatLock (T.call me lock (Claim owner startPage pageCount)).
+
+releaseRange : Me -> Actor RangeLock -> String -> Result Int String .
+releaseRange me lock owner = flatLock (T.call me lock (Release owner)).
+
+# ---- Database Provider over Block Range ----
+
+DbSess = Type (DbSess Int String RS.Rights Bool). # (sid, key, rights, active)
+DbSt = Type (DbSt (Actor (Actor (Int, Result B.Reply String), Int, B.Request)) Int Int Int (List (String, String)) (List DbSess) Int).
+
+# Mount a database over [startPage, startPage + pageCount), recovering the
+# highest valid checksummed superblock slot on startup.
+serve : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Int -> Int -> Result (Actor RS.Req) String .
+serve me blk startPage pageCount =
+  if pageCount < 2 then Err "blockdb: need at least 2 pages for two-slot commits"
+  else
+    (gen0, kvs0) = recover me blk startPage;
+    owner = AC.spawnWith (AC.Dynamic 64) (dbLoop blk startPage pageCount gen0 kvs0);
+    Ok owner.
+
+# Clear the two superblock pages on a disposable block image before a fresh mount.
+formatRange : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Int -> Result Int String .
+formatRange me blk startPage =
+  case writePage me blk startPage "EMPTY\n" of
+      Err why -> Err why
+    | Ok _ ->
+        case writePage me blk (startPage + 1) "EMPTY\n" of
+            Err why -> Err why
+          | Ok _ -> flushBlk me blk.
+
+# Simulate a power cut / torn write on the next inactive slot without sealing
+# a valid checksummed commit. Recovery must ignore this slot and keep the last
+# committed generation intact.
+simulateInterruptedCommit : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Int -> Int -> String -> Result Int String .
+simulateInterruptedCommit me blk startPage nextGen partialPayload =
+  slotPage = startPage + (nextGen % 2);
+  torn = "BDB1|{nextGen}|999999|{partialPayload}\n";
+  case writePage me blk slotPage torn of
+      Err why -> Err why
+    | Ok _ -> flushBlk me blk.
+
+# ---- Helpers: RangeLock ----
+
+flatLock : Result (Result r String) String -> Result r String .
+flatLock r = case r of Ok inner -> inner | Err why -> Err "rangelock: {why}".
+
+rlStep : Self RangeLock -> List RangeEntry -> (Bool, List RangeEntry) .
+rlStep self entries = (True, rlMsg entries (T.take self)).
+
+rlMsg : List RangeEntry -> RangeLock -> List RangeEntry .
+rlMsg entries q = case q of
+    Claim owner start count to ->
+      endPage = start + count;
+      (case findOverlap entries start endPage of
+          Some (RangeEntry holder s e) ->
+            _ = T.reply to (Err "range conflict: [{start}..{endPage}) overlaps {holder} [{s}..{e})");
+            entries
+        | None ->
+            _ = T.reply to (Ok 1);
+            RangeEntry (String.cat owner "") start endPage :: entries)
+  | Release owner to ->
+      _ = T.reply to (Ok 1);
+      dropOwner entries owner.
+
+findOverlap : (xs : List RangeEntry | measure xs) -> Int -> Int -> Option RangeEntry .
+findOverlap xs s e = case xs of
+    Nil -> None
+  | RangeEntry owner a b :: rest ->
+      if s < b and a < e then Some (RangeEntry owner a b)
+      else findOverlap rest s e.
+
+dropOwner : (xs : List RangeEntry | measure xs) -> String -> List RangeEntry .
+dropOwner xs owner = case xs of
+    Nil -> Nil
+  | RangeEntry o a b :: rest ->
+      if Core.strEq o owner then dropOwner rest owner
+      else RangeEntry o a b :: dropOwner rest owner.
+
+# ---- Helpers: Block I/O & Two-Slot Recovery ----
+
+writePage : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Int -> String -> Result Int String .
+writePage me blk page bytes = case B.call me blk (B.Write page bytes) of
+    Ok (B.Written n) -> Ok n
+  | Err why -> Err why
+  | _ -> Err "blockdb: unexpected write reply".
+
+readPage : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Int -> Result String String .
+readPage me blk page = case B.call me blk (B.Read page) of
+    Ok (B.Page bytes) -> Ok bytes
+  | Err why -> Err why
+  | _ -> Err "blockdb: unexpected read reply".
+
+flushBlk : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Result Int String .
+flushBlk me blk = case B.call me blk B.Flush of
+    Ok (B.Flushed _) -> Ok 1
+  | Err why -> Err why
+  | _ -> Err "blockdb: unexpected flush reply".
+
+# Deterministic checksum over string bytes (31-bit positive int)
+checksum : String -> Int .
+checksum s =
+  n = String.len s;
+  (_, h) = Sys.loop (0, 5381) (fn (i, acc) ->
+    if i >= n then (False, (i, acc))
+    else
+      c = String.at s i;
+      next = (acc * 33 + c) % 1000000007;
+      (True, (i + 1, next)));
+  h.
+
+# Extract first line (before '\n' or '\0') from a 4 KiB block page
+firstLine : String -> String .
+firstLine s =
+  n = String.len s;
+  end = Sys.loop 0 (fn i ->
+    if i >= n then (False, i)
+    else
+      c = String.at s i;
+      if c == 10 or c == 0 then (False, i) else (True, i + 1));
+  String.sub s 0 end.
+
+findChar : String -> Int -> Int -> Int .
+findChar s ch start =
+  n = String.len s;
+  Sys.loop start (fn i ->
+    if i >= n then (False, 0 - 1)
+    else if String.at s i == ch then (False, i)
+    else (True, i + 1)).
+
+# Parse "BDB1|<gen>|<chk>|<payload>"
+parseSlot : String -> Option (Int, List (String, String)) .
+parseSlot raw =
+  line = firstLine raw;
+  if not (Core.startsWith "BDB1|" line) then None
+  else
+    p1 = findChar line 124 5;
+    if p1 < 0 then None
+    else
+      p2 = findChar line 124 (p1 + 1);
+      if p2 < 0 then None
+      else
+        genStr = String.sub line 5 (p1 - 5);
+        chkStr = String.sub line (p1 + 1) (p2 - p1 - 1);
+        payload = String.sub line (p2 + 1) (String.len line - p2 - 1);
+        gen = Core.parseDigits genStr;
+        chk = Core.parseDigits chkStr;
+        want = checksum "{gen}|{payload}";
+        if gen <= 0 or chk != want then None
+        else Some (gen, decodeKvs payload).
+
+recover : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Int -> (Int, List (String, String)) .
+recover me blk startPage =
+  s0 = case readPage me blk startPage of Ok raw -> parseSlot raw | Err _ -> None;
+  s1 = case readPage me blk (startPage + 1) of Ok raw -> parseSlot raw | Err _ -> None;
+  case (s0, s1) of
+      (None, None) -> (0, Nil)
+    | (Some a, None) -> a
+    | (None, Some b) -> b
+    | (Some (g0, k0), Some (g1, k1)) -> if g1 > g0 then (g1, k1) else (g0, k0).
+
+commitKvs : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Int -> Int -> List (String, String) -> Result Int String .
+commitKvs me blk startPage newGen kvs =
+  payload = encodeKvs kvs;
+  chk = checksum "{newGen}|{payload}";
+  rec = "BDB1|{newGen}|{chk}|{payload}\n";
+  slotPage = startPage + (newGen % 2);
+  case writePage me blk slotPage rec of
+      Err why -> Err why
+    | Ok _ ->
+        case flushBlk me blk of
+            Err why -> Err why
+          | Ok _ -> Ok newGen.
+
+encodeKvs : (kvs : List (String, String) | measure kvs) -> String .
+encodeKvs kvs = case kvs of
+    Nil -> ""
+  | (k, v) :: rest ->
+      tail = encodeKvs rest;
+      if String.len tail == 0 then "{k}={v}" else "{k}={v};{tail}".
+
+decodeKvs : String -> List (String, String) .
+decodeKvs s =
+  if String.len s == 0 then Nil
+  else
+    (_, acc) = Sys.loop (0, Nil) (fn (i, xs) ->
+      n = String.len s;
+      if i >= n then (False, (i, xs))
+      else
+        semi = findChar s 59 i;
+        segEnd = if semi < 0 then n else semi;
+        seg = String.sub s i (segEnd - i);
+        eq = findChar seg 61 0;
+        xs2 = if eq <= 0 then xs
+              else
+                k = String.sub seg 0 eq;
+                v = String.sub seg (eq + 1) (String.len seg - eq - 1);
+                (k, v) :: xs;
+        nextI = if semi < 0 then n else semi + 1;
+        (True, (nextI, xs2)));
+    acc.
+
+kvGet : (kvs : List (String, String) | measure kvs) -> String -> Option String .
+kvGet kvs key = case kvs of
+    Nil -> None
+  | (k, v) :: rest -> if Core.strEq k key then Some v else kvGet rest key.
+
+kvSet : (kvs : List (String, String) | measure kvs) -> String -> String -> List (String, String) .
+kvSet kvs key val = case kvs of
+    Nil -> (String.cat key "", String.cat val "") :: Nil
+  | (k, v) :: rest ->
+      if Core.strEq k key then (String.cat key "", String.cat val "") :: rest
+      else (k, v) :: kvSet rest key val.
+
+# ---- Database Provider Actor Loop ----
+
+dbLoop : Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Int -> Int -> Int -> List (String, String) -> Self RS.Req -> Unit .
+dbLoop blk startPage pageCount gen0 kvs0 self =
+  _ = Sys.loop (DbSt blk startPage pageCount gen0 kvs0 Nil 1) (dbStep self);
+  Unit.
+
+dbStep : Self RS.Req -> DbSt -> (Bool, DbSt) .
+dbStep self st = (True, dbMsg (T.me self) st (T.take self)).
+
+keyFromPath : String -> Option String .
+keyFromPath path =
+  if Core.startsWith "/mydb/" path and String.len path > 6 then
+    Some (String.sub path 6 (String.len path - 6))
+  else None.
+
+dbMsg : Me -> DbSt -> RS.Req -> DbSt .
+dbMsg me st q =
+  DbSt blk startPage pageCount gen kvs sessions nextSess = st;
+  case q of
+    RS.POpen path wantContract rights to ->
+      if not (Core.strEq wantContract "db/kv-v1") then
+        _ = T.reply to (Err "contract mismatch: expected {wantContract}, db speaks db/kv-v1"); st
+      else (case keyFromPath path of
+          None -> _ = T.reply to (Err "blockdb: invalid key path {path}"); st
+        | Some key ->
+            _ = T.reply to (Ok (nextSess, nextSess));
+            DbSt blk startPage pageCount gen kvs (DbSess nextSess (String.cat key "") rights True :: sessions) (nextSess + 1))
+  | RS.PRead sid to ->
+      (case findDbSess sessions sid of
+          None -> _ = T.reply to (Err "unknown or closed session"); st
+        | Some (DbSess _ key rights active) ->
+            if not active then _ = T.reply to (Err "session revoked"); st
+            else if not (RS.canRead rights) then _ = T.reply to (Err "session lacks read right"); st
+            else (case kvGet kvs key of
+                None -> _ = T.reply to (Err "key not found: {key}"); st
+              | Some v -> _ = T.reply to (Ok (RS.VStr v)); st))
+  | RS.PWrite sid v to ->
+      (case findDbSess sessions sid of
+          None -> _ = T.reply to (Err "unknown or closed session"); st
+        | Some (DbSess _ key rights active) ->
+            if not active then _ = T.reply to (Err "session revoked"); st
+            else if not (RS.canWrite rights) then _ = T.reply to (Err "session lacks write right"); st
+            else (case v of
+                RS.VStr s ->
+                  kvs2 = kvSet kvs key s;
+                  (case commitKvs me blk startPage (gen + 1) kvs2 of
+                      Err why -> _ = T.reply to (Err "commit failed: {why}"); st
+                    | Ok gen2 ->
+                        _ = T.reply to (Ok (RS.VStr s));
+                        DbSt blk startPage pageCount gen2 kvs2 sessions nextSess)
+              | _ -> _ = T.reply to (Err "blockdb expects VStr"); st))
+  | RS.PClose sid to ->
+      _ = T.reply to (Ok 0);
+      DbSt blk startPage pageCount gen kvs (dropDbSess sessions sid) nextSess
+  | RS.PDuplicate _ to ->
+      _ = T.reply to (Err "duplicate unsupported on blockdb"); st
+  | RS.PRevoke sid to ->
+      _ = T.reply to (Ok 1);
+      DbSt blk startPage pageCount gen kvs (revokeDbSess sessions sid) nextSess
+  | RS.PDestroy _ to ->
+      _ = T.reply to (Err "destroy unsupported on blockdb"); st
+  | RS.PActiveCount to ->
+      _ = T.reply to (Ok (countDbSess sessions)); st
+  | RS.PSetOnline _ to ->
+      _ = T.reply to (Ok 1); st.
+
+findDbSess : (ss : List DbSess | measure ss) -> Int -> Option DbSess .
+findDbSess ss sid = case ss of
+    Nil -> None
+  | DbSess id k r active :: rest -> if id == sid then Some (DbSess id k r active) else findDbSess rest sid.
+
+dropDbSess : (ss : List DbSess | measure ss) -> Int -> List DbSess .
+dropDbSess ss sid = case ss of
+    Nil -> Nil
+  | DbSess id k r active :: rest -> if id == sid then rest else DbSess id k r active :: dropDbSess rest sid.
+
+revokeDbSess : (ss : List DbSess | measure ss) -> Int -> List DbSess .
+revokeDbSess ss sid = case ss of
+    Nil -> Nil
+  | DbSess id k r active :: rest -> if id == sid then DbSess id k r False :: rest else DbSess id k r active :: revokeDbSess rest sid.
+
+countDbSess : (ss : List DbSess | measure ss) -> Int .
+countDbSess ss = case ss of
+    Nil -> 0
+  | DbSess _ _ _ active :: rest -> (if active then 1 else 0) + countDbSess rest.

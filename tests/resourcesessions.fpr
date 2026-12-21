@@ -1,0 +1,279 @@
+# resourcesessions.fpr -- First demonstration of typed resource sessions
+# across local and remote providers (docs/2026-12-19-RESOURCE-SESSIONS-PROPOSAL.md):
+#
+#   1. One display client against a local sensor provider; count resolutions
+#      across 10 repeated reads (must resolve once).
+#   2. Contract mismatch rejected at open before exchanging values.
+#   3. One-shot readOnce closes cleanly on completion (activeCount == 0).
+#   4. Deny an ungranted client; grant a client; delegate narrowed rights
+#      (RReadWrite -> RRead) and refuse escalation.
+#   5. Duplicate produces an independent resource; unbind keeps existing
+#      sessions working; destroy invalidates active sessions.
+#   6. Mount remote MCU at /esp32, bind /sensor -> /esp32/sensor, run the exact
+#      same display client against the mounted MCU, stop the original owner,
+#      verify stale session fails explicitly and never reaches the replacement,
+#      verify revoke & session cleanup, and verify observable remote disconnect.
+#   7. Mount blockdb over an exclusive disposable block range, refuse a
+#      conflicting overlapping writer, commit keys, simulate an interrupted
+#      commit, reopen and verify recovery to the last committed generation.
+#
+#: expect resourcesessions: HOLDS
+
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+Core = use "coreutil#b3:af0bd54e7488fa08a7ba64f2aa7dbbbe".
+RS = use "../programs/mods/resourcesession".
+DB = use "../programs/mods/blockdb".
+
+# ---- Helpers ----
+
+expect : String -> String -> String -> Bool .
+expect what got want = case Core.strEq got want of
+    True -> True
+  | False -> _ = print "resourcesessions: {what}: got [{got}] wanted [{want}]"; False.
+
+contains : String -> String -> Bool .
+contains s sub =
+  n = String.len s;
+  m = String.len sub;
+  if m == 0 then True
+  else if m > n then False
+  else
+    (_, hit) = Sys.loop (0, False) (fn (i, found) ->
+      if found or i + m > n then (False, (i, found))
+      else if Core.strEq (String.sub s i m) sub then (False, (i, True))
+      else (True, (i + 1, False)));
+    hit.
+
+expectContains : String -> String -> String -> Bool .
+expectContains what got needle = case contains got needle of
+    True -> True
+  | False -> _ = print "resourcesessions: {what}: [{got}] did not contain [{needle}]"; False.
+
+# Same display client used for both the local sensor and the mounted MCU:
+# resolves /sensor once, reads N times, closes cleanly.
+displayReadN : Me -> Actor RS.Router -> Int -> Result Int String .
+displayReadN me rt count = case RS.open me rt "/sensor" "sensor/i64-mC" RS.RRead of
+    Err why -> Err why
+  | Ok sess0 ->
+      (lastRes, sessFinal) = readLoop me sess0 count (Ok 0);
+      _ = RS.close me sessFinal;
+      lastRes.
+
+readLoop : Me -> RS.Session -> (n : Int | measure n) -> Result Int String -> (Result Int String, RS.Session) .
+readLoop me sess n acc = if n <= 0 then (acc, sess) else
+  (r, sess2) = RS.read me sess;
+  nextAcc = case r of
+      Ok (RS.VInt v) -> Ok v
+    | Ok _ -> Err "unexpected non-int sensor value"
+    | Err why -> Err why;
+  readLoop me sess2 (n - 1) nextAcc.
+
+# Child process 1: tries to open /sensor without a grant
+ungrantedChild : Actor RS.Router -> Actor String -> Self Unit -> Int .
+ungrantedChild rt back self =
+  me = T.me self;
+  msg = case RS.open me rt "/sensor" "sensor/i64-mC" RS.RRead of
+      Ok s -> _ = RS.close me s; "opened"
+    | Err why -> why;
+  _ = send back msg;
+  0.
+
+# Child process 2: granted RReadWrite, waits for go signal, delegates RRead to child 3
+delegatorChild : Actor RS.Router -> Int -> Actor String -> Self Unit -> Int .
+delegatorChild rt targetPid back self =
+  me = T.me self;
+  _ = receive self;
+  d = RS.delegate me rt targetPid "/sensor" RS.RRead;
+  msg = case d of Ok _ -> "delegated" | Err why -> why;
+  _ = send back msg;
+  0.
+
+# Child process 3: receives narrowed RRead; tries read, write, and escalation
+narrowedChild : Actor RS.Router -> Int -> Actor String -> Self Unit -> Int .
+narrowedChild rt otherPid back self =
+  me = T.me self;
+  _ = receive self;
+  rMsg = case RS.open me rt "/sensor" "sensor/i64-mC" RS.RRead of
+      Err why -> "open-err:{why}"
+    | Ok s ->
+        (rv, s1) = RS.read me s;
+        (wv, s2) = RS.write me s1 (RS.VInt 99999);
+        _ = RS.close me s2;
+        rStr = case rv of Ok (RS.VInt v) -> "{v}" | _ -> "bad-read";
+        wStr = case wv of Err why -> why | Ok _ -> "wrote";
+        escStr = case RS.delegate me rt otherPid "/sensor" RS.RReadWrite of
+            Err why -> why
+          | Ok _ -> "escalated";
+        "{rStr}|{wStr}|{escStr}";
+  _ = send back rMsg;
+  0.
+
+main =
+  me = myself Unit;
+  rt = AC.spawnWith (AC.Dynamic 64) RS.router;
+  localSvc = AC.spawnWith (AC.Dynamic 64) (RS.sensorProvider 21500 "/sensor");
+  _ = RS.register me rt "/sensor" localSvc;
+
+  # 1. Display client reads local sensor 10 times; resolutionCount increases by 1
+  rc0 = case RS.resolutionCount me rt of Ok n -> n | Err _ -> 0 - 1;
+  disp1 = displayReadN me rt 10;
+  rc1 = case RS.resolutionCount me rt of Ok n -> n | Err _ -> 0 - 1;
+  act1 = case RS.activeCount me localSvc of Ok n -> n | Err _ -> 0 - 1;
+  ok1 = expect "local display read" "{disp1}" "Ok 21500"
+    and expect "resolved once across 10 reads" "{rc1 - rc0}" "1"
+    and expect "local activeCount cleaned up" "{act1}" "0";
+
+  # 2. Contract mismatch rejected at open
+  badContract = case RS.open me rt "/sensor" "db/kv-v1" RS.RRead of
+      Ok s -> _ = RS.close me s; "opened"
+    | Err why -> why;
+  ok2 = expectContains "contract mismatch" badContract "contract mismatch";
+
+  # 3. One-shot readOnce closes cleanly
+  onceVal = RS.readOnce me rt "/sensor" "sensor/i64-mC";
+  actOnce = case RS.activeCount me localSvc of Ok n -> n | Err _ -> 0 - 1;
+  ok3 = expect "readOnce value" "{onceVal}" "Ok (VInt 21500)"
+    and expect "readOnce closed session" "{actOnce}" "0";
+
+  # 4. Deny ungranted client; grant + narrow delegation; refuse escalation
+  cDeny = Sys.spawnApp (ungrantedChild rt (AC.answersTo me));
+  denyMsg = receive (AC.answers me);
+
+  cNarrow = Sys.spawnApp (narrowedChild rt 9999 (AC.answersTo me));
+  cDeleg = Sys.spawnApp (delegatorChild rt (Sys.pidOf (T.any cNarrow)) (AC.answersTo me));
+  _ = RS.grant me rt (Sys.pidOf (T.any cDeleg)) (("/sensor", RS.RReadWrite) :: Nil);
+  _ = send cDeleg Unit;
+  delegMsg = receive (AC.answers me);
+  _ = send cNarrow Unit;
+  narrowMsg = receive (AC.answers me);
+  ok4 = expectContains "ungranted client denied" denyMsg "not granted"
+    and expect "delegator succeeded" delegMsg "delegated"
+    and expectContains "narrowed read ok" narrowMsg "21500|"
+    and expectContains "narrowed write refused" narrowMsg "lacks write right"
+    and expectContains "escalation refused" narrowMsg "delegate refused";
+
+  # 5. Duplicate creates independent resource; unbind keeps open session alive
+  ok5 = case RS.open me rt "/sensor" "sensor/i64-mC" RS.RReadWrite of
+      Err why -> expect "open for dup" why "ok"
+    | Ok sOrig ->
+        (ridOrig, sOrig1) = RS.resIdOf sOrig;
+        (dupRes, sOrig2) = RS.duplicate me sOrig1;
+        case dupRes of
+            Err why -> _ = RS.close me sOrig2; expect "duplicate" why "ok"
+          | Ok sDup ->
+              (ridDup, sDup1) = RS.resIdOf sDup;
+              (_, sDup2) = RS.write me sDup1 (RS.VInt 30000);
+              (origAfter, sOrig3) = RS.read me sOrig2;
+              (dupAfter, sDup3) = RS.read me sDup2;
+              _ = RS.close me sDup3;
+              # Unbind /sensor while sOrig3 is still open
+              _ = RS.unbind me rt "/sensor";
+              (afterUnbind, sOrig4) = RS.read me sOrig3;
+              _ = RS.close me sOrig4;
+              expect "dup has distinct resId" "{ridOrig != ridDup}" "True"
+                and expect "orig unchanged" "{origAfter}" "Ok (VInt 21500)"
+                and expect "dup updated" "{dupAfter}" "Ok (VInt 30000)"
+                and expect "existing session survives unbind" "{afterUnbind}" "Ok (VInt 21500)";
+
+  # Re-register local sensor so we can hold an open session across rebind + owner death
+  _ = RS.register me rt "/sensor" localSvc;
+  staleSess = case RS.open me rt "/sensor" "sensor/i64-mC" RS.RRead of
+      Ok s -> s
+    | Err why -> error "resourcesessions: open staleSess failed: {why}";
+
+  # 6. Mount remote MCU at /esp32, bind /sensor -> /esp32/sensor
+  mcuSvc = AC.spawnWith (AC.Dynamic 64) (RS.remoteMcuAdapter 24750 True);
+  _ = RS.register me rt "/esp32" mcuSvc;
+  _ = RS.bind me rt "/sensor" "/esp32/sensor";
+
+  # Same display client now reads the mounted MCU!
+  dispMcu = displayReadN me rt 5;
+  # Existing session to the old local owner STILL reads the local owner (21500)
+  (stillLocal, staleSess1) = RS.read me staleSess;
+
+  # Kill the original local owner -> stale session fails explicitly, never reaches MCU
+  _ = kill localSvc;
+  _ = Sys.sleepUs 20000;
+  (afterKill, staleSess2) = RS.read me staleSess1;
+  _ = RS.close me staleSess2;
+  afterKillStr = case afterKill of Ok v -> "Ok {RS.valText v}" | Err why -> why;
+
+  # Revoke an active MCU session and verify cleanup
+  okRevoke = case RS.open me rt "/sensor" "sensor/i64-mC" RS.RRead of
+      Err why -> expect "open mcu for revoke" why "ok"
+    | Ok ms ->
+        (_, ms1) = RS.revoke me ms;
+        (revRead, ms2) = RS.read me ms1;
+        _ = RS.close me ms2;
+        revStr = case revRead of Ok _ -> "ok" | Err why -> why;
+        expectContains "revoked session fails" revStr "revoked";
+
+  # Observable remote disconnect (no silent replay)
+  _ = RS.setOnline me mcuSvc False;
+  discRead = RS.readOnce me rt "/sensor" "sensor/i64-mC";
+  discStr = case discRead of Ok _ -> "ok" | Err why -> why;
+  _ = RS.setOnline me mcuSvc True;
+  actMcu = case RS.activeCount me mcuSvc of Ok n -> n | Err _ -> 0 - 1;
+
+  ok6 = expect "display reads mounted MCU" "{dispMcu}" "Ok 24750"
+    and expect "pre-rebind session stays on local owner" "{stillLocal}" "Ok (VInt 21500)"
+    and expectContains "dead owner fails explicitly" afterKillStr "dead actor"
+    and okRevoke
+    and expectContains "observable disconnect" discStr "remote disconnected"
+    and expect "MCU activeCount cleaned up" "{actMcu}" "0";
+
+  # 7. Database over disposable block image: exclusive range lock + interrupted commit recovery
+  blk = B.serve me (device "blk");
+  lock = AC.spawnWith (AC.Dynamic 64) DB.rangeLock;
+  claim1 = DB.claimRange me lock "mydb-writer-1" 16 8;
+  claimConflict = DB.claimRange me lock "rogue-writer" 20 8;
+  conflictStr = case claimConflict of Ok _ -> "allowed" | Err why -> why;
+
+  _ = DB.formatRange me blk 16;
+  db1 = case DB.serve me blk 16 8 of
+      Ok a -> a
+    | Err why -> error "resourcesessions: db1 serve: {why}";
+  _ = RS.register me rt "/mydb" db1;
+
+  w1 = RS.writeOnce me rt "/mydb/k1" "db/kv-v1" (RS.VStr "alpha");
+  w2 = RS.writeOnce me rt "/mydb/k2" "db/kv-v1" (RS.VStr "beta");
+  # Simulate interrupted commit (gen 3 torn/bad checksum)
+  _ = DB.simulateInterruptedCommit me blk 16 3 "k1=corrupt;k3=half";
+
+  # Stop db1, release range, re-claim and reopen db2 from the same block range
+  _ = kill db1;
+  _ = Sys.sleepUs 20000;
+  _ = DB.releaseRange me lock "mydb-writer-1";
+  claim2 = DB.claimRange me lock "mydb-writer-2" 16 8;
+  db2 = case DB.serve me blk 16 8 of
+      Ok a -> a
+    | Err why -> error "resourcesessions: db2 serve: {why}";
+  _ = RS.rebind me rt "/mydb" db2;
+
+  rk1 = RS.readOnce me rt "/mydb/k1" "db/kv-v1";
+  rk2 = RS.readOnce me rt "/mydb/k2" "db/kv-v1";
+  rk3Before = RS.readOnce me rt "/mydb/k3" "db/kv-v1";
+  rk3BeforeStr = case rk3Before of Ok _ -> "found" | Err why -> why;
+  w3 = RS.writeOnce me rt "/mydb/k3" "db/kv-v1" (RS.VStr "gamma");
+  rk3After = RS.readOnce me rt "/mydb/k3" "db/kv-v1";
+
+  _ = kill db2;
+  _ = DB.releaseRange me lock "mydb-writer-2";
+  _ = B.call me blk B.Drain;
+
+  ok7 = expect "claim1 ok" "{claim1}" "Ok 1"
+    and expectContains "conflicting writer refused" conflictStr "range conflict"
+    and expect "write k1" "{w1}" "Ok (VStr alpha)"
+    and expect "write k2" "{w2}" "Ok (VStr beta)"
+    and expect "re-claim ok" "{claim2}" "Ok 1"
+    and expect "recovered k1" "{rk1}" "Ok (VStr alpha)"
+    and expect "recovered k2" "{rk2}" "Ok (VStr beta)"
+    and expectContains "torn k3 discarded" rk3BeforeStr "key not found"
+    and expect "post-recovery commit k3" "{w3}" "Ok (VStr gamma)"
+    and expect "read post-recovery k3" "{rk3After}" "Ok (VStr gamma)";
+
+  case ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 of
+      True -> "resourcesessions: HOLDS"
+    | False -> "resourcesessions: FAILED".

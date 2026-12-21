@@ -1,0 +1,518 @@
+# Intent: Typed resource sessions across local and remote providers.
+# Ownership: Implements resolve-once session routing, linear Session handles,
+# contract checking at open, mount/bind/rebind/unbind, narrowing delegation,
+# duplication, explicit revocation/owner-death isolation, and reference local
+# and remote MCU sensor providers (docs/2026-12-19-RESOURCE-SESSIONS-PROPOSAL.md).
+# Contract: Exports Val, Rights, Req, Router, Session (linear 1), router actor,
+# client API (register, rebind, bind, unbind, grant, delegate, resolutionCount,
+# open, read, write, close, duplicate, revoke, destroy, activeCount, readOnce,
+# writeOnce, ownerOf, resIdOf, rightsOf), and sensorProvider / remoteMcuAdapter.
+
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Core = use "coreutil#b3:af0bd54e7488fa08a7ba64f2aa7dbbbe".
+
+Sys.pidOf : AnyActor -> Int .
+Sys.alive : Actor q -> Bool .
+
+# Typed value exchanged over a resource session
+Val = Type (VUnit | VInt Int | VStr String).
+
+# Explicit session authority (separate from name lookup and resource identity)
+Rights = Type (RRead | RWrite | RReadWrite).
+
+# Provider protocol: spoken directly between client and owner once opened
+Req = Type (POpen String String Rights (Reply (Result (Int, Int) String))
+          | PRead Int (Reply (Result Val String))
+          | PWrite Int Val (Reply (Result Val String))
+          | PClose Int (Reply (Result Int String))
+          | PDuplicate Int (Reply (Result (Int, Int) String))
+          | PRevoke Int (Reply (Result Int String))
+          | PDestroy String (Reply (Result Int String))
+          | PActiveCount (Reply (Result Int String))
+          | PSetOnline Bool (Reply (Result Int String))).
+
+# Namespace & mount router protocol
+Router = Type (RRegister String (Actor Req) (Reply (Result Int String))
+             | RRebind String (Actor Req) (Reply (Result Int String))
+             | RBind String String (Reply (Result Int String))
+             | RUnbind String (Reply (Result Int String))
+             | RGrant Int (List (String, Rights)) (Reply (Result Int String))
+             | RDelegate Int String Rights (Reply (Result Int String))
+             | ROpen String String Rights (Reply (Result (Actor Req, Int, Int) String))
+             | RResolutionCount (Reply (Result Int String))).
+
+# Linear owned session handle: (owner, sessionId, resourceId, rights)
+Session 1 = Type (Session (Actor Req) Int Int Rights).
+
+# ---- Rights & Path Utilities ----
+
+strEq : String -> String -> Bool .
+strEq a b = Core.strEq a b.
+
+prefixOf : String -> String -> Bool .
+prefixOf p u =
+  pn = String.len p;
+  if pn > String.len u then False
+  else if not (Core.startsWith p u) then False
+  else if String.len u == pn then True
+  else String.at u pn == 47.
+
+rightsCover : Rights -> Rights -> Bool .
+rightsCover held want = case held of
+    RReadWrite -> True
+  | RRead -> (case want of RRead -> True | _ -> False)
+  | RWrite -> (case want of RWrite -> True | _ -> False).
+
+canRead : Rights -> Bool .
+canRead r = rightsCover r RRead.
+
+canWrite : Rights -> Bool .
+canWrite r = rightsCover r RWrite.
+
+rightsName : Rights -> String .
+rightsName r = case r of
+    RRead -> "read"
+  | RWrite -> "write"
+  | RReadWrite -> "rw".
+
+valText : Val -> String .
+valText v = case v of
+    VUnit -> ""
+  | VInt n -> "{n}"
+  | VStr s -> s.
+
+# ---- Client API ----
+
+register : Me -> Actor Router -> String -> Actor Req -> Result Int String .
+register me rt prefix owner = flat (T.call me rt (RRegister prefix owner)).
+
+rebind : Me -> Actor Router -> String -> Actor Req -> Result Int String .
+rebind me rt prefix owner = flat (T.call me rt (RRebind prefix owner)).
+
+bind : Me -> Actor Router -> String -> String -> Result Int String .
+bind me rt aliasPath targetPath = flat (T.call me rt (RBind aliasPath targetPath)).
+
+unbind : Me -> Actor Router -> String -> Result Int String .
+unbind me rt path = flat (T.call me rt (RUnbind path)).
+
+grant : Me -> Actor Router -> Int -> List (String, Rights) -> Result Int String .
+grant me rt pid gs = flat (T.call me rt (RGrant pid gs)).
+
+delegate : Me -> Actor Router -> Int -> String -> Rights -> Result Int String .
+delegate me rt targetPid prefix rights = flat (T.call me rt (RDelegate targetPid prefix rights)).
+
+resolutionCount : Me -> Actor Router -> Result Int String .
+resolutionCount me rt = flat (T.call me rt RResolutionCount).
+
+# Resolve once at open, check grants and contract, return a linear Session
+open : Me -> Actor Router -> String -> String -> Rights -> Result Session String .
+open me rt path contract rights = case flat (T.call me rt (ROpen path contract rights)) of
+    Err why -> Err why
+  | Ok (owner, sid, rid) -> Ok (Session owner sid rid rights).
+
+read : Me -> Session -> (Result Val String, Session) .
+read me sess =
+  Session owner sid rid rights = sess;
+  res = flatOwner (T.call me owner (PRead sid));
+  (res, Session owner sid rid rights).
+
+write : Me -> Session -> Val -> (Result Val String, Session) .
+write me sess v =
+  Session owner sid rid rights = sess;
+  res = flatOwner (T.call me owner (PWrite sid v));
+  (res, Session owner sid rid rights).
+
+close : Me -> Session -> Result Int String .
+close me sess =
+  Session owner sid rid rights = sess;
+  flatOwner (T.call me owner (PClose sid)).
+
+duplicate : Me -> Session -> (Result Session String, Session) .
+duplicate me sess =
+  Session owner sid rid rights = sess;
+  dup = case flatOwner (T.call me owner (PDuplicate sid)) of
+      Err why -> Err why
+    | Ok (sid2, rid2) -> Ok (Session owner sid2 rid2 rights);
+  (dup, Session owner sid rid rights).
+
+revoke : Me -> Session -> (Result Int String, Session) .
+revoke me sess =
+  Session owner sid rid rights = sess;
+  res = flatOwner (T.call me owner (PRevoke sid));
+  (res, Session owner sid rid rights).
+
+destroy : Me -> Actor Req -> String -> Result Int String .
+destroy me owner path = flatOwner (T.call me owner (PDestroy path)).
+
+activeCount : Me -> Actor Req -> Result Int String .
+activeCount me owner = flatOwner (T.call me owner PActiveCount).
+
+setOnline : Me -> Actor Req -> Bool -> Result Int String .
+setOnline me owner on = flatOwner (T.call me owner (PSetOnline on)).
+
+ownerOf : Session -> (Actor Req, Session) .
+ownerOf sess =
+  Session owner sid rid rights = sess;
+  (owner, Session owner sid rid rights).
+
+resIdOf : Session -> (Int, Session) .
+resIdOf sess =
+  Session owner sid rid rights = sess;
+  (rid, Session owner sid rid rights).
+
+rightsOf : Session -> (Rights, Session) .
+rightsOf sess =
+  Session owner sid rid rights = sess;
+  (rights, Session owner sid rid rights).
+
+# One-shot helpers: open, operate once, always close on success and failure
+readOnce : Me -> Actor Router -> String -> String -> Result Val String .
+readOnce me rt path contract = case open me rt path contract RRead of
+    Err why -> Err why
+  | Ok sess ->
+      (res, kept) = read me sess;
+      _ = close me kept;
+      res.
+
+writeOnce : Me -> Actor Router -> String -> String -> Val -> Result Val String .
+writeOnce me rt path contract v = case open me rt path contract RWrite of
+    Err why -> Err why
+  | Ok sess ->
+      (res, kept) = write me sess v;
+      _ = close me kept;
+      res.
+
+# ---- Router Actor ----
+
+# Router state: mounts (prefix, owner), binds (alias, target), grants (pid, [(prefix, rights)]), resolutions
+RtSt = Type (RtSt (List (String, Actor Req)) (List (String, String)) (List (Int, List (String, Rights))) Int).
+
+router : Self Router -> Unit .
+router self = _ = Sys.loop (RtSt Nil Nil Nil 0) (rtStep self); Unit.
+
+rtStep : Self Router -> RtSt -> (Bool, RtSt) .
+rtStep self st = (True, rtMsg (T.me self) st (T.take self)).
+
+rtMsg : Me -> RtSt -> Router -> RtSt .
+rtMsg me st q =
+  RtSt mounts binds grants resCount = st;
+  case q of
+    RRegister prefix owner to ->
+      (case findMount mounts prefix of
+          Some _ -> _ = T.reply to (Err "taken: {prefix}"); st
+        | None -> _ = T.reply to (Ok 1);
+                  RtSt ((String.cat prefix "", owner) :: mounts) binds grants resCount)
+  | RRebind prefix owner to ->
+      _ = T.reply to (Ok 1);
+      RtSt ((String.cat prefix "", owner) :: dropMount mounts prefix) (dropBind binds prefix) grants resCount
+  | RBind aliasPath targetPath to ->
+      _ = T.reply to (Ok 1);
+      RtSt (dropMount mounts aliasPath) ((String.cat aliasPath "", String.cat targetPath "") :: dropBind binds aliasPath) grants resCount
+  | RUnbind path to ->
+      _ = T.reply to (Ok 1);
+      RtSt (dropMount mounts path) (dropBind binds path) grants resCount
+  | RGrant pid gs to ->
+      _ = T.reply to (Ok 1);
+      RtSt mounts binds ((pid, copyGrants gs) :: grants) resCount
+  | RDelegate targetPid prefix want to0 ->
+      (from, to) = caller to0;
+      callerPid = Sys.pidOf from;
+      if not (allowed grants callerPid prefix want) then
+        _ = T.reply to (Err "delegate refused: caller lacks {rightsName want} on {prefix}"); st
+      else
+        _ = T.reply to (Ok 1);
+        RtSt mounts binds ((targetPid, (String.cat prefix "", want) :: Nil) :: grants) resCount
+  | ROpen path contract want to0 ->
+      (from, to) = caller to0;
+      callerPid = Sys.pidOf from;
+      if not (allowed grants callerPid path want) then
+        _ = T.reply to (Err "not granted: {path} ({rightsName want})"); st
+      else
+        resolved = rewriteBinds binds path 8;
+        resCount2 = resCount + 1;
+        (case longestMount mounts resolved "" None of
+            None -> _ = T.reply to (Err "no such resource: {path}"); RtSt mounts binds grants resCount2
+          | Some owner ->
+              ans = flatOwner (T.call me owner (POpen resolved contract want));
+              (case ans of
+                  Err why -> _ = T.reply to (Err why); RtSt mounts binds grants resCount2
+                | Ok (sid, rid) -> _ = T.reply to (Ok (owner, sid, rid)); RtSt mounts binds grants resCount2))
+  | RResolutionCount to ->
+      _ = T.reply to (Ok resCount); st.
+
+# ---- Reference Local Sensor Provider ----
+# Serves contract "sensor/i64-mC" (typed integer in millidegrees C).
+# Supports multiple independent resources (via duplicate), revocation, destroy, and session cleanup.
+
+ResEntry = Type (ResEntry Int String Val Bool). # (resId, path, val, alive)
+SessEntry = Type (SessEntry Int Int Rights Bool). # (sid, resId, rights, active)
+SensorSt = Type (SensorSt String (List ResEntry) (List SessEntry) Int Int). # contract, resources, sessions, nextRes, nextSess
+
+sensorProvider : Int -> String -> Self Req -> Unit .
+sensorProvider initialVal initialPath self =
+  r0 = ResEntry 1 (String.cat initialPath "") (VInt initialVal) True :: Nil;
+  _ = Sys.loop (SensorSt "sensor/i64-mC" r0 Nil 2 1) (sensorStep self);
+  Unit.
+
+sensorStep : Self Req -> SensorSt -> (Bool, SensorSt) .
+sensorStep self st = (True, sensorMsg st (T.take self)).
+
+sensorMsg : SensorSt -> Req -> SensorSt .
+sensorMsg st q =
+  SensorSt contract resources sessions nextRes nextSess = st;
+  case q of
+    POpen path wantContract rights to ->
+      if not (strEq contract wantContract) then
+        _ = T.reply to (Err "contract mismatch: expected {wantContract}, provider speaks {contract}"); st
+      else
+        (case findResByPath resources path of
+            Some (ResEntry rid _ _ alive) ->
+              if not alive then _ = T.reply to (Err "resource destroyed: {path}"); st
+              else
+                _ = T.reply to (Ok (nextSess, rid));
+                SensorSt contract resources (SessEntry nextSess rid rights True :: sessions) nextRes (nextSess + 1)
+          | None ->
+              rid = nextRes;
+              _ = T.reply to (Ok (nextSess, rid));
+              SensorSt contract (ResEntry rid (String.cat path "") (VInt 0) True :: resources) (SessEntry nextSess rid rights True :: sessions) (nextRes + 1) (nextSess + 1))
+  | PRead sid to ->
+      (case findSess sessions sid of
+          None -> _ = T.reply to (Err "unknown or closed session"); st
+        | Some (SessEntry _ rid rights active) ->
+            if not active then _ = T.reply to (Err "session revoked"); st
+            else if not (canRead rights) then _ = T.reply to (Err "session lacks read right"); st
+            else (case findResById resources rid of
+                None -> _ = T.reply to (Err "resource missing"); st
+              | Some (ResEntry _ _ v alive) ->
+                  if not alive then _ = T.reply to (Err "resource destroyed"); st
+                  else _ = T.reply to (Ok v); st))
+  | PWrite sid v to ->
+      (case findSess sessions sid of
+          None -> _ = T.reply to (Err "unknown or closed session"); st
+        | Some (SessEntry _ rid rights active) ->
+            if not active then _ = T.reply to (Err "session revoked"); st
+            else if not (canWrite rights) then _ = T.reply to (Err "session lacks write right"); st
+            else (case findResById resources rid of
+                None -> _ = T.reply to (Err "resource missing"); st
+              | Some (ResEntry _ _ _ alive) ->
+                  if not alive then _ = T.reply to (Err "resource destroyed"); st
+                  else
+                    _ = T.reply to (Ok v);
+                    SensorSt contract (updateResVal resources rid v) sessions nextRes nextSess))
+  | PClose sid to ->
+      _ = T.reply to (Ok 0);
+      SensorSt contract resources (dropSess sessions sid) nextRes nextSess
+  | PDuplicate sid to ->
+      (case findSess sessions sid of
+          None -> _ = T.reply to (Err "unknown or closed session"); st
+        | Some (SessEntry _ rid rights active) ->
+            if not active then _ = T.reply to (Err "session revoked"); st
+            else (case findResById resources rid of
+                None -> _ = T.reply to (Err "resource missing"); st
+              | Some (ResEntry _ path v alive) ->
+                  if not alive then _ = T.reply to (Err "resource destroyed"); st
+                  else
+                    rid2 = nextRes;
+                    sid2 = nextSess;
+                    _ = T.reply to (Ok (sid2, rid2));
+                    SensorSt contract (ResEntry rid2 (String.cat path "#dup") v True :: resources) (SessEntry sid2 rid2 rights True :: sessions) (nextRes + 1) (nextSess + 1)))
+  | PRevoke sid to ->
+      _ = T.reply to (Ok 1);
+      SensorSt contract resources (revokeSess sessions sid) nextRes nextSess
+  | PDestroy path to ->
+      _ = T.reply to (Ok 1);
+      SensorSt contract (destroyResByPath resources path) sessions nextRes nextSess
+  | PActiveCount to ->
+      _ = T.reply to (Ok (countActiveSess sessions)); st
+  | PSetOnline _ to ->
+      _ = T.reply to (Ok 1); st.
+
+# ---- Remote MCU Transport Adapter (FPRLive-style static table) ----
+# Models a LAN MCU mounted at /esp32 with a static sensor table, no disk, no
+# QOS install, no remote execution, and observable disconnection.
+
+McuSt = Type (McuSt String Int Bool (List SessEntry) Int). # contract, value, online, sessions, nextSess
+
+remoteMcuAdapter : Int -> Bool -> Self Req -> Unit .
+remoteMcuAdapter sensorReading online self =
+  _ = Sys.loop (McuSt "sensor/i64-mC" sensorReading online Nil 1) (mcuStep self);
+  Unit.
+
+mcuStep : Self Req -> McuSt -> (Bool, McuSt) .
+mcuStep self st = (True, mcuMsg st (T.take self)).
+
+mcuMsg : McuSt -> Req -> McuSt .
+mcuMsg st q =
+  McuSt contract reading online sessions nextSess = st;
+  case q of
+    POpen path wantContract rights to ->
+      if not online then _ = T.reply to (Err "remote disconnected"); st
+      else if not (strEq contract wantContract) then
+        _ = T.reply to (Err "contract mismatch: expected {wantContract}, remote speaks {contract}"); st
+      else if not (strEq path "/esp32/sensor") then
+        _ = T.reply to (Err "remote table: no such entry {path}"); st
+      else
+        _ = T.reply to (Ok (nextSess, 1001));
+        McuSt contract reading online (SessEntry nextSess 1001 rights True :: sessions) (nextSess + 1)
+  | PRead sid to ->
+      if not online then _ = T.reply to (Err "remote disconnected"); st
+      else (case findSess sessions sid of
+          None -> _ = T.reply to (Err "unknown or closed session"); st
+        | Some (SessEntry _ _ rights active) ->
+            if not active then _ = T.reply to (Err "session revoked"); st
+            else if not (canRead rights) then _ = T.reply to (Err "session lacks read right"); st
+            else _ = T.reply to (Ok (VInt reading)); st)
+  | PWrite sid v to ->
+      if not online then _ = T.reply to (Err "lost reply: remote disconnected (write outcome unknown)"); st
+      else (case findSess sessions sid of
+          None -> _ = T.reply to (Err "unknown or closed session"); st
+        | Some (SessEntry _ _ rights active) ->
+            if not active then _ = T.reply to (Err "session revoked"); st
+            else if not (canWrite rights) then _ = T.reply to (Err "session lacks write right"); st
+            else (case v of
+                VInt n -> _ = T.reply to (Ok (VInt n)); McuSt contract n online sessions nextSess
+              | _ -> _ = T.reply to (Err "remote sensor expects VInt"); st))
+  | PClose sid to ->
+      _ = T.reply to (Ok 0);
+      McuSt contract reading online (dropSess sessions sid) nextSess
+  | PDuplicate _ to ->
+      _ = T.reply to (Err "duplicate unsupported on remote MCU"); st
+  | PRevoke sid to ->
+      _ = T.reply to (Ok 1);
+      McuSt contract reading online (revokeSess sessions sid) nextSess
+  | PDestroy _ to ->
+      _ = T.reply to (Err "destroy unsupported on remote MCU"); st
+  | PActiveCount to ->
+      _ = T.reply to (Ok (countActiveSess sessions)); st
+  | PSetOnline on to ->
+      _ = T.reply to (Ok 1);
+      McuSt contract reading on sessions nextSess.
+
+# ---- Helpers ----
+
+flat : Result (Result r String) String -> Result r String .
+flat r = case r of
+    Ok inner -> inner
+  | Err e -> Err "router: {e}".
+
+flatOwner : Result (Result r String) String -> Result r String .
+flatOwner r = case r of
+    Ok inner -> inner
+  | Err e -> Err "the owner {e}".
+
+caller : Reply r -> (AnyActor, Reply r) .
+caller to =
+  fields = Handle.ofReply to;
+  (from, id, holder) = fields;
+  (Handle.toAny from, Handle.toReply fields).
+
+findMount : (ms : List (String, Actor Req) | measure ms) -> String -> Option (Actor Req) .
+findMount ms prefix = case ms of
+    Nil -> None
+  | (p, o) :: r -> if strEq p prefix then Some o else findMount r prefix.
+
+dropMount : (ms : List (String, Actor Req) | measure ms) -> String -> List (String, Actor Req) .
+dropMount ms prefix = case ms of
+    Nil -> Nil
+  | (p, o) :: r -> if strEq p prefix then dropMount r prefix else (p, o) :: dropMount r prefix.
+
+dropBind : (bs : List (String, String) | measure bs) -> String -> List (String, String) .
+dropBind bs aliasPath = case bs of
+    Nil -> Nil
+  | (a, t) :: r -> if strEq a aliasPath then dropBind r aliasPath else (a, t) :: dropBind r aliasPath.
+
+longestMount : (ms : List (String, Actor Req) | measure ms) -> String -> String -> Option (Actor Req) -> Option (Actor Req) .
+longestMount ms path best bo = case ms of
+    Nil -> bo
+  | (p, o) :: r ->
+      if prefixOf p path and String.len p > String.len best then longestMount r path p (Some o)
+      else longestMount r path best bo.
+
+longestBind : (bs : List (String, String) | measure bs) -> String -> String -> Option (String, String) -> Option (String, String) .
+longestBind bs path best hit = case bs of
+    Nil -> hit
+  | (a, t) :: r ->
+      if prefixOf a path and String.len a > String.len best then longestBind r path a (Some (a, t))
+      else longestBind r path best hit.
+
+rewriteBinds : List (String, String) -> String -> (hops : Int | measure hops) -> String .
+rewriteBinds bs path hops = if hops <= 0 then path else
+  case longestBind bs path "" None of
+      None -> path
+    | Some (a, t) ->
+        suffix = String.sub path (String.len a) (String.len path - String.len a);
+        nextPath = String.cat t suffix;
+        if strEq nextPath path then path else rewriteBinds bs nextPath (hops - 1).
+
+copyGrants : (gs : List (String, Rights) | measure gs) -> List (String, Rights) .
+copyGrants gs = case gs of
+    Nil -> Nil
+  | (u, r) :: rest -> (String.cat u "", r) :: copyGrants rest.
+
+allowed : List (Int, List (String, Rights)) -> Int -> String -> Rights -> Bool .
+allowed grants pid path want = if pid == 0 then True else allowedIn grants pid path want.
+
+allowedIn : (gs : List (Int, List (String, Rights)) | measure gs) -> Int -> String -> Rights -> Bool .
+allowedIn gs pid path want = case gs of
+    Nil -> False
+  | (p, entries) :: rest ->
+      if p == pid and covered entries path want then True
+      else allowedIn rest pid path want.
+
+covered : (es : List (String, Rights) | measure es) -> String -> Rights -> Bool .
+covered es path want = case es of
+    Nil -> False
+  | (u, r) :: rest ->
+      if prefixOf u path and rightsCover r want then True
+      else covered rest path want.
+
+findResByPath : (rs : List ResEntry | measure rs) -> String -> Option ResEntry .
+findResByPath rs path = case rs of
+    Nil -> None
+  | ResEntry rid p v alive :: rest ->
+      if strEq p path then Some (ResEntry rid p v alive) else findResByPath rest path.
+
+findResById : (rs : List ResEntry | measure rs) -> Int -> Option ResEntry .
+findResById rs rid = case rs of
+    Nil -> None
+  | ResEntry id p v alive :: rest ->
+      if id == rid then Some (ResEntry id p v alive) else findResById rest rid.
+
+updateResVal : (rs : List ResEntry | measure rs) -> Int -> Val -> List ResEntry .
+updateResVal rs rid v2 = case rs of
+    Nil -> Nil
+  | ResEntry id p v alive :: rest ->
+      if id == rid then ResEntry id p v2 alive :: rest
+      else ResEntry id p v alive :: updateResVal rest rid v2.
+
+destroyResByPath : (rs : List ResEntry | measure rs) -> String -> List ResEntry .
+destroyResByPath rs path = case rs of
+    Nil -> Nil
+  | ResEntry id p v alive :: rest ->
+      if strEq p path then ResEntry id p v False :: destroyResByPath rest path
+      else ResEntry id p v alive :: destroyResByPath rest path.
+
+findSess : (ss : List SessEntry | measure ss) -> Int -> Option SessEntry .
+findSess ss sid = case ss of
+    Nil -> None
+  | SessEntry id rid rights active :: rest ->
+      if id == sid then Some (SessEntry id rid rights active) else findSess rest sid.
+
+dropSess : (ss : List SessEntry | measure ss) -> Int -> List SessEntry .
+dropSess ss sid = case ss of
+    Nil -> Nil
+  | SessEntry id rid rights active :: rest ->
+      if id == sid then rest else SessEntry id rid rights active :: dropSess rest sid.
+
+revokeSess : (ss : List SessEntry | measure ss) -> Int -> List SessEntry .
+revokeSess ss sid = case ss of
+    Nil -> Nil
+  | SessEntry id rid rights active :: rest ->
+      if id == sid then SessEntry id rid rights False :: rest
+      else SessEntry id rid rights active :: revokeSess rest sid.
+
+countActiveSess : (ss : List SessEntry | measure ss) -> Int .
+countActiveSess ss = case ss of
+    Nil -> 0
+  | SessEntry _ _ _ active :: rest -> (if active then 1 else 0) + countActiveSess rest.
