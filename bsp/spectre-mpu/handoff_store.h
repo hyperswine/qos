@@ -2,14 +2,25 @@
 #include "page_store.h"
 /* C never overlaps either desktop volume or the writable journal. Its
  * index contains one sector offset and compressed byte count per page. */
-#define HANDOFF_MARKER (DESKTOP_HEADER+2u)
+/* A slot is written once. Slot 0 lies inside the first reservation. A new
+ * set of apps takes the next slot, behind that reservation, and leaves the
+ * older ones bootable by the kernels pinned to them. */
+#ifndef HANDOFF_SLOT
+#define HANDOFF_SLOT 0
+#endif
+#define HANDOFF_LIMIT 6656u
+#define HANDOFF_MARKER (DESKTOP_HEADER+2u+HANDOFF_SLOT)
+#if HANDOFF_SLOT == 0
 #define HANDOFF_START (PAGE_APPS+DESKTOP_APP_BLOCKS)
-#define HANDOFF_LIMIT (PAGE_LOG-HANDOFF_START)
+_Static_assert(HANDOFF_START+HANDOFF_LIMIT==PAGE_LOG,"game region");
+#else
+#define HANDOFF_START (DESKTOP_END+(HANDOFF_SLOT-1)*HANDOFF_LIMIT)
+#endif
+_Static_assert(HANDOFF_MARKER<DESKTOP_BLOCK && HANDOFF_START+HANDOFF_LIMIT<=DESKTOP_LAST,"no such slot");
 #define HANDOFF_PAGES 1536u
 #define HANDOFF_INDEX (HANDOFF_PAGES/128u)
 #define PAGED_CRC 0x2aecb05eu
 _Static_assert(HANDOFF_PAGES*8<=PAGE_INDEX,"virtual device overlap");
-_Static_assert(HANDOFF_LIMIT==6656u,"game region");
 static inline int handoff_sector(uint32_t lba) {
   return lba==HANDOFF_MARKER || lba-HANDOFF_START<HANDOFF_LIMIT;
 }
@@ -33,7 +44,7 @@ static inline int handoff_install(unsigned last,card_read get,card_write put,
   uint32_t data[128],check[128];
   if (n<=HANDOFF_INDEX || n>HANDOFF_LIMIT || !page_mounted(last,get,PAGED_CRC)) return 0;
   for (unsigned i=HANDOFF_MARKER;i<DESKTOP_BLOCK;i++) if (!erased_sector(get,i)) return 0;
-  for (unsigned i=HANDOFF_START;i<PAGE_LOG;i++) if (!erased_sector(get,i)) return 0;
+  for (unsigned i=HANDOFF_START;i<HANDOFF_START+HANDOFF_LIMIT;i++) if (!erased_sector(get,i)) return 0;
   for (unsigned i=0;i<n;i++) {
     source(i,data);
     if (!put(HANDOFF_START+i,data) || !get(HANDOFF_START+i,check) || !desktop_match(data,check)) return 0;

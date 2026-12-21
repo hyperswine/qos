@@ -71,16 +71,15 @@ Gfx = Type (Scene statics dynamics lights camera
           | Ent mesh pos yaw scale color
           | Sl idx x y sc fg cap vp fs).
 
-MStep = Type (MVisit n | MRet w h).
-MFrame = Type (MBox a row kids mw mh cnt).
+# A node with its size, and its children with theirs. Sizes come from
+# one bottom-up pass, so placing a tree never measures it again.
+Sized = Type (Sized node w h (List Sized)).
 
 # ---- place + emit: one walk building (statics, slots) ----------------------
 # Ctx threads (ents, slots) exactly like genview's Ctx threads
 # (statics, dyns).
 
 C2 = Type (C2 ents slots vw).
-
-Work = Type (WNode n x y d | WClipOff).
 
 wOf : (xs : List At | measure xs) -> Int .
 wOf xs = case xs of Nil -> 0 - 1 | W w :: r -> w | a :: r -> wOf r.
@@ -226,49 +225,36 @@ sized a (nw, nh) =
   ((if w < 0 then nw else w),
    (if h < 0 then nh else h)).
 
-measure root =
-  (res, _) = Sys.loop (MVisit root, Nil) (fn st ->
-    (cur, stk) = st;
-    case cur of
-      MVisit (Lbl a t) ->
-        (w, h) = sized a (textSize a (String.len t) t);
-        (True, (MRet w h, stk))
-    | MVisit (Slot a i cap) ->
-        e = fsOf a;
-        (w, h) = sized a (if e > 0 then (propCap cap e, propH e) else (textW cap (scOf a), textH (scOf a)));
-        (True, (MRet w h, stk))
-    | MVisit (Box a kids) ->
-        (case kids of
-          Nil ->
-            p = padOf a;
-            (w, h) = sized a (2 * p, 2 * p);
-            (True, (MRet w h, stk))
-        | k :: r ->
-            (True, (MVisit k, MBox a (isRow a) r 0 0 0 :: stk)))
-    | MRet kw kh ->
-        (case stk of
-          Nil -> (False, (MRet kw kh, Nil))
-        | MBox a row rest sw sh n :: stk2 ->
-            sw2 = if row then kw + sw else imax kw sw;
-            sh2 = if row then imax kh sh else kh + sh;
-            n2 = n + 1;
-            (case rest of
-              k :: r -> (True, (MVisit k, MBox a row r sw2 sh2 n2 :: stk2))
-            | Nil ->
-                p = padOf a; g = gapOf a;
-                gaps = if n2 > 1 then g * (n2 - 1) else 0;
-                iw = if row then sw2 + gaps else sw2;
-                ih = if row then sh2 else sh2 + gaps;
-                (w, h) = sized a (iw + 2 * p, ih + 2 * p);
-                (True, (MRet w h, stk2)))));
-  case res of MRet w h -> (w, h) | MVisit n -> (0, 0).
+measure root = case sizeOf root of Sized n w h kids -> (w, h).
 
-# along-axis sum + cross-axis max + count, in one walk
-msum : _ -> (xs : List Sn | measure xs) -> (Int, Int, Int) .
+# Plain recursion on the tree. A Sys.loop here would copy the whole
+# pending tree after every node.
+sizeOf : (n : Sn | measure n) -> Sized .
+sizeOf n = case n of
+    Lbl a t ->
+      (w, h) = sized a (textSize a (String.len t) t);
+      Sized n w h Nil
+  | Slot a i cap ->
+      e = fsOf a;
+      (w, h) = sized a (if e > 0 then (propCap cap e, propH e) else (textW cap (scOf a), textH (scOf a)));
+      Sized n w h Nil
+  | Box a xs ->
+      kids = sizesOf xs;
+      row = isRow a;
+      (sw, sh, count) = msum row kids;
+      p = padOf a;
+      gaps = if count > 1 then gapOf a * (count - 1) else 0;
+      (w, h) = sized a (if row then (sw + gaps + 2 * p, sh + 2 * p) else (sw + 2 * p, sh + gaps + 2 * p));
+      Sized n w h kids.
+sizesOf : (xs : List Sn | measure xs) -> List Sized .
+sizesOf xs = case xs of
+    Nil -> Nil
+  | k :: r -> sizeOf k :: sizesOf r.
+
+msum : _ -> (xs : List Sized | measure xs) -> (Int, Int, Int) .
 msum row xs = case xs of
     Nil -> (0, 0, 0)
-  | k :: r ->
-      (kw, kh) = measure k;
+  | Sized k kw kh deep :: r ->
       (sw, sh, n) = msum row r;
       if row
         then (kw + sw, imax kh sh, n + 1)
@@ -290,40 +276,35 @@ fin (C2 es sl vp) = (rev Nil es, rev Nil sl).
 # depth budget per node: shadow at d, the border fill at d+1, the fill
 # at d+2 (inset one px when there is a border, which is what makes the
 # border a ring), text and children from d+3
-node c0 n0 x0 y0 d0 =
-  (cf, _) = Sys.loop (c0, WNode n0 x0 y0 d0 :: Nil) (fn st ->
-    (c, ws) = st;
-    case ws of
-      Nil -> (False, (c, Nil))
-    | WClipOff :: more -> (True, (addEnt c clipOff, more))
-    | WNode n x y d :: more ->
-        a = attrsOf n;
-        (w, h) = measure n;
-        c1 = boxShadow c a x y w h d;
-        c2 = boxBord c1 a x y w h (d + 1);
-        c3 = boxBg c2 a x y w h (d + 2);
-        (case n of
-          Lbl a t0 ->
-            e = fsOf a;
-            t = fitText a t0;
-            c4 = if e > 0
-              then addEnt c3 (textEnt (vpOf c3) t x y e (fgCol a) (d + 3))
-              else emitText c3 t x y (scOf a) (fgCol a) (d + 3);
-            (True, (c4, more))
-        | Slot a i cap ->
-            (True, (addSlot c3 (Sl i x y (scOf a) (fgCol a) cap (vpOf c3) (fsOf a)), more))
-        | Box a kids ->
-            p = padOf a;
-            slack = grownSlack (isRow a) a kids w h p;
-            cross = if isRow a then h - 2 * p else w - 2 * p;
-            lead = if centers a then leadSlack (isRow a) a kids w h p else 0;
-            (lx, ly) = if isRow a then (lead, 0) else (0, lead);
-            (sx, sy) = scrollOf a;
-            c4 = if clips a then addEnt c3 (clipEnt (vpOf c3) x y w h) else c3;
-            tail = if clips a then WClipOff :: more else more;
-            work = kidsWork (isRow a, mids a) kids (x + p + lx - sx) (y + p + ly - sy) (gapOf a, slack, cross) (d + 3) tail;
-            (True, (c4, work))));
-  cf.
+node c n x y d = case sizeOf n of Sized m w h kids -> place (Sized m w h kids) c x y w h d.
+
+# w and h are the final size: a parent may have grown or stretched it.
+place : (s : Sized | measure s) -> C2 -> Int -> Int -> Int -> Int -> Int -> C2 .
+place s c x y w h d = case s of Sized n nw nh kids ->
+  a = attrsOf n;
+  c1 = boxShadow c a x y w h d;
+  c2 = boxBord c1 a x y w h (d + 1);
+  c3 = boxBg c2 a x y w h (d + 2);
+  case n of
+      Lbl b t0 ->
+        e = fsOf a;
+        t = fitText a t0;
+        if e > 0
+          then addEnt c3 (textEnt (vpOf c3) t x y e (fgCol a) (d + 3))
+          else emitText c3 t x y (scOf a) (fgCol a) (d + 3)
+    | Slot b i cap ->
+        addSlot c3 (Sl i x y (scOf a) (fgCol a) cap (vpOf c3) (fsOf a))
+    | Box b xs ->
+        row = isRow a;
+        p = padOf a;
+        slack = grownSlack row a kids w h p;
+        cross = if row then h - 2 * p else w - 2 * p;
+        lead = if centers a then leadSlack row a kids w h p else 0;
+        (lx, ly) = if row then (lead, 0) else (0, lead);
+        (sx, sy) = scrollOf a;
+        c4 = if clips a then addEnt c3 (clipEnt (vpOf c3) x y w h) else c3;
+        c5 = placeKids kids c4 (row, mids a) (x + p + lx - sx) (y + p + ly - sy) (gapOf a, slack, cross) (d + 3);
+        if clips a then addEnt c5 clipOff else c5.
 
 # the walker's clip entity: everything after it in the list is cut to
 # the rect until the zero-sized one lifts it
@@ -359,10 +340,10 @@ grownSlack row a kids w h p =
     then idiv (avail - used) ng
     else 0.
 
-countGrow : (xs : List Sn | measure xs) -> Int .
+countGrow : (xs : List Sized | measure xs) -> Int .
 countGrow xs = case xs of
     Nil -> 0
-  | k :: r ->
+  | Sized k kw kh deep :: r ->
       n = countGrow r;
       if grows (attrsOf k) then n + 1 else n.
 
@@ -374,40 +355,29 @@ idiv a b = a / b.
 # to the container's inner size unless it fixed that dimension itself
 # (the flexbox default; a row inside a column fills the column's width)
 # (with Mid the child is not stretched across but centred instead)
-kidsWork : _ -> (xs : List Sn | measure xs) -> Int -> Int -> _ -> Int -> _ -> _ .
-kidsWork rm xs x y p3 d tail = case xs of
-    Nil -> tail
-  | k :: r ->
+placeKids : (xs : List Sized | measure xs) -> C2 -> _ -> Int -> Int -> _ -> Int -> C2 .
+placeKids xs c rm x y p3 d = case xs of
+    Nil -> c
+  | s :: r -> case s of Sized k kw kh deep ->
       (row, mid) = rm;
       (g, slack, cross) = p3;
-      (kw, kh) = measure k;
       extra = if grows (attrsOf k) then slack else 0;
-      item = if row
-        then (if mid
-          then WNode (widen k extra 0) x (y + idiv (cross - kh) 2) d
-          else WNode (widen k extra (stretchD (hOf (attrsOf k)) kh cross)) x y d)
-        else (if mid
-          then WNode (widen k 0 extra) (x + idiv (cross - kw) 2) y d
-          else WNode (widen k (stretchD (wOf (attrsOf k)) kw cross) extra) x y d);
-      rest = if row
-        then kidsWork rm r (x + kw + extra + g) y p3 d tail
-        else kidsWork rm r x (y + kh + extra + g) p3 d tail;
-      item :: rest.
+      if row then
+        c2 = if mid
+          then place s c x (y + idiv (cross - kh) 2) (kw + extra) kh d
+          else place s c x y (kw + extra) (kh + stretchD (hOf (attrsOf k)) kh cross) d;
+        placeKids r c2 rm (x + kw + extra + g) y p3 d
+      else
+        c2 = if mid
+          then place s c (x + idiv (cross - kw) 2) y kw (kh + extra) d
+          else place s c x y (kw + stretchD (wOf (attrsOf k)) kw cross) (kh + extra) d;
+        placeKids r c2 rm x (y + kh + extra + g) p3 d.
 
 # stretch delta: only when the child did not fix the dimension, and
 # only outward (never shrink a child below its natural size)
 stretchD fixed nat cross | fixed >= 0 = 0.
 stretchD fixed nat cross | cross > nat = cross - nat.
 stretchD fixed nat cross = 0.
-
-# hand a grown child its final size by overriding W/H
-widen k 0 0 = k.
-widen k dx dy =
-  (w, h) = measure k;
-  case k of
-    Box a kids -> Box (W (w + dx) :: H (h + dy) :: a) kids
-  | Lbl a t -> Lbl (W (w + dx) :: H (h + dy) :: a) t
-  | Slot a i cap -> Slot (W (w + dx) :: H (h + dy) :: a) i cap.
 
 # ---- entity emission -------------------------------------------------------
 # px -> world milli: x right, y down, centered rect (x,y,w,h) at depth

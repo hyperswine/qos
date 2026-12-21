@@ -408,9 +408,25 @@ FPR_FN(fpr_g_Sys_x2empuVideo, sample_video, 1);
 
 #ifndef SURFACE_TEST
 #include "qlink_sruart.h"
+/* The next event, with a run of pointer moves reduced to the last. A
+ * frame takes longer than the host's move interval, so answering every
+ * move would leave a drag further behind the hand with each one. Order
+ * against keys and buttons is unchanged. */
+static int next_event(uint8_t *evt) {
+  static uint8_t held[4];
+  static int holding;
+  if (holding) __builtin_memcpy(evt,held,4);
+  else if (qport_in_read(&qlink_board_port,evt,4) != 4) return 0;
+  holding = 0;
+  while (evt[0] == 2 && qport_in_read(&qlink_board_port,held,4) == 4) {
+    if (held[0] != 2) { holding = 1; break; }
+    __builtin_memcpy(evt,held,4);
+  }
+  return 1;
+}
 static V read_key(V unused) {
   uint8_t evt[4];
-  if (qport_in_read(&qlink_board_port,evt,sizeof evt) != 4 || evt[0] < 1 || evt[0] > 3)
+  if (!next_event(evt) || evt[0] < 1 || evt[0] > 3)
     return TAG(0);
 #ifdef MPU_RETAINED
   if (retained) {

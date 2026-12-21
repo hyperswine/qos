@@ -1,0 +1,30 @@
+# Layout of 500 generated trees, as one number. The expected value is from
+# the layout before it was rewritten to size every node once (2026-12-22).
+# A deliberate change to layout or emission changes it.
+profile extbase.
+unsafe program.
+N = use "../programs/mods/scene2d".
+List = use "std/list".
+next s = (s * 1103 + 12345) % 1048576.
+pick s n = (s / 16) % n.
+word s = String.sub "The quick brown fox jumps over Lazy dogs 0123" (pick s 20) (pick (next s) 24).
+# attributes as (code, a, b)
+attrs : Int -> Int -> List (Int,Int,Int) .
+attrs s n = if n <= 0 then Nil else (pick s 22, pick (next s) 60, pick (next (next s)) 40) :: attrs (next (next (next s))) (n - 1).
+T = Type (B at kids | L at t | S at i cap).
+tree s d = a = attrs (next s) (pick s 6); k = pick (next (next s)) 8;
+  if d <= 0 or k == 0 then L a (word s) else if k == 1 then S a (pick s 3) (pick (next s) 12) else B a (kids (next (next (next s))) (d - 1) (pick (next s) 5)).
+kids s d n = if n <= 0 then Nil else tree s d :: kids (next (s + 7919 * n)) d (n - 1).
+col a b = (a * 10, b * 20, 300).
+na (c,a,b) = case c of
+    0 -> N.Row | 1 -> N.Col | 2 -> N.Pad (a / 6) | 3 -> N.Gap (b / 5) | 4 -> N.W (a * 5) | 5 -> N.H (b * 5) | 6 -> N.Grow | 7 -> N.Bg (col a b) | 8 -> N.Fg (col b a)
+  | 9 -> N.Bord (col a a) | 10 -> N.Sc (1 + a % 3) | 11 -> N.Fs (8 + a / 4) | 12 -> N.Round (a / 5) | 13 -> N.Shadow | 14 -> N.Bga (a,b,a,500) | 15 -> N.Center | 16 -> N.Mid | 17 -> N.Clip | 18 -> N.Scroll a b | 19 -> N.Ellip (a * 3) | 20 -> N.Row | _ -> N.Grow.
+nt t = case t of B a ks -> N.Box (List.map na a) (List.map nt ks) | L a s -> N.Lbl (List.map na a) s | S a i c -> N.Slot (List.map na a) i c.
+ns e = case e of N.Ent m p y s c -> (1,"{m} {p} {y} {s} {c}") | N.Sl i x y a b c d f -> (2,"{i} {x} {y} {a} {b} {c} {d} {f}") | _ -> (3,"").
+mix acc text = List.fold (fn h i -> (h * 131 + String.at text i) % 1000003) acc (List.range 0 (String.len text - 1)).
+one acc seed =
+  (es, slots) = N.buildAtPos (1024,600) (nt (tree seed 5)) 13 (pick seed 90) 4;
+  List.fold (fn a e -> (k, text) = ns e; mix (a + k) text) acc (List.append es slots).
+main =
+  got = List.fold (fn a i -> one a (next (i * 7919))) 7 (List.range 1 500);
+  if got == 994087 then print "scene2d layout: HOLDS" else error "scene2d layout: got {got}".

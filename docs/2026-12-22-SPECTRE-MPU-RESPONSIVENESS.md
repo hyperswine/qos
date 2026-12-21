@@ -1,5 +1,8 @@
 # Retained desktop rendering and responsiveness
 
+Later the same day the input latency here was cut about 14 times. See
+[Making the Spectre-MPU desktop respond](2026-12-22-SPECTRE-MPU-SPEED.md).
+
 The target is the [windowed desktop with game handoff](2026-12-22-SPECTRE-MPU-HANDOFF.md)
 on the Tang Nano 20K. The trial keeps the core and SDRAM at 54 MHz and
 uses the existing 1024 × 600 HDMI and QGS1 bitstream. A display scan

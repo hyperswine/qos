@@ -4,10 +4,12 @@
 #include <string.h>
 #include "../bsp/spectre-mpu/handoff_store.h"
 
-static uint32_t sectors[DESKTOP_END-DESKTOP_HEADER][128],mbr[128];
+/* Build with -DHANDOFF_SLOT=1 to check a slot behind the reservation. */
+#define CARD_END (HANDOFF_SLOT ? HANDOFF_START+HANDOFF_LIMIT : DESKTOP_END)
+static uint32_t sectors[CARD_END-DESKTOP_HEADER][128],mbr[128];
 static unsigned writes,fail_at,corrupt_at;
 static int get(uint32_t lba,volatile uint32_t *out) {
-  assert(lba==0 || (lba>=DESKTOP_HEADER && lba<DESKTOP_END));
+  assert(lba==0 || (lba>=DESKTOP_HEADER && lba<CARD_END));
   uint32_t *src=lba ? sectors[lba-DESKTOP_HEADER] : mbr;
   for (unsigned i=0;i<128;i++) out[i]=src[i];
   if (writes && lba==corrupt_at) out[9]^=1;
@@ -102,16 +104,18 @@ int main(void) {
   }
   assert(!page_log_sector(0) && !page_log_sector(UINT32_MAX));
   assert(!page_install_sector(0) && !page_install_sector(UINT32_MAX));
-  for (unsigned i=DESKTOP_HEADER-1;i<=DESKTOP_END;i++)
-    assert(handoff_sector(i)==(i==120979458u || (i>=120987656u && i<=120994311u)));
+  unsigned marker=120979458u+HANDOFF_SLOT;
+  unsigned start=HANDOFF_SLOT ? 120995848u+(HANDOFF_SLOT-1)*6656u : 120987656u;
+  for (unsigned i=DESKTOP_HEADER-1;i<=CARD_END;i++)
+    assert(handoff_sector(i)==(i==marker || (i>=start && i<start+6656u)));
   assert(!handoff_sector(0) && !handoff_sector(UINT32_MAX));
   writes=0;
   assert(!handoff_install(DESKTOP_LAST,get,put_game,source,HANDOFF_LIMIT,123) && !writes);
   page_marker(sectors[1],PAGED_CRC);
   assert(!handoff_install(DESKTOP_LAST,get,put_game,source,HANDOFF_LIMIT+1,123) && !writes);
-  sectors[PAGE_LOG-DESKTOP_HEADER-1][127]=0;
+  sectors[HANDOFF_START+HANDOFF_LIMIT-DESKTOP_HEADER-1][127]=0;
   assert(!handoff_install(DESKTOP_LAST,get,put_game,source,HANDOFF_LIMIT,123) && !writes);
-  sectors[PAGE_LOG-DESKTOP_HEADER-1][127]=UINT32_MAX;
+  sectors[HANDOFF_START+HANDOFF_LIMIT-DESKTOP_HEADER-1][127]=UINT32_MAX;
   corrupt_at=HANDOFF_START+1;
   assert(!handoff_install(DESKTOP_LAST,get,put_game,source,HANDOFF_LIMIT,123) && writes==2);
   assert(!handoff_install(DESKTOP_LAST,get,put_game,source,HANDOFF_LIMIT,123) && writes==2);
