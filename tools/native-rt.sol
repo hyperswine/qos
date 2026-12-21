@@ -39,6 +39,9 @@ rtCoreKernel fpr actorsSrc =
   ["{rt}/runtime.c", actorsSrc, "{rt}/bits.c", "{rt}/vec.c", "{rt}/i32.c", "{rt}/mod.c", "{rt}/buddy.c"].
 
 rtProcessApp fpr root halDir buildDir xlen =
+  rtProcessAppSources fpr root halDir buildDir xlen (boardSources buildDir xlen).
+
+rtProcessAppSources fpr root halDir buildDir xlen sources =
   virt = "{fpr}/machine/virt"; rt = "{fpr}/runtime";
   raw = if xlen == 32 then ["{virt}/rawunit.c", "{halDir}/virt/virtio32.c"]
         else ["{buildDir}/virt-clint.s", "{virt}/rawunit.c",
@@ -51,7 +54,7 @@ rtProcessApp fpr root halDir buildDir xlen =
      "{root}/qos/native/proc_entry.c", "{virt}/ctx.S", "{virt}/ctx_fab.c",
      "{rt}/runtime.c", "{rt}/i32.c", "{virt}/hal.c", "{virt}/memshim.c"],
     List.map (fn name -> "{rt}/{name}.c") ["actors", "buddy", "mod", "bits", "vec"],
-    boardSources buildDir xlen
+    sources
   ].
 
 # ---- Helpers ----

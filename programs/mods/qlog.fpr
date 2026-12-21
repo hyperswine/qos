@@ -1726,7 +1726,17 @@ replaceCached dev head url pay cache =
     CacheNone -> stop "invalid metadata"
   | CacheV3 seal pages revs -> replaceSealedCached dev head url pay seal pages revs
   | CacheV2 m -> Err "replace requires durable v3 storage".
-actorStart dev me =
+# The small-board service keeps the same disk and request protocols. A
+# 1 MiB garbage allowance would retain an entire app's worth of temporary
+# archive and page buffers in the service after closing the application.
+smallBoard dev me =
+  block = B.serve (T.me me) dev;
+  case Wire.deadline 120000 of
+      Err why -> stop why
+    | Ok until -> startWithSlack 8192 (withDeadline (routed block) until) me.
+
+actorStart dev me = startWithSlack 1048576 dev me.
+startWithSlack slack dev me =
   head = Sys.arena (fn u -> ensure dev);
   (cache, idx) = Sys.arena (fn u ->
     c = loadCache dev;
@@ -1736,7 +1746,7 @@ actorStart dev me =
     (c, entries));
   # Reclaim boot temporaries before publishing the first reply. Thereafter
   # reclaim adaptively: copying a large index on every read is unnecessary.
-  aAgain me (AC.tidied 1048576 (AC.boundary (T.me me) ((baseSource dev, head, idx), cache))).
+  aAgain me (AC.tidied slack (AC.boundary (T.me me) ((baseSource dev, head, idx), cache))).
 aLoop : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> zz .
 aLoop dev me head idx cache tidy = aAgain me (T.tidy me (((dev, head, idx), cache), tidy)).
 aAgain : Self Wire.Rpc -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) -> zz .

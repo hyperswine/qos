@@ -1,0 +1,19 @@
+# The kernel owns both block devices. The app service only exposes blk.
+profile extbase.
+unsafe program.
+P = use "paged".
+D = use "desktop".
+HUD = use "hud".
+QL = use "../../programs/mods/qlog".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+C = use "../../tests/nativecounter".
+
+desktop me ns =
+  pages = Wire.spawn 8 Wire.inboxBytes (QL.smallBoard (device "pages"));
+  until = C.must (Wire.deadline 120000);
+  _ = C.must (FS.rpcUntil until me pages 5 "" "");
+  _ = print "desktop paging ready";
+  P.desktop me ns pages.
+
+main = D.supervised HUD.start desktop.

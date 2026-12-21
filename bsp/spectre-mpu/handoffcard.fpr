@@ -1,0 +1,26 @@
+# Only the named match record can reach the writable disk through Files.
+# All package, fixture and model reads remain on the immutable volume.
+profile extbase.
+unsafe program.
+H = use "handoff".
+D = use "desktop".
+HUD = use "hud".
+QL = use "../../programs/mods/qlog".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+C = use "../../tests/nativecounter".
+
+matchRead pages apps until me client url =
+  D.browseRead (if url == "/services/files/terra/match/latest" then pages else apps) until me client url.
+matchWrite pages until me client url =
+  if url == "/services/files/terra/match/append" then D.browseWrite pages until me client url
+  else fn data -> Err "read-only package store".
+
+main = run matchRead H.desktop.
+run reader desktop =
+  me = myself Unit;
+  pages = Wire.spawn 8 Wire.inboxBytes (QL.smallBoard (device "pages"));
+  until = C.must (Wire.deadline 120000);
+  _ = C.must (FS.rpcUntil until me pages 5 "" "");
+  _ = print "desktop paging ready";
+  D.withSources HUD.start (fn apps -> (reader pages apps,matchWrite pages)) (fn owner ns apps -> desktop owner ns pages).

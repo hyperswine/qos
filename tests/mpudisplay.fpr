@@ -1,0 +1,46 @@
+profile extbase.
+unsafe program.
+G = use "../bsp/spectre-mpu/graphics".
+C = use "nativecounter".
+NI = use "nativeimage".
+M = use "../programs/mods/manifest".
+AC = use "std/actor".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Endpoint = use "../programs/mods/epservice".
+Files = use "../programs/mods/files".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+QL = use "../programs/mods/qlog".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+Sys.bindNs : Actor EP.Ns -> Unit .
+Sys.reservePid : Unit -> Int .
+Sys.counterMetric : Int -> Int .
+Sys.mpuReport : String -> Int .
+Sys.mpuVideo : Int -> Int .
+Sys.arenaFree : Int -> Int .
+
+main =
+  me = myself Unit;
+  _ = print "display arena={Sys.counterMetric 0}";
+  fs = Wire.spawn 8 Wire.inboxBytes (QL.smallBoard (device "blk"));
+  ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;
+  _ = C.must (EP.register me ns "/services/files" (Wire.spawn 8 Wire.inboxBytes (Files.serve (Some fs))));
+  _ = C.must (EP.register me ns "/services/graphics" (G.start G.input));
+  _ = Sys.bindNs ns;
+  until = C.must (Wire.deadline 120000);
+  qa = C.must (FS.rpcUntil until me fs 1 "apps/counter.qa" "");
+  manifest = C.must (M.parseQa qa);
+  grants = M.req manifest;
+  _ = if M.id manifest == "counter" and M.mode manifest == "process" and grants == [("/services/files/counter","rw"),("/services/graphics/counter","rw")] then Unit else error "display manifest";
+  pid = Sys.reservePid Unit;
+  _ = C.must (EP.grant me ns pid grants);
+  _ = print "display bytes={String.len qa} free={Sys.arenaFree 0}";
+  (ok, why, root) = NI.placeAs (M.capsBlob (M.id manifest) grants) pid qa;
+  _ = if ok == 2 then Unit else error "display placement {why}";
+  reply = NI.result me root;
+  _ = C.reclaim me ns pid;
+  v = C.must (FS.readLatest me fs "counter/value");
+  denied = FS.readLatest me fs "other/value";
+  sig = (Sys.mpuVideo 1,Sys.mpuVideo 2);
+  _ = Sys.mpuReport "display {reply} stored={v} scan={sig} misses={Sys.mpuVideo 3} peak={Sys.counterMetric 1}";
+  if sig == (12632,34803) and Sys.mpuVideo 3 == 0 and v == "2" and denied == Err "no such file" and reply == "counter: recovered=1 saved=2 denied=yes"
+  then _ = Sys.mpuReport "display app HOLDS"; "passed" else _ = Sys.mpuReport "display app FAILED"; error "app failure".

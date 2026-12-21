@@ -1,0 +1,15 @@
+manifest = 2
+
+[app]
+id = "pressure"
+name = "Memory test"
+version = "1.0.0"
+kind = "app"
+
+[build]
+entry = "main.fpr"
+target = "qos-portable"
+
+[run]
+display = "none"
+disk-mb = 8

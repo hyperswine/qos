@@ -54,6 +54,115 @@ static V h_blkReadRange(V d, V pv, V nv) {
   return (V)s;
 }
 
+#ifdef MPU_DESKTOP
+#ifdef MPU_WINDOWS
+/* One boot supervisor reads and places each record synchronously. The
+ * receiver takes the block only after manifest and digest validation.
+ * A refused archive is released explicitly by the supervisor. */
+#ifdef MPU_HANDOFF
+#include "../../bsp/spectre-mpu/overlay.h"
+#define RECORD_LIMIT OVERLAY_LIMIT
+static unsigned occupied, game_live;
+static unsigned window_id(void *p) {
+  switch ((uintptr_t)p-OVERLAY_BASE) {
+    case 0: return game_live ? 7 : 1;
+    case 0x140000u: return 2;
+    case 0x1c0000u: return 4;
+    default: return 0;
+  }
+}
+unsigned mpu_window_size(void *p) {
+  return overlay_capacity(window_id(p));
+}
+void mpu_release_window(void *p) {
+  unsigned mask=window_id(p);
+  if (!mask || (occupied&mask)!=mask || (game_live && mask!=7))
+    fpr_cpanic("invalid image release");
+  occupied&=~mask;
+  if (mask==7) game_live=0;
+}
+static void *reserve_window(unsigned bytes) {
+  unsigned mask=overlay_mask(bytes);
+  if (!mask || (occupied&mask)) return 0;
+  occupied|=mask;
+  game_live=mask==7;
+  return (void *)(OVERLAY_BASE+overlay_offset(mask));
+}
+#else
+#define RECORD_LIMIT (992 * 1024)
+#endif
+static void *pending_image;
+static str_t *pending_archive;
+void *mpu_take_archive(str_t *qa) {
+  if (!qa || qa!=pending_archive || fpr_current_pid()) return 0;
+  void *block=pending_image;
+  pending_image=0;
+  pending_archive=0;
+  return block;
+}
+static V discard_record(V ignored) {
+  (void)ignored;
+  void *block=mpu_take_archive(pending_archive);
+#ifdef MPU_HANDOFF
+  if (block) mpu_release_window(block);
+#else
+  if (block) buddy_free(block);
+#endif
+  return TAG(0);
+}
+FPR_FN(fpr_g_Sys_x2empuDiscardRecord, discard_record, 1);
+#elif defined(MPU_HUD)
+#define RECORD_LIMIT (896 * 1024)
+#else
+#define RECORD_LIMIT 655360
+#endif
+/* Single-hart, kernel-only, one foreground placement at a time. The
+ * launcher's only borrow ends at placement, before the next read. Keep
+ * input outside buddy so a 513 KiB archive and its relocated image do
+ * not require two contiguous MiB blocks at the same time.
+ * Large installed images are read directly into a single scratch string.
+ * Each driver transaction still obeys range_max. The supervisor checks
+ * the record against the committed QLog extent before entering here. */
+static V h_blkReadRecord(V d, V pv, V nv) {
+  void *st;
+  const qos_block_ops *ops = instance(d, &st);
+  if (!ISINT(pv) || !ISINT(nv) || UNTAG(pv)<0 || UNTAG(nv)<1 ||
+      UNTAG(nv)>RECORD_LIMIT || !ops->range_max)
+    fpr_actor_fail("blk: invalid image length");
+  uint32_t len = (uint32_t)UNTAG(nv), n = (len + BLOCK_PAGE - 1) / BLOCK_PAGE;
+  uint64_t page = (uint64_t)UNTAG(pv), pages = capacity(ops, st);
+  if (pages < n || page > pages - n) fpr_actor_fail("blk: image out of range");
+  if (fpr_current_pid()) fpr_actor_fail("image read is kernel-only");
+#ifdef MPU_WINDOWS
+  if (pending_image) fpr_actor_fail("blk: archive still borrowed");
+#ifdef MPU_HANDOFF
+  pending_image=reserve_window(n*BLOCK_PAGE+OVERLAY_HEADER+sizeof(str_t));
+#else
+  pending_image=buddy_alloc(n*BLOCK_PAGE+BLOCK_PAGE+sizeof(str_t));
+#endif
+  if (!pending_image) fpr_actor_fail("blk: no staging block");
+#ifdef MPU_HANDOFF
+  str_t *s=(str_t *)((uw)pending_image+OVERLAY_HEADER);
+#else
+  str_t *s=(str_t *)(((uw)pending_image+4095u)&~(uw)4095);
+#endif
+  pending_archive=s;
+#else
+  static _Alignas(16) uint8_t scratch[sizeof(str_t) + RECORD_LIMIT];
+  str_t *s = (str_t *)scratch;
+#endif
+  s->tid = T_STR; s->var = 0; s->len = len;
+  for (uint32_t i = 0; i < n;) {
+    uint32_t count = n - i;
+    if (count > ops->range_max) count = ops->range_max;
+    ops->read(st, page+i, count, (uint8_t *)s->bytes + i*BLOCK_PAGE);
+    i += count;
+  }
+  return (V)s;
+}
+FPR_FN(fpr_g_blkReadRecord, h_blkReadRecord, 3);
+#endif
+
 static V h_blkWrite(V d, V pv, V sv) {
   void *st;
   const qos_block_ops *ops = instance(d, &st);

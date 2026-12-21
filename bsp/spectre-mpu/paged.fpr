@@ -1,0 +1,125 @@
+# The shell holds stable addresses. Each gateway owns one native root
+# or a checked page reference. Only PID 0 can read the paging namespace.
+profile extbase.
+unsafe program.
+D = use "desktop".
+HUD = use "hud".
+Win = use "windows".
+W = use "../../programs/mods/windowwire".
+AW = use "../../programs/mods/appwire".
+QL = use "../../programs/mods/qlog".
+FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+A = use "std/actor".
+T = use "std/typedactor".
+NI = use "../../tests/nativeimage".
+C = use "../../tests/nativecounter".
+Sys.arenaFree : Int -> Int .
+Sys.images : Int -> Int .
+Sys.mpuReport : String -> Int .
+
+Seat = Type (Empty | Live Int AnyActor | Saved Int Int Int Int Int).
+url id = "kernel/windows/{id}".
+# Keep enough room to place a 1 MiB image and its first half MiB of
+# runtime state. Pressure is sampled only at a completed loss of focus.
+reserve = 1572864.
+flatten (Err why) = Err why.
+flatten (Ok result) = result.
+
+save me fs id root =
+  case flatten (T.call me (T.untyped root) W.Checkpoint) of
+      Err why -> Err why
+    | Ok (W.Page w h rev bytes) ->
+      n = String.len bytes;
+      if n <= 0 or n > 16384 then Err "checkpoint size" else
+      case FS.append me fs (url id) bytes of
+          Err why -> Err why
+        | Ok _ -> case FS.readLatest me fs (url id) of
+              Err why -> Err why
+            | Ok back -> if back != bytes then Err "checkpoint readback" else Ok (Saved w h rev n (QL.hashStr bytes)).
+
+unload me ns pid =
+  before = Sys.images 0;
+  _ = Win.stop pid;
+  if before <= 0 or not (NI.settle (before - 1) 400) then error "window image still live"
+  else Win.retire me ns pid.
+
+parkBelow threshold me ns fs id pid root =
+  free = Sys.arenaFree 0;
+  if free >= threshold then Live pid root else
+  case Sys.arena (fn u -> save me fs id root) of
+      Err why -> _ = Sys.mpuReport "kept {id} save failed {why}"; Live pid root
+    | Ok saved ->
+      _ = unload me ns pid;
+      _ = Sys.mpuReport "evicted {id} pid={pid} freeBefore={free} freeAfter={Sys.arenaFree 0}";
+      saved.
+
+recover me ns fs id rights budget seat = case seat of
+    Live pid root -> Ok (pid,root)
+  | Empty -> Win.tryPlace me ns id rights budget
+  | Saved w h rev n stamp -> case FS.readLatest me fs (url id) of
+        Err why -> Err why
+      | Ok bytes ->
+        if String.len bytes != n or QL.hashStr bytes != stamp then Err "changed checkpoint" else
+        case Win.tryPlace me ns id rights budget of
+            Err why -> Err why
+          | Ok (pid,root) -> case flatten (T.call me (T.untyped root) (W.Restore (W.Page w h rev bytes))) of
+                Err why -> _ = unload me ns pid; Err why
+              | Ok _ ->
+                _ = Sys.mpuReport "restored {id} pid={pid} bytes={n} revision={rev}";
+                Ok (pid,root).
+
+release me ns (Live pid _) = unload me ns pid.
+release me ns _ = 0.
+
+handleAt threshold me ns fs id rights budget seat request = case request of
+    W.Reset wid to ->
+      _ = release me ns seat;
+      _ = T.reply to (AW.Closed wid (Ok Unit));
+      Empty
+  | W.Deliver wid event to -> (case recover me ns fs id rights budget seat of
+        Err why -> _ = T.reply to (AW.Refused why); seat
+      | Ok (pid,root) -> case event of
+            AW.Focus False ->
+              # Complete the update before saving. The proxy serializes
+              # admission so no caller can race a retiring image.
+              frame = T.call me (T.untyped root) (W.Deliver wid event);
+              (case frame of
+                  Err why -> _ = T.reply to (AW.Refused why); Live pid root
+                | Ok view ->
+                  next = parkBelow (threshold Unit) me ns fs id pid root;
+                  _ = T.reply to view;
+                  next)
+          | _ ->
+              _ = T.passOn me to (T.untyped root) (W.Deliver wid event);
+              Live pid root)
+  | W.Checkpoint to -> _ = T.reply to (Err "private checkpoint"); seat
+  | W.Restore _ to -> _ = T.reply to (Err "private restore"); seat.
+
+turn state =
+  me = myself Unit;
+  (ns,fs,id,rights,budget,seat) = A.boundary me state;
+  next = handleAt (fn u -> reserve) me ns fs id rights budget seat (receive (A.answers me));
+  (True,(ns,fs,id,rights,budget,next)).
+
+gateway ns fs id rights budget =
+  T.any (A.spawnWith (A.Dynamic 8) (fn self ->
+    _ = Sys.loop (ns,fs,id,rights,budget,Empty) turn;
+    Unit)).
+
+shutdown me address =
+  client = T.untyped address;
+  _ = T.call me client (W.Reset 0);
+  T.stop client.
+
+desktop me ns fs =
+  (mainPid,shell) = Win.place me ns "main" (D.allowed "browse" "main") 786432;
+  clock = gateway ns fs "clock" Nil 393216;
+  files = gateway ns fs "files" [("/services/files/files","read")] 524288;
+  _ = C.must (send (T.untyped shell) [("clock",clock),("files",files)]);
+  result = NI.result me shell;
+  _ = shutdown me clock;
+  _ = shutdown me files;
+  _ = if NI.settle 0 400 then Win.retire me ns mainPid else error "desktop still live";
+  result.
+
+main = D.withStorage HUD.start desktop.

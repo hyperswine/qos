@@ -16,7 +16,16 @@ static qport_t *port(void *st);
 static void con_open(void *st) { qport_poll(port(st)); }
 /* UART.qa hands over its whole queue (and has nothing left that a later
  * write would carry), so the tail after the last newline goes out now too */
-static uint32_t con_write(void *st, const uint8_t *p, uint32_t n) { return qport_con_write_all(port(st), p, n); }
+#ifdef SPECTRE_MPU_MIRROR
+extern void display_bytes(const uint8_t *bytes, unsigned count);
+#endif
+static uint32_t con_write(void *st, const uint8_t *p, uint32_t n) {
+  uint32_t sent = qport_con_write_all(port(st), p, n);
+#ifdef SPECTRE_MPU_MIRROR
+  display_bytes(p, sent);
+#endif
+  return sent;
+}
 static uint32_t con_read(void *st, uint8_t *dst, uint32_t max) { return qport_con_read(port(st), dst, max); }
 static void con_arm(void *st, int rx, int tx) {
   /* acknowledgements arrive as received bytes, so transmit progress needs

@@ -35,7 +35,8 @@ boardDevices root = List.append ["{root}/board-devices/devtable.c"]
 # System.qa's own C: the loader and process images, the placeholder app
 # registry (generated into ROOT/sysbuild by qos/Makefile), the lifecycle, and
 # the RV32 PLIC and pin drivers shared with QEMU virt32
-qosKernel root = q = B.setting "QOS" "";
+qosKernel root = qosKernelAt (B.setting "QOS" "") root.
+qosKernelAt q root =
   ["{q}/loader/apps.c","{root}/sysbuild/apps_data.c","{q}/loader/qaimg.c","{q}/loader/process.c",
    "{q}/qos/portable/sha256.c","{q}/hal/core/lifecycle.c","{q}/hal/virt/plic.c","{q}/hal/virt/pins.c"].
 # the compilation units an FP-RISC compile listed beside its app.s, as paths from the root

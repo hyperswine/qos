@@ -1,0 +1,42 @@
+profile extbase.
+unsafe program.
+S = use "std/surface".
+GX = use "../../programs/mods/graphics".
+AC = use "std/actor".
+Sys.mpuDraw : Int -> Int -> Int -> Int -> Int -> String -> Int .
+Sys.mpuVideo : Int -> Int .
+
+queue n items =
+  if n > 192 then False else case items of
+      Nil -> True
+    | item :: rest ->
+      accepted = case item of
+          S.Fill x y w h i -> if i >= 0 and i < 256 then Sys.mpuDraw (256 + i) x y w h "" else 0
+        | S.Label x y text -> Sys.mpuDraw 2 x y 0 0 text
+        | S.Icon x y w h data -> Sys.mpuDraw 3 x y w h data
+        | S.Model x y size ink data -> Sys.mpuDraw 6 x y size ink data;
+      if accepted == 1 then queue (n+1) rest else False.
+
+render checkpoint items ents dist =
+  _ = Sys.mpuDraw 0 0 0 0 0 "";
+  if queue 0 items then
+    if Sys.mpuDraw 4 0 0 0 0 "" != 1 then (-2,0) else
+    if not (checkpoint Unit) then (-3,0) else
+    if Sys.mpuDraw 5 0 0 0 0 "" == 1 then (1,614400) else (-2,0)
+  else (-1,0).
+
+start poll = startWith poll (fn u -> True).
+startWith poll checkpoint =
+  be = { init = fn w h -> (1024,600), mesh = fn name data -> 0, render = render checkpoint, poll = poll, snap = fn path -> 0 };
+  AC.spawnWith (AC.Static 2) (GX.service 1024 600 be Nil).
+
+Sys.mpuKey : Int -> Int .
+input u =
+  e = Sys.mpuKey 0;
+  raw = e % 16777216;
+  if e == 0 then (0,0,0) else case e / 16777216 of
+      0 -> (4,raw % 65536,raw / 65536)
+    | 1 -> x = raw % 1024; y = raw / 1024;
+        if y >= 600 then (0,0,0) else (7,x,y)
+    | 2 -> (3,raw % 2,0)
+    | _ -> (0,0,0).

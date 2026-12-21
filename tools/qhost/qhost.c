@@ -8,12 +8,15 @@
 
 /* qhost: the host side of a QOS Native board's qlink (hal/ql/qlink.h).
  *
- *   qhost attach PORT [--mhz N] [--settle S]
+ *   qhost attach PORT [--mhz N | --spectre-mpu] [--settle S]
  *       An interactive console: keys go to the board in console frames,
  *       its console frames come back to this terminal (Ctrl-] quits).
- *   qhost script PORT [--mhz N] [--settle S] [--root DIR] [--wait S] OP...
+ *   qhost script PORT [--mhz N | --spectre-mpu] [--settle S] [--root DIR] [--wait S] OP...
  *       send-line TEXT          a line to the board's console
  *       send TEXT               bytes to the console (\r \n \t \\ escapes)
+ *       drag X Y X2 Y2        press at X Y, move to X2 Y2 and release
+ *       move X Y              absolute pointer motion without a click
+ *       click X Y             absolute position and left-button press and release
  *       key CODE                a key press and release on the input channel
  *                               (an evdev key code)
  *       expect-tone SECONDS     wait for a tone on the audio channel
@@ -71,6 +74,8 @@
 
 static int fd = -1;
 static int is_serial;
+/* Spectre-MPU uses a 469-clock divider at 54 MHz and a 16-byte RX queue. */
+static int spectre_mpu;
 static double last_write;
 /* ---- what the board sends ---------------------------------------------------- */
 static int echo_out = 1;
@@ -113,11 +118,13 @@ static int attach(void);
 
 int main(int argc, char **argv) {
   if (argc < 3 || (strcmp(argv[1], "attach") && strcmp(argv[1], "script")))
-    die(2, "usage: qhost attach PORT [--mhz N] [--settle S] [--root DIR] | qhost script PORT [--mhz N] [--settle S] [--root DIR] OP...");
+    die(2, "usage: qhost attach PORT [--mhz N | --spectre-mpu] [--settle S] [--root DIR] | qhost script PORT [--mhz N | --spectre-mpu] [--settle S] [--root DIR] OP...");
   const char *mode = argv[1], *port = argv[2];
   double mhz = 84, settle = 0, wait_hello = 3;
   int i = 3;
-  for (; i + 1 < argc; i += 2) {
+  for (; i < argc; ) {
+    if (!strcmp(argv[i], "--spectre-mpu")) { spectre_mpu = 1; i++; continue; }
+    if (i + 1 >= argc) break;
     if (!strcmp(argv[i], "--mhz")) mhz = atof(argv[i + 1]);
     else if (!strcmp(argv[i], "--settle")) settle = atof(argv[i + 1]);
     else if (!strcmp(argv[i], "--wait")) wait_hello = atof(argv[i + 1]);
@@ -125,10 +132,12 @@ int main(int argc, char **argv) {
       root = argv[i + 1];
       if (!realpath(root, root_real)) die(1, "--root %s: %s", root, strerror(errno));
     } else break;
+    i += 2;
   }
   open_port(port, mhz, settle);
   qlink_config_t cfg = {wire, ms, deliver, raw, 0, 1, 14, 300};
   qlink_init(&ql, &cfg);
+  ql.separate_flags = spectre_mpu;
   /* open a session: the board resets its sequence state and answers HELLO */
   /* every retry repeats the same nonce, so the board resets once */
   nonce = (uint8_t)(1 + (getpid() ^ (unsigned)(now_s() * 1000)) % 255);
@@ -182,10 +191,39 @@ int main(int argc, char **argv) {
       if (seen) seen[0] = 0;
       send_console((uint8_t *)buf, n, now_s() + 30);
       i += 2;
+    } else if (!strcmp(op, "drag") && i + 4 < argc) {
+      unsigned pos[2];
+      for (int j=0; j<2; ++j) {
+        char *ax, *ay;
+        const char *sx=argv[i+1+2*j], *sy=argv[i+2+2*j];
+        long x=strtol(sx,&ax,10), y=strtol(sy,&ay,10);
+        if (*ax || *ay || ax==sx || ay==sy || x<0 || y<0 || x>=1024 || y>=600) {
+          fprintf(stderr,"qhost: drag expects two 1024x600 pixel positions\n");
+          return 2;
+        }
+        pos[j]=(unsigned)x | ((unsigned)y << 10);
+      }
+      uint8_t down[8]={2,pos[0],pos[0]>>8,pos[0]>>16,3,1,0,0};
+      uint8_t up[8]={2,pos[1],pos[1]>>8,pos[1]>>16,3,0,0,0};
+      send_msg(QLINK_CH_INPUT, down, sizeof down, now_s() + (spectre_mpu ? 90 : 10));
+      send_msg(QLINK_CH_INPUT, up, sizeof up, now_s() + (spectre_mpu ? 90 : 10));
+      i += 5;
+    } else if ((!strcmp(op, "click") || !strcmp(op, "move")) && i + 2 < argc) {
+      char *ax, *ay;
+      long x = strtol(argv[i+1], &ax, 10), y = strtol(argv[i+2], &ay, 10);
+      if (*ax || *ay || ax == argv[i+1] || ay == argv[i+2] ||
+          x < 0 || y < 0 || x >= 1024 || y >= 600) {
+        fprintf(stderr, "qhost: pointer expects a 1024x600 pixel position\n");
+        return 2;
+      }
+      unsigned pos = (unsigned)x | ((unsigned)y << 10);
+      uint8_t ev[12] = {2, pos, pos >> 8, pos >> 16, 3,1,0,0, 3,0,0,0};
+      send_msg(QLINK_CH_INPUT, ev, !strcmp(op, "move") ? 4 : sizeof ev, now_s() + (spectre_mpu ? 90 : 10));
+      i += 3;
     } else if (!strcmp(op, "key") && i + 1 < argc) {
       unsigned code = (unsigned)atoi(argv[i + 1]);
       uint8_t ev[8] = {1, (uint8_t)code, (uint8_t)(code >> 8), 1, 1, (uint8_t)code, (uint8_t)(code >> 8), 0};
-      send_msg(QLINK_CH_INPUT, ev, sizeof ev, now_s() + 10);
+      send_msg(QLINK_CH_INPUT, ev, sizeof ev, now_s() + (spectre_mpu ? 90 : 10));
       i += 2;
     } else if (!strcmp(op, "expect-tone") && i + 1 < argc) {
       double end = now_s() + atof(argv[i + 1]);
@@ -241,7 +279,7 @@ static void open_port(const char *port, double mhz, double settle) {
   is_serial = 1;
   fd = open(port, O_RDWR | O_NOCTTY | O_NONBLOCK);
   if (fd < 0) die(1, "open %s: %s", port, strerror(errno));
-  unsigned long baud = (unsigned long)llround(mhz * 1e6 / 868);
+  unsigned long baud = spectre_mpu ? 115200 : (unsigned long)llround(mhz * 1e6 / 868);
 #ifdef __APPLE__
   struct termios t;
   if (tcgetattr(fd, &t)) die(1, "tcgetattr: %s", strerror(errno));
@@ -283,8 +321,9 @@ static void write_all(const uint8_t *b, size_t n) {
 static void wire(void *ctx, const uint8_t *b, size_t n) {
   (void)ctx;
   while (n) {
-    size_t k = n > 24 ? 24 : n;
-    double gap = 3.0 - (now_s() - last_write) * 1000;
+    size_t burst = spectre_mpu ? 8 : 24;
+    size_t k = n > burst ? burst : n;
+    double gap = (spectre_mpu ? 25.0 : 3.0) - (now_s() - last_write) * 1000;
     if (gap > 0) sleep_ms(gap);
     write_all(b, k);
     last_write = now_s();
@@ -390,7 +429,7 @@ static void send_clock(void) {
   char digits[24];
   int n = snprintf(digits, sizeof digits, "%lld", (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000);
   clock_sent = now_s();
-  send_msg(QLINK_CH_CLOCK, (uint8_t *)digits, (size_t)n, now_s() + 10);
+  send_msg(QLINK_CH_CLOCK, (uint8_t *)digits, (size_t)n, now_s() + (spectre_mpu ? 90 : 10));
 }
 
 /* a path the board named, inside root, or NULL with why */
@@ -523,7 +562,7 @@ static void service(void) {
   if (busy || !hello_seen) return;
   busy = 1;
   if (req_ready) { serve_file(); req_n = 0; req_ready = 0; }
-  if (clock_sent > 0 && now_s() - clock_sent > 60) send_clock();
+  if (!spectre_mpu && clock_sent > 0 && now_s() - clock_sent > 60) send_clock();
   busy = 0;
 }
 

@@ -1,0 +1,5 @@
+{"board":"spectre_mpu_graphics","about":"Graphics qualification. Both scanout pages are reserved, with no mounted volume.",
+ "devices":[
+   {"name":"con0","driver":"qlink_con","params":{"port":"&qlink_board_port","init":"0"},"when":"SPECTRE_QLINK"},
+   {"name":"net","driver":"nonet"}
+ ]}

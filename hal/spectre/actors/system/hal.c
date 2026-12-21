@@ -11,6 +11,11 @@
 #include "fpr.h"
 #include "servo.h"
 #include "qlink_sruart.h"
+#ifdef SPECTRE_MPU
+#include "mpu.h"
+#else
+#define MPU_UART 0x10000000u
+#endif
 
 extern uint64_t spectre_raw_ticks(void);
 extern void spectre_raw_arm(uw, uint64_t);
@@ -20,7 +25,23 @@ extern void spectre_raw_arm(uw, uint64_t);
 static uint64_t boot_ticks;
 static uint32_t uptime_ms(void) { return (uint32_t)((spectre_raw_ticks() - boot_ticks) / (CORE_MHZ * 1000u)); }
 
+#ifdef SPECTRE_MPU
+extern char _heap_start[], _heap_end[], _stack_top[];
+static void bound(const char *name, uintptr_t address) {
+  while (*name) hal_putc(*name++);
+  for (int bit = 28; bit >= 0; bit -= 4)
+    hal_putc("0123456789abcdef"[(address >> bit) & 15]);
+}
+#endif
+
 void fpr_builtin_main(void) {
+#ifdef SPECTRE_MPU
+  bound("MPU heap ", (uintptr_t)_heap_start);
+  bound("..", (uintptr_t)_heap_end);
+  bound(" stack ", (uintptr_t)_stack_top);
+  bound(" scan ", MPU_SCAN_BASE);
+  hal_putc('\n');
+#endif
   boot_ticks = spectre_raw_ticks();
   qcon_init(uptime_ms);
   fpr_rt_init();
@@ -32,7 +53,7 @@ void fpr_builtin_main(void) {
  * a panic must not depend on the link (docs/2026-11-18-QLINK.md). Frames are
  * written whole on this one hart, so raw bytes never land inside one. */
 void hal_putc(char c) {
-  volatile uint32_t *u = (volatile uint32_t *)0x10000000u;
+  volatile uint32_t *u = (volatile uint32_t *)MPU_UART;
   if (c == '\n') { while (!(u[1] & 1)) {} u[0] = '\r'; }
   while (!(u[1] & 1)) {}
   u[0] = (uint8_t)c;

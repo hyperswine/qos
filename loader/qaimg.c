@@ -32,7 +32,11 @@ fpr_elf_load_t fpr_qaimg_place(const fpr_qaimg_t *q, const unsigned char *img, u
     return qfail("image outside the load window");
 
   unsigned char *dst = (unsigned char *)q->base;
+#if defined(MPU_GAME) || defined(MPU_WINDOWS)
+  __builtin_memmove(dst, img, img_len);
+#else
   for (uw i = 0; i < img_len; i++) dst[i] = img[i];
+#endif
   for (uw i = img_len; i < q->memsz; i++) dst[i] = 0;
 
   fpr_elf_load_t r;

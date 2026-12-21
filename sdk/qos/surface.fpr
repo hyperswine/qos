@@ -1,0 +1,23 @@
+# Shared SDK surface client. Only the owner receives the frame capability.
+profile extbase.
+S = use "std/surface".
+D = use "qos/display".
+GX = use "programs/mods/graphics".
+EC = use "programs/mods/epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
+MV = use "std/gameframe".
+T = use "std/typedactor".
+
+fill x y w h index = S.Fill x y w h index.
+label x y text = S.Label x y text.
+icon x y w h data = S.Icon x y w h data.
+withSession me ns tag action = case GX.attach me ns tag of
+    Err why -> error why
+  | Ok ep ->
+      (server, session) = EC.owner ep;
+      target = GX.frames server;
+      result = action target;
+      _ = case EC.close me session of Ok _ -> Unit | Err why -> error why;
+      result.
+dims me target = T.call me target MV.Dims.
+draw me target items = T.call me target (MV.Render Unit (D.frame items) 0 0).
+poll me target = T.call me target MV.Poll.

@@ -1,0 +1,10 @@
+# Companion schema for the unmodified clock desktop source.
+profile extbase.
+
+Wire = use "std/wire".
+Model = Record {time:Int,swOn:Bool,swStart:Int,swAcc:Int,laps:List String,token:Int,busy:Bool,failed:String,
+ w:Int,h:Int,focused:Bool,down:Bool,capture:Int,wheel:Int,scroll:Int,dragY:Int,dragScroll:Int,dragged:Bool}.
+Envelope = Record {model:Model}.
+codec = @Envelope.model.
+save m = Ok (Wire.pickle Wire.Fast codec m).
+load bytes = Wire.unpickle codec bytes.

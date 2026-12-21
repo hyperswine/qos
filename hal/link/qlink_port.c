@@ -42,13 +42,22 @@ void qport_poll(qport_t *p) {
   con_kick(p);
 }
 
+/* Idle time cannot be a missed acknowledgement. Start the timer when
+ * the first reliable frame enters an empty window. A later send or
+ * retransmission must not extend a stalled peer's deadline. */
+static void send_reliable(qport_t *p, uint8_t channel, const uint8_t *data, uint32_t size) {
+  int first = qlink_idle(&p->link);
+  if (qlink_send(&p->link, channel, data, size) == 0 && first)
+    p->heard_at = p->link.sent_at;
+}
+
 int qport_send(qport_t *p, uint8_t ch, const uint8_t *msg, uint32_t n) {
   uint8_t s = p->session;
   while (n) {
     while (p->session == s && s && !qlink_can_send(&p->link)) qport_poll(p);
     if (!s || p->session != s) return -1;
     uint32_t k = n > QLINK_PAYLOAD_MAX ? QLINK_PAYLOAD_MAX : n;
-    qlink_send(&p->link, ch, msg, k);
+    send_reliable(p, ch, msg, k);
     msg += k;
     n -= k;
   }
@@ -91,7 +100,7 @@ void qport_con_flush(qport_t *p) {
   uint8_t s = p->session;
   while (p->session == s && (p->replay || !qlink_can_send(&p->link))) qport_poll_rx(p);
   if (p->session != s || !p->con_out_n) { p->con_out_n = 0; return; }
-  qlink_send(&p->link, QLINK_CH_CONSOLE, p->con_out, p->con_out_n);
+  send_reliable(p, QLINK_CH_CONSOLE, p->con_out, p->con_out_n);
   p->con_out_n = 0;
 }
 
@@ -213,7 +222,7 @@ static void replay_some(qport_t *p) {
       uint32_t start = p->backlog_head - p->backlog_n;
       while (k < QLINK_PAYLOAD_MAX && p->backlog_n) { chunk[k++] = p->backlog[start++ % QPORT_BACKLOG]; p->backlog_n--; }
     }
-    if (k) qlink_send(&p->link, QLINK_CH_CONSOLE, chunk, k);
+    if (k) send_reliable(p, QLINK_CH_CONSOLE, chunk, k);
     if (!p->backlog_n && !p->backlog_dropped) p->replay = 0;
   }
 }
@@ -318,7 +327,7 @@ static void qport_poll_rx(qport_t *p) {
 static void con_kick(qport_t *p) {
   if (!p->ready || !p->session) return;
   if (!p->replay && p->con_out_n && qlink_can_send(&p->link)) {
-    qlink_send(&p->link, QLINK_CH_CONSOLE, p->con_out, p->con_out_n);
+    send_reliable(p, QLINK_CH_CONSOLE, p->con_out, p->con_out_n);
     p->con_out_n = 0;
   }
 }

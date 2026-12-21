@@ -1,0 +1,5 @@
+# A bounded indexed scene for Graphics.qa's Render, Dims and Poll protocol.
+# Rectangles are half open. Labels are opaque ASCII. One icon per frame
+# carries at most 32 x 32 six-bit indices at double size.
+profile extbase.
+Item = Type (Fill Int Int Int Int Int | Label Int Int String | Icon Int Int Int Int String | Model Int Int Int Int String).

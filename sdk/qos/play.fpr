@@ -1,0 +1,68 @@
+# A silent fixed-step runner for single-foreground games. Public operations
+# use the application's Files grant and the focused Graphics session.
+profile extbase.
+F = use "qos/session".
+S = use "qos/surface".
+Surface = use "std/surface".
+L = use "std/list".
+AC = use "std/actor".
+
+# A group has four length-prefixed models. Each has three increasing
+# levels with a vertex count, face count, quantized xyz and index triples.
+# Only active groups survive the next update. No global texture handles.
+extract bytes slot =
+  (at,_) = Sys.loop (0,slot) (fn state ->
+    (i,k) = state;
+    if k <= 0 or i+2 > String.len bytes then (False,state)
+    else (True,(i+2+128*String.at bytes i+String.at bytes (i+1),k - 1)));
+  if at+2 > String.len bytes then "" else
+  n = 128*String.at bytes at + String.at bytes (at+1);
+  if n > 1024 or at+2+n > String.len bytes then "" else String.sub bytes (at+2) n.
+find : Int -> (cache : List (Int,String) | measure cache) -> String .
+find id cache = case cache of
+    Nil -> ""
+  | (k,value) :: rest -> if k == id then value else find id rest.
+retain me ns app prefix ids old =
+  L.fold (fn acc id ->
+    group = id / 4;
+    if id < 0 or find group acc != "" or List.len acc >= 12 then acc else
+    hit = find group old;
+    if hit != "" then (group,hit) :: acc else
+    case F.read me ns app "{prefix}{group}" of
+        Ok bytes -> if String.len bytes > 4096 then acc else (group,bytes) :: acc
+      | Err _ -> acc) Nil ids.
+level bytes lod =
+  (at,_) = Sys.loop (0,lod) (fn state ->
+    (i,k) = state;
+    if k <= 0 or i+2 > String.len bytes then (False,state)
+    else (True,(i+2+3*(String.at bytes i+String.at bytes (i+1)),k - 1)));
+  if at+2 > String.len bytes then "" else
+  nv = String.at bytes at; nf = String.at bytes (at+1);
+  n = 2 + 3*(nv+nf);
+  if nv < 1 or nv > 127 or nf < 1 or nf > 48 or at+n > String.len bytes then ""
+  else String.sub bytes at n.
+model cache id lod x y size ink =
+  data = level (extract (find (id / 4) cache) (id % 4)) lod;
+  if data == "" then S.fill x y size size ink else Surface.Model x y size ink data.
+
+# Fewer triangles on crowded boards. A rejected back page never flips.
+present me target view detail =
+  case S.draw me target (view detail) of
+      Ok (n,_) when n > 0 -> detail
+    | _ -> if detail == 0 then error "frame refused" else
+           _ = F.draw me target (view 0); 0.
+
+# Keep the session lease in the parent so reclaiming a simulation's
+# temporaries cannot invalidate the lease's close operation.
+start worker me ns target dims ptr =
+  child = AC.spawnWith (AC.Dynamic 8) (worker (AC.answersTo me) ns target dims ptr);
+  case receiveFromRes (AC.answers me) child of
+      Ok result -> result
+    | Err why -> error why.
+run app worker = F.withSession app (start worker).
+
+# Use whole periods. Never replace the previous deadline by the end
+# of rendering. Retain missed logical steps for the next iteration.
+clock tick at now =
+  age = F.elapsed at now;
+  if age >= tick then (True,F.advance at tick,age - tick) else (False,at,0).

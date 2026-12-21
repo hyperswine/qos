@@ -31,24 +31,25 @@ Sys.arenaFree : Int -> Int .
 # root actor, whose result the test waits for by sender -- or (0, why, T.anyMe (myself Unit))
 # before placing
 place : String -> (Int, String, AnyActor) .
-place qa = case QAR.sectionBytes qa "LOAD" of
+place qa = placeAs "CkSlow\n" (Sys.reservePid Unit) qa.
+placeAs caps pid qa = case QAR.sectionBytes qa "LOAD" of
     Err e -> (0, "no LOAD: {e}", T.anyMe (myself Unit))
-  | Ok load -> place2 qa load.
-place2 : String -> String -> (Int, String, AnyActor) .
-place2 qa load = case QAR.extent qa "IMAGE" of
+  | Ok load -> place2 caps pid qa load.
+place2 : String -> Int -> String -> String -> (Int, String, AnyActor) .
+place2 caps pid qa load = case QAR.extent qa "IMAGE" of
     Err e -> (0, "no IMAGE: {e}", T.anyMe (myself Unit))
   | Ok r -> (case QAR.extent qa "RELOC" of
       Err e -> (0, "no RELOC: {e}", T.anyMe (myself Unit))
-    | Ok rel -> place3 qa load r rel).
-place3 : String -> String -> (Int, Int) -> (Int, Int) -> (Int, String, AnyActor) .
-place3 qa load r rel =
+    | Ok rel -> place3 caps pid qa load r rel).
+place3 : String -> Int -> String -> String -> (Int, Int) -> (Int, Int) -> (Int, String, AnyActor) .
+place3 caps pid qa load r rel =
   (ipos, iln) = r;
   (rpos, rln) = rel;
   case QaImg.parse load of
     Err e -> (0, "bad LOAD: {e}", T.anyMe (myself Unit))
   | Ok m -> (case QaImg.check m iln of
       Err e -> (0, "bad image: {e}", T.anyMe (myself Unit))
-    | Ok m2 -> Sys.placeImageAt qa (ipos :: iln :: rpos :: rln :: 0 :: 0 :: Nil) (QaImg.nativeNums m2 load) "CkSlow\n" (Sys.reservePid Unit) (QaImg.sha m2, QaImg.relsha m2)).
+    | Ok m2 -> Sys.placeImageAt qa (ipos :: iln :: rpos :: rln :: 0 :: 0 :: Nil) (QaImg.nativeNums m2 load) caps pid (QaImg.sha m2, QaImg.relsha m2)).
 
 main =
   me = myself Unit;

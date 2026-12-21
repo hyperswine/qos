@@ -1,0 +1,51 @@
+profile extbase.
+P = use "qos/pager".
+Process = use "qos/process".
+F = use "qos/session".
+A = use "std/actor".
+T = use "std/typedactor".
+Str = use "std/string".
+
+Request = Type (Recover (Reply String)).
+worker ns self =
+  me = T.me self;
+  (hotLoc,(warm,ok)) = P.park me (P.location ns "pager" "small" 1048576) "tiny";
+  _ = if P.cold warm or ok != "" or P.wake me hotLoc warm != Ok "tiny" then error "unexpected eviction" else Unit;
+  (ns1,_,_,_) = hotLoc;
+  (refused,(kept,err)) = P.park me (P.location ns1 "other" "denied" 1) "retained";
+  _ = if P.cold kept or err == "" or P.wake me refused kept != Ok "retained" then error "lost rejected page" else Unit;
+  (ns2,_,_,_) = refused;
+  payload = Str.repeat 1024 "abcdefgh";
+  hot = heapUsed Unit;
+  (loc,(page,why)) = P.park me (P.location ns2 "pager" "working" 16384) payload;
+  idle = heapUsed Unit;
+  _ = if not (P.cold page) or why != "" or idle >= hot then error "eviction failed {why} {hot} {idle}" else Unit;
+  (Recover reply,loaded) = P.take self loc page;
+  bytes = case loaded of Ok data -> data | Err why -> error why;
+  _ = if bytes != Str.repeat 1024 "abcdefgh" then error "page mismatch" else Unit;
+  (files,_,_,_) = loc;
+  _ = case F.save me files "pager" "working" (Str.repeat 1024 "abcdEfgh") of Ok _ -> Unit | Err why -> error why;
+  _ = case P.wake me loc page of Err "actor page changed" -> Unit | _ -> error "accepted stale page";
+  _ = T.reply reply "restored={String.len bytes} hot={hot} idle={idle}";
+  Unit.
+
+Turn = Type (Read (Reply String) | Change String (Reply String) | Halt (Reply String)).
+handle request loaded warning =
+  current = case loaded of Ok value -> value | Err why -> error why;
+  _ = if warning == "" then Unit else error warning;
+  case request of
+      Read reply -> _ = T.reply reply current; P.Keep
+    | Change text reply -> _ = T.reply reply current; P.Replace text
+    | Halt reply -> _ = T.reply reply current; P.Finish.
+run me ns =
+  managed = A.spawnWith (A.Dynamic 4) (fn self -> P.serve self (P.location ns "pager" "managed" 1024) "start" handle);
+  changed = Str.repeat 512 "data";
+  _ = if T.call me managed (Change changed) != Ok "start" then error "first turn" else Unit;
+  _ = if T.call me managed Read != Ok changed then error "changed turn" else Unit;
+  _ = if T.call me managed Halt != Ok changed then error "read-only turn" else Unit;
+  _ = if F.read me ns "pager" "managed" != Ok changed then error "missing automatic page" else Unit;
+  child = A.spawnWith (A.Dynamic 4) (worker ns);
+  result = case T.call me child Recover of Ok r -> r | Err why -> error why;
+  _ = print "pager {result}";
+  result.
+main = Process.withFiles "pager" run.

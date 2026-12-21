@@ -1,0 +1,5 @@
+# The Native supervisor launches the process with both grants installed.
+profile extbase.
+Process = use "qos/process".
+withFiles prefix action = Process.withFiles prefix action.
+frame items = (items,(Nil,0),0).

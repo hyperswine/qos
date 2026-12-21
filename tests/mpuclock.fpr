@@ -1,0 +1,14 @@
+# Deadlines advance by whole periods even if the renderer misses three.
+# Exercise the arithmetic at the 30-bit boundary without a 12-day run.
+profile extbase.
+F = use "qos/session".
+Play = use "qos/play".
+main =
+  start = 1073741800;
+  _ = if F.elapsed start 15 == 39 and Play.clock 40 start 15 == (False,start,0) then Unit else error "early";
+  _ = if Play.clock 40 start 16 == (True,16,0) then Unit else error "wrap";
+  (due,a,lag) = Play.clock 40 start 100;
+  (_,b,second) = Play.clock 40 a 100;
+  (_,c,third) = Play.clock 40 b 100;
+  if due and lag == 84 and second == 44 and third == 4 and Play.clock 40 c 100 == (False,96,0)
+    then print "clock: HOLDS" else error "lost a tick".

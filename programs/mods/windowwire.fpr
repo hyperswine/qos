@@ -1,0 +1,7 @@
+# Main may address the stable window proxy with Deliver and Reset.
+# Only a supervisor that holds the app root saves or restores its model.
+profile extbase.
+AW = use "appwire".
+Page = Type (Page Int Int Int String).
+Message = Type (Deliver Int AW.Event (Reply AW.Reply) | Reset Int (Reply AW.Reply)
+  | Checkpoint (Reply (Result Page String)) | Restore Page (Reply (Result Unit String))).

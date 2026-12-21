@@ -1,0 +1,69 @@
+# Cooperative actor paging. The live actor keeps its address and mailbox.
+# Only its private, serializable state crosses the Files boundary. Give
+# each actor an exclusive record under the application's Files grant.
+profile extbase.
+A = use "std/actor".
+F = use "qos/session".
+
+Page = Type (Resident String | Stored Int Int).
+location ns app key limit = (ns,app,key,limit).
+cold (Stored _ _) = True.
+cold _ = False.
+
+# Detect an accidentally changed record before handing it to the decoder.
+# This is a small integrity check for a trusted, single-writer file.
+stamp bytes =
+  (_,a,b) = Sys.loop (0,1,0) (fn state ->
+    (i,x,y) = state;
+    if i >= String.len bytes then (False,state) else
+    next = (x + String.at bytes i) % 32749;
+    (True,(i+1,next,(y+next)%32749)));
+  a + b*32749.
+
+# Call at the end of a turn. Like A.boundary, only the returned tuple
+# survives. The threshold is the actor's allocation gauge in bytes.
+# A failed append keeps the original bytes resident. The caller can
+# report the failure or retry next turn without dropping live state.
+park me loc bytes =
+  (ns,app,key,limit) = loc;
+  high = heapUsed Unit >= limit or String.len bytes >= limit;
+  result = if not high then (Resident bytes,"") else
+    case F.save me ns app key bytes of
+        Err why -> (Resident bytes,why)
+      | Ok _ -> (Stored (String.len bytes) (stamp bytes),"");
+  A.boundary me (loc,result).
+
+wake me loc (Resident bytes) = Ok bytes.
+wake me loc (Stored size expected) =
+  (ns,app,key,_) = loc;
+  case F.read me ns app key of
+      Err why -> Err why
+    | Ok bytes -> if String.len bytes == size and stamp bytes == expected then Ok bytes
+                  else Err "actor page changed".
+
+# Keep requests queued at the original address while the actor sleeps.
+# A failed restore returns the request and error together so the actor can
+# reject that request, retain the page reference and retry on the next.
+take self loc page =
+  request = receive self;
+  (request,wake (myself Unit) loc page).
+
+# A managed actor may return Keep for a read-only turn, Replace for new
+# state or Finish. Keep retains an existing disk reference without another
+# append. A failed read is delivered to the handler with the request and
+# can be retried by returning Keep. Use a top-level, capture-free handler.
+Action = Type (Keep | Replace String | Finish).
+serve self loc initial handler =
+  me = myself Unit;
+  start = park me loc initial;
+  _ = Sys.loop start (fn pair ->
+    (where,(page,warning)) = pair;
+    (request,loaded) = take self where page;
+    decision = handler request loaded warning;
+    case decision of
+        Finish -> (False,pair)
+      | Replace next -> (True,park me where next)
+      | Keep -> case page of
+          Resident bytes -> (True,park me where bytes)
+        | Stored _ _ -> (True,A.boundary me pair));
+  Unit.

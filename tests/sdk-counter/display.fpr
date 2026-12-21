@@ -1,0 +1,48 @@
+# Same package source on Portable and Native. Use the original increment
+# path, including the actor, timer, Files write and permission check.
+profile extbase.
+Counter = use "main".
+Display = use "qos/display".
+S = use "qos/surface".
+EP = use "programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+
+scene n = [
+  S.fill -23 -10 1070 98 171, S.fill 113 117 809 343 132,
+  S.fill 114 118 807 341 0, S.fill 1001 581 400 100 239,
+  S.label 39 35 "QOS  /  SPECTRE-MPU",
+  S.label 157 165 "COUNTER", S.label 157 206 "Value  {n}",
+  S.label 157 405 "ENTER   Increment",
+  S.icon 121 57 7 3 "!!%%%!!!!%%%!!!!%%%!!"].
+
+readValue me ns = case EP.readOnce me ns "{Counter.record}/latest" of
+    Err "no such file" -> 0
+  | Ok (EP.IStr bytes) -> EP.parseNum bytes
+  | _ -> error "reading counter".
+
+showValue me target n = case S.draw me target (scene n) of
+    Ok (draws,_) -> if draws > 0 then print "display counter value={n}" else error "frame rejected"
+  | Err why -> error why.
+
+# The session lease lives in the caller. Drop the temporary request and
+# reply after each poll without resetting the entire actor heap.
+awaitKey me target =
+  _ = Sys.loop True (fn more -> Sys.arena (fn u -> case S.poll me target of
+      Ok (4,28,1) -> (False,False)
+    | Ok (1,13,_) -> (False,False)
+    | Ok _ -> _ = Sys.sleepUs 25000; (True,True)
+    | Err why -> error why));
+  Unit.
+
+session me ns target =
+  dims = S.dims me target;
+  _ = if dims == Ok (1024,600) then Unit else error "unexpected dimensions {dims}";
+  before = readValue me ns;
+  _ = showValue me target before;
+  _ = awaitKey me target;
+  reply = Counter.run me ns;
+  after = readValue me ns;
+  _ = showValue me target after;
+  if after == before + 1 then reply else error "save failed".
+
+run me ns = S.withSession me ns "counter" (session me ns).
+main = Display.withFiles "counter" run.
