@@ -58,6 +58,10 @@ main =
   _ = check "delete a line" (text del == "a\nc" and del.row == 1);
   last = E.deleteLines (E.fromText "only");
   _ = check "delete the only line" (text last == "");
+  survivor = E.deleteLines (E.insert "🦊\n月" E.empty);
+  _ = check "delete the last line keeps a UTF-8 boundary" (cur survivor == (0, 0) and text (typed "x" survivor) == "x🦊");
+  below = E.deleteLines (E.endOfLine False (E.fromText "é\néx"));
+  _ = check "delete keeps a valid byte column" (cur below == (0, 2) and text (typed "!" below) == "é!x");
   moved = E.moveLines 1 (E.fromText "a\nb\nc");
   _ = check "move a line down" (text moved == "b\na\nc" and moved.row == 1);
   found = E.findNext "fib" (E.fromText "a\nfib 1\nfib 2");

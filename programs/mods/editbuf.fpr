@@ -175,7 +175,12 @@ deleteLines b = (r1, r2) = rows b;
   rest = append (take r1 b.lines) (dropN (r2 + 1) b.lines);
   kept = (case rest of Nil -> [""] | other -> rest);
   row = imin r1 (count kept - 1);
-  at row (imin b.col (String.len (nth kept row))) {b | marked = False, lines = kept}.
+  # The old byte column can fall inside a character on the surviving line.
+  # Keep it when possible, otherwise snap back to that character's start.
+  target = nth kept row;
+  c = imin b.col (String.len target);
+  aligned = if c < String.len target and isCont (String.at target c) then prevB target c else c;
+  at row aligned {b | marked = False, lines = kept}.
 # the lines the selection touches (or the cursor's), as text with its newline
 lineText b =
   (r1, r2) = rows b;

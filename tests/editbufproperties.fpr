@@ -1,0 +1,82 @@
+# Intent: Check the public Editor buffer after each generated operation.
+# Run on the host without a disk. The suite also works as tests/main.fpr
+# under qos test, including replay from the seed reported by Q.traces.
+profile extbase.
+E = use "qos/editbuf".
+Q = use "qos/test".
+T = use "std/test".
+L = use "std/list".
+S = use "std/string".
+
+Op = Type (Insert String | Left | Right | Backspace | Delete | DropLine | Up | Down).
+operation n = case n of
+    0 -> Insert "x"
+  | 1 -> Insert "é"
+  | 2 -> Insert "月"
+  | 3 -> Insert "🦊"
+  | 4 -> Insert "\n"
+  | 5 -> Left
+  | 6 -> Right
+  | 7 -> Backspace
+  | 8 -> Delete
+  | 9 -> DropLine
+  | 10 -> Up
+  | _ -> Down.
+
+# Offset each case before using the same generator for a trace. Otherwise
+# consecutive cases are just the previous trace shifted by one operation.
+generate choices seed =
+  start = 1 + (seed + 1234567) % 2147483646;
+  L.map operation (Q.draw start 40 choices).
+
+edit op b = case op of
+    Insert ch -> E.insert ch b
+  | Left -> E.left False b
+  | Right -> E.right False b
+  | Backspace -> E.backspace b
+  | Delete -> E.deleteForward b
+  | DropLine -> E.deleteLines b
+  | Up -> E.up False b
+  | Down -> E.down False b.
+
+# Reference model for the first nine operations. Keep whole characters
+# either side of the cursor, with the nearest first. There are no spaces
+# in the alphabet, so backspace does not need the editor's indentation rule.
+model op (ls,rs) = case op of
+    Insert ch -> (ch :: ls,rs)
+  | Left -> (case ls of x :: xs -> (xs,x :: rs) | Nil -> (ls,rs))
+  | Right -> (case rs of x :: xs -> (x :: ls,xs) | Nil -> (ls,rs))
+  | Backspace -> (L.drop 1 ls,rs)
+  | Delete -> (ls,L.drop 1 rs)
+  | _ -> error "operation outside the reference model".
+position (row,col) ch = if ch == "\n" then (row + 1,0) else (row,col + String.len ch).
+compare (b,lr,ok) op =
+  if not ok then (b,lr,False) else
+    actual = edit op b;
+    (ls,rs) = model op lr;
+    prefix = L.reverse ls;
+    matches = E.toText actual == S.concat (L.append prefix rs) and
+              (actual.row,actual.col) == L.fold position (0,0) prefix;
+    (actual,(ls,rs),matches).
+agrees events =
+  (_,_,ok) = L.fold compare (E.empty,(Nil,Nil),True) events;
+  ok.
+
+# Line deletion and vertical movement may change the byte column, but
+# the next edit must never start on a UTF-8 continuation byte.
+boundary b =
+  line = E.line b;
+  b.row >= 0 and b.row < E.count b.lines and b.col >= 0 and b.col <= String.len line and
+  (b.col == String.len line or String.at line b.col < 128 or String.at line b.col >= 192).
+step (b,ok) op =
+  if not ok then (b,False) else
+    changed = edit op b;
+    (changed,boundary changed).
+safeCursor events =
+  (_,ok) = L.fold step (E.empty,True) events;
+  ok.
+
+suite seed cases = [
+  Q.traces "editor text and cursor agree with a character list" seed cases (generate 9) agrees,
+  Q.traces "editor cursor stays on a UTF-8 boundary" seed cases (generate 12) safeCursor].
+main = T.run (suite 1984 1000).

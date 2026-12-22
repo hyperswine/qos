@@ -221,6 +221,12 @@ jobs:
             sleep 20
           done
           make fpr
+      - name: Run Editor examples and generated edit sequences
+        run: |
+          export FPR_HOME="$GITHUB_WORKSPACE/fprisc"
+          export FPR_PATH="$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/programs:$GITHUB_WORKSPACE/sdk:$FPR_HOME"
+          "$FPR_HOME/fpr" run tests/editbuf.fpr
+          "$FPR_HOME/fpr" run tests/editbufproperties.fpr
       - name: Every program and test compiles for qa64
         run: |
           export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
