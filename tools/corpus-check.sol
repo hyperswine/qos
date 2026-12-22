@@ -23,7 +23,8 @@ Outcome = Type (Compiled | Library | Failed String).
 start fpr root work file =
   dir = "{work}/{String.replace "/" "_" file}";
   _ = B.command ["mkdir", "-p", dir];
-  env = [("FPRISC_ROOT", fpr), ("FPR_HOME", root), ("FPR_PATH", "{root}/programs:{fpr}"),
+  # sdk and sdk/portable hold the qos/ modules that an installed SDK supplies
+  env = [("FPRISC_ROOT", fpr), ("FPR_HOME", root), ("FPR_PATH", "{root}/programs:{root}/sdk:{root}/sdk/portable:{fpr}"),
          ("FPR_FOREIGN", "{root}/core/foreign.fpr"), ("LC_ALL", "C.UTF-8")];
   argv = ["/usr/bin/env", "-u", "GHCRTS", "{fpr}/fpr", "--target=qa64", "--prelude={fpr}/core/prelude.fpr", file, "{dir}/out.s"];
   spec = ProcessSpec argv root env "" 0;

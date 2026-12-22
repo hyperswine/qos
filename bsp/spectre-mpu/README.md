@@ -39,6 +39,8 @@ and [windowed desktop trial](../../docs/2026-12-22-SPECTRE-MPU-WINDOWS.md)
 cover the shared GUI Shell and concurrent Clock and Files processes.
 See [retained rendering and measurements](../../docs/2026-12-22-SPECTRE-MPU-RESPONSIVENESS.md)
 for the normal retained profile, test fixture, performance and limits.
+[Current speed](../../docs/2026-12-22-SPECTRE-MPU-SPEED.md) has later timings
+and the numbered card slots.
 
 ### GUI Shell verification map
 

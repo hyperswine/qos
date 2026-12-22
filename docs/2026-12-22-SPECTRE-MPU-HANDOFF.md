@@ -72,7 +72,8 @@ done
   --record files/index "$OUT/entries" --record files/Notes "$OUT/notes" \
   --record files/Readme "$OUT/readme" "$OUT/handoff.img" 8 \
   "$MAIN" "$CLOCK" "$FILES" "$TERRA"
-python3 tools/pack-handoff.py "$OUT/handoff.img" "$OUT/handoff.pack"
+cc -std=c11 -O2 tools/pack-handoff.c $(pkg-config --cflags --libs liblz4) -o "$OUT/pack-handoff"
+"$OUT/pack-handoff" "$OUT/handoff.img" "$OUT/handoff.pack"
 cc -std=c11 -Wall -Wextra -Werror -O2 tests/mpupack.c -o "$OUT/mpupack"
 "$OUT/mpupack" "$OUT/handoff.pack" "$OUT/handoff.img"
 cc -std=c11 -Wall -Wextra -Werror -O2 tests/mpuinstall.c -o "$OUT/mpuinstall"

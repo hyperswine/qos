@@ -77,7 +77,8 @@ jobs:
           # so FPR_PATH roots built from it missed std/encoding in fprisc.
           export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
           export FPR_HOME="$GITHUB_WORKSPACE"
-          export FPR_PATH="$GITHUB_WORKSPACE/programs:$GITHUB_WORKSPACE/fprisc"
+          # sdk and sdk/portable hold the qos/ modules an installed SDK supplies.
+          export FPR_PATH="$GITHUB_WORKSPACE/programs:$GITHUB_WORKSPACE/sdk:$GITHUB_WORKSPACE/sdk/portable:$GITHUB_WORKSPACE/fprisc"
           export FPR_FOREIGN="$GITHUB_WORKSPACE/core/foreign.fpr"
           check_file() {
             echo "checking $1"
@@ -88,11 +89,19 @@ jobs:
           }
           # desktop apps are projects of their own now (docs/2026-12-18-REAL-APPS.md):
           # check the public SDK modules they build against
-          for app in sdk/qos/*.fpr apps/hello_proc.fpr; do
-            check_file "$app"
-          done
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
+          for app in sdk/qos/*.fpr apps/hello_proc.fpr; do
+            case "$app" in
+              # Their read and serve clash with core names in a root file, so
+              # check them the way an app reaches them.
+              sdk/qos/pager.fpr|sdk/qos/session.fpr)
+                name=$(basename "$app" .fpr)
+                printf 'unsafe extbase.\nM = use "qos/%s".\nmain = Unit.\n' "$name" > "$tmp/$name.fpr"
+                app="$tmp/$name.fpr" ;;
+            esac
+            check_file "$app"
+          done
           for mod in gamerun qsys; do
             printf 'unsafe extbase.\nM = use "mods/%s".\nmain = Unit.\n' "$mod" > "$tmp/$mod.fpr"
             check_file "$tmp/$mod.fpr"
