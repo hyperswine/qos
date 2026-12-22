@@ -1,0 +1,51 @@
+# Intent: Compare a latest-only request with an independent absolute-tick
+# model, including early replies, supersession, cancellation and timeouts.
+profile extbase.
+C = use "qos/command".
+D = use "qos/desktop".
+R = use "qos/resource".
+P = use "qos/property".
+L = use "std/list".
+
+request = C.request (R.readInt "/test") (fn result -> case result of
+    Ok n -> n
+  | Err (R.TimedOut _) -> 0 - 1
+  | Err _ -> 0 - 2).
+initial = {now = 0, issued = 0, live = False, due = 0, expiry = 0}.
+# The model never reads a token or timer from the implementation.
+predict m op =
+  if op <= 1 then
+    due = if op == 0 then m.now else m.now + 2;
+    ({m | live = True, issued = m.issued + 1, due = due, expiry = due + 3},Nil,op == 0)
+  else if op == 2 or op == 3 then ({m | live = False},Nil,False)
+  else if op <= 5 then
+    now = m.now + 1;
+    expired = m.live and now == m.expiry;
+    ({m | now = now,live = m.live and not expired},if expired then [0 - 1] else Nil,m.live and now == m.due)
+  else if op == 6 and m.live and m.now >= m.due then ({m | live = False},[42],False)
+  else (m,Nil,False).
+execute state issued op =
+  if op <= 2 then
+    cmd = case op of
+        0 -> C.latest "a" (C.timeout 3 request)
+      | 1 -> C.debounce "a" 2 (C.timeout 3 request)
+      | _ -> C.cancel "a";
+    (s,jobs) = C.batch [cmd] state;
+    (s,Nil,jobs)
+  else if op == 3 then (C.close state,Nil,Nil)
+  else if op <= 5 then C.accept D.Tick state
+  else C.accept (D.Arrived (if op == 6 then issued else issued - 1) (Ok (D.Number 42))) state.
+step (m,state,ok) op =
+  (expected,answers,dispatch) = predict m op;
+  (next,events,jobs) = execute state m.issued op;
+  sent = case jobs of
+      [D.Fetch n (D.EndpointRead "/test" "read")] -> dispatch and n == expected.issued
+    | Nil -> not dispatch
+    | _ -> False;
+  (expected,next,ok and sent and answers == events and C.count next == (if expected.live then 1 else 0)).
+holds ops =
+  (_,_,ok) = L.fold step (initial,C.empty,True) ops;
+  ok.
+suite seed cases = [
+  P.intTraces "request dispatch, deadlines, cancellation and stale replies"
+    seed cases (fn n -> P.values n 2 40 8) holds].

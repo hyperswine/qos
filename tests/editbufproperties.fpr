@@ -26,8 +26,7 @@ operation n = case n of
 # Offset each case before using the same generator for a trace. Otherwise
 # consecutive cases are just the previous trace shifted by one operation.
 generate choices seed =
-  start = 1 + (seed + 1234567) % 2147483646;
-  L.map operation (Q.draw start 40 choices).
+  L.map operation (Q.values seed 0 40 choices).
 
 edit op b = case op of
     Insert ch -> E.insert ch b

@@ -1,0 +1,11 @@
+# Intent: Run against real actors and services on QOS Portable.
+profile extbase.
+Q = use "qos/test".
+Actors = use "actors".
+Storage = use "storage".
+suite seed cases = [
+  Q.property "Files owner restart, replay, replace and delete" seed cases Storage.files,
+  Q.property "BlockDB interrupted commit and retry" seed cases Storage.blockdb,
+  Q.property "QLog rollback, interrupted compaction and second sweep" seed cases Storage.log,
+  Q.property "resolve once, rights, duplicate isolation and revoke" seed cases Actors.session,
+  Q.property "per-sender FIFO, selective receive and teardown" seed cases Actors.order].

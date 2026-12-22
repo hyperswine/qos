@@ -11,6 +11,30 @@ suite seed cases =
   (answered,_) = App.update (D.Arrived submitted.token (Ok (D.Lines ["/home/sample","/elsewhere"] "1"))) submitted;
   [Test.that "ls requests the namespace" (case jobs of [D.Fetch _ D.ListUrls] -> True | _ -> False),
    Test.that "output follows the prompt" (not answered.busy and answered.follow and L.member "sample" answered.out and not (L.member "elsewhere" answered.out)),
+   Q.intTraces "pending command preserves draft and rejects stale answers" seed cases
+      (fn n -> Q.values n 3 24 8) (draft submitted),
    Q.property "input survives resize" seed cases (fn n ->
       (changed,_) = App.update (D.Resize (320 + n % 1280) 480) m;
       if changed.input == "ls" then Ok Unit else Err "lost input")].
+
+# A pending ls, plus an independent plain-text input model. No mock
+# completion may change the prompt until the matching token arrives.
+step (m,text,ok) op =
+  (event,want) = case op of
+      0 -> (D.Key D.keyA,String.cat text "a")
+    | 1 -> (D.Key D.keyB,String.cat text "b")
+    | 2 -> (D.Key D.keyBackspace,if text == "" then "" else String.sub text 0 (String.len text - 1))
+    | 3 -> (D.Key (D.ctrl D.keyU),"")
+    | 4 -> (D.Resize (320 + String.len text * 50) 360,text)
+    | 5 -> (D.Focus (not m.focused),text)
+    | 6 -> (D.Arrived (m.token + 1) (Err "stale"),text)
+    | _ -> (D.Tick,text);
+  (next,jobs) = App.update event m;
+  (next,want,ok and next.busy and next.input == want and next.out == m.out and L.length jobs == 0).
+draft submitted ops =
+  (m,want,ok) = L.fold step (submitted,"",True) ops;
+  (past,_) = App.update (D.Key D.keyUp) m;
+  (back,_) = App.update (D.Key D.keyDown) past;
+  (done,_) = App.update (D.Arrived submitted.token (Ok (D.Lines ["/home/done"] "1"))) back;
+  ok and past.input == "ls" and back.input == want and done.input == want and
+    not done.busy and done.follow and L.member "done" done.out.

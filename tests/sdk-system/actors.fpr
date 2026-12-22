@@ -1,0 +1,87 @@
+# Intent: Check session isolation and message delivery without assuming
+# a particular interleaving between independent senders.
+profile extbase.
+A = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+RS = use "programs/mods/resourcesession".
+L = use "std/list".
+Q = use "qos/test".
+
+ended a = T.awaitEnd (A.nowMs Unit + 2000) (T.any a).
+stop a = _ = T.stop a; ended a.
+
+# Thread a real linear session through random reads and writes. Only a
+# successful write may change the value predicted for the next read.
+exercise : Me -> RS.Session -> Int -> Int -> (ops : List Int | measure ops) -> (Bool,RS.Session) .
+exercise me s mode value ops = case ops of
+    Nil -> (True,s)
+  | op :: rest ->
+      writing = op % 2 == 1;
+      (result,next) = if writing then RS.write me s (RS.VInt op) else RS.read me s;
+      changed = if writing and mode != 0 then op else value;
+      expected = if writing and mode == 0 then Err "session lacks write right"
+        else if not writing and mode == 1 then Err "session lacks read right"
+        else Ok (RS.VInt changed);
+      if result == expected then exercise me next mode changed rest else (False,next).
+
+trial me rt n =
+  mode = n % 3;
+  rights = case mode of 0 -> RS.RRead | 1 -> RS.RWrite | _ -> RS.RReadWrite;
+  case RS.open me rt "/s" "sensor/i64-mC" rights of
+      Err _ -> False
+    | Ok s ->
+        (copy,orig) = RS.duplicate me s;
+        case copy of
+            Err _ -> _ = RS.close me orig; False
+          | Ok c ->
+              (w,c1) = RS.write me c (RS.VInt (n + 1));
+              (r,s1) = RS.read me orig;
+              (rev,s2) = RS.revoke me s1;
+              (late,s3) = RS.read me s2;
+              (other,c2) = RS.read me c1;
+              (consistent,c3) = exercise me c2 mode (if mode == 0 then n else n + 1) (Q.values n 7 12 256);
+              closed = RS.close me s3;
+              closedCopy = RS.close me c3;
+              w == (if mode == 0 then Err "session lacks write right" else Ok (RS.VInt (n + 1))) and
+              r == (if mode == 1 then Err "session lacks read right" else Ok (RS.VInt n)) and
+              other == (if mode == 1 then Err "session lacks read right" else Ok (RS.VInt (if mode == 0 then n else n + 1))) and
+              consistent and rev == Ok 1 and late == Err "session revoked" and closed == Ok 0 and closedCopy == Ok 0.
+session n =
+  me = myself Unit;
+  rt = spawn RS.router;
+  owner = spawn (RS.sensorProvider n "/s");
+  _ = RS.register me rt "/s" owner;
+  valid = trial me rt n;
+  remaining = RS.activeCount me owner;
+  resolutions = RS.resolutionCount me rt;
+  a = stop rt;
+  b = stop owner;
+  if valid and remaining == Ok 0 and resolutions == Ok 1 and a and b then Ok Unit
+  else Err "session mode {n % 3}, isolated {valid}, active {remaining}, resolutions {resolutions}, stopped {(a,b)}".
+
+produce : Actor Int -> Int -> Int -> Self Unit -> Unit .
+produce target base count self =
+  _ = Sys.loop 0 (fn i ->
+    if i >= count then (False,i) else
+      _ = T.tellOrDie target (base + i);
+      (True,i + 1));
+  _ = receive self;
+  Unit.
+dead a = case T.tell a Unit of Err _ -> True | Ok _ -> False.
+order n = T.withMailbox (fn self ->
+  left = 1 + n % 16;
+  right = 1 + Q.next n % 16;
+  a = spawn (produce (T.address self) 100 left);
+  b = spawn (produce (T.address self) 200 right);
+  deadline = A.nowMs Unit + 2000;
+  (i,j,ok) = L.fold (fn (x,y,valid) k ->
+    if not valid then (x,y,False)
+    else if y == right or (x < left and k == 0) then
+      (x + 1,y,T.takeFromUntil self a deadline == Ok (100 + x))
+    else (x,y + 1,T.takeFromUntil self b deadline == Ok (200 + y)))
+    (0,0,True) (Q.values n 6 (left + right) 2);
+  _ = T.tell a Unit;
+  normal = ended a;
+  killed = stop b;
+  if ok and i == left and j == right and normal and killed and dead a and dead b then Ok Unit
+  else Err "expected {(left,right)}, consumed {(i,j)}, FIFO {ok}, stopped {(normal,killed)}").

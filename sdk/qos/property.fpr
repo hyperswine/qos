@@ -1,0 +1,68 @@
+# Intent: Deterministic, disk-free generators and shrinking shared by the SDK
+# and QOS fixtures. No desktop, actor or storage dependencies.
+L = use "std/list".
+T = use "std/test".
+
+# Park-Miller seeds are independent of the host RNG. A failure includes
+# its case seed so --seed N --cases 1 is sufficient to reproduce it.
+next n = (n * 16807) % 2147483647.
+draw seed count bound = if bound <= 0 then Nil else
+  (_,xs,_) = Sys.loop (seed,Nil,count) (fn st ->
+    (n,acc,left) = st;
+    if left <= 0 then (False,st)
+    else (True,(next n,(n % bound) :: acc,left - 1)));
+  L.reverse xs.
+property name seed cases predicate =
+  (_,_,out) = Sys.loop (seed,cases,T.Pass name) (fn st ->
+    (n,left,_) = st;
+    if left <= 0 then (False,st)
+    else case predicate n of
+        Ok _ -> (True,(next n,left - 1,T.Pass name))
+      | Err why -> (False,(n,0,T.Fail name "case {cases - left + 1}: {why} (replay --seed {n} --cases 1)")));
+  out.
+
+# Delete events until no single deletion preserves failure. Test predicates
+# must start from a fresh model and be deterministic on every invocation.
+shrink fails events =
+  (xs,_) = Sys.loop (events,0) (fn st ->
+    (current,i) = st;
+    if i >= L.length current then (False,st)
+    else
+      shorter = L.append (L.take i current) (L.drop (i + 1) current);
+      (True,if fails shorter then (shorter,0) else (current,i + 1)));
+  xs.
+traces name seed cases generate holds =
+  property name seed cases (fn n ->
+    xs = generate n;
+    if holds xs then Ok Unit
+    else Err "reduced events {shrink (fn candidate -> not (holds candidate)) xs}").
+
+# Starting draw at the case seed directly makes neighbouring cases share
+# every operation except the first and last. Give each field its own stream.
+stream seed field = 1 + (seed + 1234567 + field * 104729) % 2147483646.
+values seed field count bound = draw (stream seed field) count bound.
+
+# Shrink nonnegative integer operands as well as the number of events.
+# Each accepted replacement is strictly smaller. Retry deletions after
+# simplifying, since one change may have made more events redundant.
+reduceValues fails events =
+  (_,result) = Sys.loop (0,events) (fn st ->
+    (i,xs) = st;
+    case L.drop i xs of
+        Nil -> (False,st)
+      | x :: tail ->
+          candidate = (fn n -> L.append (L.take i xs) (n :: tail));
+          if x > 0 and fails (candidate 0) then (True,(i + 1,candidate 0))
+          else if x > 1 and fails (candidate (x / 2)) then (True,(i,candidate (x / 2)))
+          else (True,(i + 1,xs)));
+  result.
+minimize fails events =
+  Sys.loop events (fn current ->
+    shorter = shrink fails current;
+    reduced = reduceValues fails shorter;
+    (current != reduced,reduced)).
+intTraces name seed cases generate holds =
+  property name seed cases (fn n ->
+    xs = generate n;
+    if holds xs then Ok Unit
+    else Err "reduced inputs {minimize (fn candidate -> not (holds candidate)) xs}").

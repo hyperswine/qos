@@ -1,0 +1,5 @@
+# Intent: Standalone smoke run under qosp. Use qos test for arbitrary seeds.
+profile extbase.
+Suite = use "system".
+T = use "std/test".
+main = T.run (Suite.suite 1984 32).

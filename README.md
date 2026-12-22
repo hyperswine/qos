@@ -6,7 +6,8 @@ and language libraries live in the sibling `fprisc` repository, selected through
 
 The [SDK developer guide](docs/2026-12-23-DEVELOPER-WORKFLOW.md) covers
 project diagnostics, typed services, seeded tests and automatic previews
-in development builds.
+in development builds. The [property testing guide](docs/2026-12-23-PROPERTY-TESTING.md)
+explains how to reproduce a failing edit, storage recovery or runtime trace.
 
 ## Sol-based contributor workflow
 

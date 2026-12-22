@@ -1,0 +1,51 @@
+# Intent: A private 64-page block service. Only the driver sends Configure
+# to arm a flush snapshot or restore it. There is no physical device.
+profile extbase.
+A = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+L = use "std/list".
+S = use "std/string".
+empty = L.fold (fn s i -> String.cat s s) (String.fromCode 0) (L.range 1 12).
+put pages i bytes = (i,String.sub (String.cat bytes empty) 0 4096) :: pages.
+readPage : (pages : List (Int,String) | measure pages) -> Int -> String .
+readPage pages i = case pages of
+    Nil -> empty
+  | (j,value) :: rest -> if i == j then value else readPage rest i.
+writeRun pages i hdr payload =
+  size = String.len payload;
+  L.fold (fn acc index ->
+    start = index * 4096;
+    len = if size - start > 4096 then 4096 else size - start;
+    put acc (i + 1 + index) (String.sub payload start len))
+    (put pages i hdr) (L.range 0 ((size + 4095) / 4096 - 1)).
+apply s request = case request of
+    B.Capacity -> (s,Ok (B.Pages 64))
+  | B.Read i -> if i < 0 or i >= 64 then (s,Err "read bounds")
+      else (s,Ok (B.Page (readPage s.pages i)))
+  | B.ReadRange i n -> if i < 0 or n <= 0 or i + n > 64 then (s,Err "range bounds")
+      else (s,Ok (B.Page (S.concat (L.map (readPage s.pages) (L.range i (i + n - 1))))))
+  | B.Write i bytes -> if i < 0 or i >= 64 or String.len bytes > 4096 then (s,Err "write bounds")
+      else ({s | pages = put s.pages i bytes},Ok (B.Written (String.len bytes)))
+  | B.WriteRecord i hdr pay ->
+      if i < 0 or i + 1 + (String.len pay + 4095) / 4096 > 64 or String.len hdr > 4096 then (s,Err "record bounds")
+      else ({s | pages = writeRun s.pages i hdr pay},Ok (B.Written (String.len pay)))
+  | B.Flush ->
+      next = if s.until == 0 then s else if s.until > 1 then {s | until = s.until - 1}
+        else {s | until = 0, saved = s.pages, ready = True};
+      (next,Ok (B.Flushed True))
+  | B.Configure (1,cut,_,_) -> ({s | until = cut, ready = False, saved = Nil},Ok B.Drained)
+  | B.Configure (2,_,_,_) -> if s.ready then ({s | pages = s.saved, ready = False},Ok B.Drained)
+      else (s,Err "flush boundary never reached")
+  | _ -> (s,Err "unsupported block operation").
+serve : Self (Actor (Int,Result B.Reply String),Int,B.Request) -> Unit .
+serve self =
+  _ = Sys.loop {pages = Nil,saved = Nil,until = 0,ready = False} (fn s ->
+    borrowed = receive self;
+    (from,id,msg) = borrowed;
+    (next,r) = case msg of B.Timed _ req -> apply s req | _ -> (s,Err "expected deadline");
+    _ = A.reply (from,id) r;
+    _ = drop borrowed;
+    (True,next));
+  Unit.
+capture service cut = B.call (myself Unit) service (B.Configure (1,cut,0,0)) == Ok B.Drained.
+restore service = B.call (myself Unit) service (B.Configure (2,0,0,0)) == Ok B.Drained.

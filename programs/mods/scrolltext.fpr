@@ -95,10 +95,17 @@ fitEnd s i0 n budget size used0 =
   (res, _) = Sys.loop (i0, used0) (fn (i, used) ->
     if i >= n then (False, (i, used))
     else
-      next = used + Fm.adv (String.at s i) * size;
+      # Match fontm's byte-based advances, but break only at a character
+      # boundary. Even a pane narrower than one glyph must make progress.
+      first = String.at s i;
+      end = if first < 128 then i + 1 else Sys.loop (i + 1) (fn j ->
+        if j >= n then (False,j) else
+          c = String.at s j;
+          if c >= 128 and c < 192 then (True,j + 1) else (False,j));
+      next = used + Fm.adv first * (end - i) * size;
       if next > budget
-        then (False, ((if used == 0 then i + 1 else i), used))
-        else (True, (i + 1, next)));
+        then (False, ((if used == 0 then end else i), used))
+        else (True, (end, next)));
   res.
 wordEnd : String -> Int -> Int -> Int .
 wordEnd s start end = wordBack s start (end - 1) end.

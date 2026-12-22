@@ -1,0 +1,76 @@
+# Intent: Compare policy decisions with independently generated grants,
+# revision and resource bounds. Parse the wire text before admission.
+profile extbase.
+P = use "qos/property".
+A = use "programs/mods/fileaccesspolicy".
+F = use "programs/mods/filepolicy".
+R = use "programs/mods/runpolicy".
+D = use "qos/desktop".
+L = use "std/list".
+ok (Ok _) = True.
+ok (Err _) = False.
+
+access n =
+  base = "/home/u{n % 19}";
+  readOn = n % 2 == 1;
+  writeOn = n % 4 >= 2;
+  prefix = "{base}/";
+  path = "{prefix}notes";
+  limit = String.len path + n % 9 - 4;
+  policy = A.Policy prefix "{prefix}private/" limit readOn writeOn;
+  snapshot = A.Snapshot n policy;
+  bad = ["{base}x/a","{prefix}private/s","{prefix}../a","{prefix}./a","{prefix}/a","{prefix}a\\b"];
+  granted = (fn action name -> ok (A.admit snapshot action name));
+  fits = String.len path <= limit;
+  listing = case A.admit snapshot A.List base of
+      Err _ -> not readOn
+    | Ok g -> readOn and A.visible g path == fits and L.all (fn x -> not (A.visible g x)) bad;
+  if A.parse (A.render snapshot) == Ok snapshot and listing and
+     granted A.Read path == (readOn and fits) and granted A.Write path == (writeOn and fits)
+     and L.all (fn x -> not (granted A.Read x) and not (granted A.Write x)) bad
+    then Ok Unit else Err "access {A.render snapshot}".
+
+files n =
+  cap = 1 + n % 256;
+  budget = 2 + P.next n % 10000;
+  p = F.Policy cap (1 + n % F.pathCeiling) budget (budget - 1);
+  change = F.Update n p;
+  if F.parse (F.encode n p) == Ok change and F.apply n cap change == Ok p
+     and F.apply (n + 1) cap change == Err (F.Stale (n + 1))
+     and F.apply n (cap + 1) change == Err (F.InUse (cap + 1))
+     and not (ok (F.parse (F.encode n (F.Policy cap 64 budget budget))))
+    then Ok Unit else Err "file policy {F.encode n p}".
+
+admission n =
+  divisor = 1 + n % 256;
+  total = P.next n % 8192;
+  share = n % 2 == 1;
+  p = if share then R.RamShare divisor n else R.FixedBytes n;
+  expected = if share and total > 0 then total / divisor else n;
+  wire = R.encode n p;
+  admitted = R.admit (R.Snapshot n p) total;
+  if R.parse wire == Ok (R.Snapshot n p) and not (ok (R.parse "{wire} extra=1"))
+     and (if expected == 0 then not (ok admitted) else admitted == Ok (R.Admitted n expected))
+    then Ok Unit else Err "run policy {wire} for {total}".
+suite seed cases = [
+  P.property "desktop jobs require the right mode and a whole path segment" seed cases desktop,
+  P.property "path grants and listing scope" seed cases access,
+  P.property "file policy round trip, stale revisions and live counts" seed cases files,
+  P.property "run budget round trip and admission" seed cases admission].
+
+# A desktop manifest grants use independently of read or write. The
+# namespace check above applies additional canonical-path restrictions.
+desktop n =
+  path = "/services/group{n % 17}";
+  leaf = "{path}/note";
+  sibling = "{path}0/note";
+  mode = case n % 3 of 0 -> "read" | 1 -> "write" | _ -> "use";
+  grants = [("/unrelated","write"),(path,mode)];
+  allowed = (fn job -> D.denied grants job == "");
+  if allowed (D.ReadFile leaf) == (mode != "use") and
+     allowed (D.EndpointWrite path "replace" "x") == (mode == "write") and
+     allowed (D.EndpointRead leaf "query") == (mode == "use") and
+     not (allowed (D.ReadFile sibling)) and not (allowed (D.WriteFile sibling "x")) and
+     not (allowed (D.EndpointRead sibling "query")) and
+     D.denied [("/","read")] (D.ReadFile leaf) == "" and D.denied Nil (D.ReadFile leaf) != ""
+    then Ok Unit else Err "desktop grant {grants}".

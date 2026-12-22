@@ -25,6 +25,7 @@ main =
   wrapped = ST.wrapLine path 40 16;
   _ = check (join wrapped == path and fits wrapped 40 16);
   _ = check (same (ST.wrapLine "abc" 1 16) ["a", "b", "c"]);
+  _ = check (same (ST.wrapLine "é月🦊" 1 16) ["é", "月", "🦊"]);
   all = rows 0;
   _ = check (ST.offset 100 10000 == 91 and ST.offset 100 (0 - 10) == 0);
   _ = check (ST.offset 0 100 == 0 and ST.offset 3 100 == 0);

@@ -144,7 +144,14 @@ jobs:
         run: |
           apt-get install -y --no-install-recommends gcc-riscv64-unknown-elf qemu-system-riscv
           export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
+          sol tools/allocator-properties.sol
           sol tools/native-fixtures.sol plic virtio netpolicy blockrange leaseslots blocklifecycle disknative fsbench
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: native-property-failures
+          path: build/properties/*.log
+          if-no-files-found: ignore
       - name: rv64 and rv32 process images run
         run: |
           export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
@@ -221,12 +228,20 @@ jobs:
             sleep 20
           done
           make fpr
-      - name: Run Editor examples and generated edit sequences
+      - name: Run desktop, command and policy properties
         run: |
           export FPR_HOME="$GITHUB_WORKSPACE/fprisc"
           export FPR_PATH="$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/programs:$GITHUB_WORKSPACE/sdk:$FPR_HOME"
           "$FPR_HOME/fpr" run tests/editbuf.fpr
-          "$FPR_HOME/fpr" run tests/editbufproperties.fpr
+          "$FPR_HOME/fpr" run tests/scrolltext.fpr
+          export FPRISC_ROOT="$FPR_HOME"
+          "$FPR_HOME/fpr" sol tools/property-check.sol host
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: host-property-failures
+          path: build/properties/*.log
+          if-no-files-found: ignore
       - name: Every program and test compiles for qa64
         run: |
           export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
@@ -305,6 +320,28 @@ jobs:
             --compiler "$FPRISC_ROOT/fpr" --surface-host none \
             --output "$RUNNER_TEMP/qos-portable-prefix"
           "$FPRISC_ROOT/fpr" sol tools/sdk-developer-check.sol "$RUNNER_TEMP/qos-portable-prefix"
+      - uses: actions/checkout@v4
+        with:
+          repository: hyperswine/qos-terminal
+          ref: 396d44c058cad5ba93d3c50646f0c977acf5e594
+          path: apps-terminal
+          persist-credentials: false
+      - name: Check allocator, sessions, recovery, actor lifecycle and Terminal
+        env:
+          FPRISC_ROOT: ${{ github.workspace }}/fprisc
+          FPR_HOME: ${{ github.workspace }}
+          FPR_PATH: ${{ github.workspace }}/programs:${{ github.workspace }}/fprisc
+        run: |
+          export PATH="$(brew --prefix lld)/bin:$PATH"
+          "$FPRISC_ROOT/fpr" sol tools/allocator-properties.sol --host
+          "$FPRISC_ROOT/fpr" sol tools/property-check.sol system "$RUNNER_TEMP/qos-portable-prefix"
+          "$FPRISC_ROOT/fpr" sol tools/property-check.sol terminal "$RUNNER_TEMP/qos-portable-prefix" apps-terminal
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: portable-property-failures
+          path: build/properties/*.log
+          if-no-files-found: ignore
       - name: Smoke qos new and qos build
         run: |
           export PATH="$RUNNER_TEMP/qos-portable-prefix/bin:$(brew --prefix lld)/bin:$PATH"

@@ -1,0 +1,99 @@
+# Intent: Compare recovery to the caller's logical history, without using
+# QLog framing, indexes or BlockDB codecs to derive the expected contents.
+profile extbase.
+Q = use "programs/mods/qlog".
+DB = use "programs/mods/blockdb".
+FS = use "programs/mods/files".
+EP = use "programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Pages = use "pages".
+Actors = use "actors".
+P = use "qos/test".
+L = use "std/list".
+S = use "std/string".
+
+ok (Ok _) = True.
+ok (Err _) = False.
+newLog d = Q.initDurable d (Q.Meta 1 3 0 1 32 32 0).
+files seed =
+  service = spawn Pages.serve;
+  d = Q.routed service;
+  _ = newLog d;
+  me = myself Unit;
+  store = spawn (Q.actorWith d);
+  parts = L.map (fn i -> "é{i}") (P.values seed 4 (1 + seed % 5) 100);
+  appended = L.all (fn part -> ok (FS.writeOp (Some store) me "notes" "append" part)) parts;
+  a = Actors.stop store;
+  reopened = spawn (Q.actorWith d);
+  data = FS.readOp (Some reopened) me "notes" "replay";
+  replaced = FS.writeOp (Some reopened) me "notes" "replace" "new";
+  latest = FS.readOp (Some reopened) me "notes" "latest";
+  deleted = FS.writeOp (Some reopened) me "notes" "delete" "";
+  b = Actors.stop reopened;
+  end = Q.ensureDurable d;
+  gone = Q.readLatest d end "notes";
+  c = Actors.stop service;
+  if appended and data == Ok (EP.IStr (S.concat parts)) and ok replaced and latest == Ok (EP.IStr "new")
+     and ok deleted and gone == Err "no such file" and a and b and c then Ok Unit
+  else Err "Files {parts}, replies {(data,replaced,latest,deleted,gone)}".
+
+blockdb n =
+  service = spawn Pages.serve;
+  me = myself Unit;
+  page = n % 63;
+  gen = 1 + n % 1000;
+  records = [("key","v{n}")];
+  saved = DB.commitKvs me service page gen records;
+  torn = DB.simulateInterruptedCommit me service page (gen + 1) "key=partial{n}";
+  old = DB.recover me service page;
+  newer = [("key","new{n}")];
+  committed = DB.commitKvs me service page (gen + 1) newer;
+  now = DB.recover me service page;
+  stopped = Actors.stop service;
+  if saved == Ok gen and ok torn and old == (gen,records) and committed == Ok (gen + 1)
+    and now == (gen + 1,newer) and stopped then Ok Unit
+  else Err "BlockDB page {page} generations {old} then {now}".
+
+# The two histories are newest first. Force a dead entry and a survivor
+# around the variable trace so every case exercises moving live data.
+step d (h,a,b) n =
+  text = "v{n}";
+  (out,x,y) = case n % 6 of
+      0 -> (Q.appendRes d h "QREC" "a" text,text :: a,b)
+    | 1 -> (Q.appendRes d h "QDEL" "a" "",Nil,b)
+    | 2 -> (Q.replaceRes d h "a" text,[text],b)
+    | 3 -> (Q.appendBulkRes d h [("a",text),("b","b{text}")],text :: a,"b{text}" :: b)
+    | 4 -> (Q.appendRes d h "QDEL" "b" "",a,Nil)
+    | _ -> (Q.appendRes d h "QREC" "b" text,a,text :: b);
+  case out of Ok next -> (next,x,y) | Err _ -> (0,a,b).
+matches d h key xs =
+  want = case xs of Nil -> Err "no such file" | value :: _ -> Ok value;
+  Q.readLatest d h key == want and Q.countRecs d h key == L.length xs and
+    Q.replayAll d h key == S.concat (L.reverse xs).
+valid d h a b = h > 0 and ok (Q.verifyLog d h) and matches d h "a" a and matches d h "b" b.
+log n =
+  service = spawn Pages.serve;
+  d = Q.routed service;
+  ops = 0 :: 1 :: L.append (P.values n 5 5 300) [5];
+  (h,a,b) = L.fold (step d) (newLog d,Nil,Nil) ops;
+  before = valid d h a b;
+  # First flush writes DATA only. No seal may yet expose the new record.
+  armed = Pages.capture service 1;
+  appended = Q.appendRes d h "QREC" "a" "unpublished";
+  rollback = Pages.restore service and Q.ensureDurable d == h and valid d h a b;
+  cut = 1 + n % 6;
+  ready = Pages.capture service cut;
+  compacted = Q.compactRes d h;
+  restored = Pages.restore service;
+  after = Q.ensureDurable d;
+  # Before PREPARED the old head wins. From the first PREPARED seal
+  # onwards, restart must finish the copy and publish stable metadata.
+  committed = case Q.openMeta d of
+      Ok (Q.Meta head 3 0 1 _ _ _) -> head == after and (if cut == 1 then after == h else Ok after == compacted)
+    | _ -> False;
+  recovered = committed and valid d after a b;
+  again = Q.compactRes d after;
+  stable = case again of Ok end -> valid d end a b and end < h | Err _ -> False;
+  stopped = Actors.stop service;
+  if before and armed and ok appended and rollback and ready and restored and recovered and stable
+     and compacted == again and stopped then Ok Unit
+  else Err "QLog {ops}, flush {cut}, heads {(h,compacted,after,again)}, checks {(before,rollback,restored,recovered,stable)}".

@@ -1,0 +1,27 @@
+# Intent: Run pure host-side properties with explicit seeds. No QOS disk.
+profile extbase.
+Editor = use "../editbufproperties".
+Desktop = use "desktop".
+Commands = use "commands".
+Policy = use "policy".
+P = use "qos/property".
+T = use "std/test".
+L = use "std/list".
+S = use "std/string".
+Program = use "std/program".
+
+suite seed cases = L.concat [
+  [T.equal "shrink count and operands" [1] (P.minimize (L.any (fn n -> n > 0)) [0,0,16,0]),
+   T.that "independent case streams" (P.stream (P.next seed) 1 != P.next (P.stream seed 1))],
+  Editor.suite seed cases,Desktop.suite seed cases,Commands.suite seed cases,Policy.suite seed cases].
+usage u = Program.fail 2 "usage: host.fpr [--seed N --cases N]".
+main =
+  (seed,cases) = case Program.args Unit of
+      Nil -> (1984,1000)
+    | ["--seed",s,"--cases",n] -> (case (S.toInt s,S.toInt n) of
+        (Ok a,Ok b) -> (a,b)
+      | _ -> usage Unit)
+    | _ -> usage Unit;
+  if seed < 1 or seed > 2147483646 or cases < 1 or cases > 100000 then usage Unit else
+    _ = print "QOS host properties, seed {seed}, {cases} cases each";
+    T.run (suite seed cases).

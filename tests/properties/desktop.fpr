@@ -1,0 +1,50 @@
+# Intent: Exercise the same geometry used to paint, hit-test and scroll.
+profile extbase.
+P = use "qos/property".
+H = use "programs/mods/shelllayout".
+V = use "programs/mods/scrolltext".
+L = use "std/list".
+S = use "std/string".
+
+tiles n =
+  l = H.layout (320 + n % 2400) (300 + P.next n % 1500);
+  page = n % 4;
+  count = page * l.capacity + 1 + P.next n % l.capacity;
+  check = (fn i ->
+    r = H.tile l i;
+    j = page * l.capacity + i;
+    want = if j < count then H.Tile j else H.None;
+    H.hitHome l page count r.x r.y == want and
+    H.hitHome l page count (r.x + r.w - 1) (r.y + r.h - 1) == want and
+    not (H.inside r (r.x + r.w) r.y) and not (H.inside r r.x (r.y + r.h)));
+  if H.pages l count == page + 1 and L.all check (L.range 0 (l.capacity - 1))
+    then Ok Unit else Err "layout {l.w}x{l.h}, page {page}, count {count}".
+
+scroll n =
+  s = V.spec (1 + n % 2000) (1 + P.next n % 800) 16 (1 + n % 50);
+  rows = n % 601;
+  limit = if rows > s.visible then rows - s.visible else 0;
+  off = P.next n % 1800 - 600;
+  clamped = V.offsetWith s rows off;
+  top = V.thumbTopWith s rows off;
+  size = V.thumbWith s rows;
+  click = V.clickWith s rows;
+  if clamped == H.clamp 0 limit off and size >= 1 and top >= 0 and top + size <= s.h
+     and click (0 - 1) == 0 and click off <= click (off + 1)
+     and (s.h == 1 or click s.h == limit)
+     and V.thumbTopWith s rows limit + size == s.h
+    then Ok Unit else Err "rows {rows}, height {s.h}, offset {off}".
+
+glyph n = case n of 0 -> "é" | 1 -> "月" | 2 -> "🦊" | _ -> "a".
+whole s = String.len s > 0 and (String.at s 0 < 128 or String.at s 0 >= 192).
+wrap inputs = case inputs of
+    width :: rest ->
+      text = S.concat (L.map (fn n -> glyph (n % 4)) rest);
+      parts = V.wrapLine text (1 + width) 16;
+      S.concat parts == text and (text == "" or L.all whole parts)
+  | Nil -> True.
+
+suite seed cases = [
+  P.property "tile corners and page hit testing" seed cases tiles,
+  P.property "scroll offsets, clicks and scrollbar bounds" seed cases scroll,
+  P.intTraces "wrapping keeps whole UTF-8 characters" seed cases (fn n -> P.values n 1 16 80) wrap].

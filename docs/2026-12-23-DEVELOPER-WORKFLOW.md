@@ -113,7 +113,11 @@ A project exports `suite seed cases` in `tests/main.fpr`, returning a
 nonempty list of `std/test` outcomes. The default seed is 1 and the default
 case count is 100. Use seeds 1 through 2147483646 and 1 through 100000 cases.
 A failed property prints a case seed for `qos test --seed N --cases 1`.
-`qos/test.traces` also minimizes a failing input by deleting events.
+`qos/test.traces` reduces a failing input by deleting events.
+`intTraces` also tries smaller nonnegative operands. Use
+`values seed field count bound` to generate a separate stream for each
+field of a case. See the [property suites](2026-12-23-PROPERTY-TESTING.md)
+for the test matrix, replay commands and failure logs.
 Keep generators and predicates deterministic and start each trace from a
 fresh model. Provide ticks and replies explicitly. `reply` checks the
 supplied mock grants against the real desktop permission rules.
