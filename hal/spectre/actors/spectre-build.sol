@@ -36,8 +36,10 @@ boardDevices root = List.append ["{root}/board-devices/devtable.c"]
 # registry (generated into ROOT/sysbuild by qos/Makefile), the lifecycle, and
 # the RV32 PLIC and pin drivers shared with QEMU virt32
 qosKernel root = qosKernelAt (B.setting "QOS" "") root.
+# It loads process images, so it carries their handle contract too
+# (tools/native-abi.sol processFlags).
 qosKernelAt q root =
-  ["{q}/loader/apps.c","{root}/sysbuild/apps_data.c","{q}/loader/qaimg.c","{q}/loader/process.c",
+  ["-DFPR_PROCESS_HANDLES","{q}/loader/apps.c","{root}/sysbuild/apps_data.c","{q}/loader/qaimg.c","{q}/loader/process.c",
    "{q}/qos/portable/sha256.c","{q}/hal/core/lifecycle.c","{q}/hal/virt/plic.c","{q}/hal/virt/pins.c"].
 # the compilation units an FP-RISC compile listed beside its app.s, as paths from the root
 units root dir = List.map (fn line -> if String.startsWith "./" line then "{dir}/{String.slice line 2 (String.len line)}" else line)

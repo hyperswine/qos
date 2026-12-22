@@ -150,6 +150,37 @@ jobs:
           export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
           sol tools/native-image-check.sol rv64
           sol tools/native-image-check.sol rv32
+      # What an app author has: an SDK, a project and QEMU. The checkout only
+      # supplies the project. (Portable's standalone apps need an AArch64
+      # host; the portable-sdk job covers that target.)
+      - name: The installed SDK builds and runs riscv32-qos and riscv64-qos
+        run: |
+          export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
+          fprisc/fpr sol tools/stage-portable-sdk.sol --fprisc "$FPRISC_ROOT" \
+            --riscv-bin /usr/bin --output /tmp/qos-sdk
+          fprisc/fpr sol tools/sdk-counter-check.sol /tmp/qos-sdk riscv32-qos riscv64-qos
+          cd /tmp
+          export PATH="/tmp/qos-sdk/bin:/usr/bin:/bin"
+          qos new tally --kind app && cd tally
+          for target in riscv32-qos riscv64-qos; do
+            qos build --target "$target"
+            qos run --target "$target" < /dev/null | grep -F '[qos] tally => started 1 times'
+          done
+      - uses: actions/checkout@v4
+        with:
+          repository: hyperswine/qos-clock
+          path: apps-clock
+      - uses: actions/checkout@v4
+        with:
+          repository: hyperswine/qos-files
+          path: apps-files
+      - name: Clock and Files build for both RISC-V targets
+        run: |
+          for app in clock files; do
+            for target in riscv32-qos riscv64-qos; do
+              (cd "apps-$app" && /tmp/qos-sdk/bin/qos build --target "$target" --window hosted)
+            done
+          done
 
   # The type-check steps above cover the SDK modules and a few services only:
   # compile every programs/*.fpr and tests/*.fpr for QOS Portable too, so a

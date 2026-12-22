@@ -1,0 +1,50 @@
+# Intent: The kernel behind `qos run --target`: run one app from the disk, then power off.
+# Owns: reading run/app and its archive, the app's namespace and grants, and the exit report.
+# Contract: a disk whose record run/app names apps/<id>.qa (tools/qos/riscv.fpr writes both).
+# Neighbors: programs/mods/placement.fpr, programs/system.fpr, tools/sdk/riscv.sol.
+
+# Built for QEMU virt at both word sizes and shipped in the SDK. It gives the
+# app the Files service, at the URLs its manifest asks for and nothing more.
+# Ends with "[qos] ID => ANSWER" and exit 0, or a panic and exit 1.
+profile extbase.
+P = use "mods/placement".
+M = use "mods/manifest".
+AC = use "std/actor".
+EP = use "mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Endpoint = use "mods/epservice".
+Files = use "mods/files".
+FS = use "std/fs".
+Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+L = use "std/list".
+
+Sys.bindNs : Actor EP.Ns -> Unit .
+Sys.reservePid : Unit -> Int .
+
+must what r = case r of Ok x -> x | Err why -> error "{what}: {why}".
+
+files = "/services/files".
+offered (url, mode) = url == files or strIndexOf "{files}/" url == 0.
+
+main =
+  me = myself Unit;
+  fs = FS.serve (device "blk");
+  id = must "this disk names no app; start it with qos run" (FS.readLatest me fs "run/app");
+  # a whole archive takes longer than a small record's deadline
+  until = must "clock" (Wire.deadline 120000);
+  qa = must "apps/{id}.qa" (FS.rpcUntil until me fs 1 "apps/{id}.qa" "");
+  manifest = must id (M.parseQa qa);
+  _ = if M.id manifest == id and M.mode manifest == "process" then Unit else error "apps/{id}.qa is not the process {id}";
+  grants = M.req manifest;
+  _ = case L.find (fn g -> not (offered g)) grants of
+      Some (url, _) -> error "{id} needs {url}, which this emulator does not provide (only {files})"
+    | None -> Unit;
+  ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;
+  _ = must "files service" (EP.register me ns files (Wire.spawn 8 Wire.inboxBytes (Files.serve (Some fs))));
+  _ = Sys.bindNs ns;
+  pid = Sys.reservePid Unit;
+  _ = must "grants" (EP.grant me ns pid grants);
+  (placed, why, root) = P.placeAs (M.capsBlob id grants) pid qa;
+  _ = if placed == 2 then Unit else error "{id} did not start: {why}";
+  answer = must "{id} failed" (P.finish me root);
+  _ = print "[qos] {id} => {answer}";
+  "done".

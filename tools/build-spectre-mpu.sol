@@ -2,7 +2,6 @@
 # The kernel and ROM share the header emitted from the HDL fabric map.
 # FPRISC_ROOT=... fpr sol tools/build-spectre-mpu.sol HDL_ROOT NEW_OUTPUT
 B = use "sol/lib/build".
-ABI = use "native-abi".
 K = use "sdk/sdk".
 S = use "../hal/spectre/actors/spectre-build".
 
@@ -34,7 +33,6 @@ system root fpr bsp work mode =
   _ = if installed then K.check "DESKTOP_CRC32 must be eight lowercase hex digits" (String.len pin == 8 and List.all (fn c -> (c >= 48 and c <= 57) or (c >= 97 and c <= 102)) (String.codes pin)) else Unit;
   windows = installed or mode == "windows" or mode == "windows-test";
   desktop = game or windows or mode == "hud" or mode == "desktop" or mode == "desktop-test";
-  _ = if desktop and ABI.processFlags == [] then error "desktop and game require QOS_PROCESS_HANDLES=1" else Unit;
   app = desktop or mode == "display";
   graphics = mode == "graphics";
   soak = mode == "parity" or graphics or mode == "soak" or mode == "upgrade";
@@ -62,7 +60,7 @@ system root fpr bsp work mode =
   # packed 4 KiB profile to standalone surfaces and the desktop.
   interactive = app or graphics;
   slabs = if interactive then List.map (fn flag -> if flag == "-DFPR_MSG_SLAB_SZ=16376" then "-DFPR_MSG_SLAB_SZ=4088" else flag) S.smallMemory else S.smallMemory;
-  opts = (if slot == "" then [] else ["-DHANDOFF_SLOT={slot}"]) + (if cached then ["-DMPU_RETAINED"] else []) + (if handoff then ["-DMPU_HANDOFF","-DMPU_GAME","-DFPR_IMAGE_WINDOW_START=0x80360000u","-DFPR_IMAGE_WINDOW_END=0x80600000u"] else []) + (if paged then ["-DMPU_PAGE_DISK"] else []) + (if installed then ["-DMPU_DESKTOP_SD","-DDESKTOP_IMAGE_CRC=0x{pin}u"] else []) + (if bench or mode == "windows-test" or mode == "windows-sd-test" or mode == "paged-test" or mode == "handoff-test" then ["-DMPU_WINDOW_TEST"] else []) + (if windows then ["-DMPU_HUD","-DMPU_WINDOWS"] else if mode == "hud" then ["-DMPU_HUD"] else []) + (if game then ["-DFPR_IMAGE_WINDOW_START=0x802c1000u","-DFPR_IMAGE_WINDOW_END=0x80600000u"] else []) + (if mode == "desktop-test" then ["-DMPU_TEST_NOTE"] else []) + ABI.processFlags + (if interactive or ABI.processFlags == [] then [] else ["-DFPR_MSG_PACK=0"]) + slabs + (if counter then [] else ["-DSPECTRE_MPU_MIRROR"]) + ["-DSPECTRE_QLINK","-DSPECTRE_MPU","-I.","-I{bsp}","-I{actors}","-I{root}/hal/link"];
+  opts = (if slot == "" then [] else ["-DHANDOFF_SLOT={slot}"]) + (if cached then ["-DMPU_RETAINED"] else []) + (if handoff then ["-DMPU_HANDOFF","-DMPU_GAME","-DFPR_IMAGE_WINDOW_START=0x80360000u","-DFPR_IMAGE_WINDOW_END=0x80600000u"] else []) + (if paged then ["-DMPU_PAGE_DISK"] else []) + (if installed then ["-DMPU_DESKTOP_SD","-DDESKTOP_IMAGE_CRC=0x{pin}u"] else []) + (if bench or mode == "windows-test" or mode == "windows-sd-test" or mode == "paged-test" or mode == "handoff-test" then ["-DMPU_WINDOW_TEST"] else []) + (if windows then ["-DMPU_HUD","-DMPU_WINDOWS"] else if mode == "hud" then ["-DMPU_HUD"] else []) + (if game then ["-DFPR_IMAGE_WINDOW_START=0x802c1000u","-DFPR_IMAGE_WINDOW_END=0x80600000u"] else []) + (if mode == "desktop-test" then ["-DMPU_TEST_NOTE"] else []) + (if interactive then [] else ["-DFPR_MSG_PACK=0"]) + slabs + (if counter then [] else ["-DSPECTRE_MPU_MIRROR"]) + ["-DSPECTRE_QLINK","-DSPECTRE_MPU","-I.","-I{bsp}","-I{actors}","-I{root}/hal/link"];
   surface = if app then [(if installed then "{bsp}/desktop_sd.c" else "{bsp}/volume.c"),"{bsp}/surface.c","{bsp}/displaycheck.c"] else if graphics then ["{bsp}/surface.c","{bsp}/displaycheck.c"] else ["{bsp}/{disk}.c"];
   inputs = List.concat [(if game then ["{bsp}/game.c"] else []),(if mode == "parity" then ["{root}/tests/mpuparity.c"] else []),surface,telemetry,S.boardDevices work,["{root}/hal/link/qlink_sruart.c"],S.qosKernelAt root work,
     (if counter then [] else ["{bsp}/display.c"]),["{actors}/system/hal.c","system/app.s"],S.units work "system"];

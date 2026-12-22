@@ -19,37 +19,16 @@
 T = use "std/typedactor".
 AC = use "std/actor".
 FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
-QAR = use "../programs/mods/qar".
-QaImg = use "../programs/mods/qaimg".
+P = use "../programs/mods/placement".
 
-Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String, String) -> (Int, String, AnyActor) .
-Sys.reservePid : Unit -> Int .
 Sys.images : Int -> Int .
 Sys.arenaFree : Int -> Int .
 
-# (ok, msg, root) of one placement of the archive -- root is the process's
-# root actor, whose result the test waits for by sender -- or (0, why, T.anyMe (myself Unit))
-# before placing
+# (ok, msg, root) of one placement of the archive; the test waits for the
+# root's result by sender
 place : String -> (Int, String, AnyActor) .
-place qa = placeAs "CkSlow\n" (Sys.reservePid Unit) qa.
-placeAs caps pid qa = case QAR.sectionBytes qa "LOAD" of
-    Err e -> (0, "no LOAD: {e}", T.anyMe (myself Unit))
-  | Ok load -> place2 caps pid qa load.
-place2 : String -> Int -> String -> String -> (Int, String, AnyActor) .
-place2 caps pid qa load = case QAR.extent qa "IMAGE" of
-    Err e -> (0, "no IMAGE: {e}", T.anyMe (myself Unit))
-  | Ok r -> (case QAR.extent qa "RELOC" of
-      Err e -> (0, "no RELOC: {e}", T.anyMe (myself Unit))
-    | Ok rel -> place3 caps pid qa load r rel).
-place3 : String -> Int -> String -> String -> (Int, Int) -> (Int, Int) -> (Int, String, AnyActor) .
-place3 caps pid qa load r rel =
-  (ipos, iln) = r;
-  (rpos, rln) = rel;
-  case QaImg.parse load of
-    Err e -> (0, "bad LOAD: {e}", T.anyMe (myself Unit))
-  | Ok m -> (case QaImg.check m iln of
-      Err e -> (0, "bad image: {e}", T.anyMe (myself Unit))
-    | Ok m2 -> Sys.placeImageAt qa (ipos :: iln :: rpos :: rln :: 0 :: 0 :: Nil) (QaImg.nativeNums m2 load) caps pid (QaImg.sha m2, QaImg.relsha m2)).
+place qa = P.place "CkSlow\n" qa.
+placeAs caps pid qa = P.placeAs caps pid qa.
 
 main =
   me = myself Unit;
@@ -61,19 +40,11 @@ main =
     | Ok linger -> run me slow linger).
 
 intact s = strCmp s "slowproc: intact 36" == 0.
-# the result of ONE process: its root actor's own reply (receiveFromRes), so
-# two processes finishing in either order are told apart, and a root that
-# dies without answering is "failed: dead actor".  The reply is a received
-# root: outside a Sys.loop it lives until main ends, and it pins the 64 KiB
-# message slab (a 128 KiB buddy block) the process packed it into.  Keep the
-# text and drop the root, as prelude par2 does, so the memory check below
-# counts the loader's memory, not replies this actor still holds.
-result me root = case receiveFromRes (AC.answers me) (T.untyped root) of
-    Ok m -> r = keep (resultOf m); _ = drop m; r
-  | Err e -> "failed: {e}".
-resultOf m = case m of Ok s -> s | Err e -> "failed: {e}".
+# the result of ONE process; a root that dies without answering is
+# "failed: dead actor"
+result me root = case P.finish me root of Ok s -> s | Err e -> "failed: {e}".
 
-run : unsafe Me -> String -> String -> String .
+run : Me -> String -> String -> String .
 run me slow linger =
   imgs0 = Sys.images 0;
   free0 = Sys.arenaFree 0;
@@ -103,7 +74,7 @@ both a b = case intact a and intact b of
 
 # main has returned; its child still runs the image's code, so the image is
 # still there; once the child ends it goes
-lingerCheck : unsafe Me -> AnyActor -> Int -> String .
+lingerCheck : Me -> AnyActor -> Int -> String .
 lingerCheck me root imgs0 =
   r = result me root;
   held = Sys.images 0 - imgs0;
@@ -113,10 +84,4 @@ lingerCheck me root imgs0 =
       True -> "held-then-freed"
     | False -> "never freed").
 
-# wait until the images are back to imgs0 (True), or give up (False)
-settle : unsafe Int -> Int -> Bool .
-settle imgs0 n = case Sys.images 0 == imgs0 of
-    True -> True
-  | False -> (case n <= 0 of
-      True -> False
-    | False -> Sys.sleepUs 20000 >> settle imgs0 (n - 1)).
+settle images n = P.settle images n.

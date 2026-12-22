@@ -1,0 +1,227 @@
+# Native process packages for riscv32-qos and riscv64-qos: build one, and run
+# one on QEMU. Runtime, binutils, ABI metadata and the QEMU kernels are a
+# single SDK input (tools/sdk/riscv.sol lays it out). The two links of an
+# image must differ only by relocatable data words.
+B = use "build".
+Ints = use "int32".
+C = use "common".
+D = use "disk".
+H = use "host".
+P = use "project".
+Q = use "qa".
+Qar = use "elfqar/qar".
+L = use "std/list".
+M = use "std/sortedmap".
+O = use "std/option".
+OS = use "std/os".
+R = use "std/result".
+S = use "std/string".
+
+# name: --target; board: the default, the one `qos run` emulates
+Target = Record { name : String, xlen : Int, isa : String, abi : String, emulation : String, board : String, qemu : String }.
+targets = [
+  {name = "riscv32-qos", xlen = 32, isa = "rv32imc_zicsr_zifencei", abi = "ilp32", emulation = "elf32lriscv", board = "virt32", qemu = "qemu-system-riscv32"},
+  {name = "riscv64-qos", xlen = 64, isa = "rv64imafdc_zicsr_zifencei", abi = "lp64", emulation = "elf64lriscv", board = "virt", qemu = "qemu-system-riscv64"}].
+find name = targets |> L.find (fn t -> t.name == name).
+# the physical boards an image can be checked for, and their process space
+boardFor t board = case board of
+    O.None -> Ok t.board
+  | O.Some b ->
+    if b == t.board or (b == "tangnano20k" and t.xlen == 32) then Ok b
+    else Err "{t.name} builds for --board {t.board}{if t.xlen == 32 then " or tangnano20k" else ""}, not {b}".
+
+folder sdk t = "{sdk}/riscv/{t.xlen}".
+inputs sdk t meta =
+  case C.objectField "riscvFiles" meta of
+    O.None -> Err "this SDK was staged without the {t.name} toolchain"
+  | O.Some files ->
+      hashes = C.textMap files;
+      C.check (L.length hashes == M.size files and C.textIs "riscvSha256" meta (B.platformDigest hashes)) "RISC-V SDK inventory mismatch; reinstall the SDK"
+      |> R.andThen (fn u -> C.each (fn n -> C.check (M.member n files) "the RISC-V SDK lacks {n}")
+          ("as" :: "ld" :: L.map (fn n -> "{t.xlen}/{n}") ["libgcc.a","runtime.o","link-app.ld","abi.txt","run.elf"]))
+      |> R.andThen (fn u -> C.each (fn pair ->
+          (n,h) = pair;
+          C.digest "{sdk}/riscv/{n}" |> R.andThen (fn actual -> C.check (actual == h) "RISC-V SDK file changed: {n}; reinstall the SDK")) hashes)
+      |> R.andThen (fn u -> C.readFile "{folder sdk t}/abi.txt")
+      |> R.andThen (fn text -> case B.lines text of
+          [native,actors,memory,message,march] ->
+            C.check (march == t.isa and L.all Q.nat [native,actors,memory,message]) "unsupported {t.name} ABI record"
+            |> R.map (fn u -> (native,actors,memory,message))
+        | _ -> Err "invalid {t.name} ABI record").
+
+archivePath p t board = C.join p.root "build/{t.name}/{board}/{P.appText "id" p}.qa".
+outputDir p t board =
+  B.outDir p |> R.andThen (fn out ->
+    root = C.join out t.name;
+    dest = C.join root board;
+    C.check (H.kind root != 2 and H.kind dest != 2) "native output directory cannot be a symlink"
+    |> R.andThen (fn u -> C.mkdirs dest)
+    |> R.map (fn u -> dest)).
+
+assemble log sdk t work asm =
+  C.readFile "{asm}.units" |> R.andThen (fn units ->
+    C.mapR (fn pair ->
+      (i,src) = pair;
+      obj = "{work}/unit-{i}.o";
+      C.run log ["{sdk}/riscv/as","-march={t.isa}","-mabi={t.abi}","-o",obj,src] ""
+      |> R.map (fn u -> obj)) (L.indexed (asm :: B.lines units))).
+
+link log sdk t objs base elf =
+  dir = folder sdk t;
+  C.run log (L.concat [
+    ["{sdk}/riscv/ld","-m",t.emulation,"--emit-relocs","--gc-sections","--no-relax","--no-warn-rwx-segments",
+     "--defsym=PROC_IMAGE_BASE={base}","--defsym=_heap_start=_proc_image_end","--defsym=_heap_end=_proc_image_end",
+     "--defsym=_proc_arena_end=_proc_image_end","-T","{dir}/link-app.ld","{dir}/runtime.o"],
+    objs,["{dir}/libgcc.a","-o",elf]]) "".
+
+pack meta p t board versions work =
+  (native,actors,memory,message) = versions;
+  extra = "nativeabi {native}\nplaneactors {actors}\nplanememory {memory}\n";
+  fields = [("name",C.jsonStr (P.appText "name" p)),("id",C.jsonStr (P.appText "id" p)),
+    ("version",C.jsonStr (P.appText "version" p)),("entry",C.jsonStr "n/a"),("loadMode",C.jsonStr "process"),
+    ("target",C.jsonStr t.name),("board",C.jsonStr board),("isa",C.jsonStr t.isa),("callingConvention",C.jsonStr t.abi),
+    ("messageAbi",message),("sdkCompilerSha256",C.jsonStr (C.textOr "" "compilerSha256" meta)),
+    ("sdkPlatformSha256",C.jsonStr (C.textOr "" "riscvSha256" meta))];
+  manifest = String.cat (fields |> L.map B.manifestLine |> S.concat) (B.requiredTable p.permissions);
+  C.readFile "{work}/first.elf" |> R.andThen (fn first ->
+    C.readFile "{work}/moved.elf" |> R.andThen (fn moved ->
+      Qar.write (Q.io Unit) manifest first {relocatable=True,moved=O.Some moved,delta=B.movedDeltaInt,imports=False,extra=extra})).
+
+publish meta t board out work p bytes =
+  id = P.appText "id" p;
+  dest = "{out}/{id}.qa";
+  Q.sections bytes |> R.andThen (fn parts -> Q.loadFields (Q.part parts "LOAD"))
+  |> R.andThen (fn fields ->
+    size = Q.num fields "memsz";
+    C.check (size > 0 and (board == t.board or size <= 7340032)) "process image exceeds Spectre-MPU's 7 MiB system region"
+    |> R.andThen (fn u -> C.writeFile "{work}/app.qa" bytes)
+    |> R.andThen (fn u -> OS.rename "{work}/app.qa" dest)
+    |> R.map (fn u ->
+        _ = C.say "Built {dest} ({String.len bytes} bytes, {size} resident before placement and dynamic allocation)";
+        _ = C.say "Compiler {C.textOr "" "compilerSha256" meta}, RISC-V inputs {C.textOr "" "riscvSha256" meta}";
+        _ = C.say "Required grants {p.permissions}, no packaged assets, {String.len bytes - Q.num fields "imagesz"} bytes outside IMAGE";
+        _ = C.say "{t.name} {t.isa} {t.abi}, one hart, heap shared with the kernel";
+        dest)).
+
+# A native desktop runs as a foreground process. The desktop root-read
+# permission is projected onto its own read-only export of Files. Never
+# give the process a wildcard grant or silently discard other requests.
+# A hosted or paged client sends AppWire views to Main and never opens
+# Graphics; a paged one can also be put away and restored, with the codec in
+# its <entry>page.fpr.
+windows = ["foreground","hosted","paged"].
+windowed window = window != "foreground".
+foreground window p =
+  id = P.appText "id" p;
+  surface = ("/services/graphics/{id}","rw");
+  graphics = if windowed window then Nil else [surface];
+  if P.appText "kind" p != "desktop" then Ok p
+  else if L.isEmpty p.permissions then Ok {p | permissions = graphics}
+  else if p.permissions == [("/","read")] then
+    _ = C.say "Native desktop reads only the /services/files/{id} export";
+    Ok {p | permissions = ("/services/files/{id}","read") :: graphics}
+  else Err "Native foreground supports clock and read-only file browsing".
+
+entry window p work =
+  if P.appText "kind" p != "desktop" then Ok p.entry else
+  # One extra pair of directories under build/ for target and board.
+  source = "../../{B.adapterEntry p}";
+  id = P.appText "id" p;
+  adapter = "{work}/entry.fpr";
+  driver = if windowed window then "window" else "foreground";
+  start = if window == "paged" then "Page = use \"{source}page\".\nmain = F.runWith \"{id}\" M.init M.update M.view Page.save Page.load."
+          else "main = F.run \"{id}\" M.init M.update M.view.";
+  C.check (not (L.any (fn c -> strIndexOf c source >= 0) ["\"", "\\", "\n", "\r"])) "unsupported character in desktop source path"
+  |> R.andThen (fn u -> C.writeFile adapter "profile extbase.\nM = use \"{source}\".\nF = use \"qos/{driver}\".\n{start}\n")
+  |> R.map (fn u -> adapter).
+
+compile sdk meta t window p board versions verbose out =
+  _ = B.environment sdk;
+  _ = H.setEnv "FPR_PATH" "{sdk}/compiler:{sdk}/modules/programs:{sdk}/modules/native";
+  _ = B.compilerSettings p;
+  _ = if t.xlen == 32 then L.each (Ints.check p.root) (B.projectFiles p.root) else Unit;
+  B.withWork out ".rv{t.xlen}-" verbose (fn work log ->
+    asm = "{work}/app.s";
+    entry window p work |> R.andThen (fn src -> C.run log ["{sdk}/compiler/fpr","compile","--system=qos-native","--target=rv{t.xlen}","--profile=extbase",
+        "--prelude={sdk}/compiler/core/prelude.fpr",src,asm] p.root)
+    |> R.andThen (fn u -> B.abiOf meta asm)
+    |> R.andThen (fn u -> assemble log sdk t work asm)
+    |> R.andThen (fn objs ->
+        link log sdk t objs "0" "{work}/first.elf"
+        |> R.andThen (fn u -> link log sdk t objs B.movedDelta "{work}/moved.elf"))
+    |> R.andThen (fn u -> pack meta p t board versions work)
+    |> R.andThen (publish meta t board out work p)).
+
+build sdk where compiler verbose t asked window =
+  C.check (L.member window windows) "--window must be one of: {S.join ", " windows}"
+  |> R.andThen (fn u -> boardFor t asked)
+  |> R.andThen (fn board ->
+    B.sdkMeta sdk |> R.andThen (fn meta ->
+      B.native Unit |> R.andThen (fn archs -> (arch,_,_,_) = archs; B.compatible meta arch)
+      |> R.andThen (fn u -> H.realpath "{sdk}/compiler/fpr")
+      |> R.andThen (fn fpr -> B.sameCompiler compiler fpr |> R.andThen (fn u -> C.digest fpr))
+      |> R.andThen (fn digest -> C.check (C.textIs "compilerSha256" meta digest) "SDK compiler changed")
+      |> R.andThen (fn u -> inputs sdk t meta)
+      |> R.andThen (fn versions ->
+        P.load where
+        |> R.andThen (fn p -> C.check (window == "foreground" or P.appText "kind" p == "desktop") "--window applies to kind = \"desktop\"" |> R.andThen (fn u -> foreground window p))
+        |> R.andThen (fn p ->
+          P.checkSdkVersion p.sdk meta
+          |> R.andThen (fn u -> C.check (p.manifest == 2) "{t.name} needs a manifest = 2 project")
+          |> R.andThen (fn u -> C.check (L.isEmpty (P.keys p.platform)) "Portable platform overrides cannot be linked into {t.name}")
+          |> R.andThen (fn u -> outputDir p t board)
+          |> R.andThen (compile sdk meta t window p board versions verbose))))).
+
+# ---- qos run PROJECT --target ------------------------------------------------------------
+# The SDK's kernel (programs/apprunner.fpr) reads run/app and apps/<id>.qa from
+# the project's own disk, which also keeps what the app saved. QEMU replaces
+# this process.
+run : String -> String -> Target -> O.Option String -> O.Option String -> Result Unit String .
+run sdk where t asked disk =
+  boardFor t asked
+  |> R.andThen (fn board -> C.check (board == t.board) "qos run starts QEMU; load {board} as its board guide says")
+  |> R.andThen (fn u -> B.sdkMeta sdk)
+  |> R.andThen (fn meta ->
+    inputs sdk t meta |> R.andThen (fn versions -> P.load where) |> R.andThen (fn p ->
+      id = P.appText "id" p;
+      archive = archivePath p t t.board;
+      C.check (P.appText "kind" p == "app") "qos run PROJECT runs kind = \"app\"; a desktop app runs inside Main: qos run DISK"
+      |> R.andThen (fn u -> C.check (H.isFile archive) "{archive} does not exist; run qos build --target {t.name} first")
+      |> R.andThen (fn u -> C.readFile archive)
+      |> R.andThen (fn raw ->
+        Q.manifestOf raw |> R.mapError (fn e -> "{archive} is not a QOS app archive; rebuild it")
+        |> R.andThen (fn built -> C.check (C.textIs "id" built id and C.textIs "target" built t.name and C.textIs "sdkPlatformSha256" built (C.textOr "" "riscvSha256" meta))
+            "{archive} was not built by this SDK for this project; run qos build --target {t.name}")
+        |> R.andThen (fn u -> C.which t.qemu |> O.map (fn q -> Ok q) |> O.withDefault (Err "install QEMU: {t.qemu} is not on PATH"))
+        |> R.andThen (fn qemu ->
+          path = disk |> O.withDefault (C.join p.root "data/{id}-riscv{t.xlen}.disk");
+          stock path (P.diskMb p) id raw
+          |> R.andThen (fn u -> H.realpath path)
+          |> R.andThen (fn real ->
+            _ = C.say "Starting {id} on QEMU ({t.name}); Ctrl-A then X stops it";
+            OS.exec [qemu,"-machine","virt","-smp","1","-m","256M","-nographic","-bios","none","-kernel","{folder sdk t}/run.elf",
+              "-drive","file={S.replace "," ",," real},if=none,format=raw,id=hd0","-device","virtio-blk-device,drive=hd0"]))))).
+
+# The disk with this archive on it. A rebuilt app is appended, so the disk
+# (a sparse file) has room for many beside the project's disk-mb.
+appSpace = 128.
+stock : String -> Int -> String -> String -> Result Unit String .
+stock path size id raw =
+  key = "apps/{id}.qa";
+  items = [(key,raw),("run/app",id)];
+  if not (H.exists path) then
+    C.mkdirs (C.parent (C.absolute path))
+    |> R.andThen (fn u -> D.create (C.absolute path) (size + appSpace) items)
+    |> R.map (fn u -> C.say "Created {path}")
+  else D.locked path |> R.andThen (fn held ->
+    (_,fd) = held;
+    result = D.metadata fd |> R.andThen (fn current ->
+      D.scan fd current |> R.andThen (fn latest ->
+        same = L.all (fn item -> (k,v) = item; saved fd latest k == Ok v) items;
+        if same then Ok Unit
+        else D.appendAfter fd current (items |> L.map (fn item -> (k,_) = item; k) |> L.filter (fn k -> M.member k latest)) items |> R.map (fn u -> Unit)));
+    _ = OS.close fd;
+    result |> R.mapError (fn e -> "{path}: {e}")).
+saved fd latest key = case M.get key latest of
+    O.Some at -> D.valueOf fd at
+  | O.None -> Err "missing".

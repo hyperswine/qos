@@ -30,7 +30,7 @@ animation data resident.
 
 ## Test
 
-Stage the SDK with the new module and QOS_PROCESS_HANDLES=1. In this
+Stage the SDK with `--riscv-bin DIR` for the GNU RISC-V tools. In this
 folder, with WORK a fresh absolute scratch directory, run
 
 ```sh
@@ -43,10 +43,8 @@ For the native test, set APP to the resulting RV32 pager.qa, change to
 the QOS root and run
 
 ```sh
-export QOS_PROCESS_HANDLES=1
 SYSTEM="$PWD/tests/nativepager.fpr" BUILD="$WORK/kernel" HARTS=1 \
   QOS_BOARD=virt32 XLEN=32 FPR_HOME="$PWD" FPR_PATH="$FPRISC_ROOT" \
-  NATIVE_CFLAGS_EXTRA=-DFPR_PROCESS_HANDLES \
   "$FPRISC_ROOT/fpr" sol tools/build-native.sol "$WORK/pager.elf" rv32
 "$FPRISC_ROOT/fpr" sol tools/mkdisk.sol "$WORK/pager.img" 8 "$APP"
 qemu-system-riscv32 -machine virt -smp 1 -m 256M -nographic -bios none \

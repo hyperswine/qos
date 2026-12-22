@@ -8,8 +8,10 @@
 #   sol tools/stage-portable-sdk.sol --fprisc ../fprisc-pin --compiler FPR \
 #     --profile PROFILE --lld LD.LLD [--fprd QOS-FPRD] --output PREFIX
 #
-# Optional --rv32-bin DIR installs the matching assembler, linker, runtime
-# and ABI for riscv32-qos. Build qos/qosp first even without --profile.
+# --riscv-bin DIR holds the GNU riscv64-unknown-elf- tools and adds the
+# riscv32-qos and riscv64-qos targets (tools/sdk/riscv.sol). Without it the
+# SDK builds for this host only, and says so. Build qos/qosp first even
+# without --profile.
 # This is a local development kit. Review redistributable toolchain licenses
 # and sources separately before packaging a public release.
 #
@@ -24,7 +26,7 @@
 # apps are projects of their own, built with `qos build` and added to a disk
 # as /apps/<id>.qa files (docs/2026-12-18-REAL-APPS.md).
 K = use "sdk/sdk".
-RV32 = use "sdk/rv32".
+RISCV = use "sdk/riscv".
 J = use "lib/json".
 CLI = use "sol/lib/cli".
 
@@ -57,9 +59,9 @@ main = parsed = K.need (CLI.parse options (args Unit));
   _ = K.copy "{root}/external/qos-guishell/src/hud.fpr" "{sdk}/modules/programs/mods/hud.fpr";
   _ = K.copy "{root}/external/qos-guishell/src/hudfold.fpr" "{sdk}/modules/programs/mods/hudfold.fpr";
   _ = modules "{root}/sdk" "{sdk}/modules";
-  _ = List.fold (fn u name -> K.copy "{root}/tools/{name}" "{sdk}/tools/{name}") Unit ["desktop-adapter.fpr.in", "desktop-counter.fpr"];
-  rvbin = opt parsed "rv32-bin";
-  nativeFiles = if rvbin == "" then [] else RV32.stage root sdk fprisc compiler (K.realpath rvbin) (system Unit == "darwin");
+  _ = List.fold (fn u name -> K.copy "{root}/tools/{name}" "{sdk}/tools/{name}") Unit ["desktop-adapter.fpr.in", "desktop-counter.fpr", "app-counter.fpr"];
+  rvbin = opt parsed "riscv-bin";
+  nativeFiles = if rvbin == "" then [] else RISCV.stage root sdk fprisc compiler (K.realpath rvbin) (system Unit == "darwin");
   _ = buildCommand root compiler fprisc "{sdk}/tools/qos" [];
   lld = opt parsed "lld";
   toolchain = if lld == "" then [] else shipLinker root sdk lld;
@@ -84,7 +86,7 @@ main = parsed = K.need (CLI.parse options (args Unit));
         ("toolchainLld", J.JStr (K.trimEnd (K.command ["{sdk}/toolchain/ld.lld", "--version"])))]));
   # Install just the requested hosts, independently of the Main profile.
   display = opt parsed "surface-host";
-  _ = K.check "--surface-host gl needs --rv32-bin" (display == "" or (display == "gl" and rvbin != ""));
+  _ = K.check "--surface-host gl needs --riscv-bin" (display == "" or (display == "gl" and rvbin != ""));
   hosts = if display == "gl" then ["qosp","qosp-gl"] else ["qosp"];
   meta = if profileDir == "" and rvbin != "" then
            (case meta0 of J.JObj kvs -> J.JObj (kvs + [("runtimeFiles", J.JObj (List.map (host root sdk "{abi}.{codegen}") hosts))]) | _ -> error "expected SDK metadata")
@@ -96,6 +98,7 @@ main = parsed = K.need (CLI.parse options (args Unit));
   _ = K.symlink "../libexec/qos-portable/tools/qos" "{prefixReal}/bin/qos";
   # a hash inventory lets release packaging verify the exact staged inputs
   _ = K.writeJson "{sdk}/files.sha256.json" (K.inventory sdk);
+  _ = if rvbin == "" then print "No RISC-V targets in this SDK (stage with --riscv-bin DIR)" else Unit;
   print "Staged {prefixReal}; SDK requires {if toolchain == [] then "Clang and lld" else "Clang"} on PATH".
 
 # ---- Helpers ----
@@ -103,7 +106,7 @@ main = parsed = K.need (CLI.parse options (args Unit));
 api = "qos.desktop/2".
 session = "qos.app-session/6".
 
-options = [CLI.Option "surface-host" "" CLI.One, CLI.Option "rv32-bin" "" CLI.One, CLI.Option "fprisc" "" CLI.One, CLI.Option "compiler" "" CLI.One, CLI.Option "output" "" CLI.One,
+options = [CLI.Option "surface-host" "" CLI.One, CLI.Option "riscv-bin" "" CLI.One, CLI.Option "fprisc" "" CLI.One, CLI.Option "compiler" "" CLI.One, CLI.Option "output" "" CLI.One,
            CLI.Option "profile" "" CLI.One, CLI.Option "lld" "" CLI.One, CLI.Option "fprd" "" CLI.One].
 
 machine u = case K.trimEnd (K.command ["/usr/bin/uname", "-m"]) of

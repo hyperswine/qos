@@ -1,63 +1,47 @@
-# Installed SDK test. The contributor checkout builds only the QEMU kernel
-# and its disposable QLog volume. Both app builds use the installed command.
-#   FPRISC_ROOT=... fpr sol tools/sdk-counter-check.sol SDK_PREFIX
-ABI = use "native-abi".
+# Intent: Accept a staged SDK: one project, built and run on every target by `qos` alone.
+# Contract: `sol tools/sdk-counter-check.sol SDK_PREFIX [TARGET...]`; exits nonzero at the first failure.
+# Neighbors: tests/sdk-counter, tools/stage-portable-sdk.sol, tools/qos/riscv.fpr.
+
+# Copies tests/sdk-counter to a new folder outside the checkout and, for each
+# target (default: all three), builds it and runs it twice from one disk. The
+# first run is killed once it has saved; the second must recover the value.
+# The app also tries a write it has no grant for. QEMU must be on PATH for the
+# RISC-V targets; the checkout supplies only the project and this script.
 K = use "sdk/sdk".
+all = ["qos-portable","riscv32-qos","riscv64-qos"].
 
-execute env argv =
-  status = K.need (Proc.streamNow (ProcessSpec argv "" env "" 300000));
-  K.check "command failed ({status}): {argv}" (status == 0).
+contents path = if K.isFile path then K.command ["/bin/cat",path] else "".
+await : unsafe String -> String -> Int -> Unit .
+await log want tries =
+  if String.contains want (contents log) then Unit
+  else if tries <= 0 then error "no \"{want}\" in time:\n{contents log}"
+  else (_ = sleepMs 100; await log want (tries - 1)).
 
-awaitSave : unsafe String -> Int -> Unit .
-awaitSave log attempts =
-  if attempts <= 0 then error "no save before restart: {log}"
-  else if K.isFile log and String.contains "counter: recovered=0 saved=1 denied=yes" (K.command ["/bin/cat", log]) then Unit
-  else (_ = sleepMs 50; awaitSave log (attempts - 1)).
-
-portable : unsafe String -> String -> Unit .
-portable qos work =
-  argv = [qos,"run","--disk","{work}/portable.disk"];
-  log = "{work}/first.log";
+twice : unsafe String -> String -> List String -> Unit .
+twice work target argv =
+  log = "{work}/first-{target}.log";
   stage = ProcessSpec argv work [] "" 0;
-  job = K.need (Proc.start (PipelineSpec [stage] (PipeBytes (Bytes.empty Unit)) (PipeFileNew log) PipeOutputInherit 20000 PipeFail));
-  _ = sleepMs 150;
-  (done,pending) = Proc.poll job;
-  active = if K.need done then error "early exit: {Proc.wait pending}" else pending;
-  _ = awaitSave log 200;
-  (ended,live) = Proc.poll active;
-  _ = K.check "counter exited before kill" (not (K.need ended));
-  _ = K.need (Proc.cancel live);
-  ProcessResult rc out err = K.need (Proc.runNow (ProcessSpec argv work [] "" 20000));
-  _ = K.check "Portable restart failed: {out} {err}" (rc == 0 and String.contains "counter: recovered=1 saved=2 denied=yes" out);
-  print "PASS Portable kill, recovery and denied write".
+  job = K.need (Proc.start (PipelineSpec [stage] (PipeBytes (Bytes.empty Unit)) (PipeFileNew log) PipeOutputInherit 120000 PipeFail));
+  _ = await log "counter: recovered=0 saved=1 denied=yes" 900;
+  _ = K.need (Proc.cancel job);
+  ProcessResult rc out err = K.need (Proc.runNow (ProcessSpec argv work [] "" 120000));
+  _ = K.check "{target} second run ({rc}): {out} {err}" (rc == 0 and String.contains "counter: recovered=1 saved=2 denied=yes" out and not (String.contains "PANIC" out));
+  print "PASS {target}: built, killed after a save, recovered, denied a write".
 
-native root work app =
-  kernel = "{work}/counter.elf";
-  disk = "{work}/native.img";
-  env = [("NATIVE_CFLAGS_EXTRA",String.join " " ABI.processFlags),("SYSTEM","{root}/tests/nativecounter.fpr"),("BUILD","{work}/build-native"),
-    ("HARTS","1"),("QOS_BOARD","virt32"),("XLEN","32"),("FPR_HOME",root),("FPR_PATH",K.fpriscRoot root)];
-  _ = execute env (K.solCommand root + ["{root}/tools/build-native.sol",kernel,"rv32"]);
-  _ = execute env (K.solCommand root + ["{root}/tools/mkdisk.sol",disk,"8",app]);
-  cmd = ["qemu-system-riscv32","-machine","virt","-smp","1","-m","256M","-nographic","-bios","none","-kernel",kernel,
-    "-drive","file={disk},if=none,format=raw,id=hd0","-device","virtio-blk-device,drive=hd0"];
-  ProcessResult rc out err = K.need (Proc.runNow (ProcessSpec cmd work [] "" 90000));
-  _ = K.check "RV32 failure: {out} {err}" (rc == 0 and String.contains "nativecounter:" out and String.contains "HOLDS" out and not (String.contains "PANIC" out));
-  print "PASS RV32 kernel {K.sha256 kernel}\n{out}".
+one : unsafe String -> String -> String -> Unit .
+one qos work target =
+  native = target != "qos-portable";
+  chosen = if native then ["--target",target] else [];
+  _ = print (K.commandIn work ([qos,"build"] + chosen));
+  twice work target ([qos,"run"] + chosen + ["--disk","{work}/{target}.disk"]).
 
 >! root = K.qosRoot;
-  prefix = case args Unit of [sdk] -> K.realpath sdk | _ -> error "usage: sol tools/sdk-counter-check.sol SDK_PREFIX";
-  qos = "{prefix}/bin/qos";
+  (prefix,targets) = case args Unit of
+      sdk :: rest -> (K.realpath sdk,if rest == [] then all else rest)
+    | _ -> error "usage: sol tools/sdk-counter-check.sol SDK_PREFIX [TARGET...]";
+  _ = List.map (fn t -> K.check "unknown target {t}" (List.has t all)) targets;
   work = K.trimEnd (K.command ["/usr/bin/mktemp","-d","/tmp/qos-sdk-counter.XXXXXX"]);
-  _ = print "Counter workspace {work}";
   _ = List.map (fn n -> K.copy "{root}/tests/sdk-counter/{n}" "{work}/{n}") ["qos.toml","main.fpr"];
-  _ = print (K.commandIn work [qos,"build"]);
-  host = "{work}/build/counter.qa";
-  sha = K.sha256 host;
-  _ = print (K.commandIn work [qos,"build","--target","riscv32-qos","--board","tangnano20k"]);
-  app = "{work}/build/riscv32-qos/tangnano20k/counter.qa";
-  _ = K.check "cross-build changed Portable output" (K.sha256 host == sha);
-  _ = print "Portable {sha} RV32 {K.sha256 app}";
-  _ = portable qos work;
-  _ = native root work app;
+  _ = List.map (one "{prefix}/bin/qos" work) targets;
   _ = K.command ["/bin/rm","-rf",work];
-  print "PASS installed counter".
+  print "SDK counter: {List.len targets} targets passed".
