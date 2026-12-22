@@ -1,0 +1,81 @@
+#: expect desktopendpoints: HOLDS
+unsafe extbase.
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Endpoint = use "../programs/mods/epservice#b3:f50d266131b8353a1126a1999d4d1935".
+AJ = use "../programs/mods/appjobs".
+AW = use "../programs/mods/appwire".
+D = use "../sdk/qos/desktop".
+
+check msg True = Unit.
+check msg False = error "desktopendpoints: {msg}".
+
+# Custom weather service registered at /services/weather without adding any
+# service-specific job constructor to appwire or desktop.
+WeatherSt = Type (WeatherSt String Int).
+weatherLoop self = _ = Sys.loop (WeatherSt "clear 21C" 21000) (weatherStep self); Unit.
+weatherStep self st = (True, weatherMsg st (T.take self)).
+weatherMsg st q0 =
+  q = case q0 of EP.Timed _ inner -> inner | other -> other;
+  WeatherSt desc temp = st;
+  case q of
+    EP.Open url mode to ->
+      _ = T.reply to (EP.Opened (if url == "/services/weather/temp" then 2 else 1)); st
+  | EP.Read h n to ->
+      _ = T.reply to (if h == 2 then Ok (EP.IInt temp) else Ok (EP.IStr desc)); st
+  | EP.Write h (EP.IStr s) to ->
+      _ = T.reply to (Ok (EP.IStr s));
+      WeatherSt (String.cat s "") temp
+  | EP.Write h (EP.IInt v) to ->
+      _ = T.reply to (Ok (EP.IInt v));
+      WeatherSt desc v
+  | EP.Close h to ->
+      _ = T.reply to (Ok 0); st
+  | other ->
+      _ = EP.refuse "weather: unsupported" other; st.
+
+fetch me worker job =
+  case AC.callWithin 1500 me worker (AW.Read 0 job) of
+    Ok (AW.Completed _ value) -> value
+  | other -> Err "bad worker reply".
+
+main =
+  me = myself Unit;
+  ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;
+  w = AC.spawnWith (AC.Dynamic 64) weatherLoop;
+  clk = AC.spawnWith (AC.Dynamic 64) (Endpoint.simple (fn m c u -> Ok (EP.IInt 42000)) EP.noWrite);
+  _ = case EP.register me ns "/services/weather" w of Ok _ -> Unit | Err e -> error e;
+  _ = case EP.register me ns "/services/clock" clk of Ok _ -> Unit | Err e -> error e;
+
+  worker = spawn (AJ.run me (Some ns) None);
+
+  # 1. Generic EndpointRead against custom service (text and int).
+  _ = check "read weather current" (fetch me worker (AW.EndpointRead "/services/weather/current" "read") == Ok (AW.Text "clear 21C"));
+  _ = check "read weather temp" (fetch me worker (AW.EndpointRead "/services/weather/temp" "read") == Ok (AW.Number 21000));
+
+  # 2. Generic EndpointWrite and EndpointWriteInt update the custom service.
+  _ = check "write weather current" (fetch me worker (AW.EndpointWrite "/services/weather/current" "write" "rain 18C") == Ok (AW.Text "rain 18C"));
+  _ = check "read updated weather current" (fetch me worker (AW.EndpointRead "/services/weather/current" "read") == Ok (AW.Text "rain 18C"));
+  _ = check "write weather temp" (fetch me worker (AW.EndpointWriteInt "/services/weather/temp" "use" 18500) == Ok (AW.Number 18500));
+  _ = check "read updated weather temp" (fetch me worker (AW.EndpointRead "/services/weather/temp" "read") == Ok (AW.Number 18500));
+
+  # 3. AW.Clock routes through /services/clock owner (42000 ms -> 42 s).
+  _ = check "clock via /services/clock" (fetch me worker AW.Clock == Ok (AW.Time 42));
+
+  # 4. Unknown endpoint fails cleanly and leaves endpoint state Vacant.
+  _ = check "unknown endpoint fails" (case fetch me worker (AW.EndpointRead "/services/missing" "read") of Err _ -> True | Ok _ -> False);
+  _ = check "state stays vacant" (case AC.callWithin 200 me worker AW.Inspect of Ok (AW.Holding s) -> s.held == None and s.uncertain == "" | other -> False);
+
+  # 5. Desktop SDK permission gate checks EndpointRead / EndpointWrite / EndpointWriteInt.
+  granted = [("/services/weather", "read"), ("/services/weather/temp", "use")];
+  _ = check "read allowed" (D.denied granted (D.EndpointRead "/services/weather/current" "read") == "");
+  _ = check "write denied" (D.denied granted (D.EndpointWrite "/services/weather/current" "write" "x") != "");
+  _ = check "use int allowed" (D.denied granted (D.EndpointWriteInt "/services/weather/temp" "use" 1) == "");
+  _ = check "other url denied" (D.denied granted (D.EndpointRead "/services/secret" "read") != "");
+
+  _ = case AC.callWithin 1500 me worker AW.Stop of Ok (AW.Stopped (Ok _)) -> Unit | other -> error "stop failed";
+  _ = kill clk;
+  _ = kill w;
+  _ = kill ns;
+  "desktopendpoints: HOLDS".

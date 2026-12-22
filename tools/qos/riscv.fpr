@@ -214,12 +214,19 @@ stock path size id raw =
     |> R.andThen (fn u -> D.create (C.absolute path) (size + appSpace) items)
     |> R.map (fn u -> C.say "Created {path}")
   else D.locked path |> R.andThen (fn held ->
-    (_,fd) = held;
+    (real, fd) = held;
     result = D.metadata fd |> R.andThen (fn current ->
       D.scan fd current |> R.andThen (fn latest ->
         same = L.all (fn item -> (k,v) = item; saved fd latest k == Ok v) items;
         if same then Ok Unit
-        else D.appendAfter fd current (items |> L.map (fn item -> (k,_) = item; k) |> L.filter (fn k -> M.member k latest)) items |> R.map (fn u -> Unit)));
+        else
+          deletes = items |> L.map (fn item -> (k,_) = item; k) |> L.filter (fn k -> M.member k latest);
+          case D.appendAfter fd current deletes items of
+              Ok _ -> Ok Unit
+            | Err why ->
+                if strIndexOf "disk DATA partition full" why >= 0 then
+                  D.compact real fd latest items |> R.map (fn u -> C.say "Compacted {path} (saved app data preserved)")
+                else Err why));
     _ = OS.close fd;
     result |> R.mapError (fn e -> "{path}: {e}")).
 saved fd latest key = case M.get key latest of

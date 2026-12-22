@@ -253,3 +253,40 @@ seed fd name path sizeMib items =
         |> R.andThen (fn u -> H.fullSync fd)
         |> R.andThen (fn u -> H.link name path)
         |> R.andThen (fn u -> _ = OS.remove name; H.syncDir (C.parent path))).
+
+# Rewrite a live disk into a fresh compacted QLOG v3 image, keeping every live
+# key from `latest` not replaced by `items` and atomically replacing `path`.
+compact : String -> Int -> M.SortedMap String (Int, Int) -> List (String, String) -> Result Unit String .
+compact path fd latest items =
+  replaced = items |> L.map (fn kv -> (k, _) = kv; k);
+  keptKeys = M.entries latest |> L.filter (fn kv -> (k, _) = kv; not (L.member k replaced));
+  H.fdSize fd |> R.andThen (fn size ->
+    mb = size / 1048576;
+    sizeMib = if mb < 1 then 1 else mb;
+    C.mapR (fn kv -> (k, loc) = kv; valueOf fd loc |> R.map (fn v -> (k, v))) keptKeys
+    |> R.andThen (fn kept ->
+        all = L.concat [kept, items];
+        H.tempFile (String.cat (C.parent path) "/.qos-disk-compact-XXXXXX") |> R.andThen (fn pair ->
+          (tmpFd, tmpName) = pair;
+          res = seedReplace tmpFd tmpName path sizeMib all;
+          _ = OS.close tmpFd;
+          _ = if H.exists tmpName then OS.remove tmpName else Ok Unit;
+          res))).
+
+seedReplace : Int -> String -> String -> Int -> List (String, String) -> Result Unit String .
+seedReplace fd name path sizeMib items =
+  pages = sizeMib * 1048576 / page;
+  end = pages - pages / 8;
+  H.truncate fd (pages * page)
+  |> R.andThen (fn u -> bulkRecord items)
+  |> R.andThen (fn rec ->
+      head = 1 + String.len rec / page;
+      if head > end then Err "compacted records do not fit in disk DATA partition"
+      else
+        meta = { head = head, w = 0, c = 1, dataEnd = end, swap = end, merkle = 0, generation = 1, stage = 0 };
+        H.pwrite fd page rec
+        |> R.andThen (fn u -> H.pwrite fd ((pages - 1) * page) (sealPage meta))
+        |> R.andThen (fn u -> H.pwrite fd 0 (sealPage { meta | generation = 2 }))
+        |> R.andThen (fn u -> H.fullSync fd)
+        |> R.andThen (fn u -> OS.rename name path)
+        |> R.andThen (fn u -> H.syncDir (C.parent path))).

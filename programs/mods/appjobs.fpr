@@ -40,7 +40,7 @@ executeWith : CP.IoPolicy -> Me -> Option (Actor EP.Ns) -> Option (Actor Wire.Rp
 executeWith io me ns storage (AW.StoreRead key) state = (Err "app store requires a bound session identity", state).
 executeWith io me ns storage (AW.StoreWrite key text) state = (Err "app store requires a bound session identity", state).
 executeWith io me ns storage (AW.StoreRemove key) state = (Err "app store requires a bound session identity", state).
-executeWith io me ns storage AW.Clock state = (Ok (AW.Time (Sys.uptimeMs Unit / 1000)), state).
+executeWith io me ns storage AW.Clock state = clockWith io me ns state.
 executeWith io me ns storage (AW.Logs sev) state =
   (Ok (AW.Lines (Sys.logSnap sev) "{Sys.logSeq sev} TOTAL"), state).
 executeWith io me ns storage AW.ListRoot state =
@@ -69,6 +69,9 @@ executeWith io me ns storage (AW.DeletePath path) state =
     (Err why, next) -> (Err why, next)
   | (Ok u, next) -> (Ok (AW.Done "deleted {path}"), next).
 executeWith io me ns storage (AW.ReadPath path) state = readPathWith io me ns path state.
+executeWith io me ns storage (AW.EndpointRead path mode) state = endpointReadWith io me ns path mode state.
+executeWith io me ns storage (AW.EndpointWrite path mode text) state = endpointWriteWith io me ns path mode (EP.IStr text) state.
+executeWith io me ns storage (AW.EndpointWriteInt path mode value) state = endpointWriteWith io me ns path mode (EP.IInt value) state.
 # the program jobs are the worker's own (programJob), never an endpoint's
 executeWith io me ns storage other state = (Err "not an endpoint job", state).
 
@@ -472,6 +475,54 @@ awaitTracked deadline me owner0 id =
     | Ok (EP.Redirect other) -> (True, (other, Err (ES.Unconfirmed "redirect"))));
   res.
 noNamespace = "this app has no namespace".
+
+clockWith io me ns state = case state of
+    ES.Vacant -> (case ns of
+        None -> (Ok (AW.Time (Sys.uptimeMs Unit / 1000)), ES.Vacant)
+      | Some a -> (case endpointReadWith io me (Some a) "/services/clock" "read" ES.Vacant of
+          (Ok (AW.Number ms), next) -> (Ok (AW.Time (ms / 1000)), next)
+        | (other, next) -> (Ok (AW.Time (Sys.uptimeMs Unit / 1000)), next)))
+  | other -> (Ok (AW.Time (Sys.uptimeMs Unit / 1000)), other).
+
+endpointReadWith io me ns path mode state =
+  (cleaned, ready) = ES.cleanupWithin (CP.cleanupMs io) me state;
+  case cleaned of
+    Err why -> (Err why, ready)
+  | Ok u -> _ = vacant ready; case AC.deadlineAfter (CP.readMs io) of
+      Err why -> (Err why, ES.Vacant)
+    | Ok deadline -> case openTracked deadline me ns path mode of
+        Err failure -> ES.failed failure
+      | Ok ep ->
+          result = ED.readPairUntil deadline me ep 0;
+          (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me (ES.acquired ep);
+          (case closed of
+              Err why -> Err "{readError result}; {why}"
+            | Ok u -> case result of
+                Err why -> Err why
+              | Ok v -> endpointSnapshot v, next).
+
+endpointWriteWith io me ns path mode payload state =
+  (cleaned, ready) = ES.cleanupWithin (CP.cleanupMs io) me state;
+  case cleaned of
+    Err why -> (Err why, ready)
+  | Ok u -> _ = vacant ready; case AC.deadlineAfter (CP.writeMs io) of
+      Err why -> (Err why, ES.Vacant)
+    | Ok deadline -> case openTracked deadline me ns path mode of
+        Err failure -> ES.failed failure
+      | Ok ep ->
+          result = ED.writePairUntil deadline me ep payload;
+          (closed, next) = ES.cleanupWithin (CP.cleanupMs io) me (ES.acquired ep);
+          (case closed of
+              Err why -> Err "{readError result}; {why}"
+            | Ok u -> case result of
+                Err why -> Err why
+              | Ok v -> endpointSnapshot v, next).
+
+endpointSnapshot (EP.IStr text) = Ok (AW.Text text).
+endpointSnapshot (EP.IInt n) = Ok (AW.Number n).
+endpointSnapshot EP.IUnit = Ok (AW.Done "").
+endpointSnapshot (EP.IErr why) = Err why.
+endpointSnapshot other = Err "endpoint returned unsupported value".
 
 # cleanup hands back a Vacant endpoint state; anything else is a bug here
 vacant ready = case ready of

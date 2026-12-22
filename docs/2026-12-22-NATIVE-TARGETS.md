@@ -25,8 +25,9 @@ qos run --target riscv32-qos
   app fails or its archive is refused.
 
 The kernel is [apprunner.fpr](../programs/apprunner.fpr). It provides the
-Files service at the URLs the manifest asks for. An app that asks for
-anything else is told so before it starts.
+Files, Clock (`/services/clock`), and on-demand Timer (`/services/timer`)
+services at the URLs the manifest asks for. An app that asks for anything
+else is told so before it starts.
 
 ## One contract for images and kernels
 
@@ -61,7 +62,8 @@ and must be refused a write outside its grant.
 
 * `qos run --board`: a physical board still needs its own kernel, pack and
   loader. See the [Spectre-MPU guide](../bsp/spectre-mpu/README.md).
-* Graphics, input, timer and network services in the QEMU kernel. Desktop
-  apps build for both targets and run on QEMU only inside a test kernel.
-* Rebuilt apps are appended to the run disk, which has 128 MiB of room for
-  them. Delete the disk to reclaim it. That also deletes what the app saved.
+* Graphics, input, and network services in the QEMU kernel. Desktop apps
+  build for both targets and run on QEMU only inside a test kernel.
+* Run disks (`data/ID-riscv32.disk`, `data/ID-riscv64.disk`) now compact
+  automatically when the 128 MiB DATA partition fills, preserving all saved
+  app records while reclaiming superseded app archives.

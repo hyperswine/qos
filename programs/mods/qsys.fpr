@@ -286,7 +286,8 @@ qaMan2 man = (mfField man "id", mfField man "name").
 sevOfPath : String -> Int .
 sevOfPath p = if strEq p "/logs/warns"
     then 1
-    else if strEq p "/logs/errors" then 2 else 0.
+    else if strEq p "/logs/errors" then 2
+    else if strEq p "/logs/host" then 3 else 0.
 joinNl : List String -> String .
 joinNl l = case l of Nil -> "(empty)" | x :: r -> joinGo x r.
 joinGo : String -> (l : List String | measure l) -> String .
@@ -789,6 +790,7 @@ bootWireSizedBlock w h me st apps block =
   logs = spawnD (Endpoint.simple logR logW);
   _ = claim me ns "/services/log" logs;
   _ = claim me ns "/logs" logs;
+  _ = claim me ns "/services/clock" (spawnD (Endpoint.simple (fn m c u -> Ok (IInt (Sys.uptimeMs Unit))) EP.noWrite));
   appsA = spawnD (Endpoint.simple (AppsEP.images (qaFetch st) (appsText apps)) EP.noWrite);
   _ = claim me ns "/apps" appsA;
   # the display, when this host has one: Graphics.qa owns it; programs

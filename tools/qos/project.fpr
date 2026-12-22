@@ -175,20 +175,23 @@ v2Values root data =
   |> R.andThen (fn granted -> entryFile root build
       |> R.map (fn entry -> { root = root, manifest = 2, app = app, build = build, run = run, sdk = pin, platform = platform, entry = entry, permissions = granted })).
 
-# Until more services are available on both targets, standalone apps
-# may request only their own Files prefix. Never turn this into a root grant.
-processPermissions id asked =
+# Standalone apps may request their own Files/Graphics prefixes plus the
+# system clock and timer services. Never turn this into a root grant.
+processPermissions id asked = case asked of
+    J.Object m -> M.entries m |> R.traverse (processPermission id)
+  | _ -> Err "[permissions] must be a TOML table".
+
+processPermission id kv =
   files = "/services/files/{id}";
   graphics = "/services/graphics/{id}";
-  names = keys asked;
-  if L.isEmpty names then Ok Nil
-  else if names == [files] and isText files asked "rw" then Ok [(files,"rw")]
-  else if names == [graphics] and isText graphics asked "rw" then Ok [(graphics,"rw")]
-  else if (names == [files,graphics] or names == [graphics,files]) and isText files asked "rw" and isText graphics asked "rw"
-    then Ok [(files,"rw"),(graphics,"rw")]
-  else if (names == [files,graphics] or names == [graphics,files]) and isText files asked "read" and isText graphics asked "rw"
-    then Ok [(files,"read"),(graphics,"rw")]
-  else Err "standalone [permissions] supports private Files (read or rw) and Graphics (rw)".
+  case kv of
+      (url, J.Text mode) ->
+        if url == files and (mode == "read" or mode == "rw") then Ok (url, mode)
+        else if url == graphics and mode == "rw" then Ok (url, mode)
+        else if url == "/services/clock" and mode == "read" then Ok (url, mode)
+        else if url == "/services/timer" and (mode == "read" or mode == "write" or mode == "rw") then Ok (url, mode)
+        else Err "standalone [permissions] supports private Files (read or rw), Graphics (rw), /services/clock (read), and /services/timer (read/write/rw)"
+    | _ -> Err "standalone [permissions] supports private Files (read or rw), Graphics (rw), /services/clock (read), and /services/timer (read/write/rw)".
 
 # [permissions]: "URL" = "read" | "write" | "use", as the archive's
 # [permissions.required] (docs/2026-07-19-QA-FORMAT.md). A URL is "/" or

@@ -30,6 +30,7 @@ bootWith start =
   _ = claim me ns "/services/block" (AC.spawnWith (AC.Dynamic 64) (BlockEP.serve block));
   fs = Lifecycle.files lifecycle;
   _ = claim me ns "/services/files" (Wire.spawn 8 Wire.inboxBytes (Files.serve fs));
+  _ = claim me ns "/services/clock" (AC.spawnWith (AC.Dynamic 64) (Endpoint.simple (fn m c u -> Ok (EP.IInt (Sys.uptimeMs Unit))) EP.noWrite));
   clk = reg32 (device "clint") 49144;
   {ns = ns, mt = clk, lifecycle = lifecycle}.
 # unsafe: the graphics service (mods/graphics) is still an unproved receive loop

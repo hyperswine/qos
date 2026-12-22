@@ -40,11 +40,13 @@ Job = Type (Clock | Logs Int | ListRoot | ReadPath String | Disk | WritePath Str
           | SaveFile String String | Compile String String | StoreRead String | StoreWrite String String | StoreRemove String | SaveFileIfUnchanged String String String | SaveRecovery String String | SaveDocument String String | ReadDocument String | SaveRevision String String String
           | StartProgram String | PollProgram Int | StopProgram Int | Processes
           | StartApp String Int Int | PollApp Int | TellProgram Int (PG.ToProgram Int)
-          | RunBudget | LoadPreferences | SavePreferences String | ServePreferences String | AnswerPreference Int (Result String String)).
+          | RunBudget | LoadPreferences | SavePreferences String | ServePreferences String | AnswerPreference Int (Result String String)
+          | EndpointRead String String | EndpointWrite String String String | EndpointWriteInt String String Int).
 Snapshot = Type (Time Int | Lines (List String) String | Text String | Done String | StoreMissing | StoreValue String | StoreSaved | StoreRemoved | Document String String | Saved String String
           | Program Int Int | Output String Bool String
           | AppOutput String Bool String (List (List String)) (List (Int, PG.Req))
-          | Budget Int Int | Serving String | PreferenceAsked Int String).
+          | Budget Int Int | Serving String | PreferenceAsked Int String
+          | Number Int).
 Cmd = Type (Fetch Int Job).
 Request = Type (Event Int Int Event | Close Int | CloseWith Int Int Int).
 Reply = Type (Frame Int Int S2.Sn (List String) String | Closed Int (Result Unit String) | Refused String | Completed Int (Result Snapshot String) | Stopped (Result Unit String)
