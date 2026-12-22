@@ -1,0 +1,88 @@
+# Intent: Rebuild first. A failed edit never replaces the running program. Only
+# stop the old child once a new package exists, before taking its disk lock.
+B = use "build".
+C = use "common".
+H = use "host".
+I = use "install".
+P = use "project".
+R = use "std/result".
+OS = use "std/os".
+S = use "std/string".
+
+prepare sdk root =
+  P.load root |> R.andThen (fn p ->
+    _ = C.say "qos dev: building {P.appText "id" p}";
+    OS.run ["{sdk}/tools/qos","build",root,"-f"] root "" Nil 0
+    |> R.andThen (fn result ->
+      (code,out,err) = result;
+      if code != 0 then Err "{out}{err}" else
+        _ = C.say (S.trim out);
+        Ok p)).
+
+# The installed shell is compiled once per watch session. On later edits
+# only the plugin changes. Do not inject an arbitrary path into the driver.
+preview sdk dir id =
+  project = "manifest = 2\n[app]\nid = \"qos-preview\"\nname = \"Desktop preview\"\nkind = \"app\"\nversion = \"1.0.0\"\n[build]\nentry = \"main.fpr\"\ntarget = \"qos-portable\"\n[run]\ndisplay = \"gl\"\n";
+  C.readFile "{sdk}/tools/desktop-preview.fpr"
+  |> R.andThen (fn template -> C.writeFile "{dir}/main.fpr" (S.replace "__ID__" id template))
+  |> R.andThen (fn u -> C.writeFile "{dir}/qos.toml" project)
+  |> R.andThen (fn u -> OS.run ["{sdk}/tools/qos","build",dir] dir "" Nil 0)
+  |> R.andThen (fn result ->
+    (code,out,err) = result;
+    if code == 0 then Ok Unit else Err "desktop preview: {out}{err}").
+
+launch sdk dir p =
+  id = P.appText "id" p;
+  desktop = P.appText "kind" p == "desktop";
+  disk = "{p.root}/data/dev-{id}.disk";
+  archive = "{p.root}/build/{id}.qa";
+  if not desktop then H.devStop Unit |> R.andThen (fn u -> H.devStart "{sdk}/tools/qos" p.root disk)
+  else
+    I.compatibleSdk sdk False
+    |> R.andThen (fn meta ->
+      automatic = C.textIs "architecture" meta "aarch64";
+      _ = C.say "qos dev: preparing desktop for {id}";
+      (if automatic then preview sdk dir id else Ok Unit)
+      |> R.andThen (fn u -> H.devStop Unit)
+      |> R.andThen (fn u -> C.mkdirs "{p.root}/data")
+      |> R.andThen (fn u -> if H.exists disk then Ok Unit else I.create sdk disk 32)
+      |> R.andThen (fn u -> I.add sdk disk archive (I.defaultUrl archive))
+      |> R.andThen (fn u -> if automatic then H.devStart "{sdk}/tools/qos" dir disk else
+            _ = C.say "qos dev: starting Main; open {id} from the dock";
+            H.devStart "{sdk}/tools/qos" disk "")).
+
+# Two equal samples coalesce editor saves. Build failure is sticky only
+# until the next edit. A natural app exit leaves the watcher available.
+watch sdk root dir once =
+  (_,_,outcome) = Sys.loop ("","",Ok Unit) (fn st ->
+    (last,sample,_) = st;
+    status = H.devStatus Unit;
+    if status == 0 - 2 then (False,st)
+    else if status == 0 - 3 then (False,(last,sample,Err "could not wait for app"))
+    else if status >= 0 and once then (False,(last,sample,C.check (status == 0) "app exited {status}"))
+    else
+      _ = if status >= 0 then C.say "qos dev: app exited {status}; waiting for changes" else Unit;
+      _ = Sys.sleepUs (if once then 50000 else 300000);
+      if once and status == 0 - 1 then (True,st) else case B.fingerprint "" root of
+        Err why -> if once then (False,(last,sample,Err why)) else (True,(last,"",Ok Unit))
+      | Ok digest ->
+        if digest == last or (not once and digest != sample) then (True,(last,digest,Ok Unit))
+        else case prepare sdk root of
+            Err why -> if once then (False,(digest,digest,Err why)) else
+              _ = C.warn "qos dev: {why}\nWaiting for changes";
+              (True,(digest,digest,Ok Unit))
+          | Ok p -> case launch sdk dir p of
+              Err why -> (False,(digest,digest,Err why))
+            | Ok _ -> (True,(digest,digest,Ok Unit)));
+  H.devStop Unit |> R.andThen (fn u -> outcome).
+
+run sdk project once =
+  P.load project |> R.andThen (fn projectInfo ->
+    root = projectInfo.root;
+    H.devInit Unit |> R.andThen (fn u ->
+      _ = if once then Unit else C.say "qos dev: watching {root} (Ctrl-C to stop)";
+      B.outDir projectInfo |> R.andThen (fn out -> H.tempDir "{out}/.dev-XXXXXX")
+      |> R.andThen (fn dir ->
+        result = watch sdk root dir once;
+        _ = H.removeTree dir;
+        result))).

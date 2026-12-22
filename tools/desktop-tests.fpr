@@ -1,0 +1,13 @@
+# Intent: Exercise the generated counter from the public desktop API.
+App = use "../main".
+D = use "qos/desktop".
+Test = use "std/test".
+Q = use "qos/test".
+
+suite seed cases =
+  (ready,_) = App.update (D.Arrived 1 (Ok D.Missing)) (case App.init of (m,_) -> m);
+  (saving,jobs) = App.update (D.Key D.keySpace) ready;
+  [Test.that "save requested" (case jobs of [D.Fetch _ (D.Write "count" "1")] -> True | _ -> False),
+   Q.property "unrelated replies cannot acknowledge the save" seed cases (fn n ->
+     (m,_) = App.update (D.Arrived (0 - n) (Ok D.Saved)) saving;
+     if m.count == 0 and App.busy m then Ok Unit else Err "stale save accepted")].

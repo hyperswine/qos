@@ -1,0 +1,44 @@
+# Intent: Owner-side and one-shot process API. The namespace and the endpoint
+# owner remain the authority. Use a single absolute budget for each call.
+profile extbase.
+EP = use "programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+EC = use "programs/mods/epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
+Server = use "programs/mods/epservice#b3:f50d266131b8353a1126a1999d4d1935".
+A = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+Resource = use "qos/resource".
+R = use "std/result".
+S = use "std/string".
+
+Value = Type (Text String | Number Int | Done).
+wire (Text t) = EP.IStr t.
+wire (Number n) = EP.IInt n.
+wire Done = EP.IUnit.
+value (EP.IStr t) = Ok (Text t).
+value (EP.IInt n) = Ok (Number n).
+value EP.IUnit = Ok Done.
+value _ = Err "unsupported endpoint value".
+
+# The callbacks receive the caller for providers with additional policy.
+provider read write = Server.simple
+  (fn me caller path -> read caller path |> R.map wire)
+  (fn me caller path v -> value v |> R.andThen (write caller path) |> R.map wire).
+readOnly read = provider read (fn caller path v -> Err "not granted: read-only service").
+register me ns url owner = EP.register me ns url owner |> R.mapError (Resource.failure False).
+unregister me ns url = EP.unregister me ns url |> R.mapError (Resource.failure False).
+namespace = Server.namespace.
+lister = Server.lister.
+
+readValue me ns ms path =
+  A.deadlineAfter ms |> R.andThen (fn until -> EC.readOnceUntil until me ns path)
+  |> R.andThen value |> R.mapError (Resource.failure False).
+writeValue me ns ms path v =
+  A.deadlineAfter ms |> R.andThen (fn until -> EC.writeOnceUntil until me ns path (wire v))
+  |> R.andThen value |> R.mapError (Resource.failure True).
+readInt me ns ms path = readValue me ns ms path |> R.andThen (fn v -> case v of
+    Number n -> Ok n
+  | _ -> Err (Resource.UnexpectedReply "{path} needs an integer provider")).
+readText me ns ms path = readValue me ns ms path |> R.andThen (fn v -> case v of
+    Text t -> Ok t
+  | _ -> Err (Resource.UnexpectedReply "{path} needs a text provider")).
+discover me ns ms prefix =
+  readText me ns ms (Resource.directory prefix) |> R.map (fn raw -> Resource.names prefix (S.lines raw)).

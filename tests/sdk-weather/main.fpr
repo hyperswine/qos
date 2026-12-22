@@ -1,0 +1,15 @@
+# Intent: A typed desktop client. The fixture in tests/main.fpr provides the service.
+D = use "qos/desktop".
+R = use "qos/resource".
+C = use "qos/command".
+path = "/services/weather/temperature".
+Msg = Type (Refresh | Reading (Result Int R.Error)).
+refresh = C.request (R.readInt path) Reading |> C.timeout 60 |> C.latest "weather".
+init = C.start ("Waiting for weather",[refresh]).
+change Refresh model = (model,[refresh]).
+change (Reading (Ok n)) model = ("{n} C",Nil).
+change (Reading (Err why)) model = ("Weather unavailable: {why}",Nil).
+input (D.Key key) | key == D.keyR = [Refresh].
+input _ = Nil.
+update event app = C.step change input event app.
+view viewport app = (D.text viewport "Weather" "R refreshes" [app.model], Nil, app.model).

@@ -1,0 +1,11 @@
+manifest = 2
+[app]
+id = "weather"
+name = "Weather"
+kind = "desktop"
+version = "1.0.0"
+[build]
+entry = "main.fpr"
+target = "qos-portable"
+[permissions]
+"/services/weather" = "read"

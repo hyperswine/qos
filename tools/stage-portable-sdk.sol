@@ -12,6 +12,8 @@
 # riscv32-qos and riscv64-qos targets (tools/sdk/riscv.sol). Without it the
 # SDK builds for this host only, and says so. Build qos/qosp first even
 # without --profile.
+# --host-dir DIR selects matching qosp and qosp-gl builds outside the checkout.
+# --surface-host none includes the headless qosp host for qos test without Main or RISC-V.
 # This is a local development kit. Review redistributable toolchain licenses
 # and sources separately before packaging a public release.
 #
@@ -59,7 +61,7 @@ main = parsed = K.need (CLI.parse options (args Unit));
   _ = K.copy "{root}/external/qos-guishell/src/hud.fpr" "{sdk}/modules/programs/mods/hud.fpr";
   _ = K.copy "{root}/external/qos-guishell/src/hudfold.fpr" "{sdk}/modules/programs/mods/hudfold.fpr";
   _ = modules "{root}/sdk" "{sdk}/modules";
-  _ = List.fold (fn u name -> K.copy "{root}/tools/{name}" "{sdk}/tools/{name}") Unit ["desktop-adapter.fpr.in", "desktop-counter.fpr", "app-counter.fpr"];
+  _ = List.fold (fn u name -> K.copy "{root}/tools/{name}" "{sdk}/tools/{name}") Unit ["desktop-preview.fpr", "desktop-adapter.fpr.in", "desktop-counter.fpr", "app-counter.fpr", "desktop-tests.fpr", "app-tests.fpr"];
   rvbin = opt parsed "riscv-bin";
   nativeFiles = if rvbin == "" then [] else RISCV.stage root sdk fprisc compiler (K.realpath rvbin) (system Unit == "darwin");
   _ = buildCommand root compiler fprisc "{sdk}/tools/qos" [];
@@ -86,11 +88,12 @@ main = parsed = K.need (CLI.parse options (args Unit));
         ("toolchainLld", J.JStr (K.trimEnd (K.command ["{sdk}/toolchain/ld.lld", "--version"])))]));
   # Install just the requested hosts, independently of the Main profile.
   display = opt parsed "surface-host";
-  _ = K.check "--surface-host gl needs --riscv-bin" (display == "" or (display == "gl" and rvbin != ""));
+  _ = K.check "--surface-host gl needs --riscv-bin" (display == "" or display == "none" or (display == "gl" and rvbin != ""));
+  hostDir = CLI.valueOr "{root}/qos" "host-dir" parsed;
   hosts = if display == "gl" then ["qosp","qosp-gl"] else ["qosp"];
-  meta = if profileDir == "" and rvbin != "" then
-           (case meta0 of J.JObj kvs -> J.JObj (kvs + [("runtimeFiles", J.JObj (List.map (host root sdk "{abi}.{codegen}") hosts))]) | _ -> error "expected SDK metadata")
-         else if profileDir == "" then meta0 else withProfile root compiler fprisc sdk profileDir "{abi}.{codegen}" (opt parsed "fprd") meta0;
+  meta = if profileDir == "" and (rvbin != "" or display == "none") then
+           (case meta0 of J.JObj kvs -> J.JObj (kvs + [("runtimeFiles", J.JObj (List.map (host hostDir sdk "{abi}.{codegen}") hosts))]) | _ -> error "expected SDK metadata")
+         else if profileDir == "" then meta0 else withProfile root compiler fprisc sdk hostDir profileDir "{abi}.{codegen}" (opt parsed "fprd") meta0;
   _ = K.writeJson "{sdk}/sdk.json" meta;
   # Since 0.2.0 the package exports only `qos`; since 0.3.0 it is the native
   # command beside the private, hash-matched compiler.
@@ -106,7 +109,7 @@ main = parsed = K.need (CLI.parse options (args Unit));
 api = "qos.desktop/2".
 session = "qos.app-session/6".
 
-options = [CLI.Option "surface-host" "" CLI.One, CLI.Option "riscv-bin" "" CLI.One, CLI.Option "fprisc" "" CLI.One, CLI.Option "compiler" "" CLI.One, CLI.Option "output" "" CLI.One,
+options = [CLI.Option "host-dir" "" CLI.One, CLI.Option "surface-host" "" CLI.One, CLI.Option "riscv-bin" "" CLI.One, CLI.Option "fprisc" "" CLI.One, CLI.Option "compiler" "" CLI.One, CLI.Option "output" "" CLI.One,
            CLI.Option "profile" "" CLI.One, CLI.Option "lld" "" CLI.One, CLI.Option "fprd" "" CLI.One].
 
 machine u = case K.trimEnd (K.command ["/usr/bin/uname", "-m"]) of
@@ -188,11 +191,11 @@ shipLinker root sdk lld =
   _ = K.copy "{root}/packaging/llvm/LICENSE.TXT" "{sdk}/toolchain/LICENSE-LLVM.txt";
   [("ld.lld", J.JStr (K.sha256 "{sdk}/toolchain/ld.lld"))].
 
-host root sdk abi name =
-  info = K.need (J.parse (K.command ["{root}/qos/{name}", "--sdk-info"]));
+host hostDir sdk abi name =
+  info = K.need (J.parse (K.command ["{hostDir}/{name}", "--sdk-info"]));
   _ = K.check "{name} lacks matching ABI, disk lock or archive digest contract; rebuild the host"
         (K.textOr "" "abi" info == abi and K.field "diskLockContract" info == J.JNum 1 and K.field "archiveDigestContract" info == J.JNum 1);
-  _ = K.copy "{root}/qos/{name}" "{sdk}/runtime/{name}";
+  _ = K.copy "{hostDir}/{name}" "{sdk}/runtime/{name}";
   (name, J.JStr (K.sha256 "{sdk}/runtime/{name}")).
 
 # the compiler daemon, linked against nothing outside the system on macOS
@@ -209,8 +212,8 @@ shipDaemon root compiler fprisc sdk given =
   _ = K.check "{dest} is not this tree's daemon" (String.startsWith "qos-fprd" (K.trimEnd (K.command [dest, "--version"])));
   ("qos-fprd", J.JStr (K.sha256 dest)).
 
-withProfile : String -> String -> String -> String -> String -> String -> String -> J.Json -> J.Json .
-withProfile root compiler fprisc sdk profileDir abi fprd meta0 =
+withProfile : String -> String -> String -> String -> String -> String -> String -> String -> J.Json -> J.Json .
+withProfile root compiler fprisc sdk hostDir profileDir abi fprd meta0 =
   _ = K.copy "{profileDir}/main.qa" "{sdk}/profile/main.qa";
   (apps, files) = profile sdk abi;
   digest = case List.filter (fn row -> (n, _, _) = row; n == "main.qa") files of
@@ -219,7 +222,7 @@ withProfile root compiler fprisc sdk profileDir abi fprd meta0 =
   plugins = List.fold (fn acc row -> (n, sid, h) = row;
       if n == "main.qa" then acc else "{acc}{sid}:{h}|") "|" files;
   _ = buildCommand root compiler fprisc "{sdk}/tools/qos" ["--cflag", "-DQOS_VERIFIED_MAIN=\"{digest}:{abi}\"", "--cflag", "-DQOS_VERIFIED_PLUGINS=\"{plugins}\""];
-  hosts = List.map (fn name -> host root sdk abi name) ["qosp", "qosp-gl"] + [shipDaemon root compiler fprisc sdk fprd];
+  hosts = List.map (fn name -> host hostDir sdk abi name) ["qosp", "qosp-gl"] + [shipDaemon root compiler fprisc sdk fprd];
   case meta0 of
     J.JObj kvs -> J.JObj (kvs + [("profileFiles", J.JObj (List.map (fn p -> (n, _, h) = p; (n, J.JStr h)) files)),
                                  ("profileApps", J.JArr (List.map J.JStr apps)),

@@ -57,3 +57,12 @@ machine u = Qos.machine u.
 system u = Qos.system u.
 zeros n = Qos.zeros n.
 differences a b = Qos.differences a b.
+
+Qos.devInit : Unit -> Result Unit String .
+Qos.devStatus : Unit -> Int .
+Qos.devStop : Unit -> Result Unit String .
+Qos.devStart : String -> String -> String -> Result Unit String .
+devInit u = Qos.devInit u.
+devStatus u = Qos.devStatus u.
+devStop u = Qos.devStop u.
+devStart tool target disk = Qos.devStart tool target disk.

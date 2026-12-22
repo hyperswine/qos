@@ -1,0 +1,10 @@
+# Intent: Provide a small replayable property for new standalone applications.
+Test = use "std/test".
+Q = use "qos/test".
+L = use "std/list".
+
+# Replace this sample property with checks of your application's model.
+suite seed cases = [
+  Test.that "empty model" (L.length (Q.draw seed 0 8) == 0),
+  Q.property "generated values stay in range" seed cases (fn n ->
+    if L.all (fn x -> x >= 0 and x < 8) (Q.draw n 12 8) then Ok Unit else Err "out of range")].

@@ -1,0 +1,155 @@
+# Intent: Read-only SDK queries. Reuse the builder's resolver, plugin adapter, native
+# entry generator and archive reader. stdout is one versioned object in JSON mode.
+B = use "build".
+C = use "common".
+H = use "host".
+I = use "install".
+P = use "project".
+Q = use "qa".
+RV = use "riscv".
+J = use "std/json".
+L = use "std/list".
+M = use "std/sortedmap".
+O = use "std/option".
+OS = use "std/os".
+R = use "std/result".
+S = use "std/string".
+
+report json command ok fields human =
+  if json then C.say (J.render (J.object (L.append
+    [("format",J.Integer 1),("command",J.Text command),("ok",J.Boolean ok)] fields)))
+  else if ok then C.say human else C.warn human.
+
+finish json name result = case result of
+    Err why -> _ = report json name False [("error",J.Text why)] "qos {name}: {why}"; Sys.exit 1
+  | Ok (ok,fields,human) ->
+      _ = report json name ok fields human;
+      if ok then Ok Unit else Sys.exit 1.
+
+compiler sdk meta =
+  B.native Unit |> R.andThen (fn nat ->
+    (arch,_,_,_) = nat;
+    B.compatible meta arch
+    |> R.andThen (fn u -> C.digest "{sdk}/compiler/fpr")
+    |> R.andThen (fn h -> C.check (C.textIs "compilerSha256" meta h) "SDK compiler changed or missing; reinstall this SDK")
+    |> R.map (fn u -> nat)).
+
+reason (Ok _) = "".
+reason (Err why) = why.
+yes True = "yes".
+yes False = "no".
+available sdk meta key =
+  case C.objectField "runtimeFiles" meta |> O.andThen (M.get key) of
+    O.Some (J.Text digest) -> I.hashMatches (H.sha256File "{sdk}/runtime/{key}") digest
+  | _ -> False.
+
+target name build run detail =
+  ok = build == "";
+  extra = if ok then detail else build;
+  (J.object [("name",J.Text name),("build",J.Boolean ok),("run",J.Boolean (ok and run)),("detail",J.Text extra)],
+   "{name}   build {yes ok}   run {yes (ok and run)}   {extra}").
+targets sdk meta =
+  compiler sdk meta |> R.map (fn nat ->
+    (arch,_,_,_) = nat;
+    host = available sdk meta "qosp";
+    gl = available sdk meta "qosp-gl";
+    portable = target "qos-portable" (reason (B.tools sdk meta)) (host or gl)
+      "{arch}, desktop plugins, standalone AArch64, headless {yes host}, GL {yes gl}";
+    rows = portable :: L.map (fn t ->
+      qemu = O.isSome (C.which t.qemu);
+      target t.name (reason (RV.inputs sdk t meta)) qemu "{t.isa}, {t.board}, {t.qemu} {yes qemu}") RV.targets;
+    (True,[("targets",J.Sequence (L.map (fn pair -> (item,_) = pair; item) rows))],
+          S.join "\n" (L.map (fn pair -> (_,line) = pair; line) rows))).
+
+doctor sdk meta project =
+  compiler sdk meta |> R.andThen (fn nat ->
+    (arch,target,_,_) = nat;
+    B.tools sdk meta |> R.andThen (fn tools ->
+      (clang,ld) = tools;
+      release = C.textOr "development" "release" meta;
+      (case project of
+        O.None -> Ok ("",J.Null)
+      | O.Some path -> P.load path |> R.andThen (fn p ->
+          P.checkSdkVersion p.sdk meta |> R.map (fn u -> (p.root,J.object [
+            ("app",p.app),("entry",J.Text p.entry),("sdk",p.sdk),("build",p.build)]))))
+      |> R.map (fn info ->
+          (root,details) = info;
+          (True,[("sdk",J.Text sdk),("version",J.Text release),("compiler",J.Text "{sdk}/compiler/fpr"),
+                 ("architecture",J.Text arch),("target",J.Text target),("desktopApi",J.Text C.api),
+                 ("session",J.Text C.session),("clang",J.Text clang),("linker",J.Text ld),("project",details)],
+           "QOS {release} ({arch}, {target})\nSDK {sdk}\nCompiler {sdk}/compiler/fpr\nClang {clang}\nLinker {ld}\n{C.api} {C.session}\n{root}")))).
+
+# Process permissions (private Files rw, etc.) differ from plugin
+# permissions. Reuse the project validator without relaxing Main installs.
+processChecks man want =
+  Q.baseChecks man want |> R.andThen (fn u ->
+    case J.field "permissions" man of
+        O.None -> Ok Unit
+      | O.Some table -> C.check (P.keys table == ["required"]) "invalid process permissions"
+        |> R.andThen (fn x -> P.processPermissions (C.textOr "" "id" man) (P.get "required" table))
+        |> R.map (fn _ -> Unit)).
+
+inspect meta path =
+  C.readFile path |> R.andThen (fn raw -> Q.manifestOf raw |> R.andThen (fn man ->
+    plugin = C.textIs "loadMode" man "plugin";
+    name = C.textOr "qos-portable" "target" man;
+    # Inspect foreign archives too. An incompatible image is never approved
+    # for launch by this informational command.
+    issue = case RV.find name of
+        O.Some t -> if C.textIs "isa" man t.isa and C.textIs "sdkCompilerSha256" man (C.textOr "" "compilerSha256" meta)
+          and C.textIs "sdkPlatformSha256" man (C.textOr "" "riscvSha256" meta) then "" else "different native SDK or ISA"
+      | O.None -> if name != "qos-portable" then "unknown target"
+        else if plugin then reason (I.parse raw meta False True)
+        else reason (Q.readWith processChecks raw (I.want meta True False));
+    digest = H.sha256 raw;
+    C.check (Q.validId (C.textOr "" "id" man)) "invalid archive ID"
+    |> R.map (fn u ->
+      (True,[("manifest",man),("target",J.Text name),("bytes",J.Integer (String.len raw)),
+             ("sha256",J.Text digest),("compatible",J.Boolean (issue == "")),("reason",J.Text issue)],
+       "{C.textOr "" "id" man} {C.textOr "" "version" man}   {name}   {String.len raw} bytes\nSHA256 {digest}\nCompatible {yes (issue == "")} {issue}\n{J.render man}")))).
+
+# Keep the full machine diagnostics (including spans) but omit the large
+# editor-only symbol and import tables. No assembly, link or archive.
+invoke sdk p name flags source json =
+  args = L.concat [["{sdk}/compiler/fpr","compile","--check-only"],flags,
+    if json then ["--editor-json"] else Nil,["--prelude={sdk}/compiler/core/prelude.fpr",source,"/dev/null"]];
+  OS.run args p.root "" Nil 0 |> R.andThen (fn result ->
+    (code,out,err) = result;
+    ok = code == 0;
+    summary = if ok then "Checked {p.entry} ({name})" else "{out}{err}";
+    (if not json then Ok Nil else
+      case J.parse err of
+        Ok doc -> Ok (C.listField "diagnostics" doc |> O.withDefault Nil)
+      | Err _ -> Err (C.lastLines 20 "{out}{err}"))
+    |> R.map (fn ds -> (ok,[("entry",J.Text p.entry),("target",J.Text name),
+       ("diagnostics",J.Sequence ds)],summary))).
+
+temporary out body =
+  H.tempDir "{out}/.check-XXXXXX" |> R.andThen (fn work ->
+    answer = body work;
+    _ = H.removeTree work;
+    answer).
+
+check sdk meta path name json =
+  compiler sdk meta |> R.andThen (fn nat ->
+    (arch,target,_,_) = nat;
+    P.load path |> R.andThen (fn p ->
+      P.checkSdkVersion p.sdk meta |> R.andThen (fn u ->
+        _ = B.environment sdk;
+        _ = B.compilerSettings p;
+        if name == "qos-portable" then
+          if P.appText "kind" p == "app" then
+            _ = B.appEnvironment sdk p;
+            invoke sdk p name ["--target={target}"] p.entry json
+          else B.outDir p |> R.andThen (fn out -> temporary out (fn work ->
+            B.desktopEntry sdk p work |> R.andThen (fn src -> invoke sdk p name ["--target={target}","--plugin"] src json)))
+        else case RV.find name of
+          O.None -> Err "unknown target {name}; see qos targets"
+        | O.Some t ->
+          _ = H.setEnv "FPR_PATH" "{sdk}/compiler:{sdk}/modules/programs:{sdk}/modules/native";
+          RV.inputs sdk t meta
+          |> R.andThen (fn v -> C.check (p.manifest == 2 and L.isEmpty (P.keys p.platform)) "Native needs manifest 2 without Portable platform overrides")
+          |> R.andThen (fn u -> RV.foreground "foreground" p)
+          |> R.andThen (fn app -> RV.outputDir app t t.board |> R.andThen (fn out -> temporary out (fn work ->
+            RV.entry "foreground" app work |> R.andThen (fn src ->
+              invoke sdk app name ["--system=qos-native","--target=rv{t.xlen}","--profile=extbase"] src json))))))).

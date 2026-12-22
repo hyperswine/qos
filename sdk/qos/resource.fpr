@@ -1,0 +1,61 @@
+# Intent: Typed resource requests for desktop apps. The generated adapter still
+# checks each underlying job against the project's [permissions].
+D = use "qos/desktop".
+L = use "std/list".
+S = use "std/string".
+R = use "std/result".
+
+Error = Type (Denied String | Missing String | TimedOut String | Unavailable String
+            | ContractMismatch String | Revoked String | UnknownOutcome String | UnexpectedReply String | Failed String).
+Request a = Type (Request D.Job (D.Snapshot -> Result a Error)).
+
+# Only the wire boundary knows the old text errors. Never replay mutations
+# after a timeout or transport failure.
+failure writing why =
+  if S.startsWith "not permitted:" why or S.startsWith "not granted:" why then Denied why
+  else if S.startsWith "contract mismatch:" why then ContractMismatch why
+  else if why == "session revoked" then Revoked why
+  else if S.startsWith "session lacks" why then Denied why
+  else if S.startsWith "no such resource:" why or S.startsWith "no such url:" why or S.startsWith "no such file" why then Missing why
+  else if S.contains "outcome unknown" why then UnknownOutcome why
+  else if S.contains "timeout" why or S.contains "timed out" why or S.contains "deadline" why then
+    if writing then UnknownOutcome why else TimedOut why
+  else if S.contains "disconnect" why or S.contains "dead" why or S.contains "offline" why then
+    if writing then UnknownOutcome why else Unavailable why
+  else Failed why.
+
+resolve (Request job decode) result =
+  (_,mode) = D.needs job;
+  case result of
+      Err why -> Err (failure (mode == "write" or mode == "use" or mutates job) why)
+    | Ok value -> decode value.
+mutates (D.Write _ _) = True.
+mutates (D.Remove _) = True.
+mutates (D.SavePreferences _) = True.
+mutates (D.AnswerPreference _ _) = True.
+mutates _ = False.
+map f (Request job decode) = Request job (fn value -> R.map f (decode value)).
+
+text (D.Text t) = Ok t.
+text _ = Err (UnexpectedReply "expected text").
+number (D.Number n) = Ok n.
+number _ = Err (UnexpectedReply "expected integer").
+done (D.Done _) = Ok Unit.
+done _ = Err (UnexpectedReply "expected acknowledgement").
+
+reader url decode = Request (D.EndpointRead url "read") decode.
+readText url = reader url text.
+readInt url = reader url number.
+writeText url value decode = Request (D.EndpointWrite url "write" value) decode.
+writeInt url value decode = Request (D.EndpointWriteInt url "use" value) decode.
+readFile path = Request (D.ReadFile path) text.
+clock = Request D.Clock (fn reply -> case reply of
+    D.Time n -> Ok n
+  | _ -> Err (UnexpectedReply "expected clock")).
+
+# Directory reads are scoped to the requested prefix. Avoid ListUrls,
+# which requires a grant on the entire root. Match complete components.
+directory prefix = if S.endsWith "/" prefix then prefix else "{prefix}/".
+names prefix rows = L.filter (fn name -> name != "" and S.startsWith (directory prefix) name) rows.
+discover prefix = reader (directory prefix) (fn reply ->
+  text reply |> R.map (fn raw -> names prefix (S.lines raw))).

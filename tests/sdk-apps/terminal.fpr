@@ -1,0 +1,16 @@
+# Intent: Check Terminal directory filtering, output following and input on resize.
+App = use "../src/terminal".
+D = use "qos/desktop".
+Q = use "qos/test".
+Test = use "std/test".
+L = use "std/list".
+
+suite seed cases =
+  (m,_) = Q.replay App.update [D.Key D.keyL,D.Key D.keyS] App.init;
+  (submitted,jobs) = App.update (D.Key D.keyEnter) m;
+  (answered,_) = App.update (D.Arrived submitted.token (Ok (D.Lines ["/home/sample","/elsewhere"] "1"))) submitted;
+  [Test.that "ls requests the namespace" (case jobs of [D.Fetch _ D.ListUrls] -> True | _ -> False),
+   Test.that "output follows the prompt" (not answered.busy and answered.follow and L.member "sample" answered.out and not (L.member "elsewhere" answered.out)),
+   Q.property "input survives resize" seed cases (fn n ->
+      (changed,_) = App.update (D.Resize (320 + n % 1280) 480) m;
+      if changed.input == "ls" then Ok Unit else Err "lost input")].

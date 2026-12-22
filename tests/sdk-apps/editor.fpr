@@ -1,0 +1,15 @@
+# Intent: Check typing, save prompts and resize in an unmodified Editor checkout.
+App = use "../src/editor".
+D = use "qos/desktop".
+E = use "qos/editbuf".
+Q = use "qos/test".
+Test = use "std/test".
+
+suite seed cases =
+  (m,_) = Q.replay App.update [D.Key D.keyA,D.Key D.keyS] App.init;
+  (prompt,_) = App.update (D.Key (D.ctrl D.keyS)) m;
+  [Test.equalString "edit" "as" (E.toText m.buf),
+   Test.that "save opens a prompt" (prompt.mode == App.SaveAsPrompt),
+   Q.property "resize preserves text" seed cases (fn n ->
+     (changed,_) = App.update (D.Resize (320 + n % 1280) 480) m;
+     if E.toText changed.buf == "as" then Ok Unit else Err "lost edits")].

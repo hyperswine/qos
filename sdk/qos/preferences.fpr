@@ -1,0 +1,20 @@
+# Intent: Typed preference lifecycle. The app owns its schema, validation and
+# revision policy. Serving stays subscribed until the session closes.
+D = use "qos/desktop".
+Cmd = use "qos/command".
+R = use "qos/resource".
+O = use "std/option".
+
+Event = Type (Serving String | Asked Int String).
+load parse callback = Cmd.request (R.Request D.LoadPreferences (fn v -> case v of
+    D.Missing -> Ok O.None
+  | D.Value text -> (case parse text of Ok p -> Ok (O.Some p) | Err why -> Err (R.UnexpectedReply why))
+  | _ -> Err (R.UnexpectedReply "expected saved preferences"))) callback.
+save encode prefs callback = Cmd.request (R.Request (D.SavePreferences (encode prefs)) (fn v -> case v of
+    D.Saved -> Ok Unit
+  | _ -> Err (R.UnexpectedReply "expected saved revision"))) callback.
+listen schema callback = Cmd.subscribe "qos.preferences" (Cmd.request (R.Request (D.ServePreferences schema) (fn v -> case v of
+    D.Serving url -> Ok (Serving url)
+  | D.PreferenceAsked ask text -> Ok (Asked ask text)
+  | _ -> Err (R.UnexpectedReply "expected preference event"))) callback).
+answer ask result callback = Cmd.request (R.Request (D.AnswerPreference ask result) R.done) callback.

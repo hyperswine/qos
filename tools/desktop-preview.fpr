@@ -1,0 +1,14 @@
+# Intent: Developer-only Main entry. Keep the shell's real launch, grant checks,
+# input, graphics and shutdown paths. The only extra action is opening the
+# edited plugin at startup on its private development disk.
+unsafe extbase.
+Shell = use "mods/guishell".
+Hud = use "mods/hud".
+MV = use "std/gameframe".
+
+start env =
+  model = Shell.init env;
+  {model | hud = Hud.openWindow "/apps/__ID__.qa" "__ID__" False model.hud}.
+
+main = Shell.runProgram "qos-shell"
+  (MV.MApp start Shell.update Shell.staticKey Shell.staticView Shell.view Shell.done Shell.subs) 0 0.

@@ -118,7 +118,7 @@ foreground window p =
   if P.appText "kind" p != "desktop" then Ok p
   else if L.isEmpty p.permissions then Ok {p | permissions = graphics}
   else if p.permissions == [("/","read")] then
-    _ = C.say "Native desktop reads only the /services/files/{id} export";
+    _ = C.warn "Native desktop reads only the /services/files/{id} export";
     Ok {p | permissions = ("/services/files/{id}","read") :: graphics}
   else Err "Native foreground supports clock and read-only file browsing".
 

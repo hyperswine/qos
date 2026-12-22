@@ -1,0 +1,42 @@
+# Intent: Resolve-once, linearly owned resource sessions for process clients.
+# The contract and codec travel together. Every operation returns ownership
+# even on a failed decode. Only close consumes the live handle.
+profile extbase.
+RS = use "programs/mods/resourcesession".
+R = use "qos/resource".
+Result = use "std/result".
+
+Codec a = Type (Codec String (RS.Val -> Result a R.Error) (a -> RS.Val)).
+Channel 1 a = Type (Channel RS.Session (Codec a)).
+Access = Type (ReadOnly | WriteOnly | ReadWrite).
+rights ReadOnly = RS.RRead.
+rights WriteOnly = RS.RWrite.
+rights ReadWrite = RS.RReadWrite.
+integer contract = Codec contract (fn v -> case v of
+    RS.VInt n -> Ok n
+  | _ -> Err (R.UnexpectedReply "{contract} requires an integer")) RS.VInt.
+text contract = Codec contract (fn v -> case v of
+    RS.VStr s -> Ok s
+  | _ -> Err (R.UnexpectedReply "{contract} requires text")) RS.VStr.
+
+router = RS.router.
+register me rt url owner = RS.register me rt url owner |> Result.mapError (R.failure False).
+openChannel me rt url codec access =
+  Codec contract _ _ = codec;
+  case RS.open me rt url contract (rights access) of
+      Err why -> Err (R.failure False why)
+    | Ok s -> Ok (Channel s codec).
+
+get me channel =
+  Channel session codec = channel;
+  Codec _ decode _ = codec;
+  (reply,next) = RS.read me session;
+  (reply |> Result.mapError (R.failure False) |> Result.andThen decode, Channel next codec).
+put me channel input =
+  Channel session codec = channel;
+  Codec _ decode encode = codec;
+  (reply,next) = RS.write me session (encode input);
+  (reply |> Result.mapError (R.failure True) |> Result.andThen decode, Channel next codec).
+close me channel =
+  Channel session _ = channel;
+  RS.close me session |> Result.mapError (R.failure False) |> Result.map (fn _ -> Unit).

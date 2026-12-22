@@ -1,0 +1,87 @@
+# Intent: Session-local MVU command router. Retain State in the model; only D.Fetch
+# crosses the wire. Never reset the token counter while replies can arrive.
+# Cancellation drops delivery. It cannot undo an acknowledged or pending write.
+D = use "qos/desktop".
+R = use "qos/resource".
+L = use "std/list".
+
+Action msg = Type (Job D.Job (Result D.Snapshot String -> msg) | Cancel).
+Cmd msg = Type (Cmd String Int Int Bool (Action msg)).
+State msg = Type (State Int (List (Int, Cmd msg))).
+
+empty = State 1 Nil.
+close (State next _) = State next Nil.
+count (State _ pending) = L.length pending.
+
+request : R.Request a -> (Result a R.Error -> msg) -> Cmd msg .
+request req receiveMsg =
+  R.Request job _ = req;
+  Cmd "" 0 0 False (Job job (fn result -> receiveMsg (R.resolve req result))).
+latest key (Cmd _ wait limit live action) = Cmd key wait limit live action.
+cancel key = Cmd key 0 0 False Cancel.
+timeout ticks (Cmd key wait _ live action) = Cmd key wait ticks live action.
+debounce key ticks (Cmd _ _ limit live action) = Cmd key ticks limit live action.
+subscribe key (Cmd _ _ _ _ action) = Cmd key 0 0 True action.
+
+dropKey "" xs = xs.
+dropKey name xs = L.filter (fn row -> (_,Cmd key _ _ _ _) = row; key != name) xs.
+
+# A batch is ordered. Defer emitting jobs until every cancellation and
+# replacement in this batch has been applied.
+batch : List (Cmd msg) -> State msg -> (State msg, List D.Cmd) .
+batch cmds state =
+  State first pending = state;
+  State next fresh = L.fold (fn st cmd ->
+    State n rows = st;
+    Cmd key _ _ _ action = cmd;
+    keep = dropKey key rows;
+    case action of
+        Cancel -> State n keep
+      | Job _ _ -> State (n + 1) ((n,cmd) :: keep)) state cmds;
+  sent = L.fold (fn out row -> case row of
+      (n,Cmd _ wait _ _ (Job job _)) -> if n >= first and wait <= 0 then D.Fetch n job :: out else out
+    | _ -> out) Nil fresh;
+  (State next fresh,sent).
+
+# Delay and timeout are measured in explicit D.Tick events. A delayed
+# request only starts spending its timeout after being sent.
+tick (State next pending) =
+  (keep,events,jobs) = L.fold (fn acc row ->
+    (rows,msgs,out) = acc;
+    (n,Cmd key wait limit live action) = row;
+    case action of
+        Cancel -> acc
+      | Job job callback ->
+          if wait > 0 then
+            ((n,Cmd key (wait - 1) limit live action) :: rows,msgs,if wait == 1 then D.Fetch n job :: out else out)
+          else if limit == 1 then (rows,callback (Err "deadline exceeded") :: msgs,out)
+          else if limit > 1 then ((n,Cmd key 0 (limit - 1) live action) :: rows,msgs,out)
+          else (row :: rows,msgs,out)) (Nil,Nil,Nil) pending;
+  (State next (L.reverse keep),events,jobs).
+
+accept : D.Event -> State msg -> (State msg, List msg, List D.Cmd) .
+accept D.Tick state = tick state.
+accept (D.Arrived token result) (State next pending) =
+  (keep,events) = L.fold (fn acc row ->
+    (rows,msgs) = acc;
+    (n,Cmd _ wait _ live action) = row;
+    case action of
+        Cancel -> acc
+      | Job _ callback -> if token != n or wait > 0 then (row :: rows,msgs)
+          else (if live and (case result of Ok _ -> True | _ -> False) then row :: rows else rows,
+                callback result :: msgs)) (Nil,Nil) pending;
+  (State next (L.reverse keep),events,Nil).
+accept _ state = (state,Nil,Nil).
+
+# Adapt a typed application to the ordinary desktop init/update/view ABI.
+start (model,cmds) =
+  (state,out) = batch cmds empty;
+  ({model = model, requests = state},out).
+step update input event app =
+  (state,replies,due) = accept event app.requests;
+  msgs = case event of D.Arrived _ _ -> replies | _ -> L.append replies (input event);
+  L.fold (fn acc msg ->
+    (a,jobs) = acc;
+    (m,cmds) = update msg a.model;
+    (s,more) = batch cmds a.requests;
+    ({model = m,requests = s},L.append jobs more)) ({app | requests = state},due) msgs.

@@ -100,13 +100,15 @@ plainChars t i = allChars (fn c -> c >= 32 and c != 34 and c != 92) t i.
 # want: { abi, architecture, session, api, desktop : Bool, bundled : Bool }
 # answers { raw, manifest, id, version }
 read : String -> { abi : String, architecture : String, session : String, api : String, desktop : Bool, bundled : Bool } -> Result { raw : String, manifest : J.Value, id : String, version : String } String .
-read raw want =
+read raw want = readWith checks raw want.
+
+readWith validate raw want =
   sections raw
   |> R.andThen (fn parts ->
       T.parse (part parts "MANIFEST")
       |> R.mapError (fn e -> "invalid archive manifest: {e}")
       |> R.andThen (fn man ->
-          checks man want
+          validate man want
           |> R.andThen (fn u -> loadFields (part parts "LOAD"))
           |> R.andThen (fn f -> imageChecks parts f want)
           |> R.map (fn u -> {
@@ -115,6 +117,10 @@ read raw want =
               version = text man "version" |> O.withDefault "" }))).
 
 checks man want =
+  baseChecks man want |> R.andThen (fn u ->
+    ensure (permissionsOk man) "archive permissions must be [permissions.required] entries of \"URL\" = \"read\", \"write\" or \"use\"").
+
+baseChecks man want =
   R.firstErr [
     ensure (text man "id" |> O.map validId |> O.withDefault False) "invalid archive manifest ID",
     ensure (plainField man "name") "invalid archive name",
@@ -125,8 +131,7 @@ checks man want =
       else ensure (textIs man "loadMode" "process") "Main entry must be a process archive",
     contract man "architecture" want.architecture want.bundled,
     contract man "desktopSession" want.session want.bundled,
-    contract man "desktopApi" want.api want.bundled,
-    ensure (permissionsOk man) "archive permissions must be [permissions.required] entries of \"URL\" = \"read\", \"write\" or \"use\""].
+    contract man "desktopApi" want.api want.bundled].
 
 # Legacy onboard plugins come from the pinned profile with verified hashes;
 # external archives carry the whole desktop contract.

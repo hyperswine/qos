@@ -1,0 +1,61 @@
+# Intent: Replayable desktop model tests. Each mock reply is explicit. No wall
+# clock, host files, render backend or scheduler needed for a model trace.
+D = use "qos/desktop".
+L = use "std/list".
+T = use "std/test".
+Sessions = use "programs/mods/resourcesession".
+
+# Reference integer provider for resolve-once tests (sensor/i64-mC).
+sensor = Sessions.sensorProvider.
+resolutions = Sessions.resolutionCount.
+
+# Preserve command order, including any work triggered by a completion.
+sendEvent update event state =
+  (model,queued) = state;
+  (next,jobs) = update event model;
+  (next,L.append queued jobs).
+replay update events initial =
+  L.fold (fn state event -> sendEvent update event state) initial events.
+reply update granted respond state =
+  (model,jobs) = state;
+  case jobs of
+      Nil -> Err "no pending job"
+    | D.Log _ :: rest -> Ok (model,rest)
+    | D.Fetch token job :: rest ->
+        why = D.denied granted job;
+        answer = if why == "" then respond job else Err why;
+        Ok (sendEvent update (D.Arrived token answer) (model,rest)).
+
+# Park-Miller seeds are independent of the host RNG. A failure includes
+# its case seed so --seed N --cases 1 is sufficient to reproduce it.
+next n = (n * 16807) % 2147483647.
+draw seed count bound = if bound <= 0 then Nil else
+  (_,xs,_) = Sys.loop (seed,Nil,count) (fn st ->
+    (n,acc,left) = st;
+    if left <= 0 then (False,st)
+    else (True,(next n,(n % bound) :: acc,left - 1)));
+  L.reverse xs.
+property name seed cases predicate =
+  (_,_,out) = Sys.loop (seed,cases,T.Pass name) (fn st ->
+    (n,left,_) = st;
+    if left <= 0 then (False,st)
+    else case predicate n of
+        Ok _ -> (True,(next n,left - 1,T.Pass name))
+      | Err why -> (False,(n,0,T.Fail name "case {cases - left + 1}: {why} (replay --seed {n} --cases 1)")));
+  out.
+
+# Delete events until no single deletion preserves failure. Test predicates
+# must start from a fresh model and be deterministic on every invocation.
+shrink fails events =
+  (xs,_) = Sys.loop (events,0) (fn st ->
+    (current,i) = st;
+    if i >= L.length current then (False,st)
+    else
+      shorter = L.append (L.take i current) (L.drop (i + 1) current);
+      (True,if fails shorter then (shorter,0) else (current,i + 1)));
+  xs.
+traces name seed cases generate holds =
+  property name seed cases (fn n ->
+    xs = generate n;
+    if holds xs then Ok Unit
+    else Err "reduced events {shrink (fn candidate -> not (holds candidate)) xs}").

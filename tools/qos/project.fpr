@@ -290,7 +290,7 @@ checkSdkVersion pin meta = case text "version" pin of
       Err _ -> Err "sdk.version must be \"X.Y.Z\" (that release or a later compatible one) or \"=X.Y.Z\" (exactly)"
     | Ok p -> case C.textField "release" meta of
         O.None ->
-          _ = C.say "qos: this is a development SDK with no release number; sdk.version = '{wanted}' is not checked";
+          _ = C.warn "qos: this is a development SDK with no release number; sdk.version = '{wanted}' is not checked";
           Ok Unit
       | O.Some release -> case V.parse release of
           Err _ -> Err "SDK release '{release}' is not X.Y.Z"

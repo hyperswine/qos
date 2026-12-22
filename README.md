@@ -4,6 +4,10 @@ QOS is the FP-RISC operating system and Portable application runtime. The compil
 and language libraries live in the sibling `fprisc` repository, selected through
 `FPRISC_ROOT` or `fprisc.path`; `fprisc.lock.json` records the qualified source pin.
 
+The [SDK developer guide](docs/2026-12-23-DEVELOPER-WORKFLOW.md) covers
+project diagnostics, typed services, seeded tests and automatic previews
+in development builds.
+
 ## Sol-based contributor workflow
 
 From this checkout, with a built FP-RISC checkout (fprisc main from

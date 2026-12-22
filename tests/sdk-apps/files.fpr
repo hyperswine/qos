@@ -1,0 +1,20 @@
+# Intent: Drive Files preview jobs and check that late listings leave the model intact.
+App = use "../src/files".
+D = use "qos/desktop".
+Q = use "qos/test".
+Test = use "std/test".
+
+suite seed cases =
+  ok job = case job of
+      D.ListUrls -> Ok (D.Lines ["/sample"] "1")
+    | D.ReadFile "/sample" -> Ok (D.Text "preview")
+    | _ -> Err "unexpected request";
+  granted = [("/","read")];
+  state = case Q.reply App.update granted ok App.init of Ok s -> s | Err why -> error why;
+  preview = Q.sendEvent App.update (D.Key D.keySpace) state;
+  [Test.that "list then preview" (case Q.reply App.update granted ok preview of
+      Ok (m,Nil) -> m.mode == 2 and m.text == "preview"
+    | _ -> False),
+   Q.property "stale listings ignored" seed cases (fn n ->
+     (m,_) = Q.sendEvent App.update (D.Arrived (0 - n) (Ok (D.Lines Nil ""))) state;
+     if m.paths == Nil then Err "lost listing" else Ok Unit)].

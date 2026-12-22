@@ -39,7 +39,9 @@ Prerequisites: Clang, and `ld.lld` on PATH (0.6.x does not ship a linker; Homebr
 
 ## Commands
 
-There is **no** `qos check`, `qos test` or `qos package`: both a check and a package are `qos build`.
+In SDK 0.9.7 and earlier, use `qos build` for checking and packaging.
+Development SDKs with `qos check` in `--help` also offer `doctor`, `targets`,
+`inspect`, `test` and `dev`. See the [developer workflow](docs/2026-12-23-DEVELOPER-WORKFLOW.md).
 
 | Command | Effect |
 |---|---|
@@ -209,7 +211,9 @@ checked in a window here.
 
 ## Testing without a window
 
-Put a second project under `tests/` (`kind = "app"`, `display = "none"`, its own id, the same `[sdk]` pin) whose entry drives the pure functions, and make it panic on failure:
+If `qos test` is available, start from the generated `tests/main.fpr` and run `qos test --seed 1 --cases 100`.
+
+For older SDKs, put a second project under `tests/` (`kind = "app"`, `display = "none"`, its own id, the same `[sdk]` pin) whose entry drives the pure functions, and make it panic on failure:
 
 ```
 # tests/update.fpr

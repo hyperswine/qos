@@ -1,0 +1,94 @@
+# Intent: Exercise a registered weather provider, typed command lifetimes and replay.
+profile extbase.
+App = use "../main".
+C = use "qos/command".
+D = use "qos/desktop".
+P = use "qos/preferences".
+R = use "qos/resource".
+Service = use "qos/service".
+Handle = use "qos/handle".
+Test = use "std/test".
+Q = use "qos/test".
+L = use "std/list".
+O = use "std/option".
+
+weather caller path = if path == App.path then Ok (Service.Number 21) else Err "no such url: {path}".
+provide me ns =
+  _ = case Service.register me ns "/" (spawn (Service.lister ns)) of Ok _ -> Unit | Err why -> error "{why}";
+  case Service.register me ns App.path (spawn (Service.readOnly weather)) of Ok _ -> Unit | Err why -> error "{why}".
+
+handles me =
+  rt = spawn Handle.router;
+  _ = Handle.register me rt "/sensor" (spawn (Q.sensor 21500 "/sensor"));
+  mismatch = case Handle.openChannel me rt "/sensor" (Handle.text "wrong") Handle.ReadOnly of
+      Err (R.ContractMismatch _) -> True
+    | Err _ -> False
+    | Ok ch -> _ = Handle.close me ch; False;
+  before = Q.resolutions me rt;
+  reused = case Handle.openChannel me rt "/sensor" (Handle.integer "sensor/i64-mC") Handle.ReadWrite of
+      Err _ -> False
+    | Ok ch ->
+        (first,c1) = Handle.get me ch;
+        (saved,c2) = Handle.put me c1 22100;
+        (second,c3) = Handle.get me c2;
+        closed = Handle.close me c3;
+        first == Ok 21500 and saved == Ok 22100 and second == Ok 22100 and closed == Ok Unit;
+  once = case before of Ok n -> Q.resolutions me rt == Ok (n + 1) | _ -> False;
+  [Test.that "reject incompatible service at open" mismatch,Test.that "resolve once, read, write and close" (reused and once)].
+
+serviceTests u =
+  me = myself Unit;
+  ns = spawn Service.namespace;
+  _ = provide me ns;
+  granted = [("/services/weather","read")];
+  readJob job = case job of
+      D.EndpointRead url "read" -> (case Service.readInt me ns 2000 url of Ok n -> Ok (D.Number n) | Err why -> Err "{why}")
+    | _ -> Err "unexpected job";
+  result = Q.reply App.update granted readJob App.init;
+  [Test.that "discover by prefix" (Service.discover me ns 2000 "/services/weather" == Ok [App.path]),
+   Test.that "integer service to typed desktop message" (case result of Ok (m,Nil) -> m.model == "21 C" | _ -> False),
+   Test.that "wrong codec" (case Service.readText me ns 2000 App.path of Err (R.UnexpectedReply _) -> True | _ -> False),
+   Test.that "missing endpoint" (case Service.readInt me ns 2000 "/services/absent" of Err (R.Missing _) -> True | _ -> False),
+   Test.that "denied before mock" (case Q.reply App.update Nil (fn job -> error "executed denied job") App.init of
+       Ok (m,Nil) -> m.model != "21 C" and C.count m.requests == 0
+     | _ -> False)].
+
+Pref = Type (Live (Result P.Event R.Error) | Loaded (Result (O.Option String) R.Error) | Saved (Result Unit R.Error)).
+preferences u =
+  (s,jobs) = C.batch [P.load (fn t -> Ok t) Loaded,P.listen "type=Weather" Live] C.empty;
+  (s1,loaded,_) = C.accept (D.Arrived 1 (Ok (D.Value "revision=1"))) s;
+  (s2,live,_) = C.accept (D.Arrived 2 (Ok (D.Serving "/run/weather/1/preferences"))) s1;
+  (s3,asked,_) = C.accept (D.Arrived 2 (Ok (D.PreferenceAsked 41 ""))) s2;
+  (s4,more) = C.batch [P.answer 41 (Ok "revision=1") Saved,P.save (fn x -> x) "revision=2" Saved] s3;
+  (s5,saved,_) = C.accept (D.Arrived 4 (Ok D.Saved)) s4;
+  (_,late,_) = C.accept (D.Arrived 2 (Ok (D.PreferenceAsked 42 ""))) (C.close s5);
+  Test.that "preferences load, serve, answer, save and close"
+    (L.length jobs == 2 and loaded == [Loaded (Ok (O.Some "revision=1"))] and L.length live == 1
+     and asked == [Live (Ok (P.Asked 41 ""))] and L.length more == 2 and saved == [Saved (Ok Unit)] and late == Nil).
+
+lifecycle u =
+  get = C.request (R.readInt App.path) App.Reading;
+  (s,jobs) = C.batch [C.latest "x" get,C.debounce "x" 1 (C.timeout 1 get)] C.empty;
+  (s1,_,due) = C.accept D.Tick s;
+  (s2,events,_) = C.accept D.Tick s1;
+  (s3,more) = C.batch [C.latest "x" get] s2;
+  (s4,_) = C.batch [C.cancel "x"] s3;
+  (_,late,_) = C.accept (D.Arrived 3 (Ok (D.Number 42))) s4;
+  [Test.that "debounce then timeout" (L.isEmpty jobs and L.length due == 1 and
+     (case events of [App.Reading (Err (R.TimedOut _))] -> True | _ -> False)),
+   Test.that "cancellation suppresses late reply" (L.length more == 1 and C.count s4 == 0 and late == Nil),
+   Test.that "no implicit write replay" (case R.resolve (R.writeText App.path "x" R.done) (Err "deadline") of
+     Err (R.UnknownOutcome _) -> True | _ -> False)].
+
+stale xs =
+  (start,_) = App.init;
+  (fresh,_) = App.update (D.Key D.keyR) start;
+  events = D.Arrived 1 (Ok (D.Number 88)) :: L.map (fn n -> D.Arrived (n + 3) (Ok (D.Number n))) xs;
+  (final,_) = Q.replay App.update events (fresh,Nil);
+  (got,_) = App.update (D.Arrived 2 (Ok (D.Number 19))) final;
+  final.model == start.model and got.model == "19 C" and C.count got.requests == 0.
+
+suite seed cases = L.concat [handles (myself Unit),serviceTests Unit,lifecycle Unit,[
+  preferences Unit,
+  Test.equal "minimal trace" [7] (Q.shrink (L.member 7) [1,2,7,8]),
+  Q.traces "late replies" seed cases (fn n -> Q.draw n 16 4096) stale]].

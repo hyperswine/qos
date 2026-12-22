@@ -1,0 +1,44 @@
+# Intent: Build a test driver on a disposable project and disk. Using the installed
+# CLI in a subprocess keeps the test compiler's environment out of the caller.
+B = use "build".
+C = use "common".
+H = use "host".
+P = use "project".
+J = use "std/json".
+R = use "std/result".
+S = use "std/string".
+OS = use "std/os".
+
+number label maximum raw =
+  case S.toInt raw of
+      Ok n -> if n > 0 and n <= maximum then Ok n else Err "{label} must be in 1..{maximum}"
+    | Err _ -> Err "{label} needs an integer".
+
+driver = "manifest = 2\n[app]\nid = \"qos-tests\"\nname = \"QOS Tests\"\nversion = \"1.0.0\"\nkind = \"app\"\n[build]\nentry = \"driver.fpr\"\ntarget = \"qos-portable\"\n[run]\ndisplay = \"none\"\ndisk-mb = 8\n".
+source seed cases = "profile extbase.\nSuite = use \"../../tests/main\".\nT = use \"std/test\".\nmain = checks = Suite.suite {seed} {cases}; case checks of Nil -> error \"empty test suite\" | _ -> if T.run checks == 0 then print \"QOS_TEST_PASS\" else error \"QOS_TEST_FAIL\".\n".
+
+runTool sdk op work =
+  OS.run ["{sdk}/tools/qos",op,work] work "" Nil 120000 |> R.andThen (fn r ->
+    (code,out,err) = r;
+    if code == 0 then Ok "{out}{err}" else Err "{op} exited {code}\n{C.lastLines 60 "{out}{err}"}").
+
+run sdk meta path seedRaw casesRaw =
+  number "--seed" 2147483646 seedRaw |> R.andThen (fn seed ->
+    number "--cases" 100000 casesRaw |> R.andThen (fn cases ->
+      P.load path |> R.andThen (fn p ->
+        P.checkSdkVersion p.sdk meta
+        |> R.andThen (fn u -> C.check (H.isFile "{p.root}/tests/main.fpr") "add tests/main.fpr with suite seed cases returning List Test.Outcome")
+        |> R.andThen (fn u -> C.check (H.isFile "{sdk}/runtime/qosp") "qos test needs the headless Portable host; stage with --surface-host none or Main")
+        |> R.andThen (fn u -> B.outDir p)
+        |> R.andThen (fn out -> H.tempDir "{out}/.test-XXXXXX")
+        |> R.andThen (fn work ->
+          result = C.writeFile "{work}/qos.toml" driver
+            |> R.andThen (fn u -> C.writeFile "{work}/driver.fpr" (source seed cases))
+            |> R.andThen (fn u -> runTool sdk "build" work)
+            |> R.andThen (fn u -> runTool sdk "run" work)
+            |> R.map (fn output ->
+              ok = S.contains "QOS_TEST_PASS" output and not (S.contains "PANIC" output);
+              (ok,[("seed",J.Integer seed),("cases",J.Integer cases),("output",J.Text output)],
+                "Test {P.appText "id" p} (seed {seed}, cases {cases})\n{output}"));
+          _ = H.removeTree work;
+          result)))).

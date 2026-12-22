@@ -293,10 +293,12 @@ jobs:
           FPR_PATH: ${{ github.workspace }}/programs:${{ github.workspace }}/fprisc
         run: |
           export PATH="$(brew --prefix lld)/bin:$PATH"
+          "$FPRISC_ROOT/fpr" sol tools/build-host.sol plain
           "$FPRISC_ROOT/fpr" sol tools/stage-portable-sdk.sol \
             --fprisc "$FPRISC_ROOT" \
-            --compiler "$FPRISC_ROOT/fpr" \
+            --compiler "$FPRISC_ROOT/fpr" --surface-host none \
             --output "$RUNNER_TEMP/qos-portable-prefix"
+          "$FPRISC_ROOT/fpr" sol tools/sdk-developer-check.sol "$RUNNER_TEMP/qos-portable-prefix"
       - name: Smoke qos new and qos build
         run: |
           export PATH="$RUNNER_TEMP/qos-portable-prefix/bin:$(brew --prefix lld)/bin:$PATH"
@@ -305,6 +307,14 @@ jobs:
           cd "$RUNNER_TEMP/qos-smoke/counter"
           qos build
           test -f build/counter.qa
+          qos test --seed 23 --cases 32
+          qos targets --json | jq -e '.ok and .targets[0].run'
+          echo 'broken = 1 + "hi".' >> main.fpr
+          if qos check --json > diagnostics.json; then exit 1; fi
+          jq -e '(.ok == false) and (.diagnostics | length > 0)' diagnostics.json
+          qos new ../watch --kind app
+          qos dev ../watch --once
+          qos inspect ../watch/build/watch.qa --json | jq -e '.compatible'
       # A desktop plugin links no platform files; a process image compiles the
       # SDK's copy of the runtime C, so it notices a file the stager misses.
       - name: Smoke a kind = "app" build

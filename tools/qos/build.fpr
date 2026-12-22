@@ -151,8 +151,11 @@ buildStamp meta p (arch, target, _, _) =
     "compiler=", C.textOr "" "compilerSha256" meta, "\n",
     "platform=", C.textOr "" "platformSha256" meta, "\n",
     "release=", C.textOr "" "release" meta, "\n"];
+  fingerprint header p.root.
+
+fingerprint header root =
   C.mapR (fn rel ->
-    C.digest (C.join p.root rel) |> R.map (fn h -> "{h}  {rel}\n")) (projectFiles p.root)
+    C.digest (C.join root rel) |> R.map (fn h -> "{h}  {rel}\n")) (projectFiles root)
   |> R.map (fn rows -> H.sha256 (String.cat header (S.concat rows))).
 
 isFresh : String -> String -> Bool .
@@ -239,6 +242,19 @@ requiredTable : List (String, String) -> String .
 requiredTable ps = if L.isEmpty ps then "" else
   "\n[permissions.required]\n{ps |> L.map (fn um -> (u, m) = um; "\"{u}\" = \"{m}\"\n") |> S.concat}".
 
+# The checker and builder must check the same generated plugin boundary.
+desktopEntry sdk p work =
+  adapter = C.join work "entry.fpr";
+  C.readFile (C.join sdk "tools/desktop-adapter.fpr.in")
+  |> R.andThen (fn template -> C.writeFile adapter (template |> S.replace "__ENTRY__" (adapterEntry p) |> S.replace "__PERMISSIONS__" (permittedLiteral p.permissions)))
+  |> R.map (fn u -> adapter).
+
+appEnvironment sdk p =
+  # An app may use the onboard programs’ modules (mods/...), as Main does.
+  _ = environment sdk;
+  _ = H.setEnv "FPR_PATH" "{C.join sdk "compiler"}:{C.join sdk "modules/programs"}:{sdk}/modules/portable";
+  compilerSettings p.
+
 buildDesktop : String -> J.Value -> String -> { root : String, manifest : Int, app : J.Value, build : J.Value, run : J.Value, sdk : J.Value, platform : J.Value, entry : String, permissions : List (String, String) } -> Bool -> (String, String, String, String) -> String -> Result String String .
 buildDesktop sdk meta fpr p verbose nat stamp =
   (arch, _, _, _) = nat;
@@ -249,10 +265,8 @@ buildDesktop sdk meta fpr p verbose nat stamp =
       _ = if p.manifest == 2 then compilerSettings p else Unit;
       tools sdk meta |> R.andThen (fn tl ->
         withWork out ".desktop-" verbose (fn work log ->
-          adapter = C.join work "entry.fpr";
-          C.readFile (C.join sdk "tools/desktop-adapter.fpr.in")
-          |> R.andThen (fn template -> C.writeFile adapter (template |> S.replace "__ENTRY__" (adapterEntry p) |> S.replace "__PERMISSIONS__" (permittedLiteral p.permissions)))
-          |> R.andThen (fn u -> linkPlugin sdk meta fpr tl nat work log adapter (fn abi -> String.cat (manifestFields [
+          desktopEntry sdk p work
+          |> R.andThen (fn adapter -> linkPlugin sdk meta fpr tl nat work log p.root adapter (fn abi -> String.cat (manifestFields [
                 ("name", C.jsonStr (P.appText "name" p)), ("id", C.jsonStr (P.appText "id" p)),
                 ("version", C.jsonStr (P.appText "version" p)), ("entry", C.jsonStr "fpr_modtab"),
                 ("loadMode", C.jsonStr "plugin"), ("abi", C.jsonStr abi), ("architecture", C.jsonStr arch),
@@ -272,8 +286,8 @@ adapterEntry p = String.cat "../../" (C.relativeTo p.root (C.withoutSuffix p.ent
 # One FP-RISC program to a relocatable plugin archive: compile, assemble, link
 # once to find the imports, link at base 0 and at the moved base, pack.
 # `manifest` is given the archive's ABI.
-linkPlugin : String -> J.Value -> String -> (String, String) -> (String, String, String, String) -> String -> { fd : Int, path : String, verbose : Bool } -> String -> (String -> String) -> Result String String .
-linkPlugin sdk meta fpr tl nat work log source manifest =
+linkPlugin : String -> J.Value -> String -> (String, String) -> (String, String, String, String) -> String -> { fd : Int, path : String, verbose : Bool } -> String -> String -> (String -> String) -> Result String String .
+linkPlugin sdk meta fpr tl nat work log cwd source manifest =
   (clang, ld) = tl;
   (_, target, importsArch, triple) = nat;
   asm = C.join work "app.s";
@@ -283,7 +297,8 @@ linkPlugin sdk meta fpr tl nat work log source manifest =
   moved = C.join work "moved.elf";
   stub = C.join work "imports.s";
   stubObj = C.join work "imports.o";
-  C.run log [fpr, "compile", "--target={target}", "--plugin", "--prelude={C.join sdk "compiler/core/prelude.fpr"}", source, asm] ""
+  # Resolve pinned modules from the project, even when invoked from a checkout.
+  C.run log [fpr, "compile", "--target={target}", "--plugin", "--prelude={C.join sdk "compiler/core/prelude.fpr"}", source, asm] cwd
   |> R.andThen (fn u -> compileUnits log clang triple work asm)
   |> R.andThen (fn objects ->
       C.run log (L.concat [common, ["--defsym=PLUG_BASE=0", "--unresolved-symbols=ignore-all"], objects, ["-o", first]]) ""
@@ -314,7 +329,7 @@ plugin sdk source out id =
             _ = environment sdk;
             tools sdk meta |> R.andThen (fn tl ->
               withWork (C.parent (C.absolute out)) ".plugin-" False (fn work log ->
-                linkPlugin sdk meta fpr tl nat work log source (fn abi -> manifestFields [
+                linkPlugin sdk meta fpr tl nat work log "" source (fn abi -> manifestFields [
                     ("name", C.jsonStr id), ("id", C.jsonStr id), ("entry", C.jsonStr "fpr_modtab"),
                     ("version", C.jsonStr "1"), ("loadMode", C.jsonStr "plugin"), ("abi", C.jsonStr abi)])
                 |> R.andThen (fn qa -> OS.rename qa out |> R.mapError (fn e -> "{out}: {e}") |> R.map (fn u -> out))))))).
@@ -469,10 +484,7 @@ buildApp sdk meta fpr p verbose (arch, target, _, triple) stamp =
       announce overrides added
       |> R.andThen (fn u -> outDir p)
       |> R.andThen (fn out ->
-          _ = environment sdk;
-          # an app may use the onboard programs' modules (mods/...), as Main does
-          _ = H.setEnv "FPR_PATH" "{C.join sdk "compiler"}:{C.join sdk "modules/programs"}:{sdk}/modules/portable";
-          _ = compilerSettings p;
+          _ = appEnvironment sdk p;
           tools sdk meta |> R.andThen (fn tl ->
             (clang, ld) = tl;
             withWork out ".app-" verbose (fn work log ->

@@ -362,3 +362,75 @@ static V h_differences(V av, V bv) {
   return l;
 }
 FPR_FN(fpr_g_Qos_x2edifferences, h_differences, 2);
+
+/* qos dev supervises exactly one direct child. Never signal a PID after
+ * reaping it. All process policy (what and when to launch) lives in dev.fpr. */
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <time.h>
+
+static volatile sig_atomic_t dev_cancelled;
+static pid_t dev_child;
+static void dev_interrupt(int sig) { (void)sig; dev_cancelled = 1; }
+static V h_dev_init(V u) {
+  (void)u;
+  struct sigaction sa = {0};
+  sigemptyset(&sa.sa_mask);
+  sa.sa_handler = dev_interrupt;
+  if (sigaction(SIGINT, &sa, NULL) || sigaction(SIGTERM, &sa, NULL)) return os_errno();
+  return unit_ok();
+}
+FPR_FN(fpr_g_Qos_x2edevInit, h_dev_init, 1);
+
+/* >=0 exited, -1 running, -2 interrupted, -3 wait failure, -4 no child */
+static V h_dev_status(V u) {
+  (void)u;
+  if (dev_cancelled) return TAG(-2);
+  if (!dev_child) return TAG(-4);
+  int status;
+  pid_t got = waitpid(dev_child, &status, WNOHANG);
+  if (!got || (got < 0 && errno == EINTR)) return TAG(-1);
+  dev_child = 0;
+  if (got < 0) return TAG(-3);
+  return TAG(WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status));
+}
+FPR_FN(fpr_g_Qos_x2edevStatus, h_dev_status, 1);
+
+static V h_dev_stop(V u) {
+  (void)u;
+  if (!dev_child) return unit_ok();
+  if (kill(dev_child, SIGTERM) && errno != ESRCH) return os_errno();
+  for (int n = 0; n < 100; n++) {
+    pid_t got = waitpid(dev_child, NULL, WNOHANG);
+    if (got > 0 || (got < 0 && errno == ECHILD)) {
+      dev_child = 0;
+      return unit_ok();
+    }
+    if (got < 0 && errno != EINTR) return os_errno();
+    struct timespec pause = {0, 20000000};
+    nanosleep(&pause, NULL);
+  }
+  if (kill(dev_child, SIGKILL) && errno != ESRCH) return os_errno();
+  while (waitpid(dev_child, NULL, 0) < 0 && errno == EINTR) {}
+  dev_child = 0;
+  return unit_ok();
+}
+FPR_FN(fpr_g_Qos_x2edevStop, h_dev_stop, 1);
+
+static V h_dev_start(V tool, V target, V disk) {
+  if (dev_child || dev_cancelled) return os_err("dev runner busy or interrupted");
+  char *command = os_cstr(tool, "qos dev: tool");
+  char *project = os_cstr(target, "qos dev: project");
+  char *path = os_cstr(disk, "qos dev: disk");
+  char *argv[] = {command, "run", project, *path ? "--disk" : NULL, path, NULL};
+  pid_t child;
+  int err = posix_spawn(&child, command, NULL, NULL, argv, environ);
+  free(command);
+  free(project);
+  free(path);
+  if (err) { errno = err; return os_errno(); }
+  dev_child = child;
+  return unit_ok();
+}
+FPR_FN(fpr_g_Qos_x2edevStart, h_dev_start, 3);

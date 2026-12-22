@@ -1,6 +1,9 @@
 # qos.fpr -- the `qos` command-line entry point for the QOS Portable SDK.
 
 B = use "build".
+DX = use "diagnostics".
+Dev = use "dev".
+Tests = use "testing".
 RV = use "riscv".
 C = use "common".
 Cli = use "std/cli".
@@ -24,11 +27,18 @@ sdkRoot _ =
   |> R.map (fn real -> C.parent (C.parent real))
   |> R.mapError (fn e -> "cannot find the SDK: {e}").
 
-usage = "usage: qos [-h] [--version] \{new,build,disk,install,run} ...\n".
+usage = "usage: qos [-h] [--version] \{new,build,dev,test,check,doctor,targets,inspect,disk,install,run} ...\n".
 helpText = S.concat [
   usage, "\nInstalled QOS Portable SDK: scaffold, desktop plugin and standalone app builder.\n\n",
   "commands:\n",
   "  new DEST [--kind app]            a desktop app project, or an app of its own for any target\n",
+  "  check [PROJECT] [--target TARGET] type-check the app and its adapter without linking\n",
+  "  doctor [PROJECT]                verify the SDK, toolchain and optional project pin\n",
+  "  targets                         report available build and run targets\n",
+  "  inspect ARCHIVE                 show package metadata and compatibility\n",
+  "                                  all four accept --json\n",
+  "  dev [PROJECT] [--once]          rebuild and restart on edits, using data/dev-ID.disk\n",
+  "  test [PROJECT] [--seed N] [--cases N] [--json]   run tests/main.fpr headlessly\n",
   "  build [PROJECT] [-v] [-f]        build build/ID.qa (skip if up to date; -f forces rebuild)\n",
   "  build [PROJECT] --target riscv32-qos|riscv64-qos [--board tangnano20k] [--window hosted|paged]\n",
   "                                   build/TARGET/BOARD/ID.qa, a QOS Native process\n",
@@ -93,6 +103,9 @@ scaffold sdk kind destination =
     |> R.andThen (fn u -> C.writeFile (C.join dest "assets/.gitkeep") "")
     |> R.andThen (fn u -> C.readFile (C.join sdk "tools/{kind}-counter.fpr"))
     |> R.andThen (fn source -> C.writeFile (C.join dest "main.fpr") (S.replace "__ID__" name source))
+    |> R.andThen (fn u -> C.mkdirs (C.join dest "tests"))
+    |> R.andThen (fn u -> C.readFile (C.join sdk "tools/{kind}-tests.fpr"))
+    |> R.andThen (fn source -> C.writeFile (C.join dest "tests/main.fpr") source)
     |> R.andThen (fn u -> C.writeFile (C.join dest ".gitignore") (if app then "/build/\n/data/\n" else "/build/\n"))
     |> R.andThen (fn u -> C.writeFile (C.join dest "qos.toml") toml)
     |> R.map (fn u -> _ = C.say "Created {dest}; cd there and run qos build"; Unit).
@@ -172,6 +185,22 @@ command _ Nil = usageError "choose a command (see --help)".
 command _ ("-h" :: _) = Ok (C.say helpText).
 command _ ("--help" :: _) = Ok (C.say helpText).
 command sdk ("--version" :: _) = version sdk.
+command sdk (op :: rest) | L.member op ["doctor","check","targets","inspect"] and not (op == "inspect" and L.member "--abi" rest) =
+  withArgs rest (if op == "check" then ["--target"] else Nil) ["--json"] (if op == "targets" then 0 else 1) (fn a ->
+    json = flag a ["--json"];
+    B.sdkMeta sdk |> R.andThen (fn meta -> case op of
+        "targets" -> DX.targets sdk meta
+      | "doctor" -> DX.doctor sdk meta (case a.positional of Nil -> O.fromResult (P.findRoot ".") | path :: _ -> O.Some path)
+      | "inspect" -> (case a.positional of [path] -> DX.inspect meta path | _ -> Err "expected ARCHIVE")
+      | _ -> DX.check sdk meta (argOr a 0 ".") (O.withDefault "qos-portable" (value a "--target")) json)
+    |> DX.finish json op).
+command sdk ("dev" :: rest) =
+  withArgs rest Nil ["--once"] 1 (fn a -> Dev.run sdk (argOr a 0 ".") (flag a ["--once"])).
+command sdk ("test" :: rest) =
+  withArgs rest ["--seed","--cases"] ["--json"] 1 (fn a ->
+    B.sdkMeta sdk |> R.andThen (fn meta ->
+      Tests.run sdk meta (argOr a 0 ".") (O.withDefault "1" (value a "--seed")) (O.withDefault "100" (value a "--cases")))
+    |> DX.finish (flag a ["--json"]) "test").
 command sdk ("new" :: rest) =
   withArgs rest ["--kind"] Nil 1 (fn a ->
     case a.positional of
@@ -236,7 +265,7 @@ command _ ("inspect" :: rest) =
     case (a.positional, value a "--abi") of
         ([archive], O.Some abi) -> inspect archive abi (flag a ["--main"])
       | _ -> usageError "usage: qos inspect ARCHIVE --abi ABI [--main]").
-command _ (c :: _) = usageError "argument command: invalid choice: '{c}' (choose from 'new', 'build', 'disk', 'install', 'run')".
+command _ (c :: _) = usageError "unknown command '{c}'; see qos --help".
 
 main =
   case sdkRoot Unit |> R.andThen (fn sdk -> command sdk (Sys.args Unit)) of
