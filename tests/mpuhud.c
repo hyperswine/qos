@@ -180,6 +180,12 @@ static V video_hud(V field) {
 static V draw_hud(V op,V x,V y,V w,V h,V data) {
   (void)x;(void)y;(void)w;(void)h;(void)data;
   if (UNTAG(op)==0) return TAG(begin_frame());
+#ifdef MPU_RETAINED
+  if (UNTAG(op)==15) return TAG(layer_flatten());
+  if (UNTAG(op)==16) return TAG(1);
+#else
+  if (UNTAG(op)==15 || UNTAG(op)==16) return TAG(0);
+#endif
 #ifdef MPU_HANDOFF
   if (UNTAG(op)!=4 && UNTAG(op)!=5) {
     str_t *s=(str_t *)data;

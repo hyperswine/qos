@@ -62,14 +62,14 @@ int sd_read(const sd_card_t *card,uint32_t index,uint8_t *dest) {
 #endif
   else return -1;
   if (!read_block(lba,data)) return -1;
-  for (int i=0;i<512;i++) dest[i]=((uint8_t *)data)[i];
+  __builtin_memcpy(dest,data,512);
   return 0;
 }
 int sd_write(const sd_card_t *card,uint32_t index,const uint8_t *src) {
 #ifdef MPU_PAGE_DISK
   uint32_t lba,data[128];
   if (index>=card->blocks || !desktop_sector(index,&lba) || !page_log_sector(lba)) return -1;
-  for (int i=0;i<512;i++) ((uint8_t *)data)[i]=src[i];
+  __builtin_memcpy(data,src,512);
   return write_block(lba,data) ? 0 : -1;
 #else
   (void)card; (void)index; (void)src;

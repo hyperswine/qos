@@ -1,16 +1,35 @@
 #pragma once
 /* Only the SD handoff profile can use this scanout tail. Two
  * consecutive painter lists fit below the end of the first page. */
+enum { UI_LAYERS=10 };
 typedef struct {
   uint16_t order[80][255];
   uint8_t count[80];
   ui_item items[UI_LIMIT];
 } ui_scene;
-_Static_assert(2*sizeof(ui_scene)<=0x50000,"retained scene exceeds page tail");
+typedef struct {
+  ui_item items[UI_LIMIT];
+  uint16_t start[UI_LAYERS];
+  uint16_t len[UI_LAYERS];
+  int16_t dx[UI_LAYERS], dy[UI_LAYERS];
+  uint8_t order[UI_LAYERS];
+  uint8_t order_len;
+  uint16_t used;
+  uint8_t active;
+} ui_layers;
+typedef struct {
+  ui_scene scenes[2];
+  ui_layers layers;
+} ui_retained_mem;
+_Static_assert(sizeof(ui_retained_mem)<=0x50000,"retained scene exceeds page tail");
 #ifdef SURFACE_TEST
-static ui_scene scenes[2];
+static ui_retained_mem retained_mem;
+#define scenes (retained_mem.scenes)
+#define layers (&retained_mem.layers)
 #else
-#define scenes ((ui_scene *)(MPU_SCAN_BASE-0x50000u))
+#define retained_mem (*(ui_retained_mem *)(MPU_SCAN_BASE-0x50000u))
+#define scenes (retained_mem.scenes)
+#define layers (&retained_mem.layers)
 #endif
 static unsigned current_scene, retained;
 /* Decode directly into the unused scene. Leave the displayed list
@@ -23,6 +42,93 @@ static int pointer_x=-1,pointer_y;
 static void forget_scene(void) {
   retained=0;
   pointer_x=-1;
+  layers->active=0;
+  layers->used=0;
+  layers->order_len=0;
+}
+static int layer_reset(void) {
+  __builtin_memset(layers->len,0,sizeof layers->len);
+  __builtin_memset(layers->dx,0,sizeof layers->dx);
+  __builtin_memset(layers->dy,0,sizeof layers->dy);
+  layers->order_len=0;
+  layers->used=0;
+  layers->active=1;
+  return 1;
+}
+static int layer_begin(int slot) {
+  if (slot<0 || slot>=UI_LAYERS) return 0;
+  ui_reset();
+  return 1;
+}
+static int layer_clear(int slot) {
+  if (slot<0 || slot>=UI_LAYERS) return 0;
+  unsigned old_len=layers->len[slot];
+  if (old_len) {
+    unsigned old_start=layers->start[slot];
+    unsigned tail=layers->used-(old_start+old_len);
+    if (tail)
+      __builtin_memmove(layers->items+old_start,layers->items+old_start+old_len,tail*sizeof(ui_item));
+    for (int k=0;k<UI_LAYERS;k++)
+      if (layers->len[k] && layers->start[k]>old_start) layers->start[k]-=old_len;
+    layers->used-=old_len;
+    layers->len[slot]=0;
+  }
+  layers->dx[slot]=0;
+  layers->dy[slot]=0;
+  return 1;
+}
+static int layer_commit(int slot) {
+  if (slot<0 || slot>=UI_LAYERS || ui_depth) return 0;
+  if (!layer_clear(slot)) return 0;
+  if (layers->used+ui_used>UI_LIMIT) return 0;
+  if (ui_used) {
+    __builtin_memcpy(layers->items+layers->used,ui_list,ui_used*sizeof(ui_item));
+    layers->start[slot]=layers->used;
+    layers->len[slot]=ui_used;
+    layers->used+=ui_used;
+  }
+  layers->active=1;
+  return 1;
+}
+static int layer_move(int slot,int dx,int dy) {
+  if (slot<0 || slot>=UI_LAYERS || !layers->active || ui_abs(dx)>1024 || ui_abs(dy)>600) return 0;
+  layers->dx[slot]+=dx;
+  layers->dy[slot]+=dy;
+  return 1;
+}
+static int layer_order(int idx,int slot) {
+  if (slot<0 || slot>=UI_LAYERS || idx<0 || idx>=UI_LAYERS) return 0;
+  if (idx==0) layers->order_len=0;
+  if ((unsigned)idx!=layers->order_len) return 0;
+  layers->order[layers->order_len++]=slot;
+  return 1;
+}
+static int layer_flatten(void) {
+  if (!layers->active) return 0;
+  ui_reset();
+  ui_box screen={0,0,1024,600};
+  for (unsigned o=0;o<layers->order_len;o++) {
+    unsigned slot=layers->order[o];
+    unsigned st=layers->start[slot], n=layers->len[slot];
+    int ox=layers->dx[slot], oy=layers->dy[slot];
+    if (!n) continue;
+    if (ui_used+n>UI_LIMIT) return 0;
+    if (!ox && !oy) {
+      __builtin_memcpy(ui_list+ui_used,layers->items+st,n*sizeof(ui_item));
+      ui_used+=n;
+    } else {
+      for (unsigned j=0;j<n;j++) {
+        ui_item it=layers->items[st+j];
+        it.box.l+=ox; it.box.r+=ox; it.box.t+=oy; it.box.b+=oy;
+        it.box=ui_cut(it.box,screen);
+        if (it.box.l<it.box.r && it.box.t<it.box.b) {
+          it.x+=ox; it.y+=oy;
+          ui_list[ui_used++]=it;
+        }
+      }
+    }
+  }
+  return 1;
 }
 static int same_tile(const ui_scene *a,const ui_scene *b,unsigned t) {
   if (a->count[t]!=b->count[t]) return 0;

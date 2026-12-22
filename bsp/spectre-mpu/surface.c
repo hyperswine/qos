@@ -372,6 +372,12 @@ static V draw(V kind, V x, V y, V w, V h, V data) {
   if (UNTAG(kind) == 0) return TAG(begin_frame());
   if (UNTAG(kind) == 4) return TAG(paint_rows(0,300));
   if (UNTAG(kind) == 5) return TAG(paint_rows(300,600));
+#ifdef MPU_RETAINED
+  if (UNTAG(kind) == 15) return TAG(layer_flatten());
+  if (UNTAG(kind) == 16) return TAG(1);
+#else
+  if (UNTAG(kind) == 15 || UNTAG(kind) == 16) return TAG(0);
+#endif
   str_t *s = (str_t *)data;
   return TAG(enqueue(UNTAG(kind),UNTAG(x),UNTAG(y),UNTAG(w),UNTAG(h),s->bytes,s->len));
 }

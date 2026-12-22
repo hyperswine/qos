@@ -23,6 +23,12 @@ Sys.arenaFree : Int -> Int .
 Sys.counterMetric : Int -> Int .
 Sys.mpuReport : String -> Int .
 Sys.mpuVideo : Int -> Int .
+Sys.mpuPkgReady : Int -> Int .
+Sys.mpuPkgClear : Int -> Int .
+Sys.mpuPkgPut : Int -> String -> Int -> Int -> Int .
+Sys.mpuPkgCommit : Int -> Int .
+Sys.mpuPkgPage : Int -> String -> Int .
+Sys.mpuPkgLen : Int -> String -> Int .
 
 browseRead fs until me client url =
   route = if url == "/services/files/main/index/latest" then "/services/files/apps/index/latest" else url;
@@ -41,20 +47,27 @@ place me ns id rights qa =
   if ok == 2 then Ok (pid,root)
   else _ = C.must (EP.grant me ns pid Nil); Err "bad image {why}".
 
+indexPackages dev head =
+  _ = Sys.mpuPkgClear head;
+  end = Sys.loop 1 (fn i ->
+    if i >= head then (False,i) else case QL.parseHdrH (QL.pageRead dev i) of
+        Err _ -> (False,0)
+      | Ok (QL.RecH tag pages size key hash) ->
+        if (tag != "QREC" and tag != "QDEL") or pages < 0 or pages > head - i - 1 or size < 0 or size > pages*4096
+        then (False,0) else
+        _ = if String.len key >= 5 and String.sub key 0 5 == "apps/"
+            then Sys.mpuPkgPut head key (i + 1) (if tag == "QDEL" then 0 else size) else 0;
+        (True,i + pages + 1));
+  if end == head then Sys.mpuPkgCommit head == 1 else False.
+
 archive limit dev head url =
   # The RAM install disk contains only individually framed records. Fail
   # closed on packed or malformed entries instead of using a stale prefix.
-  (end,page,len) = Sys.loop (1,0,0) (fn state ->
-    (i,p,n) = state;
-    if i >= head then (False,state) else case QL.parseHdrH (QL.pageRead dev i) of
-        Err _ -> (False,(0,0,0))
-      | Ok (QL.RecH tag pages size key hash) ->
-        if (tag != "QREC" and tag != "QDEL") or pages < 0 or pages > head - i - 1 or size < 0 or size > pages*4096
-        then (False,(0,0,0)) else
-        nextPage = i + pages + 1;
-        if key == url then (True,(nextPage,i + 1,if tag == "QDEL" then 0 else size))
-        else (True,(nextPage,p,n)));
-  if end != head or len < 1 or len > limit then Err "invalid package extent"
+  ready = if Sys.mpuPkgReady head == 1 then True else indexPackages dev head;
+  if not ready then Err "invalid package extent" else
+  page = Sys.mpuPkgPage head url;
+  len = Sys.mpuPkgLen head url;
+  if page < 1 or len < 1 or len > limit then Err "invalid package extent"
   else Ok (blkReadRecord (device "blk") page len).
 
 diskPackage id = diskPackageWith 655360 id.

@@ -16,6 +16,12 @@ typedef struct {
 } ui_item;
 #ifdef MPU_RETAINED
 static ui_item *next_items(void);
+static int layer_reset(void);
+static int layer_begin(int slot);
+static int layer_commit(int slot);
+static int layer_move(int slot,int dx,int dy);
+static int layer_clear(int slot);
+static int layer_order(int idx,int slot);
 static ui_item *ui_list;
 #else
 static ui_item ui_list[UI_LIMIT];
@@ -140,6 +146,14 @@ static V ui_entity(V mesh,V pos,V yaw,V scale,V color) {
   int x,y,z,w,h,d,r,g,b;
   if (!ui_xyz(pos,&x,&y,&z) || !ui_xyz(scale,&w,&h,&d) || !ui_xyz(color,&r,&g,&b) ||
       r<0 || g<0 || b<0 || r>1000 || g>1000 || b>1000) return TAG(0);
+#ifdef MPU_RETAINED
+  if (ui_is(mesh,"layer:reset")) return TAG(layer_reset());
+  if (ui_is(mesh,"layer:begin")) return TAG(layer_begin(x));
+  if (ui_is(mesh,"layer:commit")) return TAG(layer_commit(x));
+  if (ui_is(mesh,"layer:move")) return TAG(layer_move(x,y,z));
+  if (ui_is(mesh,"layer:clear")) return TAG(layer_clear(x));
+  if (ui_is(mesh,"layer:order")) return TAG(layer_order(x,y));
+#endif
   int cx=ui_coord(25600+2*x), cy=ui_coord(15000-2*y);
   ui_box box={ui_coord(25600+2*x-w),ui_coord(15000-2*y-h),
               ui_coord(25600+2*x+w),ui_coord(15000-2*y+h)};

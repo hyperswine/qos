@@ -161,6 +161,81 @@ static V h_blkReadRecord(V d, V pv, V nv) {
   return (V)s;
 }
 FPR_FN(fpr_g_blkReadRecord, h_blkReadRecord, 3);
+
+/* Small kernel-only QLog package extent cache keyed by committed head.
+ * Populated once per head by desktop.fpr after full framing validation. */
+enum { PKG_CACHE_MAX = 16, PKG_KEY_MAX = 40 };
+typedef struct {
+  uint32_t page, len;
+  uint8_t klen;
+  char key[PKG_KEY_MAX];
+} pkg_ent_t;
+static pkg_ent_t pkg_cache[PKG_CACHE_MAX];
+static uint32_t pkg_cache_head;
+static uint8_t pkg_cache_count, pkg_cache_valid;
+
+static int pkg_match(const pkg_ent_t *e, const str_t *s) {
+  if (e->klen != s->len) return 0;
+  for (unsigned i = 0; i < e->klen; i++)
+    if (e->key[i] != s->bytes[i]) return 0;
+  return 1;
+}
+static V h_mpuPkgReady(V hv) {
+  if (!ISINT(hv)) return TAG(0);
+  return TAG(pkg_cache_valid && pkg_cache_head == (uint32_t)UNTAG(hv) ? 1 : 0);
+}
+static V h_mpuPkgClear(V hv) {
+  if (!ISINT(hv) || fpr_current_pid()) return TAG(0);
+  pkg_cache_valid = 0;
+  pkg_cache_count = 0;
+  pkg_cache_head = (uint32_t)UNTAG(hv);
+  return TAG(1);
+}
+static V h_mpuPkgPut(V hv, V kv, V pv, V lv) {
+  if (!ISINT(hv) || !is_str(kv) || !ISINT(pv) || !ISINT(lv) || fpr_current_pid()) return TAG(0);
+  if (pkg_cache_head != (uint32_t)UNTAG(hv)) return TAG(0);
+  str_t *s = (str_t *)kv;
+  if (s->len == 0 || s->len > PKG_KEY_MAX) return TAG(0);
+  for (unsigned i = 0; i < pkg_cache_count; i++) {
+    if (pkg_match(&pkg_cache[i], s)) {
+      pkg_cache[i].page = (uint32_t)UNTAG(pv);
+      pkg_cache[i].len = (uint32_t)UNTAG(lv);
+      return TAG(1);
+    }
+  }
+  if (pkg_cache_count >= PKG_CACHE_MAX) return TAG(0);
+  pkg_ent_t *e = &pkg_cache[pkg_cache_count++];
+  e->page = (uint32_t)UNTAG(pv);
+  e->len = (uint32_t)UNTAG(lv);
+  e->klen = (uint8_t)s->len;
+  __builtin_memcpy(e->key, s->bytes, s->len);
+  return TAG(1);
+}
+static V h_mpuPkgCommit(V hv) {
+  if (!ISINT(hv) || fpr_current_pid() || pkg_cache_head != (uint32_t)UNTAG(hv)) return TAG(0);
+  pkg_cache_valid = 1;
+  return TAG(1);
+}
+static V h_mpuPkgPage(V hv, V kv) {
+  if (!ISINT(hv) || !is_str(kv) || !pkg_cache_valid || pkg_cache_head != (uint32_t)UNTAG(hv)) return TAG(0);
+  str_t *s = (str_t *)kv;
+  for (unsigned i = 0; i < pkg_cache_count; i++)
+    if (pkg_match(&pkg_cache[i], s)) return TAG((sw)pkg_cache[i].page);
+  return TAG(0);
+}
+static V h_mpuPkgLen(V hv, V kv) {
+  if (!ISINT(hv) || !is_str(kv) || !pkg_cache_valid || pkg_cache_head != (uint32_t)UNTAG(hv)) return TAG(0);
+  str_t *s = (str_t *)kv;
+  for (unsigned i = 0; i < pkg_cache_count; i++)
+    if (pkg_match(&pkg_cache[i], s)) return TAG((sw)pkg_cache[i].len);
+  return TAG(0);
+}
+FPR_FN(fpr_g_Sys_x2empuPkgReady, h_mpuPkgReady, 1);
+FPR_FN(fpr_g_Sys_x2empuPkgClear, h_mpuPkgClear, 1);
+FPR_FN(fpr_g_Sys_x2empuPkgPut, h_mpuPkgPut, 4);
+FPR_FN(fpr_g_Sys_x2empuPkgCommit, h_mpuPkgCommit, 1);
+FPR_FN(fpr_g_Sys_x2empuPkgPage, h_mpuPkgPage, 2);
+FPR_FN(fpr_g_Sys_x2empuPkgLen, h_mpuPkgLen, 2);
 #endif
 
 static V h_blkWrite(V d, V pv, V sv) {

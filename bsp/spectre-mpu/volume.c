@@ -39,15 +39,29 @@ int sd_read(const sd_card_t *card, uint32_t block, uint8_t *dest) {
   if (block >= card->blocks)
     return -1;
   volatile uint8_t *bytes = sector(block);
-  for (int i = 0; i < 512; i++)
-    dest[i] = bytes[i];
+  if (((uintptr_t)dest & 3u) == 0 && ((uintptr_t)bytes & 3u) == 0) {
+    volatile uint32_t *src = (volatile uint32_t *)bytes;
+    uint32_t *dst = (uint32_t *)dest;
+    for (int i = 0; i < 128; i++)
+      dst[i] = src[i];
+  } else {
+    for (int i = 0; i < 512; i++)
+      dest[i] = bytes[i];
+  }
   return 0;
 }
 int sd_write(const sd_card_t *card, uint32_t block, const uint8_t *src) {
   if (block >= card->blocks)
     return -1;
   volatile uint8_t *bytes = sector(block);
-  for (int i = 0; i < 512; i++)
-    bytes[i] = src[i];
+  if (((uintptr_t)src & 3u) == 0 && ((uintptr_t)bytes & 3u) == 0) {
+    const uint32_t *s = (const uint32_t *)src;
+    volatile uint32_t *dst = (volatile uint32_t *)bytes;
+    for (int i = 0; i < 128; i++)
+      dst[i] = s[i];
+  } else {
+    for (int i = 0; i < 512; i++)
+      bytes[i] = src[i];
+  }
   return 0;
 }

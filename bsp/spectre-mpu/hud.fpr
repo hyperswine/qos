@@ -23,9 +23,19 @@ submit left ents = case ents of
   | _ -> False.
 
 render items ents dist =
-  if dist != 0 - 1 then G.render (fn u -> True) items ents dist else
+  if dist == 0 - 2 then renderLayered ents
+  else if dist != 0 - 1 then G.render (fn u -> True) items ents dist else
   _ = Sys.mpuDraw 0 0 0 0 0 "";
   if not (submit 1200 ents) then (-1,0) else
+  present.
+
+renderLayered ents =
+  if Sys.mpuDraw 16 0 0 0 0 "" != 1 then (-3,0) else
+  if not (submit 2600 ents) then (-1,0) else
+  if Sys.mpuDraw 15 0 0 0 0 "" != 1 then (-1,0) else
+  present.
+
+present =
   if Sys.mpuDraw 4 0 0 0 0 "" != 1 then (-2,0) else
   if Sys.mpuDraw 5 0 0 0 0 "" != 1 then (-2,0) else
   _ = Sys.mpuReport "hud presented peak={Sys.counterMetric 1} misses={Sys.mpuVideo 3} scan={Sys.mpuVideo 0} hi={Sys.mpuVideo 1} lo={Sys.mpuVideo 2}";
