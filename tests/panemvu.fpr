@@ -133,8 +133,8 @@ main =
   _ = check (case send (the child.worker) (31, 2) of Err why -> True | other -> False);
   _ = kill port;
   # A view of a cached Files pane needs no live namespace capability.
-  model = {S.init 0 | active = 0 - 2, pane = recovered};
   spare = T.any dead;
   env = (QS.Qsys (T.untyped spare) None (T.untyped spare) (T.untyped spare) Nil, S.shortcuts, 0, jobs, T.untyped spare);
+  model = {S.init env | active = 0 - 2, pane = recovered};
   _ = S.view me env (960, 600) model;
   "panemvu: HOLDS".
