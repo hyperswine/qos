@@ -166,11 +166,10 @@ its archive and must leave scanout disabled.
 
 ### Single-foreground Native desktop
 
-Use the single-hart FP-RISC worktree with actor-plane ABI 8. Export
-`QOS_PROCESS_HANDLES=1` and point FPRISC_ROOT to it before staging the
-SDK and building the kernel. This opt-in is also required for the
-repeated-launch reclamation test. It changes both sides of the process
-interface. Rebuild every Native package with the matching installed SDK.
+Point FPRISC_ROOT to the compiler that fprisc.lock.json names before
+staging the SDK and building the kernel. Rebuild every Native package with
+the matching installed SDK. An image built for another plane ABI is refused
+when it starts.
 
 Build the native project under external/qos-guishell/native and the
 standalone qos-clock and qos-files projects with the installed command
@@ -180,6 +179,9 @@ entry points. Main uses a separate single-foreground profile.
 ```sh
 qos build --target riscv32-qos --board tangnano20k
 ```
+
+For the windowed desktop add `--window hosted`, or `--window paged` when the
+project has the save codec beside its entry (tests/mpupages).
 
 Point MAIN, CLOCK and FILES to the three archives under
 build/riscv32-qos/tangnano20k. From QOS, build into a fresh OUT.
@@ -206,14 +208,12 @@ python3 "$HDL_ROOT/tools/spectre-mpu/ram.py" "$SERIAL" "$OUT/ram.bin" "$OUT/syst
 
 ## Terra II
 
-Use QOS_PROCESS_HANDLES=1 for SDK staging, parity, desktop and game.
 Build Main in external/qos-guishell/native with that installed SDK.
 Build Classic and bake the models as described in Terra II classic/README.md.
 Set MAIN and TERRA to the corresponding RV32 .qa archives, MODELS to
 the bank directory, and GAME to a fresh absolute output path.
 
 ```sh
-export QOS_PROCESS_HANDLES=1
 "$FPRISC_ROOT/fpr" sol tools/build-spectre-mpu.sol "$HDL_ROOT" "$GAME" game
 cc -O2 -Ihal/link tools/qhost/qhost.c hal/link/qlink.c -lm -o "$GAME/qhost"
 python3 "$HDL_ROOT/tools/spectre-mpu/game.py" "$MAIN" "$TERRA" "$GAME/game.vol" --models "$MODELS"

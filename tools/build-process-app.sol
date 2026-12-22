@@ -27,7 +27,7 @@ build app manifest archive extra xlen =
 output argv = ProcessResult status out err = unwrap (Proc.runNow (ProcessSpec argv "" [] "" 0));
   if status == 0 then String.trim out else error "{argv}: {err}".
 link extra env fpr root layout assembly units base elf xlen =
-  flags = List.concat [["riscv64-unknown-elf-gcc",layout], ABI.archFlags xlen, ["-mcmodel=medany","-ffixed-x27","-DFPR_NHARTS=1",
+  flags = List.concat [["riscv64-unknown-elf-gcc",layout], ABI.processFlags, ABI.archFlags xlen, ["-mcmodel=medany","-ffixed-x27","-DFPR_NHARTS=1",
     "-ffreestanding","-nostdlib","-nostartfiles","-O2","-Wl,--defsym=PROC_IMAGE_BASE={base}","-Wl,--emit-relocs","-Wl,--no-relax",
     "-Wl,--no-warn-rwx-segments","-Wl,--defsym=_heap_start=_proc_image_end","-Wl,--defsym=_heap_end=_proc_image_end",
     "-Wl,--defsym=_proc_arena_end=_proc_image_end","-T","{fpr}/machine/virt/link-app.ld","-I{fpr}/runtime","-I{fpr}/machine/virt"]];

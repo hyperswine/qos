@@ -159,11 +159,7 @@ sw qos_store_call(uw tag, const char *pay, uw plen, char *out, uw outcap) {
   V payv = (V)fpr_mkstr((const uint8_t *)pay, plen);
   /* the calling PROCESS ACB is the replyTo -- kv IO is an ordinary actor
    * round trip (a blocking receive frees the hart) */
-#ifdef FPR_PROCESS_HANDLES
   V me = fpr_current_handle();
-#else
-  V me = (V)fpr_hart()->current;
-#endif
   V id = fpr_g_Sys_x2enextId_call1(V_UNIT);
   uint64_t until = hal_mtime() / 10 + 10000000; /* same default as storage.fpr */
   V msg = mkrpc((V)me, id, TAG((sw)until), TAG((sw)tag), urlv, payv);
@@ -447,11 +443,7 @@ FPR_FN(fpr_g_Sys_x2eplaceImageAt, g_sys_place_image_at, 6);
 /* Kernel only. Reclaim execution records after the process has exited
  * and the launcher has withdrawn its grants and released its image. */
 static V g_sys_retire_actors(V pidv) {
-#ifdef FPR_PROCESS_HANDLES
   if (ISINT(pidv) && UNTAG(pidv) > 0) return TAG(fpr_retire_process(UNTAG(pidv)));
-#else
-  (void)pidv;
-#endif
   return TAG(0);
 }
 FPR_FN(fpr_g_Sys_x2eretireActors, g_sys_retire_actors, 1);

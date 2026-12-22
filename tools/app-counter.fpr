@@ -1,0 +1,19 @@
+# A QOS app: it runs in a process of its own and keeps a count in Files.
+# qos.toml asks for the one place it may write.
+profile extbase.
+Process = use "qos/process".
+EP = use "programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+
+record = "/services/files/__ID__/count".
+
+run me files =
+  before = case EP.readOnce me files "{record}/latest" of
+      Ok (EP.IStr text) -> EP.parseNum text
+    | Err "no such file" -> 0
+    | other -> error "cannot read the count: {other}";
+  now = before + 1;
+  case EP.writeOnce me files "{record}/append" (EP.IStr "{now}") of
+      Ok _ -> "started {now} times"
+    | Err why -> error "cannot save the count: {why}".
+
+main = Process.withFiles "__ID__" run.

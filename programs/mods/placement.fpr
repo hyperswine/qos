@@ -1,0 +1,53 @@
+# Intent: Place a .qa process image and wait for its answer.
+# Owns: the LOAD/IMAGE/RELOC extents handed to Sys.placeImageAt, and a root's result.
+# Contract: exports place, placeAs, finish, and settle.
+# Neighbors: programs/mods/qar.fpr, programs/mods/qaimg.fpr, loader/process.c, programs/apprunner.fpr.
+profile extbase.
+T = use "std/typedactor".
+AC = use "std/actor".
+QAR = use "qar".
+QaImg = use "qaimg".
+
+Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String, String) -> (Int, String, AnyActor) .
+Sys.reservePid : Unit -> Int .
+Sys.images : Int -> Int .
+
+# (2, message, root) once the image runs: root is the process's root actor.
+# Any other code is a refusal and its reason; the archive placed nothing.
+placeAs : String -> Int -> String -> (Int, String, AnyActor) .
+placeAs caps pid qa = case extents qa of
+    Err why -> (0, why, T.anyMe (myself Unit))
+  | Ok (load, (ipos, ilen), (rpos, rlen)) -> (case QaImg.parse load of
+      Err why -> (0, "bad LOAD: {why}", T.anyMe (myself Unit))
+    | Ok parsed -> (case QaImg.check parsed ilen of
+        Err why -> (0, "bad image: {why}", T.anyMe (myself Unit))
+      | Ok m -> Sys.placeImageAt qa (ipos :: ilen :: rpos :: rlen :: 0 :: 0 :: Nil) (QaImg.nativeNums m load) caps pid (QaImg.sha m, QaImg.relsha m))).
+place : String -> String -> (Int, String, AnyActor) .
+place caps qa = placeAs caps (Sys.reservePid Unit) qa.
+
+# The answer of ONE process: its root's own reply, taken by sender, so two
+# processes ending in either order are told apart. The reply is a received
+# root and would pin its message slab: keep the text and drop it.
+finish : Me -> AnyActor -> Result String String .
+finish me root = case receiveFromRes (AC.answers me) (T.untyped root) of
+    Err why -> Err why
+  | Ok answer -> kept = keep (case answer of Ok text -> (True, text) | Err why -> (False, why));
+                 _ = drop answer;
+                 (ok, text) = kept;
+                 if ok then Ok text else Err text.
+
+# Wait until `images` images are resident (True), or give up after n tries.
+settle : Int -> (n : Int | measure n) -> Bool .
+settle images n =
+  if Sys.images 0 == images then True
+  else if n <= 0 then False
+  else Sys.sleepUs 20000 >> settle images (n - 1).
+
+# ---- Helpers ----
+
+named section r = case r of Ok x -> Ok x | Err why -> Err "no {section}: {why}".
+extents qa = case (named "LOAD" (QAR.sectionBytes qa "LOAD"), named "IMAGE" (QAR.extent qa "IMAGE"), named "RELOC" (QAR.extent qa "RELOC")) of
+    (Ok load, Ok image, Ok reloc) -> Ok (load, image, reloc)
+  | (Err why, _, _) -> Err why
+  | (_, Err why, _) -> Err why
+  | (_, _, Err why) -> Err why.

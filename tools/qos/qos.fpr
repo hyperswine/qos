@@ -1,7 +1,7 @@
 # qos.fpr -- the `qos` command-line entry point for the QOS Portable SDK.
 
 B = use "build".
-RV = use "rv32".
+RV = use "riscv".
 C = use "common".
 Cli = use "std/cli".
 H = use "host".
@@ -28,14 +28,17 @@ usage = "usage: qos [-h] [--version] \{new,build,disk,install,run} ...\n".
 helpText = S.concat [
   usage, "\nInstalled QOS Portable SDK: scaffold, desktop plugin and standalone app builder.\n\n",
   "commands:\n",
-  "  new DEST                         a desktop app project\n",
+  "  new DEST [--kind app]            a desktop app project, or an app of its own for any target\n",
   "  build [PROJECT] [-v] [-f]        build build/ID.qa (skip if up to date; -f forces rebuild)\n",
-  "  build [PROJECT] --target riscv32-qos --board tangnano20k|virt32\n",
+  "  build [PROJECT] --target riscv32-qos|riscv64-qos [--board tangnano20k] [--window hosted|paged]\n",
+  "                                   build/TARGET/BOARD/ID.qa, a QOS Native process\n",
   "  disk create DEST [--size MIB]    a new, empty Main disk\n",
   "  disk add DISK APP.qa [URL]       add or replace an app file (default /apps/<APP>.qa)\n",
   "  install APP.qa DISK              install or update a desktop app on a Main disk\n",
   "  run [PROJECT|DISK] [--disk D] [--trace]\n",
   "                                   run a kind = \"app\" project (default: this directory), or Main on DISK\n",
+  "  run [PROJECT] --target riscv32-qos|riscv64-qos [--disk D]\n",
+  "                                   run its Native build on QEMU\n",
   "\noptions:\n  -h, --help  show this help message and exit\n  --version   show installed release and API versions\n"].
 
 usageError why = Cli.usageError "qos" usage why.
@@ -69,23 +72,28 @@ trimSlashesGo p rem =
   else if String.len p > 1 and S.endsWith "/" p then trimSlashesGo (String.sub p 0 (String.len p - 1)) (rem - 1)
   else p.
 
-scaffold : String -> String -> Result Unit String .
-scaffold sdk destination =
+scaffold : String -> String -> String -> Result Unit String .
+scaffold sdk kind destination =
   dest = trimSlashes destination;
   name = C.baseName dest;
   if not (Q.validId name) then
     Err "app ID: use 1-64 ASCII letters, digits, underscores, dots or hyphens; start with a letter, digit or underscore; no '..'"
   else if H.exists dest then Err "{dest} already exists"
+  else if kind != "desktop" and kind != "app" then Err "--kind must be desktop or app"
   else
     t = name |> S.replace "-" " " |> S.replace "_" " " |> title;
+    app = kind == "app";
     toml = S.concat [
+      if app then "manifest = 2\n\n" else "",
       "[app]\nid = ", C.jsonStr name, "\nname = ", C.jsonStr t,
-      "\nversion = \"0.1.0\"\nkind = \"desktop\"\n\n[build]\nentry = \"main.fpr\"\ntarget = \"qos-portable\"\n"];
+      "\nversion = \"0.1.0\"\nkind = \"{kind}\"\n\n[build]\nentry = \"main.fpr\"\ntarget = \"qos-portable\"\n",
+      if app then "\n[run]\ndisplay = \"none\"\n\n[permissions]\n\"/services/files/{name}\" = \"rw\"\n" else ""];
     C.mkdirs dest
     |> R.andThen (fn u -> C.mkdirs (C.join dest "assets"))
     |> R.andThen (fn u -> C.writeFile (C.join dest "assets/.gitkeep") "")
-    |> R.andThen (fn u -> C.copyFile (C.join sdk "tools/desktop-counter.fpr") (C.join dest "main.fpr"))
-    |> R.andThen (fn u -> C.writeFile (C.join dest ".gitignore") "/build/\n")
+    |> R.andThen (fn u -> C.readFile (C.join sdk "tools/{kind}-counter.fpr"))
+    |> R.andThen (fn source -> C.writeFile (C.join dest "main.fpr") (S.replace "__ID__" name source))
+    |> R.andThen (fn u -> C.writeFile (C.join dest ".gitignore") (if app then "/build/\n/data/\n" else "/build/\n"))
     |> R.andThen (fn u -> C.writeFile (C.join dest "qos.toml") toml)
     |> R.map (fn u -> _ = C.say "Created {dest}; cd there and run qos build"; Unit).
 
@@ -154,27 +162,30 @@ version sdk =
   B.sdkMeta sdk
   |> R.map (fn meta -> _ = C.say "QOS Portable {C.textOr "development" "release" meta} ({C.api}, {C.session})"; Unit).
 
+native : String -> (RV.Target -> Result a String) -> Result a String .
+native name body = case RV.find name of
+    O.Some t -> body t
+  | O.None -> Err "unknown target {name}; use qos-portable, {RV.targets |> L.map (fn t -> t.name) |> S.join " or "}".
+
 command : String -> List String -> Result Unit String .
 command _ Nil = usageError "choose a command (see --help)".
 command _ ("-h" :: _) = Ok (C.say helpText).
 command _ ("--help" :: _) = Ok (C.say helpText).
 command sdk ("--version" :: _) = version sdk.
 command sdk ("new" :: rest) =
-  withArgs rest Nil Nil 1 (fn a ->
+  withArgs rest ["--kind"] Nil 1 (fn a ->
     case a.positional of
-        [dest] -> scaffold sdk dest
+        [dest] -> scaffold sdk (O.withDefault "desktop" (value a "--kind")) dest
       | _ -> usageError "the following arguments are required: destination").
 command sdk ("build" :: rest) =
-  withArgs rest ["--compiler", "--target", "--board"] ["-v", "--verbose", "-f", "--force"] 1 (fn a ->
+  withArgs rest ["--compiler", "--target", "--board", "--window"] ["-v", "--verbose", "-f", "--force"] 1 (fn a ->
     project = argOr a 0 ".";
     compiler = value a "--compiler";
     verbose = flag a ["-v", "--verbose"];
-    board = value a "--board";
     (case O.withDefault "qos-portable" (value a "--target") of
-        "riscv32-qos" -> RV.build sdk project compiler verbose (O.withDefault "" board)
-      | "qos-portable" -> if O.isSome board then Err "--board requires --target riscv32-qos" else
+        "qos-portable" -> if O.isSome (value a "--board") or O.isSome (value a "--window") then Err "--board and --window need --target riscv32-qos or riscv64-qos" else
           B.build sdk project compiler verbose (flag a ["-f", "--force"])
-      | t -> Err "unknown build target {t}") |> R.map (fn d -> Unit)).
+      | name -> native name (fn t -> RV.build sdk project compiler verbose t (value a "--board") (O.withDefault "foreground" (value a "--window")))) |> R.map (fn d -> Unit)).
 command sdk ("disk" :: "create" :: rest) =
   withArgs rest ["--profile", "--size"] Nil 1 (fn a ->
     case (a.positional, value a "--profile", value a "--size") of
@@ -200,8 +211,13 @@ command sdk ("install" :: rest) =
           [archive, dest] -> I.install sdk archive dest
         | _ -> Err "usage: qos install APP.qa DISK").
 command sdk ("run" :: rest) =
-  withArgs rest ["--disk"] ["--trace"] 1 (fn a ->
-    case a.positional of
+  withArgs rest ["--disk", "--target", "--board"] ["--trace"] 1 (fn a ->
+    target = O.withDefault "qos-portable" (value a "--target");
+    if target != "qos-portable" then
+      if flag a ["--trace"] then Err "--trace applies to qos-portable" else
+      native target (fn t -> RV.run sdk (argOr a 0 ".") t (value a "--board") (value a "--disk"))
+    else if O.isSome (value a "--board") then Err "--board needs --target riscv32-qos or riscv64-qos"
+    else case a.positional of
         Nil -> runApp sdk "." (value a "--disk") (flag a ["--trace"])
       | target :: _ ->
           if H.isDir target then runApp sdk target (value a "--disk") (flag a ["--trace"])
