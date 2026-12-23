@@ -161,7 +161,7 @@ main =
   (o9, how9) = runToEnd me "main = blkPages 0." 400;
   _ = check "nor the raw disk: {how9}" (strIndexOf "blkPages (the raw disk) is not granted" how9 >= 0);
   (o10, how10) = runToEnd me "main = kill 5." 400;
-  _ = check "a handle that is not an actor does not compile: {how10}" (strIndexOf "compile failed" how10 >= 0 and strIndexOf "cannot unify" how10 >= 0);
+  _ = check "a handle that is not an actor does not compile: {how10}" (strIndexOf "compile failed" how10 >= 0 and strIndexOf "Type mismatch in application of kill" how10 >= 0);
   # what main started goes with it, and a stop ends every actor
   left = startedPid me "unsafe program.\nnap : unsafe Self Int -> Unit .\nnap me = _ = receive me; nap me.\nmain = _ = spawn nap; _ = spawn nap; \"left two\"." 400;
   _ = check "a program's actors end with its root ({left})" (left == 0);

@@ -112,7 +112,7 @@ view sid m =
 # void, the console -- every class the app can ever use appears once.
 cssAll t = G.cssFor (El "div" Nil (t :: view 1 sampleModel :: Nil)).
 sampleModel =
-  m0 = seed |> List.fold (fn l mm -> apply mm l) initModel;
+  m0 = seed |> List.fold (fn mm l -> apply mm l) initModel;
   m1 = apply (apply m0 "sale 1 ana 0 0 0 1650 150 FW=3=500") "sale 2 ben 0 1 550 550 50 LB=1=400";
   m2 = apply m1 "void 1 ana 0";
   sPut m2 { noSess | sid = 1, cashier = "ana", cart = ("FW", 2) :: ("BR", 1) :: Nil, toast = "sample", role = "ok", con = "> help" :: Nil }.
@@ -187,17 +187,17 @@ commit m line = apply { m | pend = line :: m.pend, events = m.events + 1 } line.
 
 boot m me None =
   _ = print "[pos1] no disk: the shop lives in memory for this run";
-  seed |> List.fold (fn l mm -> apply mm l) m.
+  seed |> List.fold (fn mm l -> apply mm l) m.
 boot m me (Some fs) =
   r = FS.replay me fs logUrl;
   m2 = replayed m r;
   _ = drop r;
   m3 = if pCount m2.cat == 0
-    then seed |> List.fold (fn l mm -> commit mm l) m2
+    then seed |> List.fold (fn mm l -> commit mm l) m2
     else m2;
   _ = print "[pos1] log: {m3.events} lines, {pCount m3.cat} products, {List.len m3.sales} sales, revenue {money m3.revenue}";
   flush (me, Some fs) { m3 | fsOn = 1 }.
-replayed m (Ok s) = Core.lines s |> List.fold (fn l mm -> apply { mm | events = mm.events + 1 } l) m.
+replayed m (Ok s) = Core.lines s |> List.fold (fn mm l -> apply { mm | events = mm.events + 1 } l) m.
 replayed m (Err e) = m.
 
 flush env m = case m.pend of
@@ -224,7 +224,7 @@ rebuildWith me (Some fs) m =
   r = FS.replay me fs logUrl;
   m2 = replayed initModel r;
   _ = drop r;
-  diffs = m.cat |> List.fold (fn p acc -> acc + bi (stockOf m2.cat p.sku != p.stock)) 0;
+  diffs = m.cat |> List.fold (fn acc p -> acc + bi (stockOf m2.cat p.sku != p.stock)) 0;
   if diffs == 0
     then (m, "stock matches the log ({List.len m2.sales} sales folded)")
     else ({ m | cat = m2.cat, revenue = m2.revenue, sales = m2.sales }, "rebuilt from the log: {diffs} products corrected").
@@ -242,7 +242,7 @@ applySale m r = case r of
       s = { n = num n, cashier = who, at = num at, pay = num pay, tendered = num tend, total = num total,
             tax = num tax, lines = ls, voided = 0, voidBy = "", voidAt = 0 };
       { m | sales = s :: m.sales, nsale = imax m.nsale (num n), revenue = m.revenue + num total,
-            cat = ls |> List.fold (fn l c -> takeLine c l) m.cat }
+            cat = ls |> List.fold (fn c l -> takeLine c l) m.cat }
   | x -> m.
 takeLine cat (sku, q, pr, nm) = setStock cat sku (0 - q).
 giveLine cat (sku, q, pr, nm) = setStock cat sku q.
@@ -256,7 +256,7 @@ applyVoid m n who at =
     then
     { m | sales = m.sales |> List.map (fn x -> markVoid x n who at),
           revenue = m.revenue - s.total,
-          cat = s.lines |> List.fold (fn l c -> giveLine c l) m.cat }
+          cat = s.lines |> List.fold (fn c l -> giveLine c l) m.cat }
     else m.
 markVoid x n who at | x.n == n = { x | voided = 1, voidBy = who, voidAt = at }.
 markVoid x n who at = x.
@@ -290,7 +290,7 @@ setQty m sid s (sku, ns) =
       then refuse m2 sid "{p.name}: only {p.stock} left, set to {c}"
       else say m2 sid "".
 
-subtotal m cart = cart |> List.fold (fn l acc -> acc + lineTotal m l) 0.
+subtotal m cart = cart |> List.fold (fn acc l -> acc + lineTotal m l) 0.
 lineTotal m (k, q) = q * priceOf m.cat k.
 taxOn m sub = (sub * m.tax + 5000) / 10000.
 totalOf m cart = sub = subtotal m cart; sub + taxOn m sub.
@@ -613,7 +613,7 @@ dayOf t = t / 86400.
 
 # Prelude
 
-rev l acc = l |> List.fold (fn x xs -> x :: xs) acc.
+rev l acc = l |> List.fold (fn xs x -> x :: xs) acc.
 num s = Core.parseDigits s.
 words s =
   n = String.len s;

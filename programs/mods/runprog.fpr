@@ -139,9 +139,12 @@ boot self owner qa budget cols rows =
       | Ok u -> serve self owner held.
 # What the program sends its host comes to this mailbox too, and is read by its
 # sender (heard).
+# The loop hands its last state back, and by its type that state may still hold
+# the process, so it is matched and the process stopped, not dropped with `_ =`.
+# Every step that ends the loop has already stopped it and returns Done.
 serve : Self Cmd -> Actor p -> Proc -> Unit .
 serve self owner proc =
-  _ = Sys.loop (Live proc) (fn st -> case st of
+  case Sys.loop (Live proc) (fn st -> case st of
       Done -> (False, Done)
     | Live p -> case T.takeFrom self owner of
         Err why -> _ = stop p; (False, Done)
@@ -159,8 +162,9 @@ serve self owner proc =
               (True, Live next)
           | (text, said, Ended how) ->
               _ = T.reply to (Step text said False how);
-              (False, Done));
-  Unit.
+              (False, Done)) of
+      Done -> Unit
+    | Live p -> _ = stop p; Unit.
 
 pollActor : Me -> Actor Cmd -> Step .
 pollActor me actor = case T.call me actor Poll of

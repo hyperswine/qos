@@ -154,7 +154,7 @@ typedef struct { uw cap; uw *base; } gfx_col_t;
 typedef struct {
   uint32_t tid, var;
   uw len, eltid, elvar, ncols;
-  uint8_t *kinds;   /* one byte per column: bit 0 raw word, bit 1 float bits (vec_layout.h VK_*) */
+  uint8_t *kinds;   /* one byte per column: bit 0 raw word, bit 1 float bits, bit 3 wide (vec_layout.h VK_*) */
   gfx_col_t **cols; /* the column directory */
 } gfx_vec_t;
 
@@ -171,6 +171,14 @@ static sw gfx_vec_int_at(V vec, uw i) {
    * can use -- refuse rather than reinterpret (kind bit 1) */
   if (x->kinds[0] & 2) fpr_cpanic("gfx: packed dynamics: float column, expected Int");
   if (x->kinds[0] & 1) return (sw)raw;
+  /* a wide Int column (VK_WIDE) has held an Int beyond the small range once.
+   * Its small Ints are still raw words; a large one is a word whose top two
+   * bits differ (VW_SMALL), and no position or colour is that large */
+  if (x->kinds[0] & 8) {
+    if ((raw ^ (raw << 1)) >> (sizeof(uw) * 8 - 1))
+      fpr_cpanic("gfx: packed dynamics: an Int too large for a scene");
+    return (sw)raw;
+  }
   V v = (V)raw;
   if (!ISINT(v)) fpr_cpanic("gfx: packed dynamics: element not an Int");
   return UNTAG(v);
