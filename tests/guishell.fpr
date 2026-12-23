@@ -1,4 +1,8 @@
-# Pointer protocol, empty/partial grids, page clamps and refusal behavior.
+# Intent: the Main shell's pure state, driven without a screen or services: its picture
+# key while idle, and in the launcher grid the keys, pointer, pages and the Logs pane.
+# Main starts in the HUD, so the test enters the launcher with F2 as a user does.
+# Pixel positions are the default 960 x 600 layout's; tiles are found by id, never by number.
+# Neighbors: external/qos-guishell/src/guishell.fpr (its tests/ cover the HUD), .github/workflows/ci.yml.
 #: expect guishell: HOLDS
 unsafe extbase.
 T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
@@ -55,32 +59,52 @@ retention me env initial =
   _ = check (S.staticKey (S.reviseView frame ack) == S.staticKey frame);
   _ = check (changed frame {frame | inner = AW.Frame 7 2 (S2.Box Nil Nil) ["changed"] "Ready"});
   Unit.
+# where a tile is in the grid, -1 when absent
+position id ts =
+  (n, found) = List.fold (fn state tile ->
+    (i, at) = state;
+    S.Tile tid title hint table = tile;
+    (i + 1, if tid == id then i else at)) (0, 0 - 1) ts;
+  found.
+# n tiles whose archives were refused: "bad1" to "bad<n>"
+refusedTiles : (n : Int | measure n) -> _ .
+refusedTiles n = if n <= 0 then Nil else S.Tile "bad{n}" "bad" "refused" (0 - 100) :: refusedTiles (n - 1).
+# F2, which swaps the HUD and the launcher
+f2 = 60.
 main =
   me = myself Unit;
   # no services: each has ended
   q = QS.Qsys (spawn (fn self -> Unit)) None (spawn (fn self -> Unit)) (spawn (fn self -> Unit)) Nil;
-  ts = S.cat S.shortcuts [S.Tile "bad" "bad" "refused" (0 - 100),
-       S.Tile "x" "x" "refused" (0 - 100), S.Tile "last" "last" "refused" (0 - 100)];
+  # one full page and one tile more, whatever the number of built-in shortcuts:
+  # the last page is then a partial grid
+  capacity = (L.layout 960 600).capacity;
+  ts = S.cat S.shortcuts (refusedTiles (capacity + 1 - S.count S.shortcuts));
   # no services: the pane and session workers have ended
   env = (q, ts, 0, spawn (fn self -> Unit), spawn (fn self -> Unit));
-  m = S.init env;
+  start = S.init env;
+  _ = check (start.hudMode and (S.key env f2 (S.key env f2 start)).hudMode);
+  # The first tick runs the start-up commands. There are no services here, so
+  # the preferences fail to load, and the menu says so: that is a new picture,
+  # once. Retention is about the ticks after it.
+  m = idleTurns me env 1 (S.key env f2 start);
+  _ = check (not m.hudMode);
   _ = retention me env m;
   p = S.page env m 100;
-  _ = check (p.page == 1 and p.selected == 6);
+  _ = check (p.page == 1 and p.selected == capacity);
   first = S.page env m (0 - 10);
   _ = check (first.page == 0);
   emptySlot = S.pointerEvent env 2 450 350 (S.pointerEvent env 1 450 350 p);
-  _ = check (emptySlot.selected == 6 and emptySlot.active == 0);
+  _ = check (emptySlot.selected == capacity and emptySlot.active == 0);
   gap = S.pointerEvent env 2 330 180 (S.pointerEvent env 1 330 180 m);
   _ = check (gap.selected == 0 and gap.active == 0);
   clock = S.pointerEvent env 2 80 180 (S.pointerEvent env 1 80 180 m);
   _ = check (clock.active == 0 - 1);
   home = S.pointerEvent env 2 800 550 (S.pointerEvent env 1 800 550 clock);
   _ = check (home.active == 0);
-  refused = S.openTile env {m | selected = 4};
+  refused = S.openTile env {m | selected = position "bad1" ts};
   _ = check (refused.active == 0 and String.len refused.status > 0);
   _ = logRows 0;
-  openedLogs = S.openTile env {m | selected = 2};
+  openedLogs = S.openTile env {m | selected = position "logs" ts};
   logs = {openedLogs | pane = {openedLogs.pane | rows = ST.wrapLines (Sys.logSnap 0), phase = PN.Ready}, commands = Nil};
   _ = check (logs.pane.scroll == 0);
   down = S.key env 108 logs;

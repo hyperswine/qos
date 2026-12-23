@@ -45,3 +45,6 @@ Beyond CI: `tests/runprog.fpr` on 8 harts and on 1, `tests/pathnotes.fpr`, `test
 and `tests/panemvu.fpr` on the Portable host; Main booted with the six rebuilt apps and each one
 opened. `tests/guishell.fpr` fails an invariant, and fails the same way on `main` with the old
 pin.
+
+Update, the same day: that test was out of date, not the shell. It is corrected, and CI now runs
+it with `panemvu` and `appjobs` (`tools/hosted-fixtures.sol`).

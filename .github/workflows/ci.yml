@@ -254,11 +254,11 @@ jobs:
   # `qos new` / `qos build`. Official package-portable-sdk.sol requires
   # Mach-O minos 27 and a prebuilt Main profile; GitHub-hosted runners
   # are not macOS 27, and building Main plus its six apps after the
-  # compiler would exceed a ~20 minute budget, so packaging and
+  # compiler would exceed the job's time limit, so packaging and
   # disk/install/run are reported rather than required.
   portable-sdk:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -342,6 +342,16 @@ jobs:
           name: portable-property-failures
           path: build/properties/*.log
           if-no-files-found: ignore
+      # The qa64-corpus job compiles these and runs none: tests/guishell.fpr was
+      # out of date for a month without any check here noticing.
+      - name: The Main shell's tests run on the headless host
+        env:
+          FPRISC_ROOT: ${{ github.workspace }}/fprisc
+          FPR_HOME: ${{ github.workspace }}
+          FPR_PATH: ${{ github.workspace }}/programs:${{ github.workspace }}/fprisc
+        run: |
+          export PATH="$(brew --prefix lld)/bin:$PATH"
+          "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol guishell panemvu appjobs
       - name: Smoke qos new and qos build
         run: |
           export PATH="$RUNNER_TEMP/qos-portable-prefix/bin:$(brew --prefix lld)/bin:$PATH"
@@ -381,6 +391,6 @@ jobs:
         run: |
           echo "package-portable-sdk.sol is not run on this runner:"
           echo "- it refuses binaries whose Mach-O minos is not 27, and GitHub-hosted macos-15 is not macOS 27"
-          echo "- a release package also needs a prebuilt Main profile and both hosts, which would blow the 20 minute budget after compiling fpr"
+          echo "- a release package also needs a prebuilt Main profile and both hosts, which would blow the job's time limit after compiling fpr"
           echo "qos disk create / install / run Main were not smoked for the same reason (no Main profile in this staged prefix)."
           echo "A contributor on macOS 27 can still run the official packager against a staged prefix that includes --profile and --lld."

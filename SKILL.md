@@ -274,6 +274,7 @@ S="$FPRISC_ROOT/fpr"                   # run from the QOS root
 "$S" sol tools/qbuild.sol pack tests/sol-hello.fpr --out dist/hello --bundle && ./dist/hello/run
 "$S" sol tools/sweep.sol                        # policy + host + bundle smoke; not a full test suite
 "$S" sol tools/native-fixtures.sol plic blockrange   # tests/NAME.fpr on QEMU virt
+"$S" sol tools/hosted-fixtures.sol guishell panemvu  # tests/NAME.fpr on qos/qosp
 "$S" sol tools/native-image-check.sol rv64      # process images; also rv32
 ```
 
