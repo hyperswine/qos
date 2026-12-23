@@ -109,7 +109,7 @@ appNote : _ -> String -> _ .
 appNote m line =
   f = LD.bind "editLine";
   cP = @Model.count;
-  ({m | notes = List.take (f line :: m.notes) m.cap, count = cP.get m + 1}, Nil).
+  ({m | notes = List.take m.cap (f line :: m.notes), count = cP.get m + 1}, Nil).
 
 # the string tier: any schema leaf, set from a wire string; a refusal
 # is transactional and LOGGED, never applied
