@@ -1,3 +1,4 @@
+#: expect filelazy: HOLDS
 unsafe extbase.
 Q = use "../programs/mods/qsys".
 EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
@@ -14,7 +15,8 @@ store count me =
   answer = case tag of
       3 -> Ok "existing"
     | 5 -> Ok "{count}"
-    | 12 -> Ok "1"
+    | 12 -> Ok (if key == "/buffered" then "buffered" else "1")
+    | 16 -> Err "data partition full"
     | 11 -> Ok ""
     | other -> Err "unexpected storage operation";
   _ = SP.reply ret answer;
@@ -38,4 +40,14 @@ main =
   _ = check (ok (EP.read me handle 0) == EP.IStr "existing");
   _ = check (ok (FS.stats me st "") == "1");
   _ = ok (EP.close me handle);
+  # A buffered open and close must need no Delete. A refused write must
+  # reload the old contents. This owner rejects every unexpected tag.
+  buffered = spawn (Q.fileActor st "/buffered");
+  _ = ok (EP.register me ns "/buffered" buffered);
+  unused = ok (EP.open me ns "/buffered" "save");
+  attempt = ok (EP.open me ns "/buffered" "save");
+  _ = ok (EP.close me unused);
+  _ = check (case EP.write me attempt (EP.IStr "replacement") of Err why -> strIndexOf "data partition full" why >= 0 | _ -> False);
+  _ = check (ok (EP.read me attempt 0) == EP.IStr "existing");
+  _ = ok (EP.close me attempt);
   "filelazy: HOLDS".

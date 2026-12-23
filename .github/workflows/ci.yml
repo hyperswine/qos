@@ -5,8 +5,14 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '23 15 * * *'
 permissions:
   contents: read
+# A retry retains its run number. Use the same rotating trace on every
+# platform and keep the fixed allocator digest as a cross-platform check.
+env:
+  QOS_NIGHTLY: ${{ github.event_name == 'schedule' && '1' || '0' }}
 jobs:
   sol-native:
     runs-on: ubuntu-latest
@@ -145,7 +151,10 @@ jobs:
           apt-get install -y --no-install-recommends gcc-riscv64-unknown-elf qemu-system-riscv
           export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
           sol tools/allocator-properties.sol
-          sol tools/native-fixtures.sol plic virtio netpolicy blockrange leaseslots blocklifecycle disknative fsbench
+          if [ "$QOS_NIGHTLY" = 1 ]; then
+            sol tools/allocator-properties.sol --seed "$((GITHUB_RUN_NUMBER % 2147483646 + 1))" --steps 8192
+          fi
+          sol tools/native-fixtures.sol plic virtio netpolicy blockrange leaseslots blocklifecycle disknative fsbench nativesave
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -236,6 +245,9 @@ jobs:
           "$FPR_HOME/fpr" run tests/scrolltext.fpr
           export FPRISC_ROOT="$FPR_HOME"
           "$FPR_HOME/fpr" sol tools/property-check.sol host
+          if [ "$QOS_NIGHTLY" = 1 ]; then
+            "$FPR_HOME/fpr" sol tools/property-check.sol host --seed "$((GITHUB_RUN_NUMBER % 2147483646 + 1))" --cases 4096
+          fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -250,15 +262,11 @@ jobs:
           export FPR_PATH="$GITHUB_WORKSPACE/fprisc"
           "$FPRISC_ROOT/fpr" sol tools/corpus-check.sol --jobs "$(nproc)"
 
-  # Stage a Portable SDK on GitHub's macos-15 (Apple Silicon) and smoke
-  # `qos new` / `qos build`. Official package-portable-sdk.sol requires
-  # Mach-O minos 27 and a prebuilt Main profile; GitHub-hosted runners
-  # are not macOS 27, and building Main plus its six apps after the
-  # compiler would exceed the job's time limit, so packaging and
-  # disk/install/run are reported rather than required.
+  # Keep the headless SDK fast on pushes. Scheduled and manual runs
+  # also build Main and exercise the extracted apps on a real GL host.
   portable-sdk:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
         with:
@@ -274,7 +282,7 @@ jobs:
       - name: Install build dependencies
         id: native
         run: |
-          brew install pkgconf libgit2 libarchive lld ghc cabal-install
+          brew install pkgconf libgit2 libarchive lld glfw ghc cabal-install
           echo "versions=$(brew list --versions ghc libgit2 libarchive | tr ' \n' '--')" >> "$GITHUB_OUTPUT"
       - name: Cache Cabal store
         uses: actions/cache@v4
@@ -315,17 +323,73 @@ jobs:
         run: |
           export PATH="$(brew --prefix lld)/bin:$PATH"
           "$FPRISC_ROOT/fpr" sol tools/build-host.sol plain
+          profile=(--surface-host none)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            "$FPRISC_ROOT/fpr" sol tools/build-host.sol gl
+            mkdir -p "$RUNNER_TEMP/profile"
+            "$FPRISC_ROOT/fpr" sol tools/build-checkout-app.sol app external/qos-guishell/src/main.fpr \
+              "$RUNNER_TEMP/profile/main.qa" "$RUNNER_TEMP/main-build" ""
+            profile=(--profile "$RUNNER_TEMP/profile")
+          fi
           "$FPRISC_ROOT/fpr" sol tools/stage-portable-sdk.sol \
             --fprisc "$FPRISC_ROOT" \
-            --compiler "$FPRISC_ROOT/fpr" --surface-host none \
+            --compiler "$FPRISC_ROOT/fpr" "${profile[@]}" \
             --output "$RUNNER_TEMP/qos-portable-prefix"
           "$FPRISC_ROOT/fpr" sol tools/sdk-developer-check.sol "$RUNNER_TEMP/qos-portable-prefix"
+      # App revisions from qos-distribution da4470a506f3. Terminal also runs on pushes.
+      - uses: actions/checkout@v4
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        with:
+          repository: hyperswine/qos-clock
+          ref: 267f388d4c27fc131364cf7ec04eb922da6615c6
+          path: desktop-apps/qos-clock
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        with:
+          repository: hyperswine/qos-files
+          ref: eb464147b5ae0ef1740a975ae67d9446bdd1005c
+          path: desktop-apps/qos-files
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        with:
+          repository: hyperswine/qos-editor
+          ref: c6170c031753ee7756f8575b0d338bfa93c93420
+          path: desktop-apps/qos-editor
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: hyperswine/qos-terminal
-          ref: 396d44c058cad5ba93d3c50646f0c977acf5e594
-          path: apps-terminal
+          ref: 40c6c23f88df3538808029a26fea7127a210e193
+          path: desktop-apps/qos-terminal
           persist-credentials: false
+      - uses: actions/checkout@v4
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        with:
+          repository: hyperswine/qos-logs
+          ref: a223c8584a14826491e8931f666b1ff4331d23c5
+          path: desktop-apps/qos-logs
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        with:
+          repository: hyperswine/qos-disk
+          ref: ea6403d728f9c11fc60dc4afa51260d521d83a76
+          path: desktop-apps/qos-disk
+          persist-credentials: false
+      - name: Boot Main and exercise the six installed apps
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          FPRISC_ROOT: ${{ github.workspace }}/fprisc
+          FPR_HOME: ${{ github.workspace }}
+          FPR_PATH: ${{ github.workspace }}/programs:${{ github.workspace }}/fprisc
+        run: |
+          export PATH="$(brew --prefix lld)/bin:$PATH"
+          prefix="$RUNNER_TEMP/qos-portable-prefix"
+          out="$RUNNER_TEMP/desktop"
+          "$FPRISC_ROOT/fpr" sol tools/desktop-qualification.sol build "$prefix" desktop-apps "$out"
+          "$FPRISC_ROOT/fpr" sol tools/desktop-qualification.sol run "$prefix" "$out"
       - name: Check allocator, sessions, recovery, actor lifecycle and Terminal
         env:
           FPRISC_ROOT: ${{ github.workspace }}/fprisc
@@ -335,7 +399,13 @@ jobs:
           export PATH="$(brew --prefix lld)/bin:$PATH"
           "$FPRISC_ROOT/fpr" sol tools/allocator-properties.sol --host
           "$FPRISC_ROOT/fpr" sol tools/property-check.sol system "$RUNNER_TEMP/qos-portable-prefix"
-          "$FPRISC_ROOT/fpr" sol tools/property-check.sol terminal "$RUNNER_TEMP/qos-portable-prefix" apps-terminal
+          "$FPRISC_ROOT/fpr" sol tools/property-check.sol terminal "$RUNNER_TEMP/qos-portable-prefix" desktop-apps/qos-terminal
+          if [ "$QOS_NIGHTLY" = 1 ]; then
+            seed=$((GITHUB_RUN_NUMBER % 2147483646 + 1))
+            "$FPRISC_ROOT/fpr" sol tools/allocator-properties.sol --host --seed "$seed" --steps 8192
+            "$FPRISC_ROOT/fpr" sol tools/property-check.sol system "$RUNNER_TEMP/qos-portable-prefix" --seed "$seed" --cases 128
+            "$FPRISC_ROOT/fpr" sol tools/property-check.sol terminal "$RUNNER_TEMP/qos-portable-prefix" desktop-apps/qos-terminal --seed "$seed" --cases 512
+          fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -352,6 +422,8 @@ jobs:
         run: |
           export PATH="$(brew --prefix lld)/bin:$PATH"
           "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol guishell panemvu appjobs
+          "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol filelazy bufferedsave
+          "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol runprog
       - name: Smoke qos new and qos build
         run: |
           export PATH="$RUNNER_TEMP/qos-portable-prefix/bin:$(brew --prefix lld)/bin:$PATH"
@@ -387,10 +459,5 @@ jobs:
         run: |
           export PATH="$RUNNER_TEMP/qos-portable-prefix/bin:$(brew --prefix lld)/bin:$PATH"
           "$GITHUB_WORKSPACE/fprisc/fpr" sol tools/reproducible-build-check.sol qos
-      - name: Report packaging and Main-disk limits
-        run: |
-          echo "package-portable-sdk.sol is not run on this runner:"
-          echo "- it refuses binaries whose Mach-O minos is not 27, and GitHub-hosted macos-15 is not macOS 27"
-          echo "- a release package also needs a prebuilt Main profile and both hosts, which would blow the job's time limit after compiling fpr"
-          echo "qos disk create / install / run Main were not smoked for the same reason (no Main profile in this staged prefix)."
-          echo "A contributor on macOS 27 can still run the official packager against a staged prefix that includes --profile and --lld."
+      - name: Report packaging limit
+        run: echo "Release packaging requires macOS 27. This job tests the staged SDK on macOS 15."

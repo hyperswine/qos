@@ -20,7 +20,7 @@
 # Invariants: Flush-capable services use v3 (data-before-metadata barriers,
 # alternating checksummed superblocks at pages 0 and np-1, staged SWAP
 # compaction); invalid nonzero media is never silently reformatted; actor
-# handles Wire.TimedRpc tags 1..14 and stops itself on partial I/O failure.
+# handles Wire.TimedRpc tags 1..17 and stops itself on partial I/O failure.
 #
 # qlog.fpr -- the append-only page log, as a separately compiled module,
 #             plus the STORAGE ACTOR System.qa spawns to own it.
@@ -96,11 +96,13 @@
 #   tag 4 tombstone     5 stats           6 compact
 #   tag 7 append-bulk (payload = packed chunks)   8 verify-hashes
 #   tag 9 replace a replay value atomically (durable v3 only)
+#   tag 16 buffered v2 save, 17 create an absent record only
 # Diagnostics stay text inside qlog; the reply types them on the way out.
 
 Core = use "./coreutil#b3:af0bd54e7488fa08a7ba64f2aa7dbbbe".
 Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
-P = use "std/storageprotocol#b3:f9a10c6fdc49c83e98ff8a298c9d7eff".
+Abi = use "std/storageprotocol#b3:f9a10c6fdc49c83e98ff8a298c9d7eff".
+P = use "std/storageprotocol#b3:51c7de56c424b1b449219cc9ed2d1d67".
 # Page-source choice is explicit. Raw access is for standalone tools/tests;
 # all storage actors and native bootstrap use a routed block service.
 B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
@@ -1720,6 +1722,31 @@ replaceSealedCached dev head url pay seal pages revs =
         Ok (end, CacheV3 nextSeal pages revs)
       else Err "superblock generation exhausted"
     else Err "invalid record fields".
+# A buffered save publishes the tombstone and replacement under one head.
+# Admission failures leave the old head untouched. The dirty marker rolls
+# back interrupted writes on reopen. A device without flush can still lose
+# buffered pages on power failure, so durable Replace remains v3-only.
+replaceBufferedCached dev head url pay cache =
+  loaded = case cache of CacheNone -> loadCache dev | other -> other;
+  case loaded of
+    CacheV2 (Meta h v w c d sw mr) ->
+      pl = String.len pay;
+      np = ceilDiv pl pgsz;
+      end = head + 2 + np;
+      if h != head then Err "stale log head"
+      else if end > (if d > 0 then d else pageCount dev) then Err "data partition full"
+      else if not (validKey url) then Err "invalid record fields"
+      else
+        del = hdrLineH "QDEL" 0 0 url (hashStr "");
+        rec = hdrLineH "QREC" np pl url (hashStr pay);
+        if String.len del > pgsz or String.len rec > pgsz then Err "record header exceeds one page"
+        else
+          _ = pageWrite dev 0 (sbLineM (Meta head v 1 0 d sw mr));
+          _ = writePairPages dev head del "" 0 rec pay np;
+          published = Meta end v 0 1 d sw mr;
+          _ = pageWrite dev 0 (sbLineM published);
+          Ok (end, CacheV2 published)
+  | other -> Err "buffered save requires v2 storage".
 replaceCached dev head url pay cache =
   loaded = case cache of CacheNone -> loadCache dev | other -> other;
   case loaded of
@@ -1760,8 +1787,8 @@ aAgain me initial =
           (True, T.tidy me next)
       | stale -> _ = drop borrowed; (True, fresh));
   stop "qlog: actor loop exited".
-usesRequestKey tag = tag == 1 or tag == 2 or tag == 3 or tag == 4 or tag == 5 or tag == 9 or tag == 10 or tag == 11 or tag == 12 or tag == 15.
-usesRequestPayload tag = tag == 2 or tag == 7 or tag == 9 or tag == 11 or tag == 13 or tag == 15.
+usesRequestKey tag = tag == 1 or tag == 2 or tag == 3 or tag == 4 or tag == 5 or tag == 9 or tag == 10 or tag == 11 or tag == 12 or tag == 15 or tag == 16 or tag == 17.
+usesRequestPayload tag = tag == 2 or tag == 7 or tag == 9 or tag == 11 or tag == 13 or tag == 15 or tag == 16 or tag == 17.
 aTimed dev me head idx cache tidy message ret until tag url pay =
   if Wire.expired until then
     _ = drop message;
@@ -1817,7 +1844,7 @@ collectIndexNames idx seen acc = case idx of
     Nil -> strJoin "\n" (Core.revS acc Nil)
   | (Ent key page pl off len body) :: rest -> if member seen key then collectIndexNames rest seen acc
       else collectIndexNames rest (key :: seen) (key :: acc).
-aServe : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> Int -> String -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aServe : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String Abi.StorageError), Int, Bool) -> Int -> String -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aServe dev me head idx cache tidy replyTo tag url pay =
   case tag of
     1 -> pageProbe dev >> P.reply replyTo (latestNewest dev idx url) >> (((dev, head, idx), cache), tidy)
@@ -1830,6 +1857,9 @@ aServe dev me head idx cache tidy replyTo tag url pay =
   | 7 -> aAppendBulk dev me head idx cache tidy replyTo pay
   | 13 -> aAppendBulk dev me head idx cache tidy replyTo pay
   | 8 -> P.reply replyTo (verifyLog dev head)               >> (((dev, head, idx), cache), tidy)
+  | 16 -> replaceReply dev me head idx cache tidy replyTo url pay (replaceBufferedCached dev head url pay cache)
+  | 17 -> if idxCountE idx url == 0 then aAppend dev me head idx cache tidy replyTo "QREC" url pay
+      else P.reply replyTo (Err "recovery file already exists") >> (((dev, head, idx), cache), tidy)
   | 9 -> aReplace dev me head idx cache tidy replyTo url pay
   | 15 -> P.reply replyTo (rangeRead dev idx cache url pay) >> (((dev, head, idx), cache), tidy)
   | 12 -> P.reply replyTo (saveGenerationCached dev cache url) >> (((dev, head, idx), cache), tidy)
@@ -1968,7 +1998,7 @@ aReplace dev me head idx cache tidy replyTo url bytes =
 replaceReply dev me head idx cache tidy replyTo url bytes result = case result of
     Err why -> P.reply replyTo (Err why) >> (((dev, head, idx), cache), tidy)
   | Ok (end, cache2) -> aAppendOk dev me (head + 1) (dropUrlE idx url) cache2 tidy replyTo "QREC" url bytes end.
-aReplay : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aReplay : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String Abi.StorageError), Int, Bool) -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aReplay dev me head idx cache tidy replyTo url =
   _ = pageProbe dev;
   (bytes, idx2) = replayFill True True "" dev idx idx url Nil Nil 0 (0 - 1) "";
@@ -1984,12 +2014,12 @@ aStatsCached dev head idx url cache =
 aStats2 head idx url m =
   Meta h v w c d sw mr = m;
   "head={head} url-records={idxCountE idx url} v={v} w={w} c={c} data-end={d} swap-head={sw} merkle={mr} pool-bytes={heapUsed Unit}".
-aAppend : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> String -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aAppend : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String Abi.StorageError), Int, Bool) -> String -> String -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppend dev me head idx cache tidy replyTo tag url pay =
   case appendCached dev head tag url pay cache of
     Err e -> P.reply replyTo (Err e) >> (((dev, head, idx), cache), tidy)
   | Ok (h2, cache2) -> aAppendOk dev me head idx cache2 tidy replyTo tag url pay h2.
-aAppendOk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> String -> String -> Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aAppendOk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String Abi.StorageError), Int, Bool) -> String -> String -> String -> Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppendOk dev me head idx cache tidy replyTo tag url pay h2 =
   # aTimed keeps the key and payload in this actor before dropping its
   # mailbox root. Conditional replacement bytes are sliced from that copy.
@@ -1999,7 +2029,7 @@ aAppendOk dev me head idx cache tidy replyTo tag url pay h2 =
          | False -> Ent url head size 0 size (cacheable pay) :: idx;
   _ = P.reply replyTo (Ok "");
   (((dev, h2, idx2), changed url cache), tidy).
-aAppendBulk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aAppendBulk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String Abi.StorageError), Int, Bool) -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppendBulk dev me head idx cache tidy replyTo pay =
   pl = String.len pay;
   count = packedCount pay 0 pl 0;
@@ -2007,13 +2037,13 @@ aAppendBulk dev me head idx cache tidy replyTo pay =
   case admitted of
     Err e -> P.reply replyTo (Err e) >> (((dev, head, idx), cache), tidy)
   | Ok (h2, cache2) -> aAppendBulkOk dev me head idx cache2 tidy replyTo pay h2.
-aAppendBulkOk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> String -> Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aAppendBulkOk : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String Abi.StorageError), Int, Bool) -> String -> Int -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aAppendBulkOk dev me head idx cache tidy replyTo pay h2 =
   # Parsed keys belong to the storage actor.
   idx2 = packedEntriesRev pay head (String.len pay) 0 (String.len pay) idx;
   _ = P.reply replyTo (Ok "");
   (((dev, h2, idx2), changedPack head idx2 cache), tidy).
-aCompact : PageSource -> Self Wire.Rpc -> Int -> MetaCache -> AC.Tidy -> (Actor (Int, Result String P.StorageError), Int, Bool) -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
+aCompact : PageSource -> Self Wire.Rpc -> Int -> MetaCache -> AC.Tidy -> (Actor (Int, Result String Abi.StorageError), Int, Bool) -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aCompact dev me head cache tidy replyTo =
   case compactRes dev head of
     Err why -> P.reply replyTo (Err why) >> (((dev, head, scanEntriesRev dev head 1 Nil), CacheNone), tidy)

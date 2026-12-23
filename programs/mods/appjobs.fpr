@@ -384,9 +384,11 @@ readMode io me ns path mode state =
 
 saveFileWith io me ns storage path text expected state = saveWith False io me ns storage path text expected state.
 saveWith revisioned io me ns storage path text expected state =
-  copy = String.cat path ".~save";
-  case writePathWith io me ns copy "save" text state of
-    (Err why, s1) -> (Err "save {path}: the safety copy failed ({why}); the file is unchanged", s1)
+  # A successful writer must never remove another editor's recovery copy.
+  # Create-only also protects a surviving file if IDs repeat after restart.
+  copy = "{path}.{AC.nowMs Unit}-{Sys.nextId Unit}.~save";
+  case writePathWith io me ns copy "save-copy" text state of
+    (Err why, s1) -> (Err "save {path}: the safety copy {copy} failed ({why}); the file is unchanged", s1)
   | (Ok u, s1) -> case saveTarget io me ns storage path expected text s1 of
       (Err why, s2) -> (Err "save {path} failed ({why}); your text is safe in {copy}", s2)
     | (Ok u2, s2) -> case (if revisioned then documentWith io me ns path s2 else readPathWith io me ns path s2) of

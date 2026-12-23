@@ -36,9 +36,10 @@ checkTarget work flags seed steps expected target =
 >! (targets,seed,steps) = case args Unit of
       [] -> (["rv32","rv64"],1984,2048)
     | ["--host"] -> ([],1984,2048)
+    | ["--host","--seed",s,"--steps",n] -> ([],parseInt s,parseInt n)
     | ["--mac"] -> (["arm64","x86_64","rv32","rv64"],1984,2048)
     | ["--seed",s,"--steps",n] -> (["rv32","rv64"],parseInt s,parseInt n)
-    | _ -> error "usage: sol tools/allocator-properties.sol [--host | --mac | --seed N --steps N]";
+    | _ -> error "usage: sol tools/allocator-properties.sol [--host | --mac | [--host] --seed N --steps N]";
   _ = K.check "invalid trace size or seed" (seed > 0 and seed <= 2147483646 and steps > 0 and steps <= 100000);
   runtime = "{B.setting "FPRISC_ROOT" "../fprisc"}/runtime";
   flags = ["-std=c11","-O2","-DFPR_BUDDY_MIN=64","-DFPR_PROCESS_HANDLES","-DTEST_SEED={seed}",

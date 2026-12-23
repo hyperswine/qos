@@ -8,6 +8,8 @@ The [SDK developer guide](docs/2026-12-23-DEVELOPER-WORKFLOW.md) covers
 project diagnostics, typed services, seeded tests and automatic previews
 in development builds. The [property testing guide](docs/2026-12-23-PROPERTY-TESTING.md)
 explains how to reproduce a failing edit, storage recovery or runtime trace.
+The [reliability guide](docs/2026-12-24-RELIABILITY.md) covers buffered
+saves, nightly seeds and booting Main with all six extracted apps.
 
 ## Sol-based contributor workflow
 

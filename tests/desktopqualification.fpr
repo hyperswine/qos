@@ -1,0 +1,42 @@
+# Intent: boot Main with its normal ports, renderer, disk and shutdown.
+# Only the sequence of user commands is scripted. One tick separates
+# opening and closing a real app session so its frame reaches the HUD.
+unsafe extbase.
+Shell = use "../external/qos-guishell/src/guishell".
+Hud = use "../external/qos-guishell/src/hud".
+MV = use "std/gameframe".
+AW = use "mods/appwire".
+apps = ["clock","files","editor","terminal","logs","disk"].
+init env = (Shell.init env, apps).
+update me env MV.ETick (m, remaining) =
+  case remaining of
+    [] -> (next, commands) = Shell.update me env (MV.EMsg "quit" "") m;
+          ((next, Nil),commands)
+  | id :: rest ->
+      if m.hud.windows == Nil then
+        url = "/apps/{id}.qa";
+        opened = Hud.openWindow url id False m.hud;
+        (next,commands) = Shell.update me env MV.ETick {m | hud = opened};
+        _ = case Hud.findWin opened.focused next.hud.windows of
+          None -> error "desktop: no window for {id}"
+        | Some win -> case win.frame of
+            AW.Frame sid rev scene vals status ->
+              if win.failed or sid <= 0 or next.hudSessions == Nil then error "desktop: {id} failed ({win.status})"
+              else print "desktop: {id} frame received"
+          | _ -> error "desktop: {id} did not return a frame";
+        ((next,remaining),commands)
+      else
+        closed = Hud.requestCloseWin m.hud.focused m.hud;
+        (next,commands) = Shell.update me env MV.ETick {m | hud = closed};
+        if next.hud.windows != Nil or next.hudSessions != Nil then error "desktop: {id} did not close"
+        else ((next,rest),commands).
+update me env ev (m, remaining) =
+  (next,commands) = Shell.update me env ev m;
+  ((next,remaining),commands).
+view self env vp (m, remaining) = Shell.view self env vp m.
+staticKey (m, remaining) = Shell.staticKey m.
+staticView vp (m, remaining) = Shell.staticView vp m.
+done (m, remaining) = if remaining == Nil then "desktop qualification: HOLDS" else error "desktop: premature exit".
+subs (m, remaining) = Shell.subs m.
+# The frame runner appends its statistics to the completion message.
+main = Shell.runProgram "qos-shell" (MV.MApp init update staticKey staticView view done subs) 960 600.

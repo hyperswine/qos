@@ -1,4 +1,5 @@
 #: expect nativesave: first boot HOLDS
+#: reopen nativesave: reopen HOLDS
 #: cflags -DQOS_BLK_TEST_NO_FLUSH
 # Boot twice on the same buffered virtio disk.
 unsafe extbase.
@@ -20,6 +21,12 @@ refused (Err why) = why == "storage generations require durable v3 storage".
 refused _ = False.
 unsupported (Err why) = P.kind why == P.Unsupported and P.outcome why == P.NotStarted.
 unsupported _ = False.
+# The failure tells the user where that attempt's text lives.
+recovery (Err why) =
+  label = "your text is safe in ";
+  start = strIndexOf label why;
+  if start < 0 then error why else String.sub why (start + String.len label) (String.len why - start - String.len label).
+recovery (Ok _) = error "stale save unexpectedly succeeded".
 main =
   me = myself Unit;
   ctx = ok (Lifecycle.start me);
@@ -40,8 +47,11 @@ main =
   _ = ok written;
   (again, done) = Jobs.saveFileWith CP.defaultIo me (Some ns) (Some fs) path "second" ["first"] state;
   _ = check (case again of Err why -> strIndexOf "storage generations require durable v3 storage" why >= 0 | Ok _ -> False);
-  _ = Lease.ended done;
+  (third, final) = Jobs.saveFileWith CP.defaultIo me (Some ns) (Some fs) path "third" ["first"] done;
+  _ = Lease.ended final;
+  _ = check (recovery third != recovery again);
+  _ = check (ok (FS.replay me fs (recovery third)) == "third");
   _ = check (ok (FS.replay me fs path) == "first");
-  _ = check (ok (FS.replay me fs "{path}.~save") == "second");
+  _ = check (ok (FS.replay me fs (recovery again)) == "second");
   _ = ok (Lifecycle.stop me ctx);
   if old == "" then "nativesave: first boot HOLDS" else "nativesave: reopen HOLDS".

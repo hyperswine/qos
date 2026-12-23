@@ -1,0 +1,62 @@
+#: expect bufferedsave: HOLDS
+# Intent: exercise the real Qlog owner on a flush-less, in-memory block
+# service. Only the page driver is simulated. The same pages survive reopen.
+unsafe extbase.
+B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+FS = use "../std/fs".
+Older = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+Q = use "../programs/mods/qlog".
+P = use "std/storageprotocol".
+C = use "std/storageclient".
+String = use "std/string".
+zero = String.repeat 4096 (String.fromCode 0).
+page pages n = case pages of
+    [] -> zero
+  | (p,bytes) :: rest -> if p == n then bytes else page rest n.
+padded data = data + String.sub zero 0 (4096 - String.len data).
+putTail pages p bytes =
+  if bytes == "" then pages
+  else n = if String.len bytes < 4096 then String.len bytes else 4096;
+    putTail ((p,padded (String.sub bytes 0 n)) :: pages) (p + 1) (String.sub bytes n (String.len bytes - n)).
+step self pages =
+  (who,id,cmd) = receive self;
+  (result,next) = case cmd of
+      B.Timed until B.Capacity -> (B.Pages 16,pages)
+    | B.Timed until B.Flush -> (B.Flushed False,pages)
+    | B.Timed until (B.Read p) -> (B.Page (page pages p),pages)
+    | B.Timed until (B.Write p bytes) -> (B.Written (String.len bytes),(p,padded bytes) :: pages)
+    | B.Timed until (B.WriteRecord p hdr payload) ->
+        (B.Written (String.len hdr + String.len payload),putTail ((p,padded hdr) :: pages) (p + 1) payload)
+    | _ -> error "unexpected block request";
+  _ = AC.reply (who,id) (Ok result);
+  (True,next).
+block self = _ = Sys.loop [(0,padded (Q.sbLineM (Q.Meta 1 2 0 1 10 10 0)))] (step self); Unit.
+check True = Unit.
+check False = error "buffered save invariant".
+ok (Ok value) = value.
+ok (Err why) = error "storage failure {P.message why}".
+requestStorage me store op = C.request me (C.Owner (Some store)) op.
+main =
+  me = myself Unit;
+  dev = spawn block;
+  fs = FS.serveBlock dev;
+  # The shell's pinned Files client must be able to decode current errors.
+  _ = check (case Older.readLatest me fs "absent" of Err why -> Older.missing why | Ok _ -> False);
+  _ = ok (requestStorage me fs (P.Append "doc" "first"));
+  _ = ok (requestStorage me fs (P.BufferedSave "doc" "next"));
+  _ = check (ok (requestStorage me fs (P.Replay "doc")) == "next");
+  _ = ok (requestStorage me fs (P.CreateOnly "backup" "mine"));
+  _ = check (case requestStorage me fs (P.CreateOnly "backup" "theirs") of Err e -> True | _ -> False);
+  # Two free pages can hold a tombstone but not a complete replacement.
+  _ = check (case requestStorage me fs (P.BufferedSave "doc" "lost") of Err e -> P.kind e == P.DataPartitionFull | _ -> False);
+  _ = check (ok (requestStorage me fs (P.Replay "doc")) == "next");
+  # Simulate interruption after the dirty marker and a partial pair.
+  # Reopen must ignore every page beyond the last published head.
+  _ = kill fs;
+  _ = Q.pageWrite (Q.routed dev) 0 (Q.sbLineM (Q.Meta 8 2 1 0 10 10 0));
+  _ = Q.pageWrite (Q.routed dev) 8 (Q.hdrLineH "QDEL" 0 0 "doc" (Q.hashStr ""));
+  reopened = FS.serveBlock dev;
+  _ = check (ok (requestStorage me reopened (P.Replay "doc")) == "next");
+  _ = check (ok (requestStorage me reopened (P.Replay "backup")) == "mine");
+  "bufferedsave: HOLDS".

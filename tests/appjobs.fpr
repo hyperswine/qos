@@ -99,7 +99,7 @@ saveOwner me = _ = Sys.loop ("old", "") (saveStep me); Unit.
 saveStep me state =
   (target, copy) = state;
   case T.take me of
-    EP.Open "/doc.~save" "delete" to ->
+    EP.Open path "delete" to ->
       _ = T.reply to (EP.Refused "cleanup denied"); (True, state)
   | EP.Open path mode to ->
       _ = T.reply to (EP.Opened (if path == "/doc" then 1 else 2)); (True, state)
@@ -119,7 +119,7 @@ saveCleanup me =
   ns = spawn (namespace owner);
   worker = spawn (AJ.run me (Some ns) None);
   result = fetch me worker (AW.SaveFile "/doc" "new");
-  _ = check (case result of Ok (AW.Done note) -> strIndexOf "/doc.~save" note >= 0 and strIndexOf "cleanup denied" note >= 0 | other -> False);
+  _ = check (case result of Ok (AW.Done note) -> strIndexOf "/doc." note >= 0 and strIndexOf ".~save" note >= 0 and strIndexOf "cleanup denied" note >= 0 | other -> False);
   _ = check (case (T.callWithin 200 me owner (EP.Read 1 0), T.callWithin 200 me owner (EP.Read 2 0)) of (Ok (Ok target), Ok (Ok copy)) -> target == EP.IStr "new" and copy == EP.IStr "new" | other -> False);
   _ = check (case AC.callWithin 1500 me worker AW.Stop of Ok (AW.Stopped (Ok u)) -> True | other -> False);
   _ = kill ns; kill owner.

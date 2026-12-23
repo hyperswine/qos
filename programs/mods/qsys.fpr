@@ -404,6 +404,7 @@ filePlain mgr st path me body next hs tidy q = case q of
       else if mode == "document" then _ = T.reply to (Opened next); (True, FileSt path body (next + 1) ((next, sender, 0 - 1, 0 - 2) :: hs) tidy)
       else if strEq mode "replace" then fileTruncate st path me body next hs tidy to sender
       else if strEq mode "snapshot-save" then fileSnapshotOpen st path me body next hs tidy to sender
+      else if strEq mode "save-copy" then fileSaveLease copyLease sender path body next hs tidy to
       else if strEq mode "save" then fileSaveOpen st path me body next hs tidy to sender
       else _ = T.reply to (Opened next); (True, FileSt path body (next + 1) ((next, sender, 0 - 1, 0 - 1) :: hs) tidy)
   | Read h n to0 -> (sender, to) = EP.caller to0;
@@ -412,7 +413,7 @@ filePlain mgr st path me body next hs tidy q = case q of
   | Write h v to0 -> (sender, to) = EP.caller to0;
       if not (holds hs h sender) then _ = T.reply to (Err "no such handle"); fileRetire mgr path me body next hs tidy
       else if handlePosition hs h != 0 - 1 then _ = T.reply to (Err "read-only handle"); (True, FileSt path body next hs tidy)
-      else generation = saveGeneration hs h; if generation >= 0 then (case v of IStr text -> fileReplaced path body next hs tidy to text (storage me st (SP.ReplaceAt path generation text))
+      else generation = saveGeneration hs h; if generation != 0 - 1 then (case v of IStr text -> fileReplaced path body next hs tidy to text (storage me st (saveOperation path generation text))
         | other -> _ = T.reply to (Err "file save requires bytes"); (True, FileSt path body next hs tidy))
       else fileWr st path me (fileLoaded st path me body) next hs tidy to v
   | Close h to0 -> (sender, to) = EP.caller to0; _ = T.reply to (Ok 0);
@@ -453,15 +454,24 @@ readHandle until st path me body next hs tidy h n to =
 fileSnapshotOpen st path me body next hs tidy to sender = case FS.snapshot me st path of
     Err why -> _ = T.reply to (Refused why); (True, FileSt path body next hs tidy)
   | Ok (generation, bytes) -> _ = T.reply to (Opened next); (True, FileSt path (Ok bytes) (next + 1) ((next, sender, generation, 0 - 1) :: hs) tidy).
-# Buffered Qlog images retain the original save protocol. Decide before
-# admitting the handle, so an uncertain replacement is never retried.
+# Intent: open never mutates a save target. The third lease field is
+# -1 for append, these private tags for unversioned writes, or a v3 token.
+bufferedLease = 0 - 2.
+copyLease = 0 - 3.
+saveOperation path generation text =
+  if generation == bufferedLease then SP.BufferedSave path text
+  else if generation == copyLease then SP.CreateOnly path text
+  else SP.ReplaceAt path generation text.
+fileSaveLease generation sender path body next hs tidy to =
+  _ = T.reply to (Opened next);
+  (True, FileSt path body (next + 1) ((next, sender, generation, 0 - 1) :: hs) tidy).
 fileSaveOpen st path me body next hs tidy to sender = case storage me st (SP.Generation path) of
     Err why -> _ = T.reply to (Refused why); (True, FileSt path body next hs tidy)
-  | Ok token -> if token == "buffered" then fileTruncate st path me body next hs tidy to sender
+  | Ok token -> if token == "buffered" then fileSaveLease bufferedLease sender path body next hs tidy to
       else generation = leadInt token;
         if generation < 0 or generation > 1000000000 or token != "{generation}" then
           _ = T.reply to (Refused "invalid save generation"); (True, FileSt path body next hs tidy)
-        else _ = T.reply to (Opened next); (True, FileSt path body (next + 1) ((next, sender, generation, 0 - 1) :: hs) tidy).
+        else fileSaveLease generation sender path body next hs tidy to.
 fileReplaced path body next hs tidy to text answer = case answer of
     Ok u -> _ = T.reply to (Ok (IInt (String.len text))); (True, FileSt path (Ok (String.cat text "")) next hs tidy)
   | Err why -> _ = T.reply to (Err "write failed: {why}"); (True, FileSt path (Err "reload after replacement: {why}") next hs tidy).
@@ -487,7 +497,7 @@ fileTimed mgr until st path me body next hs tidy q =
     | Write h (IStr text) to0 -> (sender, to) = EP.caller to0;
         if not (holds hs h sender) then _ = T.reply to (Err "no such handle"); fileRetire mgr path me body next hs tidy
         else if handlePosition hs h != 0 - 1 then _ = T.reply to (Err "read-only handle"); (True, FileSt path body next hs tidy)
-        else generation = saveGeneration hs h; if generation >= 0 then fileReplaced path body next hs tidy to text (storageUntil until me st (SP.ReplaceAt path generation text))
+        else generation = saveGeneration hs h; if generation != 0 - 1 then fileReplaced path body next hs tidy to text (storageUntil until me st (saveOperation path generation text))
         else loaded = fileLoadedUntil until st path me body; (case loaded of
         Err why -> _ = T.reply to (Err "write failed: {path} could not be read ({why})"); (True, FileSt path loaded next hs tidy)
       | Ok bytes -> fileWr2 path bytes next hs tidy to text (storageUntil until me st (SP.Append path text)))

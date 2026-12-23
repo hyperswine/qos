@@ -1,6 +1,6 @@
 # Intent: Files.qa namespace endpoint adapter over the storage owner for named
 # log records under /services/files/<record>/{latest,replay,snapshot,generation,
-# stats,append,replace,replace-at,delete}.
+# stats,append,replace,replace-at,buffered-save,create-only,delete}.
 # Ownership: Bridges ep.fpr leased endpoints (via leaseslots.fpr) to
 # std/storageclient and std/storageprotocol; apps receive grants only to their
 # record prefixes, never a raw disk.
@@ -10,14 +10,14 @@
 # /services/files/schema is read-only; no storage owner (None) reports status 0 and "no disk".
 #
 # Files.qa: one disk owner, namespace endpoints for named log records.
-# /services/files/<record>/{latest,replay,snapshot,generation,stats,append,replace,replace-at,delete}
+# /services/files/<record>/{latest,replay,snapshot,generation,stats,append,replace,replace-at,buffered-save,create-only,delete}
 # Only System (pid 0) may compact the whole log. Apps receive grants to
 # their record prefix; opening a record does not give them a raw disk.
 
 Endpoint = use "./leaseslots#b3:6668178f2ab78e5929607828d99bae6a".
 EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
-Storage = use "std/storageclient#b3:e896d6b89098f681ae8062c34e83e915".
-SP = use "std/storageprotocol#b3:f9a10c6fdc49c83e98ff8a298c9d7eff".
+Storage = use "std/storageclient#b3:20a2a731380617600464871fe1911f16".
+SP = use "std/storageprotocol#b3:51c7de56c424b1b449219cc9ed2d1d67".
 Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 
 Sys.pidOf : AnyActor -> Int .
@@ -65,6 +65,8 @@ writeRecordUntil fs until me client url (EP.IStr text) =
   (key, op) = recordOp url;
   case op of
       "append" -> result (requestUntil until me fs (SP.Append key text))
+    | "buffered-save" -> result (requestUntil until me fs (SP.BufferedSave key text))
+    | "create-only" -> result (requestUntil until me fs (SP.CreateOnly key text))
     | "replace" -> result (requestUntil until me fs (SP.Replace key text))
     | "replace-at" -> (case SP.replacementFrame key text of Err why -> Err (SP.message why) | Ok op -> result (requestUntil until me fs op))
     | "delete" -> result (requestUntil until me fs (SP.Delete key))
@@ -87,6 +89,8 @@ readOp fs me key "stats" = request me fs (SP.Stats key) |> result.
 readOp _ _ _ _ = Err "unknown file read operation".
 
 writeOp fs me key "append" text = request me fs (SP.Append key text) |> result.
+writeOp fs me key "buffered-save" text = request me fs (SP.BufferedSave key text) |> result.
+writeOp fs me key "create-only" text = request me fs (SP.CreateOnly key text) |> result.
 writeOp fs me key "replace" text = request me fs (SP.Replace key text) |> result.
 writeOp fs me key "delete" _ = request me fs (SP.Delete key) |> result.
 writeOp fs me key "replace-at" frame = case SP.replacementFrame key frame of

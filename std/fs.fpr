@@ -28,13 +28,14 @@
 # diagnostic text (P.messageResult).  Binary payloads are first-class --
 # records are length-carried end to end.
 
-QL = use "../programs/mods/qlog#b3:02792a0f72a0484e5218417a7a73f14d".
+QL = use "../programs/mods/qlog#b3:36d494891583661e4735d36921e5ffa4".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
 EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
-P = use "std/storageprotocol#b3:f9a10c6fdc49c83e98ff8a298c9d7eff".
+Abi = use "std/storageprotocol#b3:f9a10c6fdc49c83e98ff8a298c9d7eff".
+P = use "std/storageprotocol#b3:51c7de56c424b1b449219cc9ed2d1d67".
 ED = use "../programs/mods/epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 
 # ---- Service startup & shutdown ---------------------------------------------
@@ -199,8 +200,8 @@ forwardRunning until me child0 tag key payload request = case child0 of
       case admission of
           Err why -> ownerAnswer child (Err why)
         | Ok u -> (case AC.awaitReplyUntil until me child id of
-              Err why -> ownerAnswer child (Err "storage service: {Wire.uncertain tag why}")
-            | Ok result -> (Some child, "", P.messageResult result)).
+              Err why -> ownerAnswer child (Err "storage service: {P.uncertainAfterSend tag why}")
+            | Ok result -> (Some child, "", Abi.messageResult result)).
 running child = case child of Some a -> True | None -> False.
 
 ownerBudgetUntil until hart block child offline attempts me tag key payload =
@@ -300,6 +301,8 @@ viaNamespace : Me -> Actor EP.Ns -> Int -> String -> String -> Result String Str
 viaNamespace me ns 1 key _ = fileReply (EP.readOnce me ns "/services/files/{key}/latest").
 viaNamespace me ns 2 key bytes = fileReply (EP.writeOnce me ns "/services/files/{key}/append" (EP.IStr bytes)).
 viaNamespace me ns 9 key bytes = fileReply (EP.writeOnce me ns "/services/files/{key}/replace" (EP.IStr bytes)).
+viaNamespace me ns 16 key bytes = fileReply (EP.writeOnce me ns "/services/files/{key}/buffered-save" (EP.IStr bytes)).
+viaNamespace me ns 17 key bytes = fileReply (EP.writeOnce me ns "/services/files/{key}/create-only" (EP.IStr bytes)).
 viaNamespace me ns 10 key _ = fileReply (EP.readOnce me ns "/services/files/{key}/snapshot").
 viaNamespace me ns 12 key _ = fileReply (EP.readOnce me ns "/services/files/{key}/generation").
 viaNamespace me ns 11 key bytes = fileReply (EP.writeOnce me ns "/services/files/{key}/replace-at" (EP.IStr bytes)).
@@ -312,6 +315,8 @@ viaNamespace _ _ _ _ _ = Err "unknown storage operation".
 viaNamespaceUntil until me ns 1 key _ = fileReply (ED.readOnceUntil until me ns "/services/files/{key}/latest").
 viaNamespaceUntil until me ns 2 key bytes = fileReply (ED.writeOnceUntil until me ns "/services/files/{key}/append" (EP.IStr bytes)).
 viaNamespaceUntil until me ns 9 key bytes = fileReply (ED.writeOnceUntil until me ns "/services/files/{key}/replace" (EP.IStr bytes)).
+viaNamespaceUntil until me ns 16 key bytes = fileReply (ED.writeOnceUntil until me ns "/services/files/{key}/buffered-save" (EP.IStr bytes)).
+viaNamespaceUntil until me ns 17 key bytes = fileReply (ED.writeOnceUntil until me ns "/services/files/{key}/create-only" (EP.IStr bytes)).
 viaNamespaceUntil until me ns 10 key _ = fileReply (ED.readOnceUntil until me ns "/services/files/{key}/snapshot").
 viaNamespaceUntil until me ns 12 key _ = fileReply (ED.readOnceUntil until me ns "/services/files/{key}/generation").
 viaNamespaceUntil until me ns 11 key bytes = fileReply (ED.writeOnceUntil until me ns "/services/files/{key}/replace-at" (EP.IStr bytes)).
