@@ -42,10 +42,14 @@ lookup : (slots : Slots | measure slots) -> Int -> Int -> Slots .
 - **Today:** the slot is `h % 64` (lines 48, 130, 140 and 145). The header
   comment (lines 8-9) says "Six binary decisions index 64 slots". `lookup`
   (line 79), `putDepth` (line 87), `clear` (line 105) and `closeBranch`
-  (line 148) take the index as a plain `Int`. The first field of `Occupied`
+  (line 148) take the index as a plain `Int`. So do `put` (line 85), which
+  passes its index to `putDepth`, `putBranch` (line 97) and `sweep`
+  (line 114), which passes `i` to `lookup` and `clear`. The first field of `Occupied`
   (line 20) is the handle `h`, not the slot, so it is not a slot index.
 - **Suggestion:** a `Slot` refinement, 0..63, on the `index` parameter of
-  those functions, which would state the header's invariant in the types.
+  those functions, including `put`, `putBranch` and `sweep`, which would
+  state the header's invariant in the types. Refining only some of them
+  would leave the others taking a plain `Int`.
 - **Would catch:** an index outside 0..63 reaching the trie walk.
 - **Probe:** `Slots = Type (Empty | Branch Slots Slots | Occupied Slot Int).`
   with `Slot` = 0..63 was accepted, and `Occupied 70 1` was refused:
@@ -118,8 +122,9 @@ startsWithGo p s i rem = if rem <= 0 then True
 ```
 
 - **Today:** both read `String.at` with no index precondition on the loop.
-- **Suggestion:** a checked helper
-  `byteAt : (s : String) -> (i : Int | i >= 0 and i < len s) -> Int`, plus
+- **Suggestion:** a checked helper with a new name, for example
+  `checkedByteAt : (s : String) -> (i : Int | i >= 0 and i < len s) -> Int`,
+  plus
   `i >= 0` on the loop counter and `n <= len s` on the limit.
 - **Probes (`fpr check`, scan loops like these):**
   - Putting `i >= 0 and i < len s` on the loop function itself was refused
@@ -131,6 +136,10 @@ startsWithGo p s i rem = if rem <= 0 then True
   - The same helper without `i >= 0` left 1 run-time check.
 - **Caveats:** `findByte` starts at `i0`, which a caller passes; a negative
   `i0` would fail the new `i >= 0`. Callers were not traced.
+  `programs/system.fpr:1175` already defines `byteAt`, which returns 0 for
+  an out-of-range index and is used by `ltrim` and `rtrim` (lines 1200 and
+  1203). The checked helper needs another name, because reusing `byteAt`
+  would change those callers.
 
 ## 3. Sites that already use these features
 
