@@ -1,0 +1,7 @@
+# Intent: the write as v3 does it: pages, flush, head, flush, then the answer.
+# Expected: both properties VERIFIED.
+import "storage-append-common.srs".
+run no no no sys --> run cache no no sys.      [writePages]
+run cache no no sys --> run disk no no sys.    [flushPages]
+run disk no no sys --> run disk cache no sys.  [writeHead]
+run disk cache no sys --> run disk disk yes sys. [flushHeadAndAnswer]

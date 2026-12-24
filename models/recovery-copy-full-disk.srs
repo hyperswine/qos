@@ -1,0 +1,16 @@
+# Intent: recovery-copy.srs when the new copy of a refused save cannot always be stored (a full disk,
+# or too many files open). The save then has only the copy it started with: it reads that one again
+# and names it if it still holds the text, as the code does.
+# This imports the whole model of recovery-copy.srs and adds the steps of that case.
+# Expected: both properties VIOLATED, and only through a "CannotStore" step: the copy the save
+# started with can be on the list of a save that has already read the file back.
+import "recovery-copy.srs".
+
+true H named = (told H).
+false H named = noCopy.
+(ref H W) B C D Cs K sys --> ((Cs H has) H named) B C D Cs K sys.     [aCannotStoreNamesHeld]
+A (ref H W) C D Cs K sys --> A ((Cs H has) H named) C D Cs K sys.     [bCannotStoreNamesHeld]
+
+# told that the copy is gone and no new one could be stored: nothing was promised
+noCopy isTold = false.
+noCopy Cs kept = true.

@@ -1,0 +1,60 @@
+# Intent: a power cut during the clean-up of the storage log (compact), and what a restart finds.
+# What it abstracts: compact in programs/mods/qlog.fpr, as its format comment describes it: stage the
+# live records in SWAP, record that a copy is under way, copy them over DATA, then record the end.
+# A restart that finds the record of a copy under way repeats the copy from the stage.
+# This follows that comment, not every line of the code. No test cuts the power today.
+# Neighbors: storage-compact.srs (v3) and storage-compact-buffered.srs add the steps.
+#
+# State while running or going down:  Phase Stage Mark Data End sys
+#   Phase  run | k1 k2 k3 k4 (power is off; stage, mark, data and end settle in turn)
+#   Stage  no | cache | disk        the live records, staged in SWAP
+#   Mark   no | cache | disk        the superblocks say a copy is under way
+#   Data   old | part | newc | new  DATA: untouched, half copied, copied but not flushed, copied
+#   End    no | cache | disk        the superblocks say the copy is done
+# State after the restart:  up Read sys      Read: old | new | torn
+import bool.
+
+run S M D E sys --> k1 S M D E sys.          [powerCut]
+k1 cache M D E sys --> k2 no M D E sys.      [stageLost]
+k1 cache M D E sys --> k2 disk M D E sys.    [stageKept]
+k1 no M D E sys --> k2 no M D E sys.         [noStage]
+k1 disk M D E sys --> k2 disk M D E sys.     [stageOnDisk]
+k2 S cache D E sys --> k3 S no D E sys.      [markLost]
+k2 S cache D E sys --> k3 S disk D E sys.    [markKept]
+k2 S no D E sys --> k3 S no D E sys.         [noMark]
+k2 S disk D E sys --> k3 S disk D E sys.     [markOnDisk]
+k3 S M newc E sys --> k4 S M part E sys.     [copyHalfKept]
+k3 S M newc E sys --> k4 S M new E sys.      [copyKept]
+k3 S M old E sys --> k4 S M old E sys.       [dataUntouched]
+k3 S M part E sys --> k4 S M part E sys.     [dataHalfCopied]
+k3 S M new E sys --> k4 S M new E sys.       [dataCopied]
+k4 S M D cache sys --> up (S M D no found) sys.   [endLost]
+k4 S M D cache sys --> up (S M D disk found) sys. [endKept]
+k4 S M D no sys --> up (S M D no found) sys.      [noEnd]
+k4 S M D disk sys --> up (S M D disk found) sys.  [endOnDisk]
+
+# what a restart finds, from what is on the disk
+S M new disk found = new.
+S M part disk found = torn.
+S M old disk found = torn.
+# a copy was under way: repeat it from the stage
+disk disk D no found = new.
+no disk D no found = torn.
+# no record of a copy: DATA must be as it was
+S no old no found = old.
+S no part no found = torn.
+S no new no found = torn.
+
+init = run no no old no sys.
+
+torn isTorn = true.
+old isTorn = false.
+new isTorn = false.
+run S M D E sys torn = false.
+k1 S M D E sys torn = false.
+k2 S M D E sys torn = false.
+k3 S M D E sys torn = false.
+k4 S M D E sys torn = false.
+up R sys torn = R isTorn.
+
+check always not torn. [oldOrNew]

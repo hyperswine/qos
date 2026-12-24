@@ -1,0 +1,96 @@
+# Intent: recovery copies as Jobs.saveWith in programs/mods/appjobs.fpr keeps them.
+# Sessions a and b save the same text x to one file, each expecting the file as it was (old). Session c
+# saves another text y, whatever is there. A save is four steps, as in the code: have a copy (take one
+# that holds this text, else store one), write the file, read it back, remove the copies it listed.
+# A refused save stores a new copy and names that one, then drops the copy it stored at its start.
+# The new copy is on no running save's list, so no save that began before the message removes it.
+# In this model no save can go through after a refusal (the file never is as expected again), so a
+# named copy must simply stay. In the code a save that starts later and stores x may remove it.
+# Neighbors: recovery-copy-full-disk.srs adds a new copy that cannot be stored;
+# recovery-copy-hash.srs and recovery-copy-reread.srs are the two earlier designs;
+# tests/recoverycopies.fpr case "outlasts" drives the code through the steps that broke the last one.
+# Expected: both properties VERIFIED.
+#
+# State: A B C Doc Copies Next sys
+#   A, B     s0 | (cp Held Whose Listed) | (wr ...) | (rb ...) | done
+#            | (ref Held Whose) | (new Fresh Held) | (told Name)
+#            Held: its copy; Whose: mine (stored at the start) | taken; Listed: the copies it listed
+#   C        c0 | c1
+#   Doc      old | x | y
+#   Copies   the numbers of the copies that hold x, newest first
+#   Next     the number the next copy gets
+import Nat.
+import "bool.srs".
+
+z z eq = true.
+s(X) s(Y) eq = X Y eq.
+z s(Y) eq = false.
+s(X) z eq = false.
+[] X has = false.
+(H::T) X has = (H X eq) (T X has) or.
+true H R drop = R.
+false H R drop = H::R.
+[] S minus = [].
+(H::T) S minus = (S H has) H (T S minus) drop.
+
+# keepCopy
+s0 B C D [] K sys --> (cp K mine (K::[])) B C D (K::[]) s(K) sys.     [aStoresCopy]
+s0 B C D (H::T) K sys --> (cp H taken (H::T)) B C D (H::T) K sys.     [aTakesCopy]
+A s0 C D [] K sys --> A (cp K mine (K::[])) C D (K::[]) s(K) sys.     [bStoresCopy]
+A s0 C D (H::T) K sys --> A (cp H taken (H::T)) C D (H::T) K sys.     [bTakesCopy]
+# the write is refused when the file is not as the session expects
+(cp H W S) B C old Cs K sys --> (wr H W S) B C x Cs K sys.            [aWrites]
+(cp H W S) B C x Cs K sys --> (ref H W) B C x Cs K sys.               [aRefusedX]
+(cp H W S) B C y Cs K sys --> (ref H W) B C y Cs K sys.               [aRefusedY]
+A (cp H W S) C old Cs K sys --> A (wr H W S) C x Cs K sys.            [bWrites]
+A (cp H W S) C x Cs K sys --> A (ref H W) C x Cs K sys.               [bRefusedX]
+A (cp H W S) C y Cs K sys --> A (ref H W) C y Cs K sys.               [bRefusedY]
+# reading back: someone else may have written since
+(wr H W S) B C x Cs K sys --> (rb H W S) B C x Cs K sys.              [aReadsBack]
+(wr H W S) B C y Cs K sys --> (ref H W) B C y Cs K sys.               [aReadsOther]
+A (wr H W S) C x Cs K sys --> A (rb H W S) C x Cs K sys.              [bReadsBack]
+A (wr H W S) C y Cs K sys --> A (ref H W) C y Cs K sys.               [bReadsOther]
+# a good save removes the copies it listed when it started
+(rb H W S) B C D Cs K sys --> done B C D (Cs S minus) K sys.          [aRemovesListed]
+A (rb H W S) C D Cs K sys --> A done C D (Cs S minus) K sys.          [bRemovesListed]
+# a refused save stores a new copy; its own start copy then goes, a taken one stays
+(ref H mine) B C D Cs K sys --> (new K H) B C D (K::Cs) s(K) sys.     [aStoresNew]
+(new F H) B C D Cs K sys --> (told F) B C D (Cs (H::[]) minus) K sys. [aDropsStartCopy]
+(ref H taken) B C D Cs K sys --> (told K) B C D (K::Cs) s(K) sys.     [aStoresNewKeepsTaken]
+A (ref H mine) C D Cs K sys --> A (new K H) C D (K::Cs) s(K) sys.     [bStoresNew]
+A (new F H) C D Cs K sys --> A (told F) C D (Cs (H::[]) minus) K sys. [bDropsStartCopy]
+A (ref H taken) C D Cs K sys --> A (told K) C D (K::Cs) s(K) sys.     [bStoresNewKeepsTaken]
+# session c saves its own text over whatever is there
+A B c0 D Cs K sys --> A B c1 y Cs K sys.                              [cWrites]
+
+init = s0 s0 c0 old [] z sys.
+
+(told F) isTold = true.
+s0 isTold = false.
+(cp H W S) isTold = false.
+(wr H W S) isTold = false.
+(rb H W S) isTold = false.
+(ref H W) isTold = false.
+(new F H) isTold = false.
+done isTold = false.
+# the copy a session was told about is among the copies
+(told F) Cs kept = Cs F has.
+s0 Cs kept = true.
+(cp H W S) Cs kept = true.
+(wr H W S) Cs kept = true.
+(rb H W S) Cs kept = true.
+(ref H W) Cs kept = true.
+(new F H) Cs kept = true.
+done Cs kept = true.
+[] isNone = true.
+(H::T) isNone = false.
+x isX = true.
+old isX = false.
+y isX = false.
+
+A B C D Cs K sys namedGone = ((A Cs kept) (B Cs kept) and) not.
+# someone was told their text is safe, and it is in no copy and not in the file
+A B C D Cs K sys lost = ((A isTold) (B isTold) or) ((Cs isNone) ((D isX) not) and) and.
+
+check always not namedGone. [namedCopyStays]
+check always not lost.      [textIsKept]

@@ -1,0 +1,13 @@
+# Intent: the design of QOS commit 2b336e5, kept as the record of what this model found in it.
+# A refused save reads its copy again before naming it and stores a new one only if it is gone;
+# a good save removes every copy that holds its text.
+# Expected: namedCopyIsThere VERIFIED, textIsKept VIOLATED: one session has read the file back, a
+# third replaces the file, the other is refused and told its text is in the shared copy, and the
+# first then removes that copy. recovery-copy.srs is the design that replaced this one.
+import "recovery-copy-common.srs".
+ref B C D s(N) sys --> told B C D s(N) sys.  [aTold]
+ref B C D z sys --> told B C D s(z) sys.     [aStoresAgain]
+A ref C D s(N) sys --> A told C D s(N) sys.  [bTold]
+A ref C D z sys --> A told C D s(z) sys.     [bStoresAgain]
+rb B C D N sys --> done B C D z sys.         [aRemovesCopies]
+A rb C D N sys --> A done C D z sys.         [bRemovesCopies]

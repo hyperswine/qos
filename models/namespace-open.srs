@@ -1,0 +1,5 @@
+# Intent: the namespace since QOS pull request 116: opens reach owners from a second actor (carry),
+# so what an owner hears from the namespace itself is only ever the answer to its own question.
+# Expected: both properties VERIFIED.
+import "namespace-open-common.srs".
+O A (open::Rq) Fn Fc C sys --> O A Rq Fn (Fc open snoc) C sys. [carrierDeliversOpen]

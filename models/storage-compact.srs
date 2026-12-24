@@ -1,0 +1,12 @@
+# Intent: the clean-up as v3 does it: each step is on the disk before the next one starts.
+# Expected: oldOrNew VERIFIED.
+import "storage-compact-common.srs".
+run no no old no sys --> run cache no old no sys.      [stage]
+run cache no old no sys --> run disk no old no sys.    [flushStage]
+run disk no old no sys --> run disk cache old no sys.  [writeMark]
+run disk cache old no sys --> run disk disk old no sys. [flushMark]
+run disk disk old no sys --> run disk disk part no sys. [copyStarts]
+run disk disk part no sys --> run disk disk newc no sys. [copyEnds]
+run disk disk newc no sys --> run disk disk new no sys. [flushData]
+run disk disk new no sys --> run disk disk new cache sys. [writeEnd]
+run disk disk new cache sys --> run disk disk new disk sys. [flushEnd]

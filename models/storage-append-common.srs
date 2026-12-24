@@ -1,0 +1,54 @@
+# Intent: a power cut during one write to the storage log, and what a restart then reads.
+# What it abstracts: appendRes and the superblock in programs/mods/qlog.fpr. A write lays the record's
+# pages past the head, then publishes a new head. A page that was written but not flushed may or may
+# not be on the disk after a power cut; the model tries both.
+# This follows the format comment at the top of qlog.fpr, not every line of the code.
+# Neighbors: storage-append.srs (flush works: Portable v3) and storage-append-buffered.srs (flush is
+# not supported: Native today) add the steps of the write; storage-compact-common.srs is the clean-up.
+#
+# State while running or going down:  Phase Data Head Ack sys
+#   Phase  run | k1 (power is off, the record's pages settle) | k2 (the head settles)
+#   Data   no | cache | disk     the record's pages
+#   Head   no | cache | disk     the new head in the superblock
+#   Ack    no | yes              the program was told the write is stored
+# State after the restart:  up Read Ack sys      Read: old | new | torn
+import bool.
+
+run D H A sys --> k1 D H A sys.        [powerCut]
+k1 cache H A sys --> k2 no H A sys.    [pagesLost]
+k1 cache H A sys --> k2 disk H A sys.  [pagesKept]
+k1 no H A sys --> k2 no H A sys.       [noPages]
+k1 disk H A sys --> k2 disk H A sys.   [pagesOnDisk]
+k2 D cache A sys --> up (D no read) A sys.    [headLost]
+k2 D cache A sys --> up (D disk read) A sys.  [headKept]
+k2 D no A sys --> up (D no read) A sys.       [noHead]
+k2 D disk A sys --> up (D disk read) A sys.   [headOnDisk]
+
+# the old head: the old text, whatever lies past it
+no no read = old.
+disk no read = old.
+# the new head points at pages that never reached the disk
+no disk read = torn.
+disk disk read = new.
+
+init = run no no no sys.
+
+torn isTorn = true.
+old isTorn = false.
+new isTorn = false.
+old isOld = true.
+new isOld = false.
+torn isOld = false.
+yes isYes = true.
+no isYes = false.
+run D H A sys torn = false.
+k1 D H A sys torn = false.
+k2 D H A sys torn = false.
+up R A sys torn = R isTorn.
+run D H A sys ackedLost = false.
+k1 D H A sys ackedLost = false.
+k2 D H A sys ackedLost = false.
+up R A sys ackedLost = (A isYes) (R isOld) and.
+
+check always not torn.      [oldOrNew]
+check always not ackedLost. [storedMeansStored]

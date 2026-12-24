@@ -1,0 +1,45 @@
+# Intent: the parts of the namespace model that are the same before and after QOS pull request 116.
+# What it abstracts: programs/mods/epservice.fpr (the namespace), an owner such as the file manager in
+# programs/mods/qsys.fpr, and one client. An owner waits for an answer by its sender: it takes the
+# next message from the namespace as the answer (T.awaitAnswer).
+# Neighbors: namespace-open-before.srs and namespace-open.srs add the one rule that differs;
+# tests/twosessions.fpr is the real test of the same promise.
+#
+# State: Owner Asks Requests FromNs FromCarrier Client sys
+#   Owner        idle | waiting | crashed
+#   Asks         one | none        questions the owner still has for the namespace (withdraw a name)
+#   Requests     what the namespace has not handled yet, oldest first: ask | open
+#   FromNs       the owner's messages whose sender is the namespace, oldest first: answer | open
+#   FromCarrier  the owner's messages from the carrier actor: open
+#   Client       c0 | sent | served
+import bool.
+
+[] X snoc = X::[].
+(H::T) X snoc = H::(T X snoc).
+
+# the owner asks the namespace something and waits for the answer
+idle one Rq Fn Fc C sys --> waiting none (Rq ask snoc) Fn Fc C sys. [ownerAsks]
+# a client opens a name the owner serves
+O A Rq Fn Fc c0 sys --> O A (Rq open snoc) Fn Fc sent sys. [clientOpens]
+# the namespace answers the owner's question
+O A (ask::Rq) Fn Fc C sys --> O A Rq (Fn answer snoc) Fc C sys. [nsAnswers]
+# the waiting owner takes the next message from the namespace as its answer
+waiting A Rq (answer::Fn) Fc C sys --> idle A Rq Fn Fc C sys. [ownerGetsAnswer]
+waiting A Rq (open::Fn) Fc C sys --> crashed A Rq Fn Fc C sys. [ownerMisreads]
+# an owner that waits for nobody serves an open, whoever delivered it
+idle A Rq (open::Fn) Fc C sys --> idle A Rq Fn Fc served sys. [ownerServesFromNs]
+idle A Rq Fn (open::Fc) C sys --> idle A Rq Fn Fc served sys. [ownerServesFromCarrier]
+
+init = idle one [] [] [] c0 sys.
+
+crashed isCrashed = true.
+idle isCrashed = false.
+waiting isCrashed = false.
+served isServed = true.
+c0 isServed = false.
+sent isServed = false.
+O A Rq Fn Fc C sys crashed = O isCrashed.
+O A Rq Fn Fc C sys served = C isServed.
+
+check always not crashed. [ownerNeverMisreads]
+check eventually served.  [openIsServed]

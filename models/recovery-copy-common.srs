@@ -1,0 +1,67 @@
+# Intent: the parts of the recovery copy model that every version of the design shares.
+# What it abstracts: Jobs.saveWith in programs/mods/appjobs.fpr. Sessions a and b save the same text x
+# to one file, each expecting the file as it was (old). Session c saves another text y, whatever is there.
+# A save is four steps here, as in the code: have a copy, write the file, read it back, remove the copy.
+# Neighbors: recovery-copy-hash.srs and recovery-copy-reread.srs, two earlier designs, add what a
+# refused save does. recovery-copy.srs, the design in the code, tells copies apart and stands alone.
+# tests/recoverycopies.fpr is the real test; docs/2026-12-24-RELIABILITY.md states the promises.
+#
+# State: A B C Doc Copies sys
+#   A, B     s0 | cp (has a copy) | wr (wrote the file) | rb (read it back) | done
+#            | ref (refused) | told (told where its text is) | toldGone (told a name that is not there)
+#   C        c0 | c1
+#   Doc      old | x | y
+#   Copies   how many copies hold x
+import Nat.
+import bool.
+
+# keepCopy: take a copy that holds this text, else store one
+s0 B C D z sys --> cp B C D s(z) sys.       [aStoresCopy]
+s0 B C D s(N) sys --> cp B C D s(N) sys.    [aTakesCopy]
+A s0 C D z sys --> A cp C D s(z) sys.       [bStoresCopy]
+A s0 C D s(N) sys --> A cp C D s(N) sys.    [bTakesCopy]
+# the write is refused when the file is not as the session expects
+cp B C old N sys --> wr B C x N sys.        [aWrites]
+cp B C x N sys --> ref B C x N sys.         [aRefusedX]
+cp B C y N sys --> ref B C y N sys.         [aRefusedY]
+A cp C old N sys --> A wr C x N sys.        [bWrites]
+A cp C x N sys --> A ref C x N sys.         [bRefusedX]
+A cp C y N sys --> A ref C y N sys.         [bRefusedY]
+# reading back: someone else may have written since
+wr B C x N sys --> rb B C x N sys.          [aReadsBack]
+wr B C y N sys --> ref B C y N sys.         [aReadsOther]
+A wr C x N sys --> A rb C x N sys.          [bReadsBack]
+A wr C y N sys --> A ref C y N sys.         [bReadsOther]
+# session c saves its own text over whatever is there
+A B c0 D N sys --> A B c1 y N sys.          [cWrites]
+
+init = s0 s0 c0 old z sys.
+
+told isTold = true.
+toldGone isTold = true.
+s0 isTold = false.
+cp isTold = false.
+wr isTold = false.
+rb isTold = false.
+done isTold = false.
+ref isTold = false.
+toldGone isGone = true.
+told isGone = false.
+s0 isGone = false.
+cp isGone = false.
+wr isGone = false.
+rb isGone = false.
+done isGone = false.
+ref isGone = false.
+z isZero = true.
+s(N) isZero = false.
+x isX = true.
+old isX = false.
+y isX = false.
+
+A B C D N sys namedGone = (A isGone) (B isGone) or.
+# someone was told their text is safe, and it is in no copy and not in the file
+A B C D N sys lost = ((A isTold) (B isTold) or) ((N isZero) ((D isX) not) and) and.
+
+check always not namedGone. [namedCopyIsThere]
+check always not lost.      [textIsKept]

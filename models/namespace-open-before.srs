@@ -1,0 +1,4 @@
+# Intent: the namespace as it was before QOS pull request 116: it delivers opens to owners itself.
+# Expected: ownerNeverMisreads VIOLATED (the crash "Int: expected Int or BigInt"), openIsServed VIOLATED.
+import "namespace-open-common.srs".
+O A (open::Rq) Fn Fc C sys --> O A Rq (Fn open snoc) Fc C sys. [nsDeliversOpen]

@@ -1,0 +1,10 @@
+# Intent: the first design of QOS pull request 115: a copy named after a hash of its text.
+# A refused save names the copy without looking, and a good save removes "its" copy.
+# Expected: both properties VIOLATED.
+import "recovery-copy-common.srs".
+ref B C D s(N) sys --> told B C D s(N) sys.  [aTold]
+ref B C D z sys --> toldGone B C D z sys.    [aToldGone]
+A ref C D s(N) sys --> A told C D s(N) sys.  [bTold]
+A ref C D z sys --> A toldGone C D z sys.    [bToldGone]
+rb B C D N sys --> done B C D z sys.         [aRemovesCopies]
+A rb C D N sys --> A done C D z sys.         [bRemovesCopies]

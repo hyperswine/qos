@@ -1,0 +1,7 @@
+# Intent: the same write on a device that cannot flush (Native reports flush unsupported today).
+# Expected: both properties VIOLATED. docs/2026-12-24-RELIABILITY.md says so in words: "Hardware
+# without flush support can still lose or reorder writes on power loss."
+import "storage-append-common.srs".
+run no no no sys --> run cache no no sys.        [writePages]
+run cache no no sys --> run cache cache no sys.  [writeHead]
+run cache cache no sys --> run cache cache yes sys. [answer]

@@ -1,0 +1,9 @@
+# Intent: the same clean-up on a device that cannot flush: nothing is known to be on the disk.
+# Expected: oldOrNew VIOLATED. qlog.fpr says so: the buffered marker "alone does not provide
+# crash-atomic compaction".
+import "storage-compact-common.srs".
+run no no old no sys --> run cache no old no sys.         [stage]
+run cache no old no sys --> run cache cache old no sys.   [writeMark]
+run cache cache old no sys --> run cache cache part no sys. [copyStarts]
+run cache cache part no sys --> run cache cache newc no sys. [copyEnds]
+run cache cache newc no sys --> run cache cache newc cache sys. [writeEnd]
