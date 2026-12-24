@@ -43,19 +43,22 @@ exercise both revisions against the same owner.
   own as `<path>.<milliseconds>-<id>.~save`. No later save looks for that
   name, so if the save then fails, the copy stays until it is deleted.
 - Copies are not in the file record (`sys/files`), where each line costs
-  a page for good. Boot asks the storage owner for the names it holds and
-  lists the copies among them. This also finds the copy of a save that a
-  power cut interrupted.
+  a page for good. Boot asks the storage owner for the names that end in
+  `.~save` and lists them. This also finds the copy of a save that a power
+  cut interrupted.
 - If the copy cannot be stored, because the disk is full or too many files
   are open, the save is refused, the document is unchanged and no name is
   listed.
 
-The question at boot compares the stored names with each other, so it
-grows with the square of their number. Bringing up the file service on
-an M4 Mac took 21 ms with 100 files (14 ms without the question), 0.39 s
-with 500 (0.27 s) and 4.5 s with 2000 (3.0 s). The question has 10 s,
-which it would use up at about 5000 files. Boot then logs that the copies
-are not listed, and each still opens by its name.
+Storage looks at how each name ends before it compares any. On an M4 Mac
+the question takes 0.05 ms with 2000 files on the disk and 0.4 ms with
+20,000. When storage compared every name with every other, 2000 names of
+one length took 3 s. With 6000 it ran out of the 10 s it is given: no
+copy was listed, and storage was restarted.
+
+The rest of a start still compares the names of known files in pairs, once
+in the file record and once in the namespace. With 2000 names of one length
+that takes 6.6 s, as it did before copies were listed.
 
 [The recovery copy test](../tests/recoverycopies.fpr) checks these
 promises, except the power cut, on v2 and v3 storage.

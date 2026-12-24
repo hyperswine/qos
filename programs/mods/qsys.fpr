@@ -596,11 +596,11 @@ filesRecorded : Me -> Actor Wire.Rpc -> List String .
 filesRecorded me st = case storage me st (SP.Replay filesIndex) of
     Ok log -> filesFold (lines log) ["/home/notes.txt", "/tmp/scratch.txt"]
   | Err why -> _ = Sys.logAt 1 "system: file index unreadable ({why}); only seeded files listed"; ["/home/notes.txt", "/tmp/scratch.txt"].
-# Request 14 answers every stored name, one a line.  Only the storage owner
-# serves it (qlog's indexNames), so a refusal is logged and costs the copies
-# their listing, not their text: each still opens by its name.
+# Request 14 answers the stored names with a given ending, one a line.  Only
+# the storage owner serves it (qlog's indexNames), so a refusal is logged and
+# costs the copies their listing, not their text: each still opens by its name.
 filesCopiesStored : Me -> Actor Wire.Rpc -> List String .
-filesCopiesStored me st = case rpc me st 14 "" "" of
+filesCopiesStored me st = case rpc me st 14 copyEnding "" of
     Ok names -> filesCopiesIn (lines names)
   | Err why -> _ = Sys.logAt 1 "system: recovery copies not listed ({why})"; Nil.
 filesCopiesIn : (names : List String | measure names) -> List String .
@@ -769,7 +769,8 @@ filesMake ctx me act to url mode =
   filesSpawn ctx me (filesSet act url None) to url mode.
 # the name of a recovery copy (appjobs' keepCopy): kept out of the record,
 # found by filesCopiesStored
-filesTransient url = String.len url > 6 and strEq (String.sub url (String.len url - 6) 6) ".~save".
+filesTransient url = String.len url > 6 and strEq (String.sub url (String.len url - 6) 6) copyEnding.
+copyEnding = ".~save".
 # a known path's actor, on its first open (live actors are bounded: each
 # caches its file's text; known files cost only their namespace entry)
 filesSpawn : FilesCtx -> Me -> List (String, Option (Actor EP.Ep)) -> Reply EP.OpenRep -> String -> String -> (FilesCtx, List (String, Option (Actor EP.Ep))) .

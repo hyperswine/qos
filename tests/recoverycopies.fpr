@@ -2,7 +2,7 @@
 # Intent: what becomes of the recovery copies that failed saves leave (programs/mods/appjobs.fpr).
 # The promises: one copy for each text, however often it is tried; every copy listed again after a
 # restart; a copy gone once its own text is saved, and only then; no name with nothing stored behind
-# it; and no text lost when two copies want one name.
+# it; no text lost when two copies want one name; and all of it on a disk with thousands of files.
 # Method: the real storage owner, file manager and save path over a block service held in memory. A
 # restart is a new storage owner and a new namespace over the same pages. Everything runs twice: on
 # buffered v2 storage and on durable v3. The result names every promise that was broken.
@@ -99,6 +99,10 @@ kept kind durable me =
   b3 = broken "{kind}: another text has a copy of its own" (mine != other and text me fs1 mine == "mine" and text me fs1 other == "other");
   (fs2, ns2) = restart me dev fs1;
   b4 = broken "{kind}: a restart lists every copy" (same (copies me ns2) [mine, other]);
+  # what boot asks storage: the names with one ending. No ending means every name.
+  ended = Q.lines (ok (FS.rpc me fs2 14 ".~save" ""));
+  every = Q.lines (ok (FS.rpc me fs2 14 "" ""));
+  b8 = broken "{kind}: storage names the copies alone, or every file" (same ended [mine, other] and L.all (fn x -> L.any (fn y -> x == y) every) [doc, mine, other]);
   _ = ok (save me ns2 fs2 "mine" Nil);
   b5 = broken "{kind}: saving a text removes its copy, after a restart too" (settles me ns2 [other] 200 and text me fs2 mine == "");
   b6 = broken "{kind}: a good save keeps the copy of any other text" (text me fs2 other == "other" and text me fs2 doc == "mine");
@@ -111,7 +115,7 @@ kept kind durable me =
   (fs3, ns3) = restart me dev fs2;
   b7 = broken "{kind}: a deleted copy stays deleted after a restart" (same (copies me ns3) Nil);
   _ = kill fs3; _ = kill dev;
-  L.concat [b1, b2, b3, b4, b5, b6, b7].
+  L.concat [b1, b2, b3, b4, b8, b5, b6, b7].
 
 # "Aa" and "BB" have one hash, so their copies want one name. Then a copy that someone edited:
 # its name no longer says what it holds, and the edit is as much theirs as the text was.
@@ -168,8 +172,24 @@ crowded me =
   _ = kill fs; _ = kill dev;
   L.concat [b1, b2].
 
+# A disk with ten thousand other files. The answer to boot's question must not need every name
+# compared with every other: that took longer than the ten seconds it is given, and then no copy
+# was listed and the storage owner was replaced.
+many me =
+  dev = spawn (disk False 512);
+  fs = FS.serveBlock dev;
+  _ = ok (FS.append me fs "/home/first.1.~save" "text");
+  _ = Sys.loop 10000 (fn n -> _ = ok (FS.rpc me fs 7 "" (pack n 1000)); (n < 19000, n + 1000));
+  _ = ok (FS.append me fs "/home/last.1.~save" "text");
+  (fs2, ns) = restart me dev fs;
+  b1 = broken "many: boot lists the copies among 10,000 other files" (same (copies me ns) ["/home/first.1.~save", "/home/last.1.~save"]);
+  _ = kill fs2; _ = kill dev;
+  b1.
+# storage's bulk record: for each file its length, its name and its bytes
+pack from count = String.join "" (L.map (fn n -> "1 /home/other/file-{n}\nx") (L.range from (from + count - 1))).
+
 main =
   me = myself Unit;
-  case L.concat [kept "v2" False me, kept "v3" True me, clash me, full me, crowded me] of
+  case L.concat [kept "v2" False me, kept "v3" True me, clash me, full me, crowded me, many me] of
       Nil -> "recoverycopies: HOLDS"
     | whats -> "recoverycopies: BROKEN\n  {String.join "\n  " whats}".
