@@ -651,7 +651,13 @@ filesIdle ctx me act file =
   FilesCtx st ns policy revision admin tidy = ctx;
   case filesUrlOf act file of
     Nil -> (ctx, act)
-  | (url, a) :: none -> (ctx, if filesRetireWith policy (filesDeadline policy) me a then filesSet act url None else act).
+  | (url, a) :: none ->
+      if not (filesRetireWith policy (filesDeadline policy) me a) then (ctx, act)
+      # A copy's name that got no text could not be forgotten while someone had
+      # it open (filesForget). Its last user is gone now: it goes too, or a
+      # listing would promise a text that is not there until the next restart.
+      else if filesTransient url and filesNothingStored st me url then _ = EP.unregister me ns url; (ctx, filesDrop act url)
+      else (ctx, filesSet act url None).
 filesUrlOf : (act : List (String, Option (Actor EP.Ep)) | measure act) -> AnyActor -> List (String, Actor EP.Ep) .
 filesUrlOf act a = case act of
     Nil -> Nil

@@ -186,8 +186,18 @@ full me =
   b2 = broken "full: a copy that was never stored is not listed" (settles me ns [edited] 200);
   b3 = broken "full: nor is one for an empty text" (refusedWhole me ns fs "" and settles me ns [edited] 200);
   b4 = broken "full: nor is one for a text whose earlier copy was edited" (refusedWhole me ns fs "Aa" and settles me ns [edited] 200);
+  # a name that got no text while someone else had it open: it cannot go at once, but goes with them
+  phantom = "/home/doc.1-1.~save";
+  writer = ok (EP.open me ns phantom "save-copy");
+  reader = ok (EP.open me ns phantom "read");
+  refused = case EP.write me writer (EP.IStr big) of Err why -> True | Ok done -> False;
+  _ = ok (EP.close me writer);
+  kept = case EP.open me ns phantom "forget" of Err why -> True | Ok h -> False;
+  listed = settles me ns [edited, phantom] 200;
+  _ = ok (EP.close me reader);
+  b5 = broken "full: a name with no text goes when its last user does" (refused and kept and listed and settles me ns [edited] 200);
   _ = kill fs; _ = kill dev;
-  L.concat [b1, b2, b3, b4].
+  L.concat [b1, b2, b3, b4, b5].
 
 # As many files open as the file manager allows: the copy's name is made, but nothing can write it.
 crowded me =
