@@ -28,7 +28,7 @@
  *                           else 0 (fair rotation across peers)
  *   netRead c    -> String  drain up to 1 KiB of connection c
  *   netWrite c s -> Int     send s on connection c (segmented)
- *   netClose c   -> Int     FIN and release connection c's slot
+ *   netClose c   -> Unit    FIN and release connection c's slot
  *
  * Static identity (slirp defaults, no DHCP — PoC simplification):
  *   guest 10.0.2.15, gateway 10.0.2.2, MAC from device config space. */
@@ -238,7 +238,7 @@ static V h_netClose(V d) {
     cn->est = 0;
     /* PoC: no TIME_WAIT; slot free immediately. */
   }
-  return TAG(0);
+  return V_UNIT;
 }
 #else
 static V need_actor(void) { fpr_actor_fail("net: use std/net network actor"); return TAG(0); }

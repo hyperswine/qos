@@ -4,7 +4,8 @@
 # Neighbors: programs/mods/qar.fpr, programs/mods/plug.fpr, loader/qaimg.c.
 
 # -1 = not seen; sha "" / relsha "" = none claimed
-Img = Type (Img base entry execsz rwoff imagesz memsz sha relsha).
+# Six numeric section fields in loader order, followed by both digests.
+Img = Type (Img Int Int Int Int Int Int String String).
 sha (Img _ _ _ _ _ _ a _) = a.
 relsha (Img _ _ _ _ _ _ _ a) = a.
 

@@ -131,6 +131,12 @@ jobs:
           # Terra II's safe training programs reach the text metrics the same
           # way, through a copy of programs/mods that carries no trust list.
           check_file programs/mods/fontm.fpr
+      - name: Check valid and invalid QOS API calls against pinned compiler
+        run: |
+          export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
+          export FPR_HOME="$GITHUB_WORKSPACE"
+          export FPR_PATH="$GITHUB_WORKSPACE/programs:$FPRISC_ROOT"
+          "$FPRISC_ROOT/fpr" sol tools/typed-apis.sol
       - name: Release modules commit cleanly against pinned compiler
         run: |
           # Every release.toml module must `fpr commit` without a refusal
@@ -336,6 +342,7 @@ jobs:
             --compiler "$FPRISC_ROOT/fpr" "${profile[@]}" \
             --output "$RUNNER_TEMP/qos-portable-prefix"
           "$FPRISC_ROOT/fpr" sol tools/sdk-developer-check.sol "$RUNNER_TEMP/qos-portable-prefix"
+          "$FPRISC_ROOT/fpr" sol tools/typed-apis.sol "$RUNNER_TEMP/qos-portable-prefix"
       # App revisions from qos-distribution da4470a506f3. Terminal also runs on pushes.
       - uses: actions/checkout@v4
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

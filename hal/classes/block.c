@@ -248,7 +248,8 @@ static V h_blkWrite(V d, V pv, V sv) {
   uint64_t pages = capacity(ops, st);
   if (UNTAG(pv) < 0 || (uint64_t)UNTAG(pv) >= pages) fpr_actor_fail("blk: page out of range");
   ops->write_record(st, (uint64_t)UNTAG(pv), (const uint8_t *)s->bytes, (uint32_t)s->len, 0, 0);
-  return TAG((sw)s->len);
+  /* Keep the value safe to pass through an Actor Unit mailbox. */
+  return V_UNIT;
 }
 
 static V h_blkWriteRecord(V d, V pv, V hv, V sv) {

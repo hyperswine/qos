@@ -89,7 +89,7 @@ main =
 
 init env =
   (me, fs) = env;
-  boot { initModel | booted = timeNow 0 } me fs.
+  boot { initModel | booted = timeNow Unit } me fs.
 
 update env ev m =
   (m2, cs) = step env ev m;
@@ -321,7 +321,7 @@ checkout m sid s pay tendered =
 
 sell m sid s pay tendered total tax =
   n = m.nsale + 1;
-  at = timeNow 0;
+  at = timeNow Unit;
   first = case m.sales of Nil -> True | x :: r -> dayOf x.at != dayOf at;
   items = s.cart |> List.map (fn l -> itemWord m l);
   line = "sale {n} {s.cashier} {at} {pay} {case pay == 0 of True -> tendered | False -> total} {total} {tax} " + unwords items;
@@ -339,7 +339,7 @@ voidSale m sid s n =
   if x.n == n
     then (if x.voided == 1
       then refuse m sid "receipt #{n} is already void"
-      else say (commit m "void {n} {s.cashier} {timeNow 0}") sid "receipt #{n} void: stock returned")
+      else say (commit m "void {n} {s.cashier} {timeNow Unit}") sid "receipt #{n} void: stock returned")
     else refuse m sid "no receipt #{n}".
 
 restock m sid s (sku, ds) =
@@ -351,7 +351,7 @@ restock m sid s (sku, ds) =
       then refuse m sid "restock by 1 to 999"
       else (if p.stock + d > 9999
         then refuse m sid "{p.name}: the shelf holds 9999"
-        else say (commit m "restock {sku} {d} {s.cashier} {timeNow 0}") sid "{p.name}: +{d}, now {p.stock + d}")).
+        else say (commit m "restock {sku} {d} {s.cashier} {timeNow Unit}") sid "{p.name}: +{d}, now {p.stock + d}")).
 
 
 # ---- the admin console: the data model, live ---------------------------------------------------
@@ -376,7 +376,7 @@ addCmd m (sku :: price :: stock :: nameWs) | wordy sku and not (hasP m.cat sku) 
   (commit m "product {sku} {num price} {num stock} {unwords nameWs}", "added {sku}").
 addCmd m (sku :: price :: stock :: nameWs) = (m, "add: a new letters-and-digits SKU, a price in cents, a stock, a name").
 addCmd m r = (m, "add SKU PRICE STOCK NAME...").
-retireCmd m s (sku :: x) | hasP m.cat sku = (commit m "retire {sku} {s.cashier} {timeNow 0}", "retired {sku}").
+retireCmd m s (sku :: x) | hasP m.cat sku = (commit m "retire {sku} {s.cashier} {timeNow Unit}", "retired {sku}").
 retireCmd m s (sku :: x) = (m, "no such SKU").
 retireCmd m s r = (m, "retire SKU").
 staffCmd m (name :: pin :: x) | wordy name and wordy pin = (commit m "staff {name} {pin}", "staff {name} set").
@@ -390,7 +390,7 @@ getV m (k :: sku :: x) | strEq k "stock" = "stock {sku} {stockOf m.cat sku}".
 getV m r = "get tax|lowat|revenue|price SKU|stock SKU".
 setV m s (k :: n :: x) | strEq k "tax" = (commit m "tax {num n}", "tax {num n}").
 setV m s (k :: n :: x) | strEq k "lowat" = (commit m "lowat {num n}", "lowat {num n}").
-setV m s (k :: sku :: c :: x) | strEq k "price" and hasP m.cat sku = (commit m "price {sku} {num c} {s.cashier} {timeNow 0}", "price {sku} {money (num c)}").
+setV m s (k :: sku :: c :: x) | strEq k "price" and hasP m.cat sku = (commit m "price {sku} {num c} {s.cashier} {timeNow Unit}", "price {sku} {money (num c)}").
 setV m s (k :: sku :: c :: x) | strEq k "price" = (m, "no such SKU").
 setV m s r = (m, "set tax N|lowat N|price SKU CENTS").
 

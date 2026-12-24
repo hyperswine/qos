@@ -53,6 +53,6 @@ glRenderWith : _ -> _ -> Int -> (Int, Int) .
 glRenderWith scene ents dist = if dist == 0
     then glRender scene
     else glRenderUi scene ents dist.
-glPoll u = inputPoll 0.
+glPoll u = inputPoll Unit.
 serveWith : unsafe Int -> Int -> String -> Self EP.Ep -> Unit .
 serveWith w h tag me = GX.serviceAs w h glBackend Nil tag me.

@@ -8,8 +8,6 @@ AC = use "std/actor".
 FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
 S = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 NI = use "nativeimage".
-Sys.bindStore : Actor S.Rpc -> S.Rpc -> Unit .
-Sys.bindApp : String -> Unit .
 main =
   me = myself Unit;
   fs = FS.serve (device "blk");

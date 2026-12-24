@@ -11,9 +11,10 @@ zeroAt r i = String.at r i == 0.
 check d name =
   n = blkPages d;
   p = n - 4;
-  _ = blkWrite d p "abc";
+  # A successful single-page write must yield the Unit representation.
+  result = blkWrite d p "abc";
   one = blkRead d p;
-  pageOk = String.len one == 4096 and String.sub one 0 3 == "abc" and zeroAt one 3 and zeroAt one 4095;
+  pageOk = result == Unit and String.len one == 4096 and String.sub one 0 3 == "abc" and zeroAt one 3 and zeroAt one 4095;
   payload = String.sub (grow 13 "x") 0 5000;
   written = blkWriteRecord d p "H1" payload;
   three = blkReadRange d p 3;

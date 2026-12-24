@@ -32,17 +32,17 @@ profile base, effects.
 # are data and every rule that used to be a method is a function that
 # pattern-matches.  `arg` carries a door/key/portal id -- 0 where the
 # variant has no id.
-Th = Type (Wall | Boulder | Switch | Door id | Portal id | Exit
-         | Treasure | Sword | Potion | Nuke | Taunt | Key id).
+Th = Type (Wall | Boulder | Switch | Door Int | Portal Int | Exit
+         | Treasure | Sword | Potion | Nuke | Taunt | Key Int).
 
 # a thing on the board: (kind, x, y).  The player's inventory holds the
 # same `Th` values, which is why picking something up is a list move.
-Ob = Type (Ob kind x y).
+Ob = Type (Ob Th Int Int).
 
 # the recursive goal tree -- the Composite pattern's actual shape.
 # GAll/GAny are the AND/OR nodes; the leaves are the four win conditions.
 Goal = Type (GExit | GEnemies | GBoulders | GTreasure
-           | GAll goals | GAny goals).
+           | GAll (List Goal) | GAny (List Goal)).
 
 # explicit evaluation steps for folding Goal trees without recursion
 GoalStep = Type (GEval Goal | GRet Bool).
@@ -52,7 +52,7 @@ GoalFrame = Type (FAll (List Goal) | FAny (List Goal)).
 Stance = Type (Bare | Armed | Untouchable | Aura).
 
 # an enemy: (id, x, y, hp)
-En = Type (En id x y hp).
+En = Type (En Int Int Int Int).
 
 scTitle = 0.
 scPlay = 1.

@@ -116,10 +116,12 @@ PageSource = Type (Direct Device | Routed (Actor (Actor (Int, Result B.Reply Str
 # the parsed record header: Rec is the v1 shape kept for API compat,
 # RecH carries the hash field (0 = absent) -- declared constructors:
 # the ABI has Tup2/Tup3 only
-Rec = Type (Rec tag np pl url).
-RecH = Type (RecH tag np pl url hh).
+# Keep the positional API. Header parsing supplies tag, page count,
+# payload byte count, URL and (in RecH only) the numeric hash.
+Rec = Type (Rec String Int Int String).
+RecH = Type (RecH String Int Int String Int).
 # Meta head ver wflag cflag dataEnd swapHead merkleRoot
-Meta = Type (Meta head ver wflag cflag dend shead mroot).
+Meta = Type (Meta Int Int Int Int Int Int Int).
 # v3 keeps Meta's public seven-field shape. Its canonical trailer carries
 # generation g, staged-image hash j, and checksum x of the preceding bytes.
 # Slots are page 0 and the final physical page, excluded from v3 SWAP.
@@ -135,7 +137,7 @@ VState = Type (VRun Int Int (List Ent) | VDone (Result (Int, List Ent) String)).
 # makes the copy alias-free. v3 commits a checked SWAP staging descriptor
 # before touching DATA, so startup can repeat an interrupted copy; v2's
 # buffered w2/c0 marker alone does not provide crash-atomic compaction.
-RI = Type (RI page np del urls).
+RI = Type (RI Int Int Bool (List String)).
 # One pass over the log at actor start builds the index: one entry per
 # LIVE chunk -- bulk records index each packed chunk at its byte
 # offset (0-based) -- in log order (a QDEL drops the url's earlier entries).
@@ -150,7 +152,7 @@ RI = Type (RI page np del urls).
 # Larger records stay on disk; what a replay returns already holds the
 # cached bytes, so the index holds at most what a replay of every url would.
 Body = Type (Uncached | Cached String | PackedBody String).
-Ent = Type (Ent url page pl off len body).
+Ent = Type (Ent String Int Int Int Int Body).
 # index reads
 # latest reads only the last matching entry (it used to read every match)
 LastEnt = Type (NoEnt | LastEnt Ent).
@@ -355,7 +357,7 @@ idxLatest dev idx url = ilGo dev idx url (Err "no such file").
 idxReplay : PageSource -> List (String, Int, Int) -> String -> String -> String .
 idxReplay dev idx url acc =
   indexedReplayParts dev idx url (if String.len acc == 0 then Nil else acc :: Nil).
-idxCount : List (String, d288, e288) -> String -> Int .
+idxCount : List (String, Int, Int) -> String -> Int .
 idxCount idx url = countTupleEntries idx url 0.
 bulkLast : String -> String -> Result String String -> Result String String .
 bulkLast pay url best = lastPackedSlice pay url 0 (String.len pay) (0 - 1) 0 best.
@@ -1573,7 +1575,9 @@ reverseTupleIndex : (entries : List (String, Int, Int) | measure entries) -> Lis
 reverseTupleIndex entries acc = case entries of
     Nil -> acc
   | entry :: rest -> reverseTupleIndex rest (entry :: acc).
-siGo : PageSource -> Int -> Int -> List (String, Int, o287) -> List (String, Int, o287) .
+# Every entry stores a URL, page and payload byte count. The final
+# slot comes from Rec and must remain an Int throughout the scan.
+siGo : PageSource -> Int -> Int -> List (String, Int, Int) -> List (String, Int, Int) .
 siGo dev head p idx =
   (_, out) = Sys.loop (p, idx) (fn st ->
     (curP, curIdx) = st;
@@ -1585,24 +1589,24 @@ siGo dev head p idx =
         else if strEq tag "QBLK" then (True, (next, curIdx))
         else (True, (next, append curIdx ((u, curP, pl) :: Nil))));
   out.
-siStep : PageSource -> Int -> Int -> List (String, Int, q287) -> Result Rec String -> List (String, Int, q287) .
+siStep : PageSource -> Int -> Int -> List (String, Int, Int) -> Result Rec String -> List (String, Int, Int) .
 siStep dev head p idx h =
   case h of
     Err _ -> idx
   | Ok rec -> siHit dev head p idx rec.
-siHit : PageSource -> Int -> Int -> List (String, Int, s287) -> Rec -> List (String, Int, s287) .
+siHit : PageSource -> Int -> Int -> List (String, Int, Int) -> Rec -> List (String, Int, Int) .
 siHit dev head p idx rec =
   Rec tag np pl u = rec;
   case strEq tag "QDEL" of
     True -> siGo dev head (p + 1 + np) (dropUrl idx u)
   | False -> siHit2 dev head p idx rec.
-siHit2 : PageSource -> Int -> Int -> List (String, Int, s287) -> Rec -> List (String, Int, s287) .
+siHit2 : PageSource -> Int -> Int -> List (String, Int, Int) -> Rec -> List (String, Int, Int) .
 siHit2 dev head p idx rec =
   Rec tag np pl u = rec;
   case strEq tag "QBLK" of
     True -> siGo dev head (p + 1 + np) idx
   | False -> siGo dev head (p + 1 + np) (append idx ((u, p, pl) :: Nil)).
-dropUrl : (idx : List (String, u287, v287) | measure idx) -> String -> List (String, u287, v287) .
+dropUrl : (idx : List (String, Int, Int) | measure idx) -> String -> List (String, Int, Int) .
 dropUrl idx u =
   case idx of
     Nil -> Nil

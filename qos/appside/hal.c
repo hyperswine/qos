@@ -299,7 +299,8 @@ static V h_netWrite(V d, V sv) {
 }
 static V h_netClose(V d) {
   fpr_confined_refuse("netClose (the network)");
-  return TAG((sw)qos_hal->net_close(ISINT(d) ? (int64_t)UNTAG(d) : 0));
+  (void)qos_hal->net_close(ISINT(d) ? (int64_t)UNTAG(d) : 0);
+  return V_UNIT;
 }
 FPR_FN(fpr_g_netPoll, h_netPoll, 1);
 FPR_FN(fpr_g_netRead, h_netRead, 1);
@@ -355,7 +356,8 @@ static V h_blkWrite(V d, V pv, V sv) {
     fpr_cpanic("blk: capability not granted by this host's HAL table");
   if (disk_wait((uint64_t)UNTAG(pv), (const char *)s->bytes, s->len, 1, 0) < 0)
     fpr_actor_fail("blk: write failed (page out of range, or an I/O error)");
-  return TAG((sw)s->len);
+  /* blkWrite is a command. Only blkWriteRecord returns a byte count. */
+  return V_UNIT;
 }
 static V h_blkWriteRecord(V d, V pv, V hv, V sv) {
   (void)d;

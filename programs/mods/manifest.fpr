@@ -26,8 +26,10 @@ QAR = use "qar".
 
 # ---- the fold ---------------------------------------------------------------
 # the top-level keys, then the two permission lists in manifest order
-Man = Type (Man name id entry version mode abi shell req opt).
-Top = Type (Top name id entry version mode abi shell).
+# Seven text fields in wire order (name, id, entry, version, mode, ABI,
+# shell), followed by the required and optional (URL, access) lists.
+Man = Type (Man String String String String String String String (List (String, String)) (List (String, String))).
+Top = Type (Top String String String String String String String).
 ParseSt = Type (ParseSt Int Top (List (String, String)) (List (String, String))).
 
 # key = value -> Ok (key, value), each trimmed and unquoted

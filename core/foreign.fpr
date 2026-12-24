@@ -19,35 +19,37 @@
 # Mod.*, the logs, Sys.irqBind, register access); what QOS implements, QOS
 # declares -- here.
 #
-# The types are the ones the compiler had, verbatim, including the many that
-# are `a -> b`: those were never really typed, and giving them honest types is
-# now a change to THIS file rather than to the compiler.
+# Keep argument count, payload shape and result in sync with both hosts.
+# A free result variable lets the caller invent the representation.
+# tools/typed-apis.sol checks these declarations with the pinned compiler.
 
 # ---- Graphics, input, sound (qos/appside/hal.c -> hal/unix/gfx.c, evdev_raw.c, snd_raw.c)
 glInit : Int -> Int -> Int .
 glMesh : String -> String -> Int .
-glRender : a -> b .
-glRenderUi : a -> b -> Int -> c .
+# Several scene encoders share a positional C layout. Only the renderer
+# knows the scene and entity variants. Both calls return draw and byte counts.
+glRender : scene -> (Int, Int) .
+glRenderUi : scene -> List entity -> Int -> (Int, Int) .
 glSavePpm : String -> Int .
-inputPoll : a -> b .
-sndPlay : a -> Int .
+inputPoll : Unit -> (Int, Int, Int) .
+sndPlay : (Int, Int, Int, Int, Int, Int) -> Int .
 sndMusic : String -> Int -> Int .
 
 # ---- Block and net devices (hal/virt/blk.c, net.c natively; hal/unix/*_raw.c portably)
-blkPages : a -> Int .
+blkPages : Device -> Int .
 blkPackPair : String -> String -> String -> String .
 blkWriteRecord : Device -> Int -> String -> String -> Int .
 # blkWaitInbox me until: park until a message or the std/actor deadline (ms since boot)
 blkWaitInbox : Int -> Int -> Int .
 blkReadRange : Device -> Int -> Int -> String .
 blkReadRecord : Device -> Int -> Int -> String .
-blkRead : a -> Int -> b .
-blkWrite : a -> Int -> b -> Unit .
+blkRead : Device -> Int -> String .
+blkWrite : Device -> Int -> String -> Unit .
 # 0 = durable host barrier, 1 = unsupported, negative = failed/outcome unknown.
-blkFlush : a -> Int .
-netPoll : Int -> a .
-netRead : Int -> a .
-netWrite : Int -> a -> Unit .
+blkFlush : Device -> Int .
+netPoll : Int -> Int .
+netRead : Int -> String .
+netWrite : Int -> String -> Int .
 netClose : Int -> Unit .
 
 # ---- Console class (hal/classes/console.c natively; qos/appside/hal.c portably)
@@ -72,20 +74,20 @@ audTone : Device -> Int -> Int -> Int .
 Pin.count : Unit -> Int .
 # a pin's direction as Pin.mode set it: 0 in, 1 out
 Pin.modeOf : Int -> Int .
-Pin.mode : a -> Int -> Unit .
-Pin.read : a -> Int .
-Pin.write : a -> Int -> Unit .
-Pin.wire : a -> b -> Unit .
-Pin.feed : a -> Int -> Int -> Unit .
-Pin.tget : a -> Int .
-Pin.tlen : a -> Int .
-Pin.tclear : a -> Unit .
+Pin.mode : Int -> Int -> Unit .
+Pin.read : Int -> Int .
+Pin.write : Int -> Int -> Unit .
+Pin.wire : Int -> Int -> Unit .
+Pin.feed : Int -> Int -> Int -> Unit .
+Pin.tget : Int -> Int .
+Pin.tlen : Unit -> Int .
+Pin.tclear : Unit -> Unit .
 
 # ---- System grants, store, compiler, console capture, timed receives (qos/appside/entry.c, qos/native/proc_entry.c)
 
 # ---- the system: what an app was granted, its store, its compiler  (qos/appside/entry.c, qos/native/proc_entry.c)
-Sys.caps : Unit -> a .
-Sys.storeReq : a -> b .
+Sys.caps : Unit -> String .
+Sys.storeReq : Int -> String -> Result String String .
 Sys.compile : String -> String -> Result String String .
 # a launched process's console: what its actors print goes to a buffer the
 # capturing actor drains, until it releases it (qos/appside/hal.c)
@@ -99,6 +101,7 @@ Sys.memTotal : Unit -> Int .
 # Sys.receiveFromUntil leaves other senders queued and answers a sender that
 # ended with receiveFromNow's dead-sender Err. Sys.waitInbox takes nothing:
 # 1 ready, 2 woken after parking, 0 no timed wait here (pace yourself).
+# The raw inbox ID has no static message type. Typed actor wrappers own it.
 Sys.receiveUntil : Int -> Int -> Result a String .
 Sys.receiveFromUntil : Int -> Int -> Int -> Result a String .
 Sys.waitInbox : Int -> Int -> Int .
@@ -106,17 +109,21 @@ Sys.shutdownRequested : Unit -> Int .
 Sys.shutdownBegin : Unit -> Unit .
 Sys.shutdownComplete : Int -> Unit .
 Sys.ready : Unit -> Unit .
-timeNow : a -> Int .
+timeNow : Unit -> Int .
 
 # ---- Kernel launcher (loader/process.c, loader/apps.c)
 Sys.init : Unit -> Unit .
 Sys.arenaFree : Unit -> Int .
-Sys.bindApp : a -> b .
-Sys.bindStore : a -> b .
-Apps.list : Unit -> a .
-Apps.read : String -> a .
+Sys.bindApp : String -> Unit .
+# The prototype names the mailbox protocol. The loader also checks the
+# TimedRpc variant before recording its runtime type ID.
+Sys.bindStore : Actor q -> q -> Unit .
+Apps.list : Unit -> String .
+Apps.read : String -> String .
 
 # Module registry and staged logging ABI used by QOS.
+# The export signature is known only at lookup. Keep both raw lookups
+# behind the loader's runtime interface checks.
 Mod.fn : String -> String -> a .
 Mod.rows : Int -> Int .
 Mod.rowHash : Int -> Int -> String .
@@ -131,4 +138,4 @@ Sys.logStage : Int -> String -> Unit .
 Sys.logStaged : Unit -> (Int, List (Int, String)) .
 Sys.logInstall : Int -> Bool .
 Sys.logger : Unit -> Int .
-Sys.growLog : Int -> a .
+Sys.growLog : Int -> List String .

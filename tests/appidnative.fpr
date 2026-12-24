@@ -11,8 +11,6 @@ FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
 S = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 M = use "../programs/mods/manifest".
 NI = use "nativeimage".
-Sys.bindStore : Actor S.Rpc -> S.Rpc -> Unit .
-Sys.bindApp : String -> Unit .
 refusedId qa = case M.parseQa qa of Err e -> e | Ok m -> "accepted {M.id m}".
 placed qa = (ok, why, root) = NI.place qa; ok == 2.
 refusal qa = (ok, why, root) = NI.place qa; case ok == 2 of True -> "placed" | False -> why.

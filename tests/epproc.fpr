@@ -22,13 +22,12 @@ EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 EC = use "../programs/mods/epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 
 Sys.ns : Int -> Actor EP.Ns .
-Sys.caps : Int -> String .
 IStr = EP.IStr. IInt = EP.IInt.
 
 main =
   me = myself Unit;
   ns = Sys.ns 0;
-  id = firstLine (Sys.caps 0);
+  id = firstLine (Sys.caps Unit);
   d = case EP.writeOnce me ns "/services/display/line" (IStr "epproc: hello through the namespace") of
       Ok v -> "ok"
     | Err e -> e;

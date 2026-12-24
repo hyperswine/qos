@@ -8,8 +8,6 @@ Native = use "std/block#b3:c5b0cfcc63c2c8fbfd9f8e2da7c35599".
 S = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
 NI = use "nativeimage".
 blkTestStallNth : Int -> Int .
-Sys.bindStore : Actor S.Rpc -> S.Rpc -> Unit .
-Sys.bindApp : String -> Unit .
 probe me qa tag payload stall =
   (ok, why, root) = NI.place qa;
   _ = case ok == 2 of True -> Unit | False -> error "probe placement: {why}";

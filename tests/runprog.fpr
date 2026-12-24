@@ -113,8 +113,9 @@ main =
   ticker = spawn (fn self -> tick self 0);
   hello = package "main = _ = print \"hello from run\"; 6 * 7.";
   ticks = (case AC.call me ticker 0 of Ok n -> n | Err why -> 0 - 1);
-  _ = check "a compile holds no hart (ticks {ticks})" (ticks > 20);
+  # Report a compiler setup failure before interpreting a short wait as a scheduling problem.
   _ = check "the package" (case hello of Ok qa -> String.len qa > 1000 | Err why -> error "runprog: package: {why}");
+  _ = check "a compile holds no hart (ticks {ticks})" (ticks > 20);
   (out1, how1) = runToEnd me "main = _ = print \"hello from run\"; 6 * 7." 400;
   _ = check "output captured: [{out1}] {how1}" (out1 == "hello from run\n42\n" and how1 == "finished");
   (out2, how2) = runToEnd me "main = print \"only this\"." 400;
@@ -156,10 +157,12 @@ main =
   _ = check "a runaway recursion ends the program: {how6}" (strIndexOf "budget of 16 MiB is used up" how6 >= 0 and strIndexOf "stack" how6 >= 0);
   (o7, how7) = runWithin me "unsafe program.\nhog : unsafe Int -> List Int -> Int .\nhog n acc = hog (n + 1) (n :: acc).\nmain = hog 0 Nil." (16 * 1048576) 2000;
   _ = check "a memory hog ends the program: {how7}" (strIndexOf "budget of 16 MiB is used up" how7 >= 0 and strIndexOf "heap" how7 >= 0);
-  (o8, how8) = runToEnd me "main = _ = device \"blk\"; 1." 400;
+  # A real request reaches device admission. An integer posing as a
+  # Device must be rejected by the Editor compiler before it can run.
+  (o8, how8) = runToEnd me "main = blkPages (device \"blk\")." 400;
   _ = check "a device is not granted: {how8}" (strIndexOf "device" how8 >= 0 and strIndexOf "not granted" how8 >= 0);
   (o9, how9) = runToEnd me "main = blkPages 0." 400;
-  _ = check "nor the raw disk: {how9}" (strIndexOf "blkPages (the raw disk) is not granted" how9 >= 0);
+  _ = check "a disk handle must be a Device: {how9}" (strIndexOf "compile failed" how9 >= 0 and strIndexOf "Type mismatch in application of blkPages" how9 >= 0);
   (o10, how10) = runToEnd me "main = kill 5." 400;
   _ = check "a handle that is not an actor does not compile: {how10}" (strIndexOf "compile failed" how10 >= 0 and strIndexOf "Type mismatch in application of kill" how10 >= 0);
   # what main started goes with it, and a stop ends every actor

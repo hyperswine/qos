@@ -12,6 +12,6 @@ main =
       Ok value -> print "portableshutdown: replayed={value}"
     | Err why -> print "portableshutdown: fresh";
   _ = case FS.append me fs "shutdown/durable" "committed" of Ok value -> Unit | Err why -> error why;
-  _ = inputPoll 0; # exercise lazy TTY setup before the signal arrives
+  _ = inputPoll Unit; # exercise lazy TTY setup before the signal arrives
   _ = Sys.ready Unit;
   wait ctx.
