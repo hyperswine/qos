@@ -385,18 +385,6 @@ jobs:
           ref: ea6403d728f9c11fc60dc4afa51260d521d83a76
           path: desktop-apps/qos-disk
           persist-credentials: false
-      - name: Boot Main and exercise the six installed apps
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        env:
-          FPRISC_ROOT: ${{ github.workspace }}/fprisc
-          FPR_HOME: ${{ github.workspace }}
-          FPR_PATH: ${{ github.workspace }}/programs:${{ github.workspace }}/fprisc
-        run: |
-          export PATH="$(brew --prefix lld)/bin:$PATH"
-          prefix="$RUNNER_TEMP/qos-portable-prefix"
-          out="$RUNNER_TEMP/desktop"
-          "$FPRISC_ROOT/fpr" sol tools/desktop-qualification.sol build "$prefix" desktop-apps "$out"
-          "$FPRISC_ROOT/fpr" sol tools/desktop-qualification.sol run "$prefix" "$out"
       - name: Check allocator, sessions, recovery, actor lifecycle and Terminal
         env:
           FPRISC_ROOT: ${{ github.workspace }}/fprisc
@@ -429,7 +417,7 @@ jobs:
         run: |
           export PATH="$(brew --prefix lld)/bin:$PATH"
           "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol guishell panemvu appjobs
-          "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol filelazy bufferedsave
+          "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol filelazy bufferedsave recoverycopies
           "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol runprog
       - name: Smoke qos new and qos build
         run: |
@@ -468,3 +456,18 @@ jobs:
           "$GITHUB_WORKSPACE/fprisc/fpr" sol tools/reproducible-build-check.sol qos
       - name: Report packaging limit
         run: echo "Release packaging requires macOS 27. This job tests the staged SDK on macOS 15."
+      # Last on purpose. This step opens a real OpenGL window, which GitHub's
+      # runner may not give it, and a step that fails skips the ones after it.
+      # Every other check in this job has reported by now.
+      - name: Boot Main and exercise the six installed apps
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          FPRISC_ROOT: ${{ github.workspace }}/fprisc
+          FPR_HOME: ${{ github.workspace }}
+          FPR_PATH: ${{ github.workspace }}/programs:${{ github.workspace }}/fprisc
+        run: |
+          export PATH="$(brew --prefix lld)/bin:$PATH"
+          prefix="$RUNNER_TEMP/qos-portable-prefix"
+          out="$RUNNER_TEMP/desktop"
+          "$FPRISC_ROOT/fpr" sol tools/desktop-qualification.sol build "$prefix" desktop-apps "$out"
+          "$FPRISC_ROOT/fpr" sol tools/desktop-qualification.sol run "$prefix" "$out"

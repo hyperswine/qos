@@ -110,4 +110,5 @@ Main entry with a short keyboard replay. A second boot uses the
 close Clock, Files, Editor, Terminal, Logs and Disk. Each app must return
 a frame and release its session before the next opens. This checks real
 plugin loading and shutdown. It does not compare pixels or qualify a
-signed release package.
+signed release package. The step comes last in its job: it needs a real
+OpenGL window, and if it fails there, the other checks have already run.
