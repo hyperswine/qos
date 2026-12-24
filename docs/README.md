@@ -207,6 +207,7 @@ Source-adjacent READMEs under `tools/` stay beside the tools they explain.
 | 2026-12-22 | [riscv32-qos and riscv64-qos as ordinary targets](2026-12-22-NATIVE-TARGETS.md) | How it works: build and run an app on QEMU at either word size from the installed SDK; one image and kernel contract; what the SDK carries; what is left |
 | 2026-12-23 | [SDK developer workflow](2026-12-23-DEVELOPER-WORKFLOW.md) | Diagnostics, typed services, asynchronous commands, reproducible tests and desktop previews |
 | 2026-12-23 | [FP-RISC pin d8fd5d31](2026-12-23-FPRISC-PIN-D8FD5D31.md) | Change record: the edits the new compiler asked for, why the next SDK rebuilds every app, and what was run |
+| 2026-12-25 | [Composable QOS system profiles](2026-12-25-SYSTEM-PROFILES-INTENT.md) | Resolve board features into an inspectable build plan with explicit requirements. |
 | 2026-12-18 | [Real apps](2026-12-18-REAL-APPS.md) | Direction: each desktop app is its own repository and SDK project with public imports and declared grants; the API the six onboard apps need, the order of the work, and developing apps on QOS itself |
 | 2026-12-16 | [WSL 2 x86-64 actor messaging](2026-12-16-WSL-X64-IPC.md) | Two-hart round trips and 16 KiB relays on Ubuntu |
 | 2026-12-15 | [Linux x86-64 actor messaging](2026-12-15-LINUX-X64-IPC.md) | Two-hart QOS Portable round trips and 16 KiB relays, with five samples and tested revisions |
