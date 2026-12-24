@@ -41,8 +41,11 @@ main =
   fs = case Lifecycle.files ctx of Some a -> a | None -> error "no files service";
   _ = check (strIndexOf " v=2 " (ok (FS.stats me fs "")) >= 0);
   ns = spawn Endpoint.namespace;
-  mgr = spawn (Q.filesMgr fs ns Nil);
+  # as boot does (Q.bootDiskUrls): a save finds its file's earlier copies by their listed names
+  known = Q.filesKnownAtBoot me fs;
+  mgr = spawn (Q.filesMgr fs ns known);
   _ = ok (EP.register me ns "/home" mgr);
+  _ = Q.filesRegister me ns mgr known;
   path = "/home/native-save";
   old = ok (FS.replay me fs path);
   _ = check (old == "" or old == "first");

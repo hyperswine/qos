@@ -2,7 +2,8 @@
 # Intent: what becomes of the recovery copies that failed saves leave (programs/mods/appjobs.fpr).
 # The promises: one copy for each text, however often it is tried; every copy listed again after a
 # restart; a copy gone once its own text is saved, and only then; no name with nothing stored behind
-# it; no text lost when two copies want one name; and all of it on a disk with thousands of files.
+# it; a name that says nothing about the text; a copy that is there when a refused save names it,
+# though another session shared it; and all of it on a disk with thousands of files.
 # Method: the real storage owner, file manager and save path over a block service held in memory. A
 # restart is a new storage owner and a new namespace over the same pages. Everything runs twice: on
 # buffered v2 storage and on durable v3. The result names every promise that was broken.
@@ -67,10 +68,12 @@ saveAt me ns fs path text expected =
 # A save that expects text the file does not hold is refused on v3, and on v2, which cannot
 # compare, every such save is. The refusal says where the text is.
 label = "your text is safe in ".
-failed me ns fs text = case save me ns fs text ["not what the file holds"] of
+failed me ns fs text = failedAt me ns fs doc text.
+failedAt me ns fs path text = case saveAt me ns fs path text ["not what the file holds"] of
     Ok done -> error "a stale save went through"
-  | Err why -> start = strIndexOf label why + String.len label;
-      if start < String.len label then _ = print "no copy: {why}"; "" else String.sub why start (String.len why - start).
+  | Err why -> named why.
+named why = start = strIndexOf label why + String.len label;
+  if start < String.len label then _ = print "no copy: {why}"; "" else String.sub why start (String.len why - start).
 copies me ns = case T.call me ns (EP.NsList "/home") of
     Ok (Ok text) -> L.filter (fn name -> String.endsWith ".~save" name) (Q.lines text)
   | other -> error "no listing".
@@ -117,26 +120,52 @@ kept kind durable me =
   _ = kill fs3; _ = kill dev;
   L.concat [b1, b2, b3, b4, b8, b5, b6, b7].
 
-# "Aa" and "BB" have one hash, so their copies want one name. Then a copy that someone edited:
-# its name no longer says what it holds, and the edit is as much theirs as the text was.
-clash me =
+# A copy that someone edited no longer holds the text it was made for, and the edit is as much
+# theirs as the text was. And a file whose name starts like this one's has copies of its own.
+edited me =
   dev = spawn (disk True 256);
   (fs, ns) = boot me dev;
   _ = ok (save me ns fs "base" Nil);
   one = failed me ns fs "Aa";
   two = failed me ns fs "BB";
-  b1 = broken "clash: two texts with one hash keep a copy each" (one != two and text me fs one == "Aa" and text me fs two == "BB" and settles me ns [one, two] 200);
+  b1 = broken "edited: two texts keep a copy each" (one != two and text me fs one == "Aa" and text me fs two == "BB" and settles me ns [one, two] 200);
   _ = ok (saveAt me ns fs one "edited by hand" Nil);
   three = failed me ns fs "Aa";
-  b2 = broken "clash: a copy edited by hand is neither trusted nor overwritten" (three != one and text me fs one == "edited by hand" and text me fs three == "Aa");
+  b2 = broken "edited: a copy edited by hand is neither trusted nor overwritten" (three != one and text me fs one == "edited by hand" and text me fs three == "Aa");
+  _ = ok (saveAt me ns fs "/home/doc.md" "base" Nil);
+  theirs = failedAt me ns fs "/home/doc.md" "Aa";
   _ = ok (save me ns fs "Aa" Nil);
-  b3 = broken "clash: a good save removes only the copy it made" (text me fs one == "edited by hand" and text me fs two == "BB");
+  b3 = broken "edited: a good save removes only the copies of its text" (text me fs three == "" and text me fs one == "edited by hand" and text me fs two == "BB");
+  b4 = broken "edited: and only this file's" (text me fs theirs == "Aa" and settles me ns [one, two, theirs] 200);
   # an empty copy reads like none at all
   _ = ok (saveAt me ns fs one "" Nil);
   four = failed me ns fs "Aa";
-  b4 = broken "clash: a copy emptied by hand does not stand in the way of its text" (four != "" and four != one and text me fs four == "Aa" and settles me ns [one, two, three, four] 200);
+  b5 = broken "edited: a copy emptied by hand does not stand in the way of its text" (four != "" and four != one and text me fs four == "Aa" and settles me ns [one, two, theirs, four] 200);
+  # a name made from the text would let a program that may only list names test a guess
+  _ = ok (save me ns fs "Aa" Nil);
+  five = failed me ns fs "Aa";
+  b6 = broken "edited: a copy's name does not follow from its text" (five != four and five != three and text me fs five == "Aa");
   _ = kill fs; _ = kill dev;
-  L.concat [b1, b2, b3, b4].
+  L.concat [b1, b2, b3, b4, b5, b6].
+
+# Two sessions save one text. The first has made its copy; the second finds it, stores the text
+# and removes the copy; a third save changes the file; then the first is refused. The name it
+# gives must hold the text at that moment.
+shared me =
+  dev = spawn (disk True 256);
+  (fs, ns) = boot me dev;
+  _ = ok (save me ns fs "base" Nil);
+  (kept, s1) = Jobs.keepCopy CP.defaultIo me (Some ns) doc "text X" Lease.Vacant;
+  (first, others) = ok kept;
+  _ = ok (save me ns fs "text X" Nil);
+  b1 = broken "shared: the save that stores a text removes the other session's copy of it" (text me fs first == "" and settles me ns Nil 200);
+  _ = ok (save me ns fs "text Y" Nil);
+  (told, s2) = Jobs.unsaved CP.defaultIo me (Some ns) doc "text X" first "save refused" s1;
+  _ = Lease.ended s2;
+  again = case told of Err why -> named why | Ok done -> "";
+  b2 = broken "shared: a refused save names a copy that holds its text" (again != "" and again != first and text me fs again == "text X" and text me fs doc == "text Y" and settles me ns [again] 200);
+  _ = kill fs; _ = kill dev;
+  L.concat [b1, b2].
 
 # A disk with no room for the copy: the save is refused, and nothing is listed for it.
 refusedWhole me ns fs text = case save me ns fs text Nil of
@@ -156,7 +185,7 @@ full me =
   b1 = broken "full: the save is refused and the file is unchanged" (refusedWhole me ns fs big and text me fs doc == "base");
   b2 = broken "full: a copy that was never stored is not listed" (settles me ns [edited] 200);
   b3 = broken "full: nor is one for an empty text" (refusedWhole me ns fs "" and settles me ns [edited] 200);
-  b4 = broken "full: nor is one under a name of its own" (refusedWhole me ns fs "Aa" and settles me ns [edited] 200);
+  b4 = broken "full: nor is one for a text whose earlier copy was edited" (refusedWhole me ns fs "Aa" and settles me ns [edited] 200);
   _ = kill fs; _ = kill dev;
   L.concat [b1, b2, b3, b4].
 
@@ -190,6 +219,6 @@ pack from count = String.join "" (L.map (fn n -> "1 /home/other/file-{n}\nx") (L
 
 main =
   me = myself Unit;
-  case L.concat [kept "v2" False me, kept "v3" True me, clash me, full me, crowded me, many me] of
+  case L.concat [kept "v2" False me, kept "v3" True me, edited me, shared me, full me, crowded me, many me] of
       Nil -> "recoverycopies: HOLDS"
     | whats -> "recoverycopies: BROKEN\n  {String.join "\n  " whats}".
