@@ -3,7 +3,8 @@
 #: cflags -DQOS_BLK_TEST_NO_FLUSH
 # Intent: saving a document on Native, on storage that cannot compare or flush.
 # Boot twice on the same buffered virtio disk. Each boot saves one text and fails to save two
-# others; the second must find the recovery copies the first one left, and use them again.
+# others. Every refused save leaves one recovery copy, the one its message names; the second boot
+# must find the two the first one left, and leaves two more.
 # Neighbors: tests/recoverycopies.fpr (the same promises on Portable, also on durable storage),
 # tools/native-fixtures.sol (runs both boots, in CI too), docs/2026-12-24-RELIABILITY.md.
 unsafe extbase.
@@ -65,7 +66,7 @@ main =
   _ = check (ok (FS.replay me fs (recovery third)) == "third");
   _ = check (ok (FS.replay me fs path) == "first");
   _ = check (ok (FS.replay me fs (recovery again)) == "second");
-  # one for each text that was not saved: the second boot adds none
-  _ = check (copies me fs == 2);
+  # one for each refused save, on this boot and on the one before
+  _ = check (copies me fs == (if old == "" then 2 else 4));
   _ = ok (Lifecycle.stop me ctx);
   if old == "" then "nativesave: first boot HOLDS" else "nativesave: reopen HOLDS".
