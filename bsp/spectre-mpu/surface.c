@@ -82,6 +82,17 @@ static void probe_number(unsigned v) {
 }
 static void report_observation(void) {
   observe();
+  /* The fixture's title bars are 44 px high. Report candidate rectangles
+   * in paint order, including after a move. Keep application text private. */
+  for (const char *s="headers"; *s; s++) qcon_putc(*s);
+  for (unsigned i=0; i<ui_used; ++i) {
+    const ui_box r = ui_list[i].box;
+    if (r.b - r.t != 44 || r.r - r.l < 300) continue;
+    qcon_putc(' '); probe_number(r.l);
+    qcon_putc(','); probe_number(r.t);
+    qcon_putc(','); probe_number(r.r-r.l);
+  }
+  qcon_putc('\n');
 #ifdef MPU_HANDOFF
   if (frames && header(148,108,573) && header(164,93,617)>header(148,108,573) &&
       glyphs("lap1") && glyphs("lap2") && glyphs("Readmealive")) live|=128;

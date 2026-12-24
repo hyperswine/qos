@@ -39,8 +39,9 @@ and [windowed desktop trial](../../docs/2026-12-22-SPECTRE-MPU-WINDOWS.md)
 cover the shared GUI Shell and concurrent Clock and Files processes.
 See [retained rendering and measurements](../../docs/2026-12-22-SPECTRE-MPU-RESPONSIVENESS.md)
 for the normal retained profile, test fixture, performance and limits.
-[Current speed](../../docs/2026-12-22-SPECTRE-MPU-SPEED.md) has later timings
-and the numbered card slots.
+[Desktop speed](../../docs/2026-12-22-SPECTRE-MPU-SPEED.md) covers cache
+timings and the numbered card slots. The [slot 2 refresh](../../docs/2026-12-24-SPECTRE-MPU-SD-DESKTOP.md)
+gives the matching runtime, boot commands and desktop replay.
 
 ### GUI Shell verification map
 

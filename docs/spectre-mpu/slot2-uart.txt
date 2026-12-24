@@ -1,0 +1,328 @@
+## before
+MPU RAM OK 57011d9c
+last sector 0747e7ff
+A/B geometry and markers OK
+slot 0 magic 33574451 start 07362008 sectors 0000146e crc 687d4922
+slot 1 magic 33574451 start 07364008 sectors 000013f7 crc 330fbd3e
+slot 2 marker erased
+slot 3 marker erased
+slot 4 marker erased
+slot 5 marker erased
+full slot checksum OK 330fbd3e
+entry apps/main.qa
+entry apps/clock.qa
+entry apps/files.qa
+entry apps/terra.qa
+entry apps/index
+audit verified
+audit end
+
+## install
+MPU RAM OK 49fbc0e8
+source and A/B verified, checking erased game sectors
+game install verified
+installer end
+
+## after
+MPU RAM OK 727e1445
+last sector 0747e7ff
+A/B geometry and markers OK
+slot 0 magic 33574451 start 07362008 sectors 0000146e crc 687d4922
+slot 1 magic 33574451 start 07364008 sectors 000013f7 crc 330fbd3e
+slot 2 magic 33574451 start 07365a08 sectors 00001440 crc b2b8629e
+slot 3 marker erased
+slot 4 marker erased
+slot 5 marker erased
+full slot checksum OK b2b8629e
+entry apps/main.qa
+entry apps/clock.qa
+entry apps/files.qa
+entry apps/terra.qa
+entry apps/index
+audit verified
+audit end
+
+## retainedtest
+MPU RAM OK c786be3f
+MPU heap 80142930..80350000 stack 80360000 scan 80700000
+desktop paging ready
+desktop arena=2150400
+desktop storage ready
+Spectre windows ready
+
+## 01-launch
+placed main pid=1 free=1146880
+scene tiles=80 paint=3549383 raster=397854 input=0 scan=3318 misses=0
+headers
+trial live=0 geometry=0
+hud presented peak=1224704 misses=0 scan=3318 hi=57133 lo=27744
+cursor tiles=80 paint=3137560 raster=403166 input=3139107 scan=3896 misses=0
+cursor tiles=2 paint=1259319 raster=8718 input=1261440 scan=3927 misses=0
+cursor tiles=3 paint=1319807 raster=15955 input=1321536 scan=3961 misses=0
+cursor tiles=4 paint=1161192 raster=25133 input=1163437 scan=4013 misses=0
+scene tiles=3 paint=1797506 raster=21355 input=12988928 scan=4026 misses=0
+headers
+trial live=0 geometry=0
+hud presented peak=1351680 misses=0 scan=4027 hi=37939 lo=46478
+placed clock pid=2 free=860160
+scene tiles=48 paint=4317403 raster=462677 input=333118024 scan=4400 misses=0
+headers 112,72,573
+trial live=1 geometry=3
+hud presented peak=1581056 misses=0 scan=4402 hi=15347 lo=57745
+scene tiles=48 paint=4941671 raster=463127 input=0 scan=4484 misses=0
+headers 112,72,573
+trial live=1 geometry=3
+hud presented peak=1581056 misses=0 scan=4485 hi=46263 lo=38779
+cursor tiles=7 paint=1716461 raster=80186 input=1718860 scan=4500 misses=0
+scene tiles=3 paint=2383652 raster=25327 input=19002291 scan=4519 misses=0
+headers 112,72,573
+trial live=1 geometry=3
+hud presented peak=1581056 misses=0 scan=4520 hi=32090 lo=15490
+placed files pid=3 free=802816
+scene tiles=57 paint=5008494 raster=689489 input=426921516 scan=4998 misses=0
+headers 112,72,573 148,108,573
+trial live=1 geometry=7
+rows first
+hud presented peak=1765376 misses=0 scan=5000 hi=28186 lo=6005
+
+## 02-files
+scene tiles=57 paint=5798000 raster=690351 input=18036649 scan=5247 misses=0
+headers 112,72,573 148,108,573
+trial live=1 geometry=7
+rows last
+hud presented peak=1765376 misses=0 scan=5249 hi=34149 lo=42832
+scene tiles=8 paint=3345424 raster=112273 input=15731434 scan=5309 misses=0
+headers 112,72,573 148,108,573
+trial live=1 geometry=7
+rows first
+hud presented peak=1765376 misses=0 scan=5311 hi=28186 lo=6005
+scene tiles=8 paint=3448568 raster=111465 input=15523444 scan=5379 misses=0
+headers 112,72,573 148,108,573
+trial live=1 geometry=7
+rows last
+hud presented peak=1765376 misses=0 scan=5381 hi=34149 lo=42832
+scene tiles=8 paint=3025292 raster=112319 input=15163329 scan=5438 misses=0
+headers 112,72,573 148,108,573
+trial live=1 geometry=7
+rows first
+hud presented peak=1765376 misses=0 scan=5440 hi=28186 lo=6005
+
+## 03-clock
+cursor tiles=12 paint=2141155 raster=149265 input=2143434 scan=5652 misses=0
+scene tiles=4 paint=3517063 raster=37734 input=29433029 scan=5682 misses=0
+headers 112,72,573 148,108,573
+trial live=1 geometry=7
+rows first
+hud presented peak=1765376 misses=0 scan=5684 hi=30139 lo=60702
+scene tiles=49 paint=5241972 raster=640857 input=42518383 scan=5738 misses=0
+headers 148,108,573 112,72,573
+trial live=1 geometry=15
+rows first
+hud presented peak=1830912 misses=0 scan=5740 hi=26315 lo=27124
+cursor tiles=49 paint=3912093 raster=641484 input=3914276 scan=5752 misses=0
+scene tiles=47 paint=4515109 raster=626183 input=10281845 scan=5759 misses=0
+headers 148,108,573 164,93,573
+trial live=1 geometry=31
+rows first
+hud presented peak=1830912 misses=0 scan=5761 hi=21807 lo=46440
+scene tiles=47 paint=4599076 raster=624789 input=15410276 scan=5784 misses=0
+headers 148,108,573 164,93,573
+trial live=1 geometry=31
+rows first
+hud presented peak=1830912 misses=0 scan=5786 hi=57791 lo=37528
+scene tiles=40 paint=5051612 raster=585381 input=0 scan=5873 misses=0
+headers 148,108,573 164,93,573
+trial live=1 geometry=31
+rows first
+hud presented peak=1830912 misses=0 scan=5875 hi=21171 lo=13001
+cursor tiles=4 paint=1165777 raster=58860 input=1167893 scan=5885 misses=0
+cursor tiles=3 paint=1682873 raster=25380 input=1684774 scan=5890 misses=0
+scene tiles=48 paint=5101775 raster=650440 input=13510247 scan=5903 misses=0
+headers 148,108,573 164,93,617
+trial live=1 geometry=63
+rows first
+hud presented peak=1830912 misses=0 scan=5905 hi=49265 lo=25356
+scene tiles=48 paint=5149312 raster=661035 input=13601914 scan=5926 misses=0
+headers 148,108,573 164,93,617
+trial live=1 geometry=63
+rows first
+hud presented peak=1830912 misses=0 scan=5928 hi=42221 lo=39302
+scene tiles=42 paint=5017233 raster=611998 input=0 scan=5957 misses=0
+headers 148,108,573 164,93,617
+trial live=1 geometry=63
+rows first
+hud presented peak=1830912 misses=0 scan=5959 hi=20981 lo=12237
+
+## 04-files-drag
+scene tiles=2 paint=2775421 raster=37434 input=0 scan=6038 misses=0
+headers 148,108,573 164,93,617
+trial live=1 geometry=63
+rows first
+hud presented peak=1830912 misses=0 scan=6039 hi=16922 lo=58157
+scene tiles=2 paint=3148362 raster=37755 input=0 scan=6113 misses=0
+headers 148,108,573 164,93,617
+trial live=1 geometry=63
+rows first
+hud presented peak=1830912 misses=0 scan=6115 hi=40908 lo=57925
+cursor tiles=5 paint=1227955 raster=65883 input=1229889 scan=6145 misses=0
+scene tiles=50 paint=5843790 raster=676070 input=41010877 scan=6192 misses=0
+headers 164,93,617 148,108,573
+trial live=1 geometry=63
+rows first
+hud presented peak=1839104 misses=0 scan=6194 hi=39363 lo=25380
+cursor tiles=50 paint=3902973 raster=675640 input=3904884 scan=6206 misses=0
+scene tiles=56 paint=4455742 raster=688181 input=22097970 scan=6226 misses=0
+headers 164,93,617 328,144,573
+trial live=1 geometry=63
+rows first
+hud presented peak=1839104 misses=0 scan=6228 hi=23447 lo=36519
+cursor tiles=56 paint=3991964 raster=686462 input=3993838 scan=6357 misses=0
+scene tiles=42 paint=4619054 raster=586398 input=17638614 scan=6372 misses=0
+headers 164,93,617 328,144,573
+trial live=1 geometry=63
+rows first
+hud presented peak=1839104 misses=0 scan=6374 hi=44999 lo=60640
+cursor tiles=43 paint=3831514 raster=593555 input=3833263 scan=6384 misses=0
+scene tiles=56 paint=4579240 raster=699326 input=25664930 scan=6408 misses=0
+headers 164,93,617 148,108,573
+trial live=1 geometry=63
+rows first
+hud presented peak=1839104 misses=0 scan=6410 hi=57955 lo=5488
+
+## 05-terra
+cursor tiles=57 paint=4136969 raster=706086 input=4139132 scan=8003 misses=0
+scene tiles=42 paint=5168849 raster=623773 input=33248042 scan=8035 misses=0
+headers 164,93,617 148,108,573
+trial live=1 geometry=63
+rows first
+hud presented peak=1839104 misses=0 scan=8037 hi=25811 lo=41246
+desktop suspended bytes=448
+evicted clock pid=2 freeBefore=1032192 freeAfter=1024000
+evicted files pid=3 freeBefore=1028096 freeAfter=1081344
+loading terra free=1085440
+archive terra bytes=2558822 free=1028096
+placed terra free=1032192
+preview requested=0 actual=0 groups=9
+
+## handofftest
+MPU RAM OK 31002ecb
+MPU heap 801505b0..80350000 stack 80360000 scan 80700000
+desktop paging ready
+desktop arena=2093056
+desktop storage ready
+Spectre windows ready
+
+## 11-stopwatch
+placed main pid=1 free=1089536
+headers
+trial live=0 geometry=0
+hud presented peak=1323008 misses=0 scan=3348 hi=57133 lo=27744
+headers
+trial live=0 geometry=0
+hud presented peak=1449984 misses=0 scan=3733 hi=55137 lo=31039
+placed clock pid=2 free=704512
+headers 112,72,573
+trial live=1 geometry=3
+hud presented peak=1679360 misses=0 scan=4159 hi=58500 lo=855
+headers 112,72,573
+trial live=1 geometry=3
+hud presented peak=1683456 misses=0 scan=4204 hi=10272 lo=62631
+headers 112,72,573
+trial live=1 geometry=3
+hud presented peak=1687552 misses=0 scan=4253 hi=63480 lo=56094
+headers 112,72,573
+trial live=3 geometry=3
+hud presented peak=1691648 misses=0 scan=4300 hi=26912 lo=33072
+headers 112,72,573
+trial live=3 geometry=3
+hud presented peak=1691648 misses=0 scan=4346 hi=23388 lo=1202
+
+## 12-preview
+headers 112,72,573
+trial live=3 geometry=3
+hud presented peak=1691648 misses=0 scan=4452 hi=13282 lo=12081
+headers 112,72,573
+trial live=3 geometry=3
+hud presented peak=1691648 misses=0 scan=4555 hi=5279 lo=64108
+headers 112,72,573
+trial live=3 geometry=3
+hud presented peak=1691648 misses=0 scan=4602 hi=35619 lo=31402
+placed files pid=3 free=643072
+headers 112,72,573 148,108,573
+trial live=7 geometry=7
+hud presented peak=1835008 misses=0 scan=5141 hi=8216 lo=25822
+headers 112,72,573 148,108,573
+trial live=7 geometry=7
+hud presented peak=1835008 misses=0 scan=5245 hi=38258 lo=49005
+headers 112,72,573 148,108,573
+trial live=15 geometry=7
+hud presented peak=1855488 misses=0 scan=5316 hi=38385 lo=40748
+
+## 13-move
+headers 112,72,573 148,108,573
+trial live=15 geometry=7
+hud presented peak=1855488 misses=0 scan=5587 hi=33542 lo=49436
+headers 148,108,573 112,72,573
+trial live=15 geometry=15
+hud presented peak=1859584 misses=0 scan=5648 hi=7501 lo=33486
+headers 148,108,573 164,93,573
+trial live=15 geometry=31
+hud presented peak=1859584 misses=0 scan=5705 hi=58735 lo=46037
+headers 148,108,573 164,93,573
+trial live=15 geometry=31
+hud presented peak=1859584 misses=0 scan=5766 hi=23161 lo=19471
+headers 148,108,573 164,93,573
+trial live=15 geometry=31
+hud presented peak=1859584 misses=0 scan=5827 hi=23161 lo=19471
+headers 148,108,573 164,93,617
+trial live=31 geometry=63
+hud presented peak=1859584 misses=0 scan=5884 hi=3812 lo=38211
+headers 148,108,573 164,93,617
+trial live=31 geometry=63
+hud presented peak=1859584 misses=0 scan=5943 hi=54401 lo=425
+headers 148,108,573 164,93,617
+trial live=31 geometry=63
+hud presented peak=1859584 misses=0 scan=6004 hi=63342 lo=21151
+headers 148,108,573 164,93,617
+trial live=63 geometry=63
+hud presented peak=1859584 misses=0 scan=6063 hi=20764 lo=56060
+headers 148,108,573 164,93,617
+trial live=63 geometry=63
+hud presented peak=1859584 misses=0 scan=6124 hi=11711 lo=35767
+
+## 14-back
+headers 148,108,573 164,93,617
+trial live=63 geometry=63
+hud presented peak=1859584 misses=0 scan=6244 hi=54828 lo=54040
+headers 148,108,573 164,93,617
+trial live=63 geometry=63
+hud presented peak=1859584 misses=0 scan=6334 hi=54828 lo=54040
+headers 164,93,617 148,108,573
+trial live=63 geometry=63
+hud presented peak=1859584 misses=0 scan=6396 hi=27948 lo=27553
+headers 164,93,617 148,108,573
+trial live=127 geometry=63
+hud presented peak=1859584 misses=0 scan=6458 hi=8196 lo=55742
+
+## 15-minimize
+headers 164,93,617 148,108,573
+trial live=127 geometry=63
+hud presented peak=1859584 misses=0 scan=6754 hi=57716 lo=42407
+headers 164,93,617
+trial live=127 geometry=63
+hud presented peak=1859584 misses=0 scan=6809 hi=20419 lo=10034
+headers 164,93,617
+trial live=127 geometry=63
+hud presented peak=1859584 misses=0 scan=6860 hi=8256 lo=25564
+headers 164,93,617
+trial live=127 geometry=63
+hud presented peak=1859584 misses=0 scan=6913 hi=8256 lo=25564
+headers 164,93,617 148,108,573
+trial live=127 geometry=63
+hud presented peak=1859584 misses=0 scan=6977 hi=8196 lo=55742
+headers 164,93,617 148,108,573
+trial live=127 geometry=63
+hud presented peak=1859584 misses=0 scan=7099 hi=8196 lo=55742
+headers 164,93,617 398,146,573
+trial live=127 geometry=63
+hud presented peak=1859584 misses=0 scan=7151 hi=38499 lo=13590

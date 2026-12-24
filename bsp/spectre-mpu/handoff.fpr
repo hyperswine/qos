@@ -56,7 +56,9 @@ game me ns clock files =
   Unit.
 
 session me ns clock files layout =
-  (pid,shell) = C.must (Win.tryPlaceWith 1294336 me ns "main" (D.allowed "browse" "main") 917504);
+  # Restoring two windows after Terra needs more than 1 MiB of dynamic
+  # memory for Main. The 1280 KiB cap is separate from the archive limit.
+  (pid,shell) = C.must (Win.tryPlaceWith 1294336 me ns "main" (D.allowed "browse" "main") 1310720);
   _ = C.must (send (T.untyped shell) [("clock",clock),("files",files),("terra",T.anyMe me)]);
   _ = C.must (send (T.untyped shell) layout);
   reply = NI.result me shell;
