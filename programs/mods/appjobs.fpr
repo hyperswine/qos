@@ -399,7 +399,7 @@ saveWith revisioned io me ns storage path text expected state =
 # the save that stores a text removes the copy of that text alone, after a
 # restart too. Two sessions saving one text share its copy; whichever stores the
 # text first removes it. If the other's save then fails, the copy its message
-# names is gone, but the file holds that very text.
+# names is gone, but the file held that very text a moment ago.
 copyPath path text = "{path}.{blkHashSlice text 0 (String.len text) 7}.~save".
 # QLog's own chunk hash, in C on every QOS target (hal/blk_hash.h). It is quick,
 # not collision-free ("Aa" and "BB" agree), so keepCopy compares the texts.
@@ -407,24 +407,31 @@ blkHashSlice : String -> Int -> Int -> Int -> Int .
 # Ok NAME once storage holds the text under NAME. "save-copy" never overwrites:
 # when it is refused, what the name holds decides. The text itself: an earlier
 # attempt's copy, which will do. Another text, by a clash of hashes or because
-# someone edited that copy: leave it alone and take a name of our own. That one
-# is create-only as well, which protects a surviving file if IDs repeat after a
-# restart; no later save looks for it, so it stays until someone deletes it.
+# someone edited that copy: leave it alone and take a name of our own.
 keepCopy io me ns path text state =
   copy = copyPath path text;
   case writePathWith io me ns copy "save-copy" text state of
     (Ok u, s1) -> (Ok copy, s1)
-  | (Err why, s1) -> case readPathWith io me ns copy s1 of
-      (Ok (AW.Text held), s2) ->
-        if held == text then (Ok copy, s2)
-        # nothing is there: the refusal stands, and the name made for the write goes
-        else if held == "" then (gone, s3) = withdrawWith io me ns copy "forget" s2; (Err why, s3)
-        else
-          own = "{path}.{AC.nowMs Unit}-{Sys.nextId Unit}.~save";
-          (case writePathWith io me ns own "save-copy" text s2 of
-              (Ok u, s3) -> (Ok own, s3)
-            | (Err again, s3) -> (Err again, s3))
-    | (unread, s2) -> (Err why, s2).
+  | (Err why, s1) ->
+      (seen, s2) = readPathWith io me ns copy s1;
+      held = case seen of Ok (AW.Text back) -> back | other -> "";
+      if held != "" then (if held == text then (Ok copy, s2) else ownCopy io me ns path text s2)
+      # An empty copy reads like none at all, and a read that failed says nothing.
+      # Only a name with nothing stored behind it can be forgotten: if this one
+      # was, there is no copy and the refusal stands.
+      else case withdrawWith io me ns copy "forget" s2 of
+          (Ok u, s3) -> (Err why, s3)
+        | (Err kept, s3) -> case seen of
+              Err unread -> (Err why, s3)
+            | Ok empty -> if text == "" then (Ok copy, s3) else ownCopy io me ns path text s3.
+# A copy under a name nobody else uses. It is create-only as well, which protects
+# a surviving file if IDs repeat after a restart. No later save looks for it, so
+# it stays until someone deletes it; a name that got no text goes at once.
+ownCopy io me ns path text state =
+  own = "{path}.{AC.nowMs Unit}-{Sys.nextId Unit}.~save";
+  case writePathWith io me ns own "save-copy" text state of
+    (Ok u, s1) -> (Ok own, s1)
+  | (Err why, s1) -> (gone, s2) = withdrawWith io me ns own "forget" s1; (Err why, s2).
 finishSave io me ns path copy text back tokens state =
   if back != text then (Err "save {path}: it read back differently; your text is safe in {copy}", state) else
     (removed, next) = deletePathWith io me ns copy state;

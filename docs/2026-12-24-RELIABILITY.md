@@ -36,7 +36,8 @@ exercise both revisions against the same owner.
   hold the only version of someone's work.
 - Two sessions that save the same text share its copy, and the first to
   succeed removes it. If the other then fails, the copy its message names
-  is gone, but the document holds that text.
+  is gone. The document held that text when the first save finished, but
+  another save may have replaced it since.
 - Two texts can share a hash, and a person can edit a copy. The save
   compares the texts, leaves a copy that differs alone, and stores its
   own as `<path>.<milliseconds>-<id>.~save`. No later save looks for that
@@ -45,13 +46,16 @@ exercise both revisions against the same owner.
   a page for good. Boot asks the storage owner for the names it holds and
   lists the copies among them. This also finds the copy of a save that a
   power cut interrupted.
-- If there is no room for the copy, the save is refused, the document is
-  unchanged and no name is listed.
+- If the copy cannot be stored, because the disk is full or too many files
+  are open, the save is refused, the document is unchanged and no name is
+  listed.
 
 The question at boot compares the stored names with each other, so it
 grows with the square of their number. Bringing up the file service on
 an M4 Mac took 21 ms with 100 files (14 ms without the question), 0.39 s
-with 500 (0.27 s) and 4.5 s with 2000 (3.0 s).
+with 500 (0.27 s) and 4.5 s with 2000 (3.0 s). The question has 10 s,
+which it would use up at about 5000 files. Boot then logs that the copies
+are not listed, and each still opens by its name.
 
 [The recovery copy test](../tests/recoverycopies.fpr) checks these
 promises, except the power cut, on v2 and v3 storage.

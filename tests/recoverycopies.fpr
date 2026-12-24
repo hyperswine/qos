@@ -17,6 +17,7 @@ FS = use "../std/fs".
 Q = use "../programs/mods/qsys".
 Jobs = use "../programs/mods/appjobs".
 CP = use "../programs/mods/apppolicy".
+FP = use "../programs/mods/filepolicy".
 Lease = use "../programs/mods/endpointstate".
 L = use "std/list".
 String = use "std/string".
@@ -69,7 +70,7 @@ label = "your text is safe in ".
 failed me ns fs text = case save me ns fs text ["not what the file holds"] of
     Ok done -> error "a stale save went through"
   | Err why -> start = strIndexOf label why + String.len label;
-      if start < String.len label then error why else String.sub why start (String.len why - start).
+      if start < String.len label then _ = print "no copy: {why}"; "" else String.sub why start (String.len why - start).
 copies me ns = case T.call me ns (EP.NsList "/home") of
     Ok (Ok text) -> L.filter (fn name -> String.endsWith ".~save" name) (Q.lines text)
   | other -> error "no listing".
@@ -126,25 +127,49 @@ clash me =
   b2 = broken "clash: a copy edited by hand is neither trusted nor overwritten" (three != one and text me fs one == "edited by hand" and text me fs three == "Aa");
   _ = ok (save me ns fs "Aa" Nil);
   b3 = broken "clash: a good save removes only the copy it made" (text me fs one == "edited by hand" and text me fs two == "BB");
+  # an empty copy reads like none at all
+  _ = ok (saveAt me ns fs one "" Nil);
+  four = failed me ns fs "Aa";
+  b4 = broken "clash: a copy emptied by hand does not stand in the way of its text" (four != "" and four != one and text me fs four == "Aa" and settles me ns [one, two, three, four] 200);
   _ = kill fs; _ = kill dev;
-  L.concat [b1, b2, b3].
+  L.concat [b1, b2, b3, b4].
 
 # A disk with no room for the copy: the save is refused, and nothing is listed for it.
+refusedWhole me ns fs text = case save me ns fs text Nil of
+    Err why -> strIndexOf "the file is unchanged" why >= 0
+  | Ok done -> False.
 full me =
   dev = spawn (disk False 64);
   (fs, ns) = boot me dev;
   _ = ok (save me ns fs "base" Nil);
-  # one page at a time, so that what is left cannot hold a copy of this many pages
+  # a copy that no longer holds its text, so that text will want a name of its own
+  edited = failed me ns fs "Aa";
+  _ = ok (saveAt me ns fs edited "edited by hand" Nil);
+  # until not even an empty text fits
   _ = Sys.loop 0 (fn n -> case FS.append me fs "probe/fill" "x" of Ok done -> (n < 64, n + 1) | Err why -> (False, n));
+  _ = Sys.loop 0 (fn n -> case FS.append me fs "probe/fill" "" of Ok done -> (n < 64, n + 1) | Err why -> (False, n));
   big = String.repeat (3 * size) "y";
-  refused = case save me ns fs big Nil of Err why -> strIndexOf "the file is unchanged" why >= 0 | Ok done -> False;
-  b1 = broken "full: the save is refused and the file is unchanged" (refused and text me fs doc == "base");
-  b2 = broken "full: a copy that was never stored is not listed" (settles me ns Nil 200);
+  b1 = broken "full: the save is refused and the file is unchanged" (refusedWhole me ns fs big and text me fs doc == "base");
+  b2 = broken "full: a copy that was never stored is not listed" (settles me ns [edited] 200);
+  b3 = broken "full: nor is one for an empty text" (refusedWhole me ns fs "" and settles me ns [edited] 200);
+  b4 = broken "full: nor is one under a name of its own" (refusedWhole me ns fs "Aa" and settles me ns [edited] 200);
+  _ = kill fs; _ = kill dev;
+  L.concat [b1, b2, b3, b4].
+
+# As many files open as the file manager allows: the copy's name is made, but nothing can write it.
+crowded me =
+  dev = spawn (disk True 256);
+  (fs, ns) = boot me dev;
+  _ = ok (EP.writeOnce me ns FP.url (EP.IStr (FP.encode 0 (FP.Policy 1 (FP.maxPath FP.defaults) (FP.reclaimMs FP.defaults) (FP.marginMs FP.defaults)))));
+  held = ok (EP.open me ns "/home/other" "write");
+  b1 = broken "crowded: the save is refused" (refusedWhole me ns fs "text");
+  _ = ok (EP.close me held);
+  b2 = broken "crowded: a copy that was never stored is not listed" (settles me ns Nil 200);
   _ = kill fs; _ = kill dev;
   L.concat [b1, b2].
 
 main =
   me = myself Unit;
-  case L.concat [kept "v2" False me, kept "v3" True me, clash me, full me] of
+  case L.concat [kept "v2" False me, kept "v3" True me, clash me, full me, crowded me] of
       Nil -> "recoverycopies: HOLDS"
     | whats -> "recoverycopies: BROKEN\n  {String.join "\n  " whats}".
