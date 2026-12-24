@@ -369,10 +369,11 @@ bulkCntAll : String -> Int .
 bulkCntAll pay = baGo pay 0 (String.len pay) 0.
 bulkUrls : String -> List String .
 bulkUrls pay = Core.revS (packedKeysRev pay 0 (String.len pay) Nil) Nil.
-# Standalone Files owner: enumerate the live index, one row per name.
+# Standalone Files owner: enumerate the live index, one row per name that ends
+# in `ending`; every name ends in "".
 # Namespace clients do not forward this whole-volume operation.
-indexNames : List Ent -> List String -> String -> String .
-indexNames idx seen rows = collectIndexNames idx seen (if rows == "" then Nil else rows :: Nil).
+indexNames : String -> List Ent -> String .
+indexNames ending idx = collectIndexNames ending idx Nil Nil.
 
 # ---- Helpers ----
 
@@ -436,7 +437,11 @@ phHash s n i =
 phOld r =
   RecH tag np pl url hh = r;
   Ok (Rec tag np pl url).
-strEq a b = Core.strEq a b.
+# Not Core.strEq: that takes a general loop step for each character, 1.5 us for
+# a 30-character name on an M4 Mac where == takes 13 ns. Finding a file compares
+# its name with those of the records on the disk.
+strEq : String -> String -> Bool .
+strEq a b = a == b.
 sbMeta2 s n i1 =
   (head, i2) = numericWord s i1 n;
   initial = Meta head 1 0 1 0 0 0;
@@ -1791,7 +1796,7 @@ aAgain me initial =
           (True, T.tidy me next)
       | stale -> _ = drop borrowed; (True, fresh));
   stop "qlog: actor loop exited".
-usesRequestKey tag = tag == 1 or tag == 2 or tag == 3 or tag == 4 or tag == 5 or tag == 9 or tag == 10 or tag == 11 or tag == 12 or tag == 15 or tag == 16 or tag == 17.
+usesRequestKey tag = tag == 1 or tag == 2 or tag == 3 or tag == 4 or tag == 5 or tag == 9 or tag == 10 or tag == 11 or tag == 12 or tag == 14 or tag == 15 or tag == 16 or tag == 17.
 usesRequestPayload tag = tag == 2 or tag == 7 or tag == 9 or tag == 11 or tag == 13 or tag == 15 or tag == 16 or tag == 17.
 aTimed dev me head idx cache tidy message ret until tag url pay =
   if Wire.expired until then
@@ -1843,16 +1848,28 @@ queueAfter dev me head idx cache tidy first until key bytes queued second due op
 ordinaryEntry key page bytes =
   size = String.len bytes;
   Ent key page size 0 size (cacheable bytes).
-collectIndexNames : (idx : List Ent | measure idx) -> List String -> List String -> String .
-collectIndexNames idx seen acc = case idx of
+# The ending is checked first: to drop duplicates, a name is compared with all
+# those kept before it, which for every name on a full disk is a great many.
+collectIndexNames : String -> (idx : List Ent | measure idx) -> List String -> List String -> String .
+collectIndexNames ending idx seen acc = case idx of
     Nil -> strJoin "\n" (Core.revS acc Nil)
-  | (Ent key page pl off len body) :: rest -> if member seen key then collectIndexNames rest seen acc
-      else collectIndexNames rest (key :: seen) (key :: acc).
+  | (Ent key page pl off len body) :: rest ->
+      if not (endsWith ending key) or member seen key then collectIndexNames ending rest seen acc
+      else collectIndexNames ending rest (key :: seen) (key :: acc).
+# Compared in place, from the last character: this runs for every record.
+endsWith : String -> String -> Bool .
+endsWith ending name = sameEnd ending name (String.len name - String.len ending) (String.len ending).
+sameEnd : String -> String -> Int -> (rem : Int | measure rem) -> Bool .
+sameEnd ending name skip rem =
+  if skip < 0 then False
+  else if rem <= 0 then True
+  else if String.at ending (rem - 1) == String.at name (skip + rem - 1) then sameEnd ending name skip (rem - 1)
+  else False.
 aServe : PageSource -> Self Wire.Rpc -> Int -> List Ent -> MetaCache -> AC.Tidy -> (Actor (Int, Result String Abi.StorageError), Int, Bool) -> Int -> String -> String -> (((PageSource, Int, List Ent), MetaCache), AC.Tidy) .
 aServe dev me head idx cache tidy replyTo tag url pay =
   case tag of
     1 -> pageProbe dev >> P.reply replyTo (latestNewest dev idx url) >> (((dev, head, idx), cache), tidy)
-  | 14 -> pageProbe dev >> P.reply replyTo (Ok (indexNames idx Nil "")) >> (((dev, head, idx), cache), tidy)
+  | 14 -> pageProbe dev >> P.reply replyTo (Ok (indexNames url idx)) >> (((dev, head, idx), cache), tidy)
   | 2 -> aAppend dev me head idx cache tidy replyTo "QREC" url pay
   | 3 -> aReplay dev me head idx cache tidy replyTo url
   | 4 -> aAppend dev me head idx cache tidy replyTo "QDEL" url ""
