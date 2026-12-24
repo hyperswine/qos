@@ -122,6 +122,23 @@ kept kind durable me =
   _ = kill fs3; _ = kill dev;
   L.concat [b1, b2, b3, b4, b8, b5, b6, b7].
 
+# An empty text takes no earlier copy, because an empty copy reads like a name with nothing stored
+# behind it, so its saves go another way through the code. The promises are the same: a copy for
+# each refused save, listed after a restart, gone once an empty text is saved.
+blank kind durable me =
+  dev = spawn (disk durable 256);
+  (fs1, ns1) = boot me dev;
+  _ = ok (save me ns1 fs1 "base" Nil);
+  one = failed me ns1 fs1 "";
+  two = failed me ns1 fs1 "";
+  b1 = broken "{kind}: every refused save of an empty text leaves a copy" (one != "" and two != "" and one != two and settles me ns1 [one, two] 200);
+  (fs2, ns2) = restart me dev fs1;
+  b2 = broken "{kind}: a restart lists the copies of an empty text" (same (copies me ns2) [one, two]);
+  _ = ok (save me ns2 fs2 "" Nil);
+  b3 = broken "{kind}: saving an empty text removes its copies" (settles me ns2 Nil 200 and text me fs2 doc == "");
+  _ = kill fs2; _ = kill dev;
+  L.concat [b1, b2, b3].
+
 # A copy that someone edited no longer holds the text it was made for, and the edit is as much
 # theirs as the text was. And a file whose name starts like this one's has copies of its own.
 edited me =
@@ -320,6 +337,6 @@ pack from count = String.join "" (L.map (fn n -> "1 /home/other/file-{n}\nx") (L
 
 main =
   me = myself Unit;
-  case L.concat [kept "v2" False me, kept "v3" True me, edited me, shared me, outlasts me, dropped me, unread me, tight me, full me, crowded me, many me] of
+  case L.concat [kept "v2" False me, kept "v3" True me, blank "v2" False me, blank "v3" True me, edited me, shared me, outlasts me, dropped me, unread me, tight me, full me, crowded me, many me] of
       Nil -> "recoverycopies: HOLDS"
     | whats -> "recoverycopies: BROKEN\n  {String.join "\n  " whats}".
