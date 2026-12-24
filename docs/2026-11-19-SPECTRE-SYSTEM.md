@@ -146,4 +146,5 @@ was removed on 2026-11-27. Both boards now generate it with `registry` in
 `spectre-build.sol`.
 
 Both images were built and the kernel was checked on QEMU, rv32 and rv64.
-Nothing here has run on a board.
+Nothing here has run on a board. CI's `sol-native` job builds both images now,
+so one that outgrows the slot fails there.
