@@ -154,7 +154,9 @@ jobs:
           if [ "$QOS_NIGHTLY" = 1 ]; then
             sol tools/allocator-properties.sol --seed "$((GITHUB_RUN_NUMBER % 2147483646 + 1))" --steps 8192
           fi
-          sol tools/native-fixtures.sol plic virtio netpolicy blockrange leaseslots blocklifecycle disknative fsbench nativesave
+          sol tools/native-fixtures.sol plic virtio netpolicy blockrange leaseslots blocklifecycle disknative fsbench nativesave modulefns
+          # a function's word is as wide as a pointer, so this one runs on both widths
+          sol tools/native-fixtures.sol rv32 modulefns
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -148,3 +148,7 @@ was removed on 2026-11-27. Both boards now generate it with `registry` in
 Both images were built and the kernel was checked on QEMU, rv32 and rv64.
 Nothing here has run on a board. CI's `sol-native` job builds both images now,
 so one that outgrows the slot fails there.
+
+That job also runs `tests/modulefns.fpr` on QEMU, rv64 and rv32. It reads
+`moduleFns` itself through `/services/modules` and calls what comes back, so a
+function added to the list needs its calls in that test.

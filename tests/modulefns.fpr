@@ -1,0 +1,48 @@
+#: csrc tests/host/modulefns_check.c
+#: expect modulefns: HOLDS
+# Intent: ask /services/modules for the functions System.qa lists, and call what comes back.
+# Neighbors: programs/system.fpr (moduleFns), programs/mods/sysep.fpr (modules), tests/svcurl.fpr.
+#
+# An IFn answer carries a function as an Int, made by Sys.fnWord. No program in
+# the tree turns that word back into a function, so nothing else would notice a
+# wrong one. svcurl lists plain numbers; this test uses System's own list.
+System = use "../programs/system".
+SysAbi = use "../programs/mods/sysabi".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+SE = use "../programs/mods/sysep".
+Endpoint = use "../programs/mods/epservice#b3:f50d266131b8353a1126a1999d4d1935".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+# the same pin as in system.fpr: its hash is what an app puts in the url
+TimeFmt = use "../programs/mods/timefmt#b3:6c2996d041f4c910b2b20d2de3d635d6".
+Svc = SysAbi.Svc.
+IFn = EP.IFn. IErr = EP.IErr.
+
+# the function an IFn word carries (tests/host/modulefns_check.c)
+wordFn : Int -> (Int -> String) .
+
+# the listed function, asked for by the url an app would use, then called
+gives caps name n want =
+  got = case Svc.read caps "/services/modules/{TimeFmt}/{name}" of
+      IFn word -> wordFn word n
+    | IErr why -> error "modulefns: {name}: {why}"
+    | _ -> error "modulefns: {name} was not answered with an IFn";
+  if EP.strEq got want then Unit else error "modulefns: {name} {n} gave {got}, not {want}".
+
+main =
+  me = myself Unit;
+  u = device "uart";
+  clk = reg32 (device "clint") 49144;
+  ns = AC.spawnWith (AC.Dynamic 64) EP.namespace;
+  _ = EP.register me ns "/" (AC.spawnWith (AC.Dynamic 64) (EP.lister ns));
+  # claimed the way System.qa claims it
+  _ = SE.claim me ns "/services/modules" (AC.spawnWith (AC.Dynamic 64) (Endpoint.simple (SE.modules System.moduleFns) EP.noWrite));
+  st = { act = None, uart = None, timer = None, ns = ns };
+  caps = SysAbi.Caps (reg8 u 5, reg8 u 0) me clk (("/services/modules", "read") :: Nil) "modulefns" st;
+  # 7 tells the two functions apart
+  _ = gives caps "showI" 7 "7";
+  _ = gives caps "showI" 12345 "12345";
+  _ = gives caps "pad2" 7 "07";
+  _ = gives caps "pad2" 42 "42";
+  # a function added to System's list needs its own calls above
+  _ = if List.len System.moduleFns == 2 then Unit else error "modulefns: System lists a function this test does not call";
+  print "modulefns: HOLDS".
