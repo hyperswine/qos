@@ -1,4 +1,5 @@
-# Build the integrated Spectre kernel, SD installer, FPGA image and app fixtures.
+# Intent: build the integrated Spectre kernel, SD installer, FPGA image and app fixtures.
+# Neighbors: hal/spectre/actors/spectre-build.sol, hal/spectre/tools/spectre-image.c.
 #
 #   sol hal/spectre/actors/boot/build-integrated.sol NEW-OUTPUT-DIRECTORY     (from the QOS root)
 #   SPECTRE_BOARD=spectre-84 sol hal/spectre/actors/boot/build-integrated.sol DIR   (the fprisc-84 image)
@@ -95,7 +96,7 @@ systemImage qos fprisc out board env =
   _ = K.mkdirs "{out}/system";
   _ = B.command ["/bin/cp","{qos}/hal/spectre/actors/system/hal.c","{qos}/hal/spectre/actors/servo.h","{out}/system/"];
   _ = B.inDirectory "{out}/system" env ["{fprisc}/fpr","compile","--system=qos-native","--target=rv32","--prelude={out}/fprisc/core/prelude.fpr","{out}/qos/programs/system.fpr","app.s"];
-  _ = B.command ["make","-s","-C","{qos}/qos","BUILD={out}/sysbuild","{out}/sysbuild/apps_data.c"];
+  _ = S.registry qos out [];
   _ = S.target out board "system";
   B.command ["/bin/cp","{out}/system/fs.bin","{out}/boot/fs.bin"].
 sums out names = String.join "" (List.map (fn name -> path = "{out}/{name}"; sha = K.sha256 path; "{sha}  {name}\n") names).

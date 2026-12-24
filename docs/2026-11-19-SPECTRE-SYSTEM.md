@@ -113,3 +113,37 @@ idle memory on the 128 MiB map no longer falls at all (it fell about 92 KB/s).
   02:00 (the console backlog had dropped the boot lines, "4699 earlier bytes
   of output dropped", so the boot count was not seen).
 - The SD QLog volume is the boot shell's 64 pages (256 KiB).
+
+## 2026-12-24: the image outgrew its 2 MiB slot
+
+By December the image was past the 2,097,152 bytes that the SD slot and the
+boot ROMs allow, so System.qa could not be built for either Spectre board.
+
+| Image | Before | After |
+|---|---|---|
+| Spectre-84 | 2,136,588 | 1,501,816 |
+| Spectre-MPU | 2,138,860 | 1,504,092 |
+
+The compiler normally emits only the definitions a program can reach. A
+program that can look a function up by name keeps every definition of every
+module it imports (fprisc `docs/2026-11-25-USED-DEFINITIONS.md`), and the
+module service did that (`Mod.resolve` in `mods/sysep`). `/services/modules`
+now answers from `moduleFns` in `programs/system.fpr`: timefmt's `showI` and
+`pad2`, and "module miss" for anything else. System emits 795 of the 1,533
+definitions it imports. A module joins the service by being listed there;
+a lookup by name anywhere in System brings the old size back.
+
+Raising the limit would not have been enough. On QEMU with Spectre-MPU's heap
+the old kernel ran out of memory at the permission questions. The new one
+reaches the launcher, runs a loaded app and halts cleanly. With Spectre-84's
+heap (6,583 KiB) it ran ten apps in a row; with Spectre-MPU's (5,555 KiB) the
+second app runs out of memory, which is still open (6,259 KiB is not enough
+either).
+
+`build-integrated.sol` had also stopped before it reached the size check: the
+boot shell was linked without `bits.c`, and the `make` rule for `apps_data.c`
+was removed on 2026-11-27. Both boards now generate it with `registry` in
+`spectre-build.sol`.
+
+Both images were built and the kernel was checked on QEMU, rv32 and rv64.
+Nothing here has run on a board.
