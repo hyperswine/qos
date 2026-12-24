@@ -1,0 +1,89 @@
+#: expect twosessions: HOLDS
+# Intent: two sessions use the names in one namespace at the same time (programs/mods/epservice.fpr).
+# The promise: an actor that serves a name may ask the namespace something while opens for it are on
+# their way. It hears the answer to its own question, and serves those opens afterwards.
+# Until 24 December 2026 the namespace delivered the opens itself. An owner waits for its answer by
+# sender, so it took another session's open for the answer, and that ended the program.
+# Method: first an owner whose open is certainly waiting when it asks, for each thing it can ask. Then
+# the two owners that met this in use, with two sessions each: the lister behind every folder listing,
+# and the file manager, which claims a name for every file made and withdraws it for every one deleted.
+# Neighbors: tests/recoverycopies.fpr (every save makes and deletes a copy), tests/epbench.fpr (what an
+# open costs), tools/hosted-fixtures.sol (runs this in CI), docs/2026-12-24-RELIABILITY.md.
+unsafe extbase.
+S = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+SP = use "std/storageprotocol".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Endpoint = use "../programs/mods/epservice#b3:32d7f5fc0aa281b29fffcc2851d03807".
+Q = use "../programs/mods/qsys".
+L = use "std/list".
+String = use "std/string".
+ok (Ok value) = value.
+ok (Err why) = error why.
+broken what True = Nil.
+broken what False = [what].
+
+# ---- an owner that asks while an open waits for it ------------------------------------------
+# Another session: it opens the owner's name, says when the open is in the owner's mailbox (the
+# namespace answers only then), and at the end what the owner answered.
+opener ns owner self =
+  me = T.me self;
+  (served, id) = ok (ok (T.call me ns (EP.NsOpen "/asks" "read")));
+  _ = send owner "delivered";
+  answer = T.awaitAnswer (Some (AC.nowMs Unit + 5000)) me served id;
+  _ = send owner (case answer of Ok (EP.Opened 7) -> "served" | other -> "not served");
+  Unit.
+# This actor is the owner. It takes the open only after its question has been answered.
+asks me ns what question =
+  other = spawn (opener ns (AC.answersTo me));
+  _ = receiveFrom (AC.answers me) other;
+  answered = question Unit;
+  _ = (case T.take (AC.answers me) of
+      EP.Open url mode to -> T.reply to (EP.Opened 7)
+    | stray -> _ = T.unanswered stray; Err "not an open");
+  broken "an owner may {what} while an open waits for it" (answered and receiveFrom (AC.answers me) other == "served").
+owner me ns =
+  _ = ok (EP.register me ns "/asks" (AC.answersTo me));
+  L.concat [
+    asks me ns "claim a name" (fn u -> EP.register me ns "/asks/more" (AC.answersTo me) == Ok 1),
+    asks me ns "read the names" (fn u -> T.call me ns (EP.NsList "/asks") == Ok (Ok "/asks\n/asks/more")),
+    asks me ns "withdraw a name" (fn u -> EP.unregister me ns "/asks/more" == Ok 1),
+    asks me ns "open another name" (fn u -> case EP.open me ns "/" "read" of Ok lists -> EP.close me lists == Ok 0 | Err why -> False)].
+
+# ---- two sessions at once -------------------------------------------------------------------
+# `one` runs here and `two` in an actor of its own; each says whether every one of its steps went well.
+together me one two =
+  other = spawn (fn self -> _ = send (AC.answersTo me) (two (T.me self)); Unit);
+  mine = one me;
+  mine and receiveFrom (AC.answers me) other.
+every count step = Sys.loop 1 (fn n -> if step n then (n < count, n + 1) else (False, 0)) > count.
+
+lists ns me = every 500 (fn n -> EP.text (EP.readOnce me ns "/asks/") == "").
+
+# As much of a storage owner as making and deleting a file asks for.
+store self = _ = Sys.loop Unit (fn u ->
+    (to, (until, (tag, key, bytes))) = S.requestFields (receive self);
+    _ = SP.reply to (Ok (if tag == 3 or tag == 14 then "" else "1"));
+    (True, Unit)); Unit.
+saves ns me = every 200 (fn n -> case EP.open me ns "/home/doc" "write" of
+    Err why -> False
+  | Ok doc ->
+      written = EP.write me doc (EP.IStr "text {n}");
+      _ = EP.close me doc;
+      gone = EP.open me ns "/home/doc" "delete";
+      (case (written, gone) of (Ok w, Ok d) -> True | other -> False)).
+opens ns me = every 2000 (fn n -> case EP.open me ns "/home/other" "read" of
+    Err why -> strIndexOf "no such file" why >= 0
+  | Ok other -> False).
+
+main =
+  me = myself Unit;
+  ns = AC.spawnWith (AC.Dynamic 64) Endpoint.namespace;
+  _ = ok (EP.register me ns "/" (AC.spawnWith (AC.Dynamic 64) (Endpoint.lister ns)));
+  b1 = owner me ns;
+  b2 = broken "two sessions may list at once" (together me (lists ns) (lists ns));
+  _ = ok (EP.register me ns "/home" (spawn (Q.filesMgr (spawn store) ns Nil)));
+  b3 = broken "one session may save while another opens" (together me (saves ns) (opens ns));
+  bad = L.concat [b1, b2, b3];
+  if bad == Nil then "twosessions: HOLDS" else error (String.join "; " bad).

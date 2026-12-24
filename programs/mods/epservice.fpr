@@ -5,9 +5,11 @@
 # Contract: Exports NsSt, Lease, namespace, lister, simple, and simpleUntil,
 # plus re-exported ep.fpr message constructors.
 # Invariants: Namespace authorizes NsOpen by caller pid and forwards envelopes
-# to the registered owner; namespace/lister/simple use AC.tidySmall for bounded
-# heap reclamation; simpleUntil caps handles at 64 with 60s leases and sweeps
-# dead/expired clients on each request.
+# to the registered owner, through an actor of its own (carry): what an owner
+# hears from the namespace itself is only ever the answer to its own request.
+# namespace/lister/simple use AC.tidySmall for bounded heap reclamation;
+# simpleUntil caps handles at 64 with 60s leases and sweeps dead/expired
+# clients on each request.
 #
 # Endpoint owners. Clients and services must share the same ep wire version.
 
@@ -27,8 +29,13 @@ NsSt = Type (NsSt (List (String, Actor EP.Ep)) (List (Int, List (String, String)
 
 Lease = Type (Lease Int String AnyActor Int).
 
+# An open for an owner, and who is told whether it was delivered.
+Carry = Type (Carry (Actor EP.Ep) EP.Ep (Reply (Result Unit String))).
+
 namespace : Self EP.Ns -> Unit .
-namespace self = _ = Sys.loop (NsSt Nil Nil AC.tidySmall) (nsStep self); Unit.
+namespace self =
+  carrier = T.startWith (AC.Static 1) carry;
+  _ = Sys.loop (NsSt Nil Nil AC.tidySmall) (nsStep carrier self); Unit.
 
 # Directory handles remain live across reclamation.
 lister : Actor EP.Ns -> Self EP.Ep -> Unit .
@@ -47,15 +54,28 @@ simpleUntil rd wr self = _ = Sys.loop (Nil, 1) (untilStep rd wr self); Unit.
 
 # ---- Helpers ----
 
-nsStep : Self EP.Ns -> NsSt -> (Bool, NsSt) .
-nsStep self (NsSt ents grants tidy) =
+nsStep : Actor Carry -> Self EP.Ns -> NsSt -> (Bool, NsSt) .
+nsStep carrier self (NsSt ents grants tidy) =
   ((es, gs), t) = T.tidy self ((ents, grants), tidy);
-  (True, nsMsg (NsSt es gs t) (T.take self)).
+  (True, nsMsg carrier (T.me self) (NsSt es gs t) (T.take self)).
 
-# The rules are EP.nsMsg's; this state also carries when to reclaim.
-nsMsg : NsSt -> EP.Ns -> NsSt .
-nsMsg (NsSt ents grants tidy) q = case q of
-    NsGrant pid gs to ->
+# Opens reach their owners from here and not from the namespace, because an
+# owner asks the namespace things too: the file manager claims and withdraws
+# names, the lister reads them. It waits for the answer by its sender, and an
+# open from that same sender would be read as the answer. The send is tried
+# once: this actor waits for nobody, so the namespace, which waits for it, is
+# never held up by an owner.
+carry : Self Carry -> Unit .
+carry self = T.serveEach self carried Unit.
+carried : Unit -> Carry -> Unit .
+carried u (Carry owner open to) = _ = T.reply to (T.tell owner open); Unit.
+
+# The rules are EP.nsMsg's; this state also carries when to reclaim, and an open
+# goes to its owner through the carrier.
+nsMsg : Actor Carry -> Me -> NsSt -> EP.Ns -> NsSt .
+nsMsg carrier me (NsSt ents grants tidy) q = case q of
+    NsOpen url mode to -> nsOpen carrier me ents grants url mode to >> NsSt ents grants tidy
+  | NsGrant pid gs to ->
       # grantsOf uses the first row for a PID and defaults to Nil.
       # Remove obsolete rows so revoked processes retain no grant history.
       next = case gs of
@@ -65,6 +85,22 @@ nsMsg (NsSt ents grants tidy) q = case q of
   | other ->
       EP.NsSt es gs = EP.nsMsg (EP.NsSt ents grants) other;
       NsSt es gs tidy.
+
+# EP.nsOpen: authorize by the CALLER's pid, resolve, hand the open over. The
+# client hears the owner and the id only once the open is in the owner's mailbox.
+nsOpen : Actor Carry -> Me -> List (String, Actor EP.Ep) -> List (Int, List (String, String)) -> String -> String -> Reply (Result (Actor EP.Ep, Int) String) -> Result Unit String .
+nsOpen carrier me ents grants url mode to0 =
+  (from, to) = EP.caller to0;
+  if not (EP.allowed grants (Sys.pidOf from) url mode) then T.reply to (Err "not granted: {url} ({mode})") else
+  case EP.resolve ents url of
+      None -> T.reply to (Err "no such url: {url}")
+    | Some owner ->
+        id = Sys.nextId Unit;
+        open = EP.Open url mode (T.now (T.Later (T.toInt (T.untyped from)) id (T.toInt owner)));
+        (case T.call me carrier (Carry owner open) of
+            Ok (Ok u) -> T.reply to (Ok (owner, id))
+          | Ok (Err why) -> T.reply to (Err "{url}: its owner {why}")
+          | Err why -> T.reply to (Err "{url}: not delivered, {why}")).
 
 withoutPid : (xs : List (Int, List (String, String)) | measure xs) -> Int -> List (Int, List (String, String)) .
 withoutPid xs pid = case xs of
