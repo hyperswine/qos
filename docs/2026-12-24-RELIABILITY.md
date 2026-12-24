@@ -50,9 +50,14 @@ exercise both revisions against the same owner.
 - An empty text never takes an earlier copy, because an empty copy reads
   like a name with nothing stored behind it. Failed saves of an empty text
   leave a copy each, until an empty text is saved.
-- One gap is left: a copy that someone edits in the few milliseconds
-  between a save reading it and removing it is removed with the edit.
-  Closing it needs a delete that storage makes conditional on the text.
+- Two gaps are left, both a few milliseconds wide, because a save reads
+  and then removes in two steps. A copy that someone edits between a save
+  reading it and removing it is removed with the edit. And when two
+  sessions share a copy, one can read the document back, a third session
+  can replace the document, the other can be refused and told its text is
+  in the copy, and the first then removes the copy. Closing both needs a
+  delete that storage makes conditional on the document's text, or a new
+  copy for every refused save, which leaves one copy for each attempt.
 - Copies are not in the file record (`sys/files`), where each line costs
   a page for good. Boot asks the storage owner for the names that end in
   `.~save` and lists them. This also finds the copy of a save that a power
