@@ -14,18 +14,47 @@ reorder writes on power loss. Durable and revision-checked writes require
 v3 and refuse a downgrade. The explicit low-level `replace` open retains
 its existing truncate-on-open semantics.
 
-Each document save creates a separate
-`<path>.<milliseconds>-<id>.~save` before updating the document.
-The storage owner checks absence and inserts the copy in one request.
-An existing copy blocks that attempt even if identifiers repeat after
-restart. A failed target write reports the recovery path. A successful
-save deletes only its own copy after verifying the contents.
+Each document save stores the new text in a recovery copy,
+`<path>.<hash>.~save`, before updating the document. The hash is of the
+text. The storage owner checks absence and inserts the copy in one
+request, so no save overwrites a copy. A failed target write reports the
+copy's path. A successful save deletes only the copy of the text it
+stored, after verifying the contents.
 
 The TimedRpc tags for buffered save and create-only are 16 and 17.
 The actor reply retains the original versioned error type so an already
 compiled Files client can decode failures. The new client translates
 at the boundary. [Storage protocol tests](../tests/storageprotocol.fpr)
 exercise both revisions against the same owner.
+
+## What becomes of a recovery copy
+
+- Trying the same text again uses the copy it already has. A save that
+  keeps failing leaves one copy, not one for each attempt.
+- Another text has a copy of its own. It stays until that text is saved
+  or someone deletes the copy. Nothing else removes it, because it may
+  hold the only version of someone's work.
+- Two sessions that save the same text share its copy, and the first to
+  succeed removes it. If the other then fails, the copy its message names
+  is gone, but the document holds that text.
+- Two texts can share a hash, and a person can edit a copy. The save
+  compares the texts, leaves a copy that differs alone, and stores its
+  own as `<path>.<milliseconds>-<id>.~save`. No later save looks for that
+  name, so if the save then fails, the copy stays until it is deleted.
+- Copies are not in the file record (`sys/files`), where each line costs
+  a page for good. Boot asks the storage owner for the names it holds and
+  lists the copies among them. This also finds the copy of a save that a
+  power cut interrupted.
+- If there is no room for the copy, the save is refused, the document is
+  unchanged and no name is listed.
+
+The question at boot compares the stored names with each other, so it
+grows with the square of their number. Bringing up the file service on
+an M4 Mac took 21 ms with 100 files (14 ms without the question), 0.39 s
+with 500 (0.27 s) and 4.5 s with 2000 (3.0 s).
+
+[The recovery copy test](../tests/recoverycopies.fpr) checks these
+promises, except the power cut, on v2 and v3 storage.
 
 ## Reproducing the checks
 
@@ -38,7 +67,7 @@ same disposable disk with flush disabled.
 ```sh
 sol tools/build-host.sol plain
 sol tools/hosted-fixtures.sol guishell panemvu appjobs
-sol tools/hosted-fixtures.sol filelazy bufferedsave runprog
+sol tools/hosted-fixtures.sol filelazy bufferedsave recoverycopies runprog
 sol tools/native-fixtures.sol nativesave
 sol tools/fpr-lock.sol check
 sol tools/release-modules.sol check

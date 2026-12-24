@@ -1,7 +1,11 @@
 #: expect nativesave: first boot HOLDS
 #: reopen nativesave: reopen HOLDS
 #: cflags -DQOS_BLK_TEST_NO_FLUSH
-# Boot twice on the same buffered virtio disk.
+# Intent: saving a document on Native, on storage that cannot compare or flush.
+# Boot twice on the same buffered virtio disk. Each boot saves one text and fails to save two
+# others; the second must find the recovery copies the first one left, and use them again.
+# Neighbors: tests/recoverycopies.fpr (the same promises on Portable, also on durable storage),
+# tools/native-fixtures.sol (runs both boots, in CI too), docs/2026-12-24-RELIABILITY.md.
 unsafe extbase.
 Lifecycle = use "../std/lifecycle".
 FS = use "../std/fs".
@@ -13,6 +17,8 @@ EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 Jobs = use "../programs/mods/appjobs".
 CP = use "../programs/mods/apppolicy".
 Lease = use "../programs/mods/endpointstate".
+L = use "std/list".
+String = use "std/string".
 ok (Ok value) = value.
 ok (Err why) = error why.
 check True = Unit.
@@ -27,6 +33,8 @@ recovery (Err why) =
   start = strIndexOf label why;
   if start < 0 then error why else String.sub why (start + String.len label) (String.len why - start - String.len label).
 recovery (Ok _) = error "stale save unexpectedly succeeded".
+# how many recovery copies a boot would list
+copies me fs = L.length (L.filter (fn name -> String.endsWith ".~save" name) (Q.filesKnownAtBoot me fs)).
 main =
   me = myself Unit;
   ctx = ok (Lifecycle.start me);
@@ -38,6 +46,7 @@ main =
   path = "/home/native-save";
   old = ok (FS.replay me fs path);
   _ = check (old == "" or old == "first");
+  _ = check (copies me fs == (if old == "" then 0 else 2));
   _ = check (refused (FS.snapshot me fs path));
   _ = check (refused (FS.replaceAt me fs path 0 "uncommitted"));
   _ = check (unsupported (C.request me (C.Owner (Some fs)) (P.Replace path "uncommitted")));
@@ -53,5 +62,7 @@ main =
   _ = check (ok (FS.replay me fs (recovery third)) == "third");
   _ = check (ok (FS.replay me fs path) == "first");
   _ = check (ok (FS.replay me fs (recovery again)) == "second");
+  # one for each text that was not saved: the second boot adds none
+  _ = check (copies me fs == 2);
   _ = ok (Lifecycle.stop me ctx);
   if old == "" then "nativesave: first boot HOLDS" else "nativesave: reopen HOLDS".

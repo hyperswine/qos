@@ -1,0 +1,150 @@
+#: expect recoverycopies: HOLDS
+# Intent: what becomes of the recovery copies that failed saves leave (programs/mods/appjobs.fpr).
+# The promises: one copy for each text, however often it is tried; every copy listed again after a
+# restart; a copy gone once its own text is saved, and only then; no name with nothing stored behind
+# it; and no text lost when two copies want one name.
+# Method: the real storage owner, file manager and save path over a block service held in memory. A
+# restart is a new storage owner and a new namespace over the same pages. Everything runs twice: on
+# buffered v2 storage and on durable v3. The result names every promise that was broken.
+# Neighbors: tests/bufferedsave.fpr (the storage side of a save), tests/nativesave.fpr (two real boots
+# on Native), tools/hosted-fixtures.sol (runs this in CI), docs/2026-12-24-RELIABILITY.md.
+unsafe extbase.
+B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+FS = use "../std/fs".
+Q = use "../programs/mods/qsys".
+Jobs = use "../programs/mods/appjobs".
+CP = use "../programs/mods/apppolicy".
+Lease = use "../programs/mods/endpointstate".
+L = use "std/list".
+String = use "std/string".
+
+# ---- a disk in memory: the newest write of a page is first in the list ----------------------
+size = 4096.
+zero = String.repeat size (String.fromCode 0).
+page pages n = case pages of
+    [] -> zero
+  | (p, bytes) :: rest -> if p == n then bytes else page rest n.
+span : _ -> Int -> (count : Int | measure count) -> String .
+span pages p count = if count <= 0 then "" else page pages p + span pages (p + 1) (count - 1).
+padded data = data + String.sub zero 0 (size - String.len data).
+put pages p bytes =
+  if bytes == "" then pages
+  else n = if String.len bytes < size then String.len bytes else size;
+    put ((p, padded (String.sub bytes 0 n)) :: pages) (p + 1) (String.sub bytes n (String.len bytes - n)).
+diskStep durable count self pages =
+  (who, id, cmd) = receive self;
+  (result, next) = case cmd of
+      B.Timed until B.Capacity -> (B.Pages count, pages)
+    | B.Timed until B.Flush -> (B.Flushed durable, pages)
+    | B.Timed until (B.Read p) -> (B.Page (page pages p), pages)
+    | B.Timed until (B.ReadRange p n) -> (B.Page (span pages p n), pages)
+    | B.Timed until (B.Write p bytes) -> (B.Written (String.len bytes), put pages p bytes)
+    | B.Timed until (B.WriteRecord p hdr payload) ->
+        (B.Written (String.len hdr + String.len payload), put ((p, padded hdr) :: pages) (p + 1) payload)
+    | _ -> error "unexpected block request";
+  _ = AC.reply (who, id) (Ok result);
+  (True, next).
+disk durable count self = _ = Sys.loop Nil (diskStep durable count self); Unit.
+
+# ---- the system over it ---------------------------------------------------------------------
+boot me dev =
+  fs = FS.serveBlock dev;
+  Q.Qsys ns st vfs log apps = Q.bootWire me (Some fs) Nil;
+  (fs, ns).
+restart me dev fs = _ = kill fs; boot me dev.
+ok (Ok value) = value.
+ok (Err why) = error why.
+doc = "/home/doc".
+save me ns fs text expected = saveAt me ns fs doc text expected.
+saveAt me ns fs path text expected =
+  (result, state) = Jobs.saveFileWith CP.defaultIo me (Some ns) (Some fs) path text expected Lease.Vacant;
+  _ = Lease.ended state;
+  result.
+# A save that expects text the file does not hold is refused on v3, and on v2, which cannot
+# compare, every such save is. The refusal says where the text is.
+label = "your text is safe in ".
+failed me ns fs text = case save me ns fs text ["not what the file holds"] of
+    Ok done -> error "a stale save went through"
+  | Err why -> start = strIndexOf label why + String.len label;
+      if start < String.len label then error why else String.sub why start (String.len why - start).
+copies me ns = case T.call me ns (EP.NsList "/home") of
+    Ok (Ok text) -> L.filter (fn name -> String.endsWith ".~save" name) (Q.lines text)
+  | other -> error "no listing".
+same xs ys = L.length xs == L.length ys and L.all (fn x -> L.any (fn y -> x == y) ys) xs.
+text me fs path = ok (FS.replay me fs path).
+# A file's actor reports itself idle after the save has returned, so a listing may lag a little.
+# Counts waits, not time, as tests/appjobs.fpr does.
+settles : Me -> _ -> List String -> (waits : Int | measure waits) -> Bool .
+settles me ns want waits =
+  if same (copies me ns) want then True else if waits <= 0 then False
+  else (_ = Sys.sleepUs 10000; settles me ns want (waits - 1)).
+broken what True = Nil.
+broken what False = [what].
+
+# ---- the promises ---------------------------------------------------------------------------
+kept kind durable me =
+  dev = spawn (disk durable 256);
+  (fs1, ns1) = boot me dev;
+  _ = ok (save me ns1 fs1 "base" Nil);
+  b1 = broken "{kind}: a good save leaves no copy" (settles me ns1 Nil 200);
+  mine = failed me ns1 fs1 "mine";
+  again = failed me ns1 fs1 "mine";
+  third = failed me ns1 fs1 "mine";
+  other = failed me ns1 fs1 "other";
+  b2 = broken "{kind}: the same text again uses the same copy" (mine == again and mine == third and settles me ns1 [mine, other] 200);
+  b3 = broken "{kind}: another text has a copy of its own" (mine != other and text me fs1 mine == "mine" and text me fs1 other == "other");
+  (fs2, ns2) = restart me dev fs1;
+  b4 = broken "{kind}: a restart lists every copy" (same (copies me ns2) [mine, other]);
+  _ = ok (save me ns2 fs2 "mine" Nil);
+  b5 = broken "{kind}: saving a text removes its copy, after a restart too" (settles me ns2 [other] 200 and text me fs2 mine == "");
+  b6 = broken "{kind}: a good save keeps the copy of any other text" (text me fs2 other == "other" and text me fs2 doc == "mine");
+  # reached by its name, then deleted by hand, as from Files or Terminal
+  (read, s1) = Jobs.readPathWith CP.defaultIo me (Some ns2) other Lease.Vacant;
+  _ = ok read;
+  (gone, s2) = Jobs.deletePathWith CP.defaultIo me (Some ns2) other s1;
+  _ = ok gone;
+  _ = Lease.ended s2;
+  (fs3, ns3) = restart me dev fs2;
+  b7 = broken "{kind}: a deleted copy stays deleted after a restart" (same (copies me ns3) Nil);
+  _ = kill fs3; _ = kill dev;
+  L.concat [b1, b2, b3, b4, b5, b6, b7].
+
+# "Aa" and "BB" have one hash, so their copies want one name. Then a copy that someone edited:
+# its name no longer says what it holds, and the edit is as much theirs as the text was.
+clash me =
+  dev = spawn (disk True 256);
+  (fs, ns) = boot me dev;
+  _ = ok (save me ns fs "base" Nil);
+  one = failed me ns fs "Aa";
+  two = failed me ns fs "BB";
+  b1 = broken "clash: two texts with one hash keep a copy each" (one != two and text me fs one == "Aa" and text me fs two == "BB" and settles me ns [one, two] 200);
+  _ = ok (saveAt me ns fs one "edited by hand" Nil);
+  three = failed me ns fs "Aa";
+  b2 = broken "clash: a copy edited by hand is neither trusted nor overwritten" (three != one and text me fs one == "edited by hand" and text me fs three == "Aa");
+  _ = ok (save me ns fs "Aa" Nil);
+  b3 = broken "clash: a good save removes only the copy it made" (text me fs one == "edited by hand" and text me fs two == "BB");
+  _ = kill fs; _ = kill dev;
+  L.concat [b1, b2, b3].
+
+# A disk with no room for the copy: the save is refused, and nothing is listed for it.
+full me =
+  dev = spawn (disk False 64);
+  (fs, ns) = boot me dev;
+  _ = ok (save me ns fs "base" Nil);
+  # one page at a time, so that what is left cannot hold a copy of this many pages
+  _ = Sys.loop 0 (fn n -> case FS.append me fs "probe/fill" "x" of Ok done -> (n < 64, n + 1) | Err why -> (False, n));
+  big = String.repeat (3 * size) "y";
+  refused = case save me ns fs big Nil of Err why -> strIndexOf "the file is unchanged" why >= 0 | Ok done -> False;
+  b1 = broken "full: the save is refused and the file is unchanged" (refused and text me fs doc == "base");
+  b2 = broken "full: a copy that was never stored is not listed" (settles me ns Nil 200);
+  _ = kill fs; _ = kill dev;
+  L.concat [b1, b2].
+
+main =
+  me = myself Unit;
+  case L.concat [kept "v2" False me, kept "v3" True me, clash me, full me] of
+      Nil -> "recoverycopies: HOLDS"
+    | whats -> "recoverycopies: BROKEN\n  {String.join "\n  " whats}".
