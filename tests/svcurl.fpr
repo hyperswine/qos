@@ -1,10 +1,11 @@
 # Intent: ask each System service url for a hit, a miss and a wrong shape, as an app does.
 # Neighbors: programs/mods/sysep.fpr, programs/mods/sysabi.fpr, tests/pinurl.fpr.
 #
-# svcurl.fpr -- the Svc surface (mods/sysabi.fpr) on the hosted HAL: every
-# service is `Svc.read caps url` / `Svc.write caps url v`, capability-gated
-# by URL prefix, then an open, one operation and a close through the
-# namespace to the endpoint that claimed the url (mods/sysep.fpr).
+# svcurl.fpr -- the Svc surface (mods/sysabi.fpr) on the hosted HAL, and on
+# QEMU virt, where CI runs it (tools/native-fixtures.sol): every service is
+# `Svc.read caps url` / `Svc.write caps url v`, capability-gated by URL
+# prefix, then an open, one operation and a close through the namespace to
+# the endpoint that claimed the url (mods/sysep.fpr).
 # Storage is diskless here, so its endpoint answers IErr -- absence is data.
 
 #: expect svcurl done
@@ -80,8 +81,12 @@ main =
         (case Svc.write caps "/services/storage/kv" (IStr "x") of
            IErr _ -> True | _ -> False);
 
-  # modules: what the platform listed, by hash and name; the rest is a miss
-  word = fn url -> (case Svc.read caps "/services/modules/{url}" of IFn w -> w | IErr _ -> 0 | _ -> 0 - 1);
+  # modules: what the platform listed, by hash and name; the rest is a miss.
+  # Any other error (no such url, not granted, a dead owner) fails the test.
+  word = fn url -> (case Svc.read caps "/services/modules/{url}" of
+      IFn w -> w
+    | IErr why -> (if EP.strEq why "module miss" then 0 else error "FAIL /services/modules/{url}: {why}")
+    | _ -> 0 - 1);
   _ = expect "a listed module function" (word "h1/f" == 7 and word "h2/g" == 9);
   _ = expect "an unlisted function is a miss" (word "h1/g" == 0 and word "h2/f" == 0);
   _ = expect "an unlisted module is a miss" (word "h3/f" == 0 and word "h1" == 0);
