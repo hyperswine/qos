@@ -1,9 +1,9 @@
 #: expect recoverycopies: HOLDS
 # Intent: what becomes of the recovery copies that failed saves leave (programs/mods/appjobs.fpr).
-# The promises: one copy for each text, however often it is tried; every copy listed again after a
-# restart; a copy gone once its own text is saved, and only then; no name with nothing stored behind
-# it; a name that says nothing about the text; a copy that is there when a refused save names it,
-# though another session shared it; and all of it on a disk with thousands of files.
+# The promises: one copy for each refused save, the one its message names; every copy listed again
+# after a restart; a text's copies gone once that text is saved, and only then; no name with nothing
+# stored behind it; a name that says nothing about the text; a named copy that outlasts a save of the
+# same text that was already finishing; and all of it on a disk with thousands of files.
 # Method: the real storage owner, file manager and save path over a block service held in memory. A
 # restart is a new storage owner and a new namespace over the same pages. Everything runs twice: on
 # buffered v2 storage and on durable v3. The result names every promise that was broken.
@@ -20,6 +20,7 @@ Jobs = use "../programs/mods/appjobs".
 CP = use "../programs/mods/apppolicy".
 FP = use "../programs/mods/filepolicy".
 Lease = use "../programs/mods/endpointstate".
+AW = use "../programs/mods/appwire".
 L = use "std/list".
 String = use "std/string".
 
@@ -98,16 +99,17 @@ kept kind durable me =
   again = failed me ns1 fs1 "mine";
   third = failed me ns1 fs1 "mine";
   other = failed me ns1 fs1 "other";
-  b2 = broken "{kind}: the same text again uses the same copy" (mine == again and mine == third and settles me ns1 [mine, other] 200);
+  left = [mine, again, third, other];
+  b2 = broken "{kind}: every refused save leaves one copy, the one it names" (mine != again and again != third and mine != third and text me fs1 again == "mine" and text me fs1 third == "mine" and settles me ns1 left 200);
   b3 = broken "{kind}: another text has a copy of its own" (mine != other and text me fs1 mine == "mine" and text me fs1 other == "other");
   (fs2, ns2) = restart me dev fs1;
-  b4 = broken "{kind}: a restart lists every copy" (same (copies me ns2) [mine, other]);
+  b4 = broken "{kind}: a restart lists every copy" (same (copies me ns2) left);
   # what boot asks storage: the names with one ending. No ending means every name.
   ended = Q.lines (ok (FS.rpc me fs2 14 ".~save" ""));
   every = Q.lines (ok (FS.rpc me fs2 14 "" ""));
-  b8 = broken "{kind}: storage names the copies alone, or every file" (same ended [mine, other] and L.all (fn x -> L.any (fn y -> x == y) every) [doc, mine, other]);
+  b8 = broken "{kind}: storage names the copies alone, or every file" (same ended left and L.all (fn x -> L.any (fn y -> x == y) every) (doc :: left));
   _ = ok (save me ns2 fs2 "mine" Nil);
-  b5 = broken "{kind}: saving a text removes its copy, after a restart too" (settles me ns2 [other] 200 and text me fs2 mine == "");
+  b5 = broken "{kind}: saving a text removes its copies, after a restart too" (settles me ns2 [other] 200 and text me fs2 mine == "" and text me fs2 again == "" and text me fs2 third == "");
   b6 = broken "{kind}: a good save keeps the copy of any other text" (text me fs2 other == "other" and text me fs2 doc == "mine");
   # reached by its name, then deleted by hand, as from Files or Terminal
   (read, s1) = Jobs.readPathWith CP.defaultIo me (Some ns2) other Lease.Vacant;
@@ -156,16 +158,107 @@ shared me =
   (fs, ns) = boot me dev;
   _ = ok (save me ns fs "base" Nil);
   (kept, s1) = Jobs.keepCopy CP.defaultIo me (Some ns) doc "text X" Lease.Vacant;
-  (first, others) = ok kept;
+  (first, mine, others) = ok kept;
   _ = ok (save me ns fs "text X" Nil);
   b1 = broken "shared: the save that stores a text removes the other session's copy of it" (text me fs first == "" and settles me ns Nil 200);
   _ = ok (save me ns fs "text Y" Nil);
-  (told, s2) = Jobs.unsaved CP.defaultIo me (Some ns) doc "text X" first "save refused" s1;
+  (told, s2) = Jobs.unsaved CP.defaultIo me (Some ns) doc "text X" first mine "save refused" s1;
   _ = Lease.ended s2;
   again = case told of Err why -> named why | Ok done -> "";
   b2 = broken "shared: a refused save names a copy that holds its text" (again != "" and again != first and text me fs again == "text X" and text me fs doc == "text Y" and settles me ns [again] 200);
   _ = kill fs; _ = kill dev;
   L.concat [b1, b2].
+
+# The steps that lost a text when a refused save named the copy it had started with, driven here
+# by hand. Two sessions share a copy of one text. The first writes the file and reads it back. A
+# third save changes the file. The second is refused and told where its text is. Only then does
+# the first remove the copies it found when it started. The copy the second was told of must still
+# hold the text: it is a new one, which no running save has found.
+readback (Ok (AW.Text back)) = back.
+readback other = "".
+outlasts me =
+  dev = spawn (disk True 256);
+  (fs, ns) = boot me dev;
+  _ = ok (save me ns fs "base" Nil);
+  (keptA, a1) = Jobs.keepCopy CP.defaultIo me (Some ns) doc "text X" Lease.Vacant;
+  (copyA, mineA, othersA) = ok keptA;
+  (keptB, c1) = Jobs.keepCopy CP.defaultIo me (Some ns) doc "text X" Lease.Vacant;
+  (copyB, mineB, othersB) = ok keptB;
+  b1 = broken "outlasts: the second session takes the first one's copy" (copyB == copyA and mineA and not mineB);
+  (wrote, a2) = Jobs.writePathWith CP.defaultIo me (Some ns) doc "save" "text X" a1;
+  _ = ok wrote;
+  (back, a3) = Jobs.readPathWith CP.defaultIo me (Some ns) doc a2;
+  _ = ok (save me ns fs "text Y" Nil);
+  (told, c2) = Jobs.unsaved CP.defaultIo me (Some ns) doc "text X" copyB mineB "save refused" c1;
+  _ = Lease.ended c2;
+  name = case told of Err why -> named why | Ok done -> "";
+  (done, a4) = Jobs.finishSave CP.defaultIo me (Some ns) doc copyA mineA othersA "text X" (readback back) Nil a3;
+  _ = Lease.ended a4;
+  _ = ok done;
+  b2 = broken "outlasts: the copy a refused save names outlasts a save that had read the file back" (name != "" and name != copyA and text me fs name == "text X" and text me fs copyA == "" and text me fs doc == "text Y" and settles me ns [name] 200);
+  _ = kill fs; _ = kill dev;
+  L.concat [b1, b2].
+
+# The other way round: the session that stored the shared copy is refused and drops it, and the
+# session that took it then saves. Its save went through, and a copy that is already gone is no news.
+plain (Ok (AW.Done note)) = strIndexOf "unconfirmed" note < 0.
+plain other = False.
+dropped me =
+  dev = spawn (disk True 256);
+  (fs, ns) = boot me dev;
+  _ = ok (save me ns fs "base" Nil);
+  (keptA, a1) = Jobs.keepCopy CP.defaultIo me (Some ns) doc "text X" Lease.Vacant;
+  (copyA, mineA, othersA) = ok keptA;
+  (keptB, c1) = Jobs.keepCopy CP.defaultIo me (Some ns) doc "text X" Lease.Vacant;
+  (copyB, mineB, othersB) = ok keptB;
+  (told, a2) = Jobs.unsaved CP.defaultIo me (Some ns) doc "text X" copyA mineA "save refused" a1;
+  _ = Lease.ended a2;
+  name = case told of Err why -> named why | Ok done -> "";
+  b1 = broken "dropped: a refused save drops the copy it stored at its start and keeps the one it names" (name != "" and name != copyA and text me fs copyA == "" and text me fs name == "text X" and settles me ns [name] 200);
+  (wrote, c2) = Jobs.writePathWith CP.defaultIo me (Some ns) doc "save" "text X" c1;
+  _ = ok wrote;
+  (back, c3) = Jobs.readPathWith CP.defaultIo me (Some ns) doc c2;
+  (done, c4) = Jobs.finishSave CP.defaultIo me (Some ns) doc copyB mineB othersB "text X" (readback back) Nil c3;
+  _ = Lease.ended c4;
+  b2 = broken "dropped: the save that took the dropped copy goes through with nothing to report" (plain done and text me fs doc == "text X");
+  b3 = broken "dropped: and leaves the copy the refused save named, which it never listed" (text me fs name == "text X" and settles me ns [name] 200);
+  _ = kill fs; _ = kill dev;
+  L.concat [b1, b2, b3].
+
+# What a save keeps to look at again once its text is in the file: the copies after the one it
+# took, which it has not read, and any it could not read (here a name that leads nowhere). A copy
+# it has read, and that held another text, it does not read a second time.
+unread me =
+  dev = spawn (disk True 256);
+  (fs, ns) = boot me dev;
+  _ = ok (save me ns fs "base" Nil);
+  x1 = failed me ns fs "text X";
+  y = failed me ns fs "text Y";
+  x2 = failed me ns fs "text X";
+  nowhere = "/nowhere/doc.1-1.~save";
+  (found, after, s1) = Jobs.holding CP.defaultIo me (Some ns) "text X" [y, nowhere, x1, x2] Lease.Vacant;
+  (other, left, s2) = Jobs.holding CP.defaultIo me (Some ns) "text Z" [y, nowhere, x1] s1;
+  _ = Lease.ended s2;
+  b1 = broken "unread: a save takes the first copy of its text and keeps the unread ones for later" ((case found of Some name -> name == x1 | None -> False) and same after [nowhere, x2]);
+  b2 = broken "unread: with no copy of its text, only those it could not read are left" ((case other of Some name -> False | None -> True) and same left [nowhere]);
+  _ = kill fs; _ = kill dev;
+  L.concat [b1, b2].
+
+# No room for a new copy when the save is refused (the fill is the one in "full" below): the save
+# has only the copy it started with, and names that one once it has read it again.
+tight me =
+  dev = spawn (disk False 64);
+  (fs, ns) = boot me dev;
+  _ = ok (save me ns fs "base" Nil);
+  (kept, s1) = Jobs.keepCopy CP.defaultIo me (Some ns) doc "Aa" Lease.Vacant;
+  (first, mine, others) = ok kept;
+  _ = Sys.loop 0 (fn n -> case FS.append me fs "probe/fill" "x" of Ok done -> (n < 64, n + 1) | Err why -> (False, n));
+  _ = Sys.loop 0 (fn n -> case FS.append me fs "probe/fill" "" of Ok done -> (n < 64, n + 1) | Err why -> (False, n));
+  (told, s2) = Jobs.unsaved CP.defaultIo me (Some ns) doc "Aa" first mine "save refused" s1;
+  _ = Lease.ended s2;
+  b1 = broken "tight: with no room for a new copy, a refused save names the one it has" ((case told of Err why -> named why | Ok done -> "") == first and text me fs first == "Aa" and settles me ns [first] 200);
+  _ = kill fs; _ = kill dev;
+  b1.
 
 # A disk with no room for the copy: the save is refused, and nothing is listed for it.
 refusedWhole me ns fs text = case save me ns fs text Nil of
@@ -198,8 +291,16 @@ crowded me =
   b1 = broken "crowded: the save is refused" (refusedWhole me ns fs "text");
   _ = ok (EP.close me held);
   b2 = broken "crowded: a copy that was never stored is not listed" (settles me ns Nil 200);
+  # a save that is refused when it can neither store a new copy nor read the one it has says so
+  (kept, s1) = Jobs.keepCopy CP.defaultIo me (Some ns) doc "text" Lease.Vacant;
+  (first, mine, others) = ok kept;
+  again = ok (EP.open me ns "/home/other" "write");
+  (told, s2) = Jobs.unsaved CP.defaultIo me (Some ns) doc "text" first mine "save refused" s1;
+  _ = Lease.ended s2;
+  _ = ok (EP.close me again);
+  b3 = broken "crowded: a refused save with no copy it can vouch for does not name one" ((case told of Err why -> strIndexOf label why < 0 and strIndexOf "could not be confirmed" why >= 0 | Ok done -> False) and text me fs first == "text" and settles me ns [first] 200);
   _ = kill fs; _ = kill dev;
-  L.concat [b1, b2].
+  L.concat [b1, b2, b3].
 
 # A disk with ten thousand other files. The answer to boot's question must not need every name
 # compared with every other: that took longer than the ten seconds it is given, and then no copy
@@ -219,6 +320,6 @@ pack from count = String.join "" (L.map (fn n -> "1 /home/other/file-{n}\nx") (L
 
 main =
   me = myself Unit;
-  case L.concat [kept "v2" False me, kept "v3" True me, edited me, shared me, full me, crowded me, many me] of
+  case L.concat [kept "v2" False me, kept "v3" True me, edited me, shared me, outlasts me, dropped me, unread me, tight me, full me, crowded me, many me] of
       Nil -> "recoverycopies: HOLDS"
     | whats -> "recoverycopies: BROKEN\n  {String.join "\n  " whats}".
