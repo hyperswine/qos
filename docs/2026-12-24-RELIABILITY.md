@@ -14,12 +14,16 @@ reorder writes on power loss. Durable and revision-checked writes require
 v3 and refuse a downgrade. The explicit low-level `replace` open retains
 its existing truncate-on-open semantics.
 
-Each document save stores the new text in a recovery copy,
-`<path>.<hash>.~save`, before updating the document. The hash is of the
-text. The storage owner checks absence and inserts the copy in one
-request, so no save overwrites a copy. A failed target write reports the
-copy's path. A successful save deletes only the copy of the text it
-stored, after verifying the contents.
+Each document save has the new text in a recovery copy,
+`<path>.<milliseconds>-<id>.~save`, before updating the document. The
+name says nothing about the text: any program may list names, and a name
+made from the text would let one that may not read the document test a
+guess at it. A save first reads the copies its document already has and
+takes one that holds this very text; otherwise it stores a new one. The
+storage owner checks absence and inserts the copy in one request, so no
+save overwrites a copy. A failed target write reports the copy's path. A
+successful save deletes only copies of the text it stored, after reading
+them.
 
 The TimedRpc tags for buffered save and create-only are 16 and 17.
 The actor reply retains the original versioned error type so an already
@@ -34,14 +38,21 @@ exercise both revisions against the same owner.
 - Another text has a copy of its own. It stays until that text is saved
   or someone deletes the copy. Nothing else removes it, because it may
   hold the only version of someone's work.
-- Two sessions that save the same text share its copy, and the first to
-  succeed removes it. If the other then fails, the copy its message names
-  is gone. The document held that text when the first save finished, but
-  another save may have replaced it since.
-- Two texts can share a hash, and a person can edit a copy. The save
-  compares the texts, leaves a copy that differs alone, and stores its
-  own as `<path>.<milliseconds>-<id>.~save`. No later save looks for that
-  name, so if the save then fails, the copy stays until it is deleted.
+- Two sessions that save the same text can share its copy, and the first
+  to succeed removes it. A save that fails therefore reads its copy again
+  before it names it, and stores a new one if it is gone: the name in the
+  message holds the text at that moment. A later save that stores that
+  text removes the copy, as for any copy.
+- A person can edit a copy. The save compares texts, so a copy that now
+  holds something else is left alone and the text gets a new copy.
+- A copy belongs to one document: `/home/doc.md.1-2.~save` is a copy of
+  `/home/doc.md` and is never taken for one of `/home/doc`.
+- An empty text never takes an earlier copy, because an empty copy reads
+  like a name with nothing stored behind it. Failed saves of an empty text
+  leave a copy each, until an empty text is saved.
+- One gap is left: a copy that someone edits in the few milliseconds
+  between a save reading it and removing it is removed with the edit.
+  Closing it needs a delete that storage makes conditional on the text.
 - Copies are not in the file record (`sys/files`), where each line costs
   a page for good. Boot asks the storage owner for the names that end in
   `.~save` and lists them. This also finds the copy of a save that a power
