@@ -53,7 +53,7 @@ Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
 Lifecycle = use "std/lifecycle".
 AK  = use "appkit".
-BlockEP = use "blockep#b3:8537db70570f6569cc5b78c70b67ef02".
+BlockEP = use "blockep#b3:1f48b8500f0ae7d35506ce1335bb3509".
 EP  = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 Core = use "coreutil".
 QAR = use "qar".
@@ -65,7 +65,7 @@ AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 IO = use "std/blockio".
 Services = use "services".
-Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 FP = use "filepolicy".
 Preferences = use "preferencestore".
 
@@ -224,13 +224,8 @@ glHas : Int -> Int .
 okOr r alt = case r of Ok s -> s | Err e -> alt.
 emptyAs s alt = if String.len s == 0 then alt else s.
 
-# the storage actor's protocol (svc's Rpc; reply is a bare Result, and the
-# storage actor sends its callers nothing else): the send is checked and
-# a storage actor that has ended is an Err, like any storage failure
-rpc : Me -> Actor Wire.Rpc -> Int -> String -> String -> Result String String .
-rpc me st tag url pay = FS.rpc me st tag url pay.
-# New internal calls carry operations; rpc remains the String adapter. These
-# callers report the text, so they keep the error's message.
+# Internal calls carry typed StorageOp operations; callers report the text,
+# so they keep the error's message.
 storage : Me -> Actor Wire.Rpc -> SP.StorageOp -> Result String String .
 storage me st op = SP.messageResult (Storage.request me (Storage.Owner (Some st)) op).
 storageUntil until me st op = SP.messageResult (Storage.requestUntil until me (Storage.Owner (Some st)) op).
@@ -600,7 +595,7 @@ filesRecorded me st = case storage me st (SP.Replay filesIndex) of
 # the storage owner serves it (qlog's indexNames), so a refusal is logged and
 # costs the copies their listing, not their text: each still opens by its name.
 filesCopiesStored : Me -> Actor Wire.Rpc -> List String .
-filesCopiesStored me st = case rpc me st 14 copyEnding "" of
+filesCopiesStored me st = case FS.rpc me st 14 copyEnding "" of
     Ok names -> filesCopiesIn (lines names)
   | Err why -> _ = Sys.logAt 1 "system: recovery copies not listed ({why})"; Nil.
 filesCopiesIn : (names : List String | measure names) -> List String .

@@ -66,7 +66,7 @@ clamp lo hi n | n < lo = lo.
 clamp lo hi n | n > hi = hi.
 clamp lo hi n = n.
 limit n = S2.imax 0 (n - visible).
-split : String -> Int -> Int -> Int -> List String -> List String .
+split : (s : String) -> (i0 : Int | i0 >= 0) -> (start0 : Int | start0 >= 0) -> (n : Int | n >= 0 and n <= len s) -> List String -> List String .
 split s i0 start0 n acc0 =
   (_, _, acc) = Sys.loop (i0, start0, acc0) (fn (i, start, cur) ->
     if i >= n then (False, (i, start, S2.rev Nil (segment s start i :: cur)))
@@ -80,7 +80,7 @@ wrapSegments : (xs : List String | measure xs) -> List String .
 wrapSegments xs = case xs of Nil -> Nil | s :: rest -> append (wrapLine s textW em) (wrapSegments rest).
 append : (xs : List a | measure xs) -> List a -> List a .
 append xs ys = case xs of Nil -> ys | x :: rest -> x :: append rest ys.
-chunks : String -> Int -> Int -> Int -> Int -> List String .
+chunks : (s : String) -> (start0 : Int | start0 >= 0) -> (n : Int | n >= 0 and n <= len s) -> (budget : Int | budget >= 1) -> (size : Int | size >= 1) -> List String .
 chunks s start0 n budget size =
   (_, acc) = Sys.loop (start0, Nil) (fn (start, cur) ->
     if start >= n then (False, (start, cur))
@@ -90,7 +90,7 @@ chunks s start0 n budget size =
       next = if cut < end then skipSpace s (cut + 1) n else cut;
       (True, (next, String.sub s start (cut - start) :: cur)));
   S2.rev Nil acc.
-fitEnd : String -> Int -> Int -> Int -> Int -> Int -> Int .
+fitEnd : (s : String) -> (i0 : Int | i0 >= 0) -> (n : Int | n >= 0 and n <= len s) -> (budget : Int | budget >= 1) -> (size : Int | size >= 1) -> (used0 : Int | used0 >= 0) -> Int .
 fitEnd s i0 n budget size used0 =
   (res, _) = Sys.loop (i0, used0) (fn (i, used) ->
     if i >= n then (False, (i, used))
@@ -107,16 +107,16 @@ fitEnd s i0 n budget size used0 =
         then (False, ((if used == 0 then end else i), used))
         else (True, (end, next)));
   res.
-wordEnd : String -> Int -> Int -> Int .
+wordEnd : (s : String) -> (start : Int | start >= 0) -> (end : Int | end >= 0 and end <= len s) -> Int .
 wordEnd s start end = wordBack s start (end - 1) end.
-wordBack : String -> Int -> Int -> Int -> Int .
+wordBack : (s : String) -> (start : Int | start >= 0) -> Int -> (fallback : Int | fallback >= 0) -> Int .
 wordBack s start i0 fallback =
   (_, res) = Sys.loop (i0, fallback) (fn (i, fb) ->
     if i <= start then (False, (i, fb))
     else if String.at s i == 32 then (False, (i, i))
     else (True, (i - 1, fb)));
   res.
-skipSpace : String -> Int -> Int -> Int .
+skipSpace : (s : String) -> (i0 : Int | i0 >= 0) -> (n : Int | n >= 0 and n <= len s) -> Int .
 skipSpace s i0 n =
   Sys.loop i0 (fn i ->
     if i >= n then (False, i)

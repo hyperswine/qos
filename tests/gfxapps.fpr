@@ -13,7 +13,7 @@ GX = use "../programs/mods/graphics".
 EC = use "../programs/mods/epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 MV = use "std/gameframe".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
 
 Note = Type (Ready String (Actor (MV.PortQ (String, String))) | Viewed String | Ended String | Pressed String Int).
 and2 a b = case a of True -> b | False -> False.

@@ -17,7 +17,7 @@
 # What stays in C is what only C on this OS can do, and it is declared here
 # as signatures with no definition -- this program's own HAL, linked with
 # `fpr build --with` (portable/host.c and the device tiers in hal/unix):
-unsafe base.
+profile base, effects.
 
 QAR = use "../../programs/mods/qar".
 M   = use "../../programs/mods/manifest".
@@ -114,12 +114,19 @@ relShaGate m qa rel = if QI.relsha m == ""
       else die "RELOC sha256 mismatch (corrupt archive)".
 
 # Returns the granted subset of `ps` in manifest order; a denied required permission exits.
+gate : M.Man -> Bool -> String -> (ps : List (String, String) | measure ps) -> List (String, String) .
 gate man yes kind ps = case ps of
     Nil -> Nil
-  | p :: r -> gateOne man yes kind p r (if yes then True else askPerm man kind p).
+  | p :: r ->
+      granted = if yes then True else askPerm man kind p;
+      if granted then p :: gate man yes kind r
+      else if kind == "required"
+        then _ = Sys.stderr "Cannot Run Application without all required compulsory Permissions\n"; Sys.exit 1
+        else gate man yes kind r.
 
 # ---- Helpers ----------------------------------------------------------------
 
+parseArgs : (args : List String | measure args) -> Opts -> Opts .
 parseArgs args o = case args of
     Nil -> o
   | a :: r -> parseArgs r (argInto o a).
@@ -156,13 +163,6 @@ askPerm man kind p =
   _ = Sys.stderr "{who} \"{M.id man}\" requests {mode} {url} ({kind}) -- allow? [y/n] ";
   saidYes Unit.
 
-gateOne man yes kind p r granted =
-  if granted
-    then p :: gate man yes kind r
-    else if kind == "required"
-      then _ = Sys.stderr "Cannot Run Application without all required compulsory Permissions\n"; Sys.exit 1
-      else gate man yes kind r.
-
 die msg = _ = Host.log (String.cat "qosp: " msg); Sys.exit 1.
 
 # ideally this should be a builtin
@@ -172,4 +172,5 @@ or2 a b = if a then True else b.
 isSet name = case Sys.env name of Ok _ -> True | Err _ -> False.
 
 # append two lists. Note this is not tail recursive
+append : (xs : List a | measure xs) -> List a -> List a .
 append xs ys = case xs of Nil -> ys | h :: t -> h :: append t ys.

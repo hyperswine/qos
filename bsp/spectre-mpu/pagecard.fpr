@@ -1,14 +1,15 @@
 # The kernel owns both block devices. The app service only exposes blk.
 profile extbase.
-unsafe program.
 P = use "paged".
 D = use "desktop".
 HUD = use "hud".
 QL = use "../../programs/mods/qlog".
-Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
-FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
+FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
+EP = use "../../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 C = use "../../tests/nativecounter".
 
+desktop : unsafe Me -> Actor EP.Ns -> String .
 desktop me ns =
   pages = Wire.spawn 8 Wire.inboxBytes (QL.smallBoard (device "pages"));
   until = C.must (Wire.deadline 120000);
@@ -16,4 +17,5 @@ desktop me ns =
   _ = print "desktop paging ready";
   P.desktop me ns pages.
 
+main : unsafe String .
 main = D.supervised HUD.start desktop.

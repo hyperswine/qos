@@ -62,7 +62,7 @@ open svc =
   _ = okCall "open" svc UOpen;
   UartCfg svc.
 
-buffer : UartCfg -> Int -> UartCfg .
+buffer : UartCfg -> (n : Int | n >= 1) -> UartCfg .
 buffer h n =
   svc = cfgSvc h;
   _ = okCall "buffer" svc (UBuf n);

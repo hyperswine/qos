@@ -3,7 +3,6 @@
 # is read. Applications get the bounded Graphics service and their own
 # Files export, never the package store or another app's private records.
 profile extbase.
-unsafe program.
 G = use "graphics".
 C = use "../../tests/nativecounter".
 NI = use "../../tests/nativeimage".
@@ -12,9 +11,9 @@ AC = use "std/actor".
 EP = use "../../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 Endpoint = use "../../programs/mods/epservice".
 Files = use "../../programs/mods/files".
-FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
 QL = use "../../programs/mods/qlog".
-Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 Str = use "std/string".
 Sys.confine : (pid : Int | pid > 0) -> (budget : Int | budget > 0) -> Result String String .
 Sys.bindNs : Actor EP.Ns -> Unit .
@@ -40,6 +39,7 @@ allowed "surface" id = [surface id].
 allowed "save" id = [("/services/files/{id}","rw"),surface id].
 allowed _ _ = Nil.
 
+place : unsafe Me -> Actor EP.Ns -> String -> List (String, String) -> String -> Result (Int, AnyActor) String .
 place me ns id rights qa =
   pid = Sys.reservePid Unit;
   _ = C.must (EP.grant me ns pid rights);
@@ -70,7 +70,9 @@ archive limit dev head url =
   if page < 1 or len < 1 or len > limit then Err "invalid package extent"
   else Ok (blkReadRecord (device "blk") page len).
 
+diskPackage : unsafe String -> Result String String .
 diskPackage id = diskPackageWith 655360 id.
+diskPackageWith : unsafe Int -> String -> Result String String .
 diskPackageWith limit id =
   # With no active app, walk the committed volume directly. Relocation
   # needs only one archive and no large IPC reply or index cache.
@@ -78,6 +80,7 @@ diskPackageWith limit id =
   QL.Meta head _ _ _ _ _ _ = C.must (QL.openMeta deviceView);
   archive limit deviceView head "apps/{id}.qa".
 
+launch : unsafe (String -> Result String String) -> Me -> Actor EP.Ns -> String -> String -> Result (Int, AnyActor) String .
 launch package me ns id profileName =
   case package id of
       Err why -> Err "read failed {why}"
@@ -99,6 +102,7 @@ next reply = case Str.split " " reply of
 
 # Keep only the handle and PID across the arena boundary. In particular
 # the .qa input buffer must be reusable before the first application frame.
+foreground : unsafe (String -> Result String String) -> Me -> Actor EP.Ns -> String -> String -> String .
 foreground package me ns id profileName =
   case Sys.arena (fn u -> launch package me ns id profileName) of
       Err why -> why
@@ -111,6 +115,7 @@ foreground package me ns id profileName =
       _ = C.reclaim me ns pid;
       answer.
 
+step : unsafe (String -> Result String String) -> Me -> Actor EP.Ns -> (String, String) -> (Bool, (String, String)) .
 step package me ns (id,profileName) =
   _ = Sys.mpuReport "loading {id} free={Sys.arenaFree 0}";
   _ = if id == "terra" then Sys.mpuVideo 9 else 0;
@@ -122,15 +127,22 @@ step package me ns (id,profileName) =
   task = next reply;
   if task == home then (False,home) else (True,task).
 
+main : unsafe String .
 main = run diskPackage.
+run : unsafe (String -> Result String String) -> String .
 run package = runWith package G.start.
+runWith : unsafe (String -> Result String String) -> ((Unit -> (Int, Int, Int)) -> Actor EP.Ep) -> String .
 runWith package startGraphics = supervised startGraphics (single package).
+single : unsafe (String -> Result String String) -> Me -> Actor EP.Ns -> String .
 single package me ns =
   _ = Sys.loop home (step package me ns);
   "Main failed".
+supervised : unsafe ((Unit -> (Int, Int, Int)) -> Actor EP.Ep) -> (Me -> Actor EP.Ns -> a) -> a .
 supervised startGraphics supervisor = withStorage startGraphics (fn me ns fs -> supervisor me ns).
+withStorage : unsafe ((Unit -> (Int, Int, Int)) -> Actor EP.Ep) -> (Me -> Actor EP.Ns -> Actor Wire.Rpc -> a) -> a .
 withStorage startGraphics supervisor =
   withSources startGraphics (fn fs -> (browseRead fs,browseWrite fs)) supervisor.
+withSources : unsafe ((Unit -> (Int, Int, Int)) -> Actor EP.Ep) -> (Actor Wire.Rpc -> (Int -> Me -> AnyActor -> String -> Result EP.IoV String, Int -> Me -> AnyActor -> String -> EP.IoV -> Result EP.IoV String)) -> (Me -> Actor EP.Ns -> Actor Wire.Rpc -> a) -> a .
 withSources startGraphics routes supervisor =
   me = myself Unit;
   _ = print "desktop arena={Sys.counterMetric 0}";

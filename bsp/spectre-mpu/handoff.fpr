@@ -1,7 +1,6 @@
 # Time-share one executable region. No app addresses or views cross a
 # handoff. The supervisor holds only the layout bytes and stable proxies.
 profile extbase.
-unsafe program.
 P = use "paged".
 D = use "desktop".
 Win = use "windows".
@@ -11,17 +10,21 @@ NI = use "../../tests/nativeimage".
 C = use "../../tests/nativecounter".
 T = use "std/typedactor".
 A = use "std/actor".
+EP = use "../../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 Sys.mpuLoaded : Int -> Int .
 Sys.mpuReport : String -> Int .
 Sys.mpuDiscardRecord : Int -> Int .
 
 # A checkpoint via this proxy is a request to park. Never disclose
 # the snapshot bytes. Only the supervisor retains a handle after Main exits.
+freeze : unsafe Me -> Actor EP.Ns -> Actor Wire.Rpc -> String -> P.Seat -> P.Seat .
 freeze me ns fs id (P.Live pid root) = P.parkBelow 8388608 me ns fs id pid root.
 freeze me ns fs id seat = seat.
 ack (P.Live _ _) = Err "checkpoint refused".
 ack _ = Ok (W.Page 0 0 0 "").
 
+proxy : unsafe (Unit -> Int) -> (Actor EP.Ns, Actor Wire.Rpc, String, List (String, String), Int, P.Seat) -> (Bool, (Actor EP.Ns, Actor Wire.Rpc, String, List (String, String), Int, P.Seat)) .
 proxy threshold state =
   me = myself Unit;
   (ns,fs,id,rights,budget,seat) = A.boundary me state;
@@ -32,6 +35,7 @@ proxy threshold state =
         parked
     | msg -> P.handleAt threshold me ns fs id rights budget seat msg;
   (True,(ns,fs,id,rights,budget,next)).
+gateway : unsafe (Unit -> Int) -> Actor EP.Ns -> Actor Wire.Rpc -> String -> List (String, String) -> Int -> AnyActor .
 gateway threshold ns fs id rights budget =
   T.any (A.spawnWith (A.Dynamic 8) (fn self ->
     _ = Sys.loop (ns,fs,id,rights,budget,P.Empty) (proxy threshold);
@@ -40,6 +44,7 @@ park me address = case P.flatten (T.call me (T.untyped address) W.Checkpoint) of
     Ok _ -> True
   | Err why -> _ = Sys.mpuReport "handoff refused {why}"; False.
 
+releaseMain : unsafe Me -> Actor EP.Ns -> Int -> Int .
 releaseMain me ns pid =
   _ = Sys.loop 400 (fn left ->
     if Sys.mpuLoaded pid == 0 then (False,left) else
@@ -48,6 +53,7 @@ releaseMain me ns pid =
     (True,left - 1));
   Win.retire me ns pid.
 
+game : unsafe Me -> Actor EP.Ns -> AnyActor -> AnyActor -> Unit .
 game me ns clock files =
   if not (park me clock and park me files) then Unit else
   if not (NI.settle 0 400) then error "desktop images still live" else
@@ -55,6 +61,7 @@ game me ns clock files =
   _ = Sys.mpuDiscardRecord 0;
   Unit.
 
+session : unsafe Me -> Actor EP.Ns -> AnyActor -> AnyActor -> String -> (Bool, String) .
 session me ns clock files layout =
   # Restoring two windows after Terra needs more than 1 MiB of dynamic
   # memory for Main. The 1280 KiB cap is separate from the archive limit.
@@ -70,13 +77,16 @@ session me ns clock files layout =
 
 # Do not retain the supervisor's old layout or launch replies across
 # games. Return all live addresses through the pool boundary.
+cycle : unsafe (Actor EP.Ns, AnyActor, AnyActor, String) -> (Bool, (Actor EP.Ns, AnyActor, AnyActor, String)) .
 cycle state =
   me = myself Unit;
   (ns,clock,files,layout) = A.boundary me state;
   (again,reply) = session me ns clock files layout;
   (again,(ns,clock,files,reply)).
 
+desktop : unsafe Me -> Actor EP.Ns -> Actor Wire.Rpc -> String .
 desktop me ns fs = desktopAt (fn u -> 393216) me ns fs.
+desktopAt : unsafe (Unit -> Int) -> Me -> Actor EP.Ns -> Actor Wire.Rpc -> String .
 desktopAt threshold me ns fs =
   clock = gateway threshold ns fs "clock" Nil 393216;
   files = gateway threshold ns fs "files" [("/services/files/files","read")] 524288;
@@ -85,4 +95,5 @@ desktopAt threshold me ns fs =
   _ = P.shutdown (myself Unit) filesEnd;
   reply.
 
+main : unsafe String .
 main = D.withStorage HUD.start desktop.

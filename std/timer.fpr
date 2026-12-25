@@ -31,7 +31,7 @@ TFire = TM.TFire.
 TOkI = TM.TOkI.
 
 # fire-and-forget: TFire arrives in the caller's mailbox after ~ms
-after : Actor (Actor TM.TRep, TM.TMsg) -> Int -> Unit .
+after : Actor (Actor TM.TRep, TM.TMsg) -> (ms : Int | ms >= 0) -> Unit .
 after svc ms =
   _ = send svc (AC.answersTo (myself Unit), TAfter ms);   # a full service ring drops the tick: the
   Unit.                           # caller's sleep loop re-checks anyway
@@ -39,7 +39,7 @@ after svc ms =
 # blocking sleep: schedule the fire, then wait for it.  The request waits
 # for room rather than being dropped, and a timer service that has ended
 # is a named panic, never a sleep that lasts for ever.
-sleep : Actor (Actor TM.TRep, TM.TMsg) -> Int -> Unit .
+sleep : Actor (Actor TM.TRep, TM.TMsg) -> (ms : Int | ms >= 0) -> Unit .
 sleep svc ms =
   me = myself Unit;
   case AC.sendSure me svc (AC.answersTo me, TAfter ms) of

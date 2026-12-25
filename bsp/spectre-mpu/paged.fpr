@@ -1,14 +1,15 @@
 # The shell holds stable addresses. Each gateway owns one native root
 # or a checked page reference. Only PID 0 can read the paging namespace.
 profile extbase.
-unsafe program.
 D = use "desktop".
 HUD = use "hud".
 Win = use "windows".
 W = use "../../programs/mods/windowwire".
 AW = use "../../programs/mods/appwire".
 QL = use "../../programs/mods/qlog".
-FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
+EP = use "../../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 A = use "std/actor".
 T = use "std/typedactor".
 NI = use "../../tests/nativeimage".
@@ -37,12 +38,14 @@ save me fs id root =
               Err why -> Err why
             | Ok back -> if back != bytes then Err "checkpoint readback" else Ok (Saved w h rev n (QL.hashStr bytes)).
 
+unload : unsafe Me -> Actor EP.Ns -> Int -> Int .
 unload me ns pid =
   before = Sys.images 0;
   _ = Win.stop pid;
   if before <= 0 or not (NI.settle (before - 1) 400) then error "window image still live"
   else Win.retire me ns pid.
 
+parkBelow : unsafe Int -> Me -> Actor EP.Ns -> Actor Wire.Rpc -> String -> Int -> AnyActor -> Seat .
 parkBelow threshold me ns fs id pid root =
   free = Sys.arenaFree 0;
   if free >= threshold then Live pid root else
@@ -53,6 +56,7 @@ parkBelow threshold me ns fs id pid root =
       _ = Sys.mpuReport "evicted {id} pid={pid} freeBefore={free} freeAfter={Sys.arenaFree 0}";
       saved.
 
+recover : unsafe Me -> Actor EP.Ns -> Actor Wire.Rpc -> String -> List (String, String) -> Int -> Seat -> Result (Int, AnyActor) String .
 recover me ns fs id rights budget seat = case seat of
     Live pid root -> Ok (pid,root)
   | Empty -> Win.tryPlace me ns id rights budget
@@ -68,9 +72,11 @@ recover me ns fs id rights budget seat = case seat of
                 _ = Sys.mpuReport "restored {id} pid={pid} bytes={n} revision={rev}";
                 Ok (pid,root).
 
+release : unsafe Me -> Actor EP.Ns -> Seat -> Int .
 release me ns (Live pid _) = unload me ns pid.
 release me ns _ = 0.
 
+handleAt : unsafe (Unit -> Int) -> Me -> Actor EP.Ns -> Actor Wire.Rpc -> String -> List (String, String) -> Int -> Seat -> W.Message -> Seat .
 handleAt threshold me ns fs id rights budget seat request = case request of
     W.Reset wid to ->
       _ = release me ns seat;
@@ -95,12 +101,14 @@ handleAt threshold me ns fs id rights budget seat request = case request of
   | W.Checkpoint to -> _ = T.reply to (Err "private checkpoint"); seat
   | W.Restore _ to -> _ = T.reply to (Err "private restore"); seat.
 
+turn : unsafe (Actor EP.Ns, Actor Wire.Rpc, String, List (String, String), Int, Seat) -> (Bool, (Actor EP.Ns, Actor Wire.Rpc, String, List (String, String), Int, Seat)) .
 turn state =
   me = myself Unit;
   (ns,fs,id,rights,budget,seat) = A.boundary me state;
   next = handleAt (fn u -> reserve) me ns fs id rights budget seat (receive (A.answers me));
   (True,(ns,fs,id,rights,budget,next)).
 
+gateway : unsafe Actor EP.Ns -> Actor Wire.Rpc -> String -> List (String, String) -> Int -> AnyActor .
 gateway ns fs id rights budget =
   T.any (A.spawnWith (A.Dynamic 8) (fn self ->
     _ = Sys.loop (ns,fs,id,rights,budget,Empty) turn;
@@ -111,6 +119,7 @@ shutdown me address =
   _ = T.call me client (W.Reset 0);
   T.stop client.
 
+desktop : unsafe Me -> Actor EP.Ns -> Actor Wire.Rpc -> String .
 desktop me ns fs =
   (mainPid,shell) = Win.place me ns "main" (D.allowed "browse" "main") 786432;
   clock = gateway ns fs "clock" Nil 393216;
@@ -122,4 +131,5 @@ desktop me ns fs =
   _ = if NI.settle 0 400 then Win.retire me ns mainPid else error "desktop still live";
   result.
 
+main : unsafe String .
 main = D.withStorage HUD.start desktop.

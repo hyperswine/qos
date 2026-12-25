@@ -29,11 +29,11 @@ toText b = joinLines b.lines.
 # ---- lists and strings ---------------------------------------------------------
 count : (xs : List a | measure xs) -> Int .
 count xs = case xs of Nil -> 0 | _ :: r -> 1 + count r.
-nth : (xs : List String | measure xs) -> Int -> String .
+nth : (xs : List String | measure xs) -> (i : Int | i >= 0) -> String .
 nth xs i = case xs of Nil -> "" | x :: r -> if i <= 0 then x else nth r (i - 1).
-take : Int -> (xs : List a | measure xs) -> List a .
+take : (n : Int | n >= 0) -> (xs : List a | measure xs) -> List a .
 take n xs = if n <= 0 then Nil else (case xs of Nil -> Nil | x :: r -> x :: take (n - 1) r).
-dropN : Int -> (xs : List a | measure xs) -> List a .
+dropN : (n : Int | n >= 0) -> (xs : List a | measure xs) -> List a .
 dropN n xs = if n <= 0 then xs else (case xs of Nil -> Nil | x :: r -> dropN (n - 1) r).
 append : (xs : List a | measure xs) -> List a -> List a .
 append xs ys = case xs of Nil -> ys | x :: r -> x :: append r ys.
@@ -50,10 +50,11 @@ splitLines s =
     else (True, (i + 1, st, acc)));
   res.
 
+before : (s : String) -> (c : Int | c >= 0 and c <= len s) -> String .
 before s c = String.sub s 0 c.
 prevB s c = if c <= 0 then 0 else prevAt s c.
 isWord c = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 or c >= 128.
-spaces : (n : Int | measure n) -> String .
+spaces : (n : Int | n >= 0 and measure n) -> String .
 spaces n = if n <= 0 then "" else String.cat " " (spaces (n - 1)).
 trimEnd s =
   end = Sys.loop (String.len s) (fn n -> if n > 0 and isBlank (String.at s (n - 1)) then (True, n - 1) else (False, n));

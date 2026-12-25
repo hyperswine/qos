@@ -1,9 +1,9 @@
 # Routed page requests must not let Qlog continue a partial append with an
 # obsolete in-memory index. Restart rescans/rolls back on the same service.
-FS = use "../std/fs#b3:295234b203d0d52302ec81ce867bbca0".
-B = use "../std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
-Native = use "../std/block#b3:c5b0cfcc63c2c8fbfd9f8e2da7c35599".
-QL = use "../programs/mods/qlog#b3:96c02ba9b50c6bd4da7ec9b23998fbb1".
+FS = use "../std/fs#b3:356be075d98168a7729e313304a8c6bf".
+B = use "../std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
+Native = use "../std/block#b3:77e0095a8018df38517b62458c7da618".
+QL = use "../programs/mods/qlog#b3:7c6231724068c30e76078c989038a4bb".
 blkTestStallNth : Int -> Int .
 blkTestNow : Unit -> Int .
 ok r = case r of Ok v -> True | Err why -> False.

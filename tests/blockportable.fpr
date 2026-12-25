@@ -1,6 +1,6 @@
 # This contract exercises raw block-device and service operations.
-B = use "../std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
-FS = use "../std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+B = use "../std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
+FS = use "../std/fs#b3:356be075d98168a7729e313304a8c6bf".
 text r = case r of Ok value -> value | Err why -> "error".
 unsupported r = case r of Err why -> why == "block: native budgets unsupported" | Ok v -> False.
 main : String .

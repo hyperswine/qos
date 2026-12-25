@@ -1,7 +1,6 @@
 # Three independently loaded Native process images on one actor plane.
 # Only Main can present. Hand it the two root addresses after admission.
 profile extbase.
-unsafe program.
 D = use "desktop".
 HUD = use "hud".
 NI = use "../../tests/nativeimage".
@@ -16,6 +15,7 @@ Sys.mpuReport : String -> Int .
 Sys.retireActors : Int -> Int .
 Sys.killPid : (pid : Int | pid > 0) -> String -> Int .
 
+load : unsafe Int -> Me -> Actor EP.Ns -> String -> List (String, String) -> Result (Int, AnyActor) String .
 load limit me ns id rights =
   case D.diskPackageWith limit id of
       Err why -> Err why
@@ -26,8 +26,10 @@ load limit me ns id rights =
           then Err "invalid process manifest {id}"
           else D.place me ns id rights qa.
 
+tryPlace : unsafe Me -> Actor EP.Ns -> String -> List (String, String) -> Int -> Result (Int, AnyActor) String .
 tryPlace me ns id rights budget =
   tryPlaceWith 1015808 me ns id rights budget.
+tryPlaceWith : unsafe Int -> Me -> Actor EP.Ns -> String -> List (String, String) -> Int -> Result (Int, AnyActor) String .
 tryPlaceWith limit me ns id rights budget =
   result = Sys.arena (fn u -> load limit me ns id rights);
   _ = Sys.mpuDiscardRecord 0;
@@ -44,13 +46,16 @@ tryPlaceWith limit me ns id rights budget =
           _ = Sys.mpuReport "placed {id} pid={pid} free={Sys.arenaFree 0}";
           Ok (pid,root).
 
+place : unsafe Me -> Actor EP.Ns -> String -> List (String, String) -> Int -> (Int, AnyActor) .
 place me ns id rights budget = C.must (tryPlace me ns id rights budget).
 
 stop pid = if pid <= 0 then 0 else Sys.killPid pid "desktop ended".
+retire : unsafe Me -> Actor EP.Ns -> Int -> Int .
 retire me ns pid =
   _ = C.must (EP.grant me ns pid Nil);
   Sys.retireActors pid.
 
+desktop : unsafe Me -> Actor EP.Ns -> String .
 desktop me ns =
   (mainPid,shell) = place me ns "main" (D.allowed "browse" "main") 786432;
   (clockPid,clock) = place me ns "clock" Nil 196608;
@@ -65,4 +70,5 @@ desktop me ns =
   _ = retire me ns mainPid;
   answer.
 
+main : unsafe String .
 main = D.supervised HUD.start desktop.

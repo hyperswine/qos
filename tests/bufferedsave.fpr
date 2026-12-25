@@ -2,10 +2,10 @@
 # Intent: exercise the real Qlog owner on a flush-less, in-memory block
 # service. Only the page driver is simulated. The same pages survive reopen.
 unsafe extbase.
-B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+B = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 FS = use "../std/fs".
-Older = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
+Older = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
 Q = use "../programs/mods/qlog".
 P = use "std/storageprotocol".
 C = use "std/storageclient".

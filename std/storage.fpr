@@ -1,26 +1,24 @@
-# Intent: Storage wire v2 (`TimedRpc` / legacy `Rpc`) and bounded inbox-reserved
-# actor spawning for Files/qlog storage services. Enforces single-budget
-# deadlines across admission, queueing, recovery, and page I/O, marking timed-out
+# Intent: Storage wire v2 (`TimedRpc`) and bounded inbox-reserved actor
+# spawning for Files/qlog storage services. Enforces single-budget deadlines
+# across admission, queueing, recovery, and page I/O, marking timed-out
 # mutations as `outcome unknown` rather than replaying them.
 #
-# Storage wire v2: Svc.TimedRpc caller correlation deadline tag key bytes. The
+# Storage wire v2: TimedRpc caller correlation deadline tag key bytes. The
 # caller is the address its answer (correlation, Result) goes to.
 # One budget covers admission, queued time, recovery and all page operations.
 # A timed-out mutation is never replayed: its commit outcome may be unknown.
 
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 
 # Payload admission and opt-in aggregate inbox reservations. Charges include
 # a conservative message-slab floor/rounding; these do not cap OS arenas.
 Sys.spawnInbox : Int -> Int -> Int -> (Self q -> a) -> Result (Actor q) String .
 
-# The storage actor's request envelope (moved here from mods/svc.fpr, svc
-# split (a)). Rpc caller tag key payload is the untimed V1 form; TimedRpc
-# caller id until tag key payload is the correlated, deadline-carrying form
-# `call` sends. loader/process.c takes the TimedRpc tid from a prototype at
-# Sys.bindStore, so this type's home is not fixed in C.
-Rpc = Type (Rpc (Actor (Result String e)) Int String String | TimedRpc (Actor (Int, Result String e)) Int Int Int String String).
+# The storage actor's request envelope: TimedRpc caller id until tag key
+# payload is the correlated, deadline-carrying form `call` sends.
+# loader/process.c takes the TimedRpc tid from a prototype at Sys.bindStore,
+# so this type's home is not fixed in C.
+Rpc = Type (TimedRpc (Actor (Int, Result String e)) Int Int Int String String).
 
 defaultMs = 10000.
 inboxBytes = 16777216.
@@ -64,9 +62,7 @@ callRawUntil until me target make tag key bytes =
 
 # A request's return address, deadline and (tag, key, payload).
 requestFields message = case message of
-    TimedRpc caller id until tag key payload -> ((caller, id, True), (until, (tag, key, payload)))
-    # V1: the bare Result goes to an address of another type
-  | Rpc caller tag key payload -> ((T.untyped (T.any caller), 0, False), (now Unit + defaultMs, (tag, key, payload))).
+    TimedRpc caller id until tag key payload -> ((caller, id, True), (until, (tag, key, payload))).
 
 # One request to the storage actor named in a capability state record
 # ({act, ...}); a dead storage actor is Err, no disk is Err "no disk".
@@ -79,9 +75,8 @@ resultKept reply =
   _ = drop reply;
   r.
 
-# Return address (actor, id, correlated); legacy id is unused.
-reply (from, id, correlated) result =
-  if correlated then AC.reply (from, id) result else send (T.untyped (T.any from)) result.
+# Return address (actor, id, correlated).
+reply (from, id, _) result = AC.reply (from, id) result.
 
 # No disk and no record are distinct. Only this exact record-absence error
 # permits callers to select a built-in/default value.

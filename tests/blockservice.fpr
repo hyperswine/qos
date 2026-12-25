@@ -2,8 +2,8 @@
 #: expect blockservice: invalid=True stale=True unchanged=True auth=True range=True size=True busy=True reserved=True timeout=True timed=True alive=True responsive=True callerDeath=True offline=True refused=True fast=True liveOffline=True offlineConfig=True after=before HOLDS
 T = use "std/typedactor".
 AC = use "std/actor".
-B = use "../std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
-Native = use "../std/block#b3:c5b0cfcc63c2c8fbfd9f8e2da7c35599".
+B = use "../std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
+Native = use "../std/block#b3:77e0095a8018df38517b62458c7da618".
 S = use "std/string".
 blkTestStall : Unit -> Int .
 blkTestNow : Unit -> Int .

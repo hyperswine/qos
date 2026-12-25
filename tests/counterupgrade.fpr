@@ -9,8 +9,8 @@ AC = use "std/actor".
 EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 Endpoint = use "../programs/mods/epservice".
 Files = use "../programs/mods/files".
-FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
-Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
+Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 Sys.bindNs : Actor EP.Ns -> Unit .
 Sys.arenaFree : Int -> Int .
 Sys.counterMetric : Int -> Int .

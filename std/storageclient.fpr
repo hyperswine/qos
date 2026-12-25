@@ -2,8 +2,8 @@
 # `std/storage`). Explicit `Target` roles (`Owner`, `Log`, `Adapter`) prevent
 # tag 7 from turning bulk bytes into an accidental Files shutdown.
 
-P = use "std/storageprotocol#b3:51c7de56c424b1b449219cc9ed2d1d67".
-Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+P = use "std/storageprotocol#b3:7ae775769b09a0e5617f7a31fcde42cf".
+Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 
 # None: the image has no disk.
 Target = Type (Owner (Option (Actor Wire.Rpc)) | Log (Option (Actor Wire.Rpc)) | Adapter (Option (Actor Wire.Rpc))).

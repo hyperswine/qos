@@ -18,4 +18,5 @@ showI n =
     else (True, (k / 10, String.cat (String.fromCode (48 + k - (k / 10) * 10)) acc)));
   out.
 
+pad2 : (n : Int | n >= 0) -> String .
 pad2 n = case n < 10 of True -> String.cat "0" (showI n) | False -> showI n.

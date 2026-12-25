@@ -1,8 +1,8 @@
 profile extbase.
-unsafe program.
 Desktop = use "desktop".
 Sys.mpuArchive : Int -> String .
 package id =
   if id == "main" then Ok (Sys.mpuArchive 0) else
   if id == "terra" then Ok (Sys.mpuArchive 1) else Err "unknown RAM package".
+main : unsafe String .
 main = Desktop.run package.
