@@ -209,6 +209,7 @@ Source-adjacent READMEs under `tools/` stay beside the tools they explain.
 | 2026-12-23 | [FP-RISC pin d8fd5d31](2026-12-23-FPRISC-PIN-D8FD5D31.md) | Change record: the edits the new compiler asked for, why the next SDK rebuilds every app, and what was run |
 | 2026-12-25 | [QOS release stages](2026-12-25-RELEASE-STAGES-INTENT.md) | Intent for dev through release, with evidence for SDKs, desktop builds and Native images. |
 | 2026-12-25 | [Composable QOS system profiles](2026-12-25-SYSTEM-PROFILES-INTENT.md) | Resolve board features into an inspectable build plan with explicit requirements. |
+| 2026-12-25 | [QOS and GUI Shell desktop performance](2026-12-25-GUI-PERFORMANCE-REPORT.md) | Measurement: startup, memory, CPU and F2 redraw timing for SDK 0.9.8, QOS main f00f6ae and GUI Shell c798b40 on x86-64 Linux with software rendering. |
 | 2026-12-18 | [Real apps](2026-12-18-REAL-APPS.md) | Direction: each desktop app is its own repository and SDK project with public imports and declared grants; the API the six onboard apps need, the order of the work, and developing apps on QOS itself |
 | 2026-12-16 | [WSL 2 x86-64 actor messaging](2026-12-16-WSL-X64-IPC.md) | Two-hart round trips and 16 KiB relays on Ubuntu |
 | 2026-12-15 | [Linux x86-64 actor messaging](2026-12-15-LINUX-X64-IPC.md) | Two-hart QOS Portable round trips and 16 KiB relays, with five samples and tested revisions |
