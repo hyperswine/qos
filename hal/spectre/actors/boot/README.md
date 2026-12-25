@@ -17,6 +17,9 @@ the board revision in the build script. The host compiler and QOS sources
 come from the supplied checkouts. Preserve those inputs and the toolchain
 to reproduce a particular build.
 
+Add `kernel` after the directory to stop once the kernels are linked. That
+needs neither the bitstream nor liblz4, and it is what CI runs.
+
 SHA256SUMS covers the kernel, SD boot-slot image, UART installer, patched
 FPGA image and five separately built applications. Compare manifests from
 two fresh directories to check repeatability. The build never opens the board.

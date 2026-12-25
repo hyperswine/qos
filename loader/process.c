@@ -1,7 +1,7 @@
 /* Intent: Native QOS kernel process loader and storage syscall trampoline.
  * Exposes `Sys.placeImageAt`, `Sys.reservePid`, `Sys.bindStore`, `Sys.bindApp`,
- * `Sys.bindNs`, `Sys.init`, `Sys.images`, `Sys.arenaFree`, `fpr_proc_arena_init`,
- * and `qos_store_call`. Validates ABI/plane versions and SHA-256 digests before
+ * `Sys.bindNs`, `Sys.fnWord`, `Sys.init`, `Sys.images`, `Sys.arenaFree`,
+ * `fpr_proc_arena_init`, and `qos_store_call`. Validates ABI/plane versions and SHA-256 digests before
  * allocating a buddy block, relocates the QAR2 image, enters `fpr_process_entry`
  * on the shared plane, and reclaims the block when the pid's last actor dies. */
 
@@ -482,6 +482,11 @@ static V g_sys_bind_ns(V a) { g_ns = a; return V_UNIT; }
 FPR_FN(fpr_g_Sys_x2ebindStore, g_sys_bind_store, 2);
 FPR_FN(fpr_g_Sys_x2ebindApp, g_sys_bind_app, 1);
 FPR_FN(fpr_g_Sys_x2ebindNs, g_sys_bind_ns, 1);
+/* Sys.fnWord: a function value as the opaque word an IFn answer carries
+ * (programs/mods/ep.fpr), a cast FP-RISC does not have. System.qa lists the
+ * functions /services/modules hands out with it (programs/system.fpr). */
+static V g_sys_fn_word(V f) { return f; }
+FPR_FN(fpr_g_Sys_x2efnWord, g_sys_fn_word, 1);
 
 /* Sys.init : Unit -> Unit -- a no-op kept in the boot protocol (see
  * fpr_proc_arena_init above): the buddy is initialised for every image

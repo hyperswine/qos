@@ -1,6 +1,6 @@
 # Intent: System.qa's kernel/system services exposed as URL endpoint owners over mods/ep.
 # Owns: system service boot, UART/timer/store/console endpoint claiming, and pin/store RPC routing.
-# Contract: exports boot, claim, claimUarts, consoleWrite, pinNumber, and storeCall.
+# Contract: exports boot, claim, claimUarts, consoleWrite, modules, pinNumber, and storeCall.
 # Neighbors: programs/mods/ep.fpr, programs/mods/uart.fpr, programs/mods/timer.fpr, programs/system.fpr.
 
 # ============================================================================
@@ -15,7 +15,8 @@
 #   /services/display, /services/display/line   write IStr -> UART.qa
 #   /services/keyboard, /services/keyboard/poll  read -> IInt key (held / 0)
 #   /services/clock                              read -> IInt ms since boot
-#   /services/modules/<hash>/<fn>                read -> IFn (a miss is Err)
+#   /services/modules/<hash>/<fn>                read -> IFn (a miss is Err);
+#                                                System.qa claims it with its list
 #   /services/storage/kv/<app id>                read replay / write append
 #   /services/uart                               read rx / write tx (IInt n)
 #   /services/timer                              write IInt ms: TFire to the
@@ -59,7 +60,6 @@ boot me ns usvc tsvc clk st =
   _ = claim me ns "/services/display" (spawnD (Endpoint.simple EP.noRead (dispW usvc)));
   _ = claim me ns "/services/keyboard" (spawnD (keyboard usvc));
   _ = claim me ns "/services/clock" (spawnD (Endpoint.simple (clockR clk) EP.noWrite));
-  _ = claim me ns "/services/modules" (spawnD (Endpoint.simple modR EP.noWrite));
   _ = claim me ns "/services/storage" (spawnD (Endpoint.simple (kvR st) (kvW st)));
   _ = claim me ns "/services/uart" (spawnD (Endpoint.simple (uartR usvc) (uartW usvc)));
   _ = claim me ns "/services/timer" (spawnD (Endpoint.simple EP.noRead (timerW tsvc)));
@@ -151,13 +151,21 @@ dispPut usvc me url s = if usvc == None
 clockR clk me client url = Ok (IInt (Sys.uptimeMs Unit)).
 
 # ---- modules: "/services/modules/<hash>/<fn>", a miss is data ------------------
-modR : Me -> AnyActor -> String -> Result EP.IoV String .
-modR me client url =
+# listed is what System.qa hands out: (module hash, function name, the
+# function's word). Do not look a function up by name here (Mod.resolve): a
+# program that can reach that lookup keeps every definition of every module
+# it imports (fprisc docs/2026-11-25-USED-DEFINITIONS.md), and System.qa then
+# no longer fits the Spectre boards' 2 MiB image.
+modules : List (String, String, Int) -> Me -> AnyActor -> String -> Result EP.IoV String .
+modules listed me client url =
   h = EP.segAfter url 18;
   f = EP.segAfter url (18 + String.len h + 1);
-  modRes (Mod.resolve h f).
-modRes r = case r of (ok, f) ->
-  if ok == 1 then Ok (IFn f) else Err "module miss".
+  modIn listed h f.
+modIn : (listed : List (String, String, Int) | measure listed) -> String -> String -> Result EP.IoV String .
+modIn listed h f = case listed of
+    Nil -> Err "module miss"
+  | (hash, name, word) :: rest ->
+      if EP.strEq hash h and EP.strEq name f then Ok (IFn word) else modIn rest h f.
 
 # ---- storage: "/services/storage/kv/<id>" -> apps/<id>/<id>.kv ------------------
 # The id is in the url, and the url an app can reach is built by its

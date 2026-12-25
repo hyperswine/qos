@@ -104,6 +104,8 @@ Io4 = Type (Io4 (Option (Actor (Actor UartM.URep, UartM.UMsg)), Actor EP.Ns) Me 
 Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String, String) -> (Int, String, AnyActor) .
 Sys.reservePid : Unit -> Int .
 Sys.bindNs : Actor EP.Ns -> Unit .
+# a function as the opaque word an IFn answer carries
+Sys.fnWord : (a -> b) -> Int .
 
 # System.qa CONFIG + BOOTSTRAP
 #
@@ -132,6 +134,15 @@ systemConfig =
 # board manifest gives them (bsp/BOARD/board.json); the virt machine has
 # one, con0.  Adding a second is one entry here, and /services/uart/1.
 board = ("con0", 10) :: Nil.
+
+# what /services/modules hands out, and all it hands out: (module hash,
+# function name, function).  A module joins the service by being listed here.
+# It is a list, not a search of the image's module table, so that the
+# compiler can leave unused definitions out (mods/sysep.fpr, modules).
+moduleFns : List (String, String, Int) .
+moduleFns = ("{TimeFmt}", "showI", Sys.fnWord TimeFmt.showI)
+         :: ("{TimeFmt}", "pad2", Sys.fnWord TimeFmt.pad2)
+         :: Nil.
 
 # ---- Entry: System.qa main (actor 0) ---------------------------------------
 # 1. Bring up UART, Timer, namespace, block/storage services, and /apps.
@@ -171,6 +182,7 @@ main =
   _ = case store of None -> Unit | Some a -> Sys.bindStore a (SVCM.TimedRpc (AC.answersTo me) 0 0 0 "" "");
   st = {act = store, uart = usvc, timer = tsvc, ns = ns};
   _ = SysEp.boot me ns usvc tsvc clk st;
+  _ = SysEp.claim me ns "/services/modules" (AC.spawnWith (AC.Dynamic 64) (Endpoint.simple (SysEp.modules moduleFns) EP.noWrite));
   _ = SysEp.claim me ns "/apps" (AC.spawnWith (AC.Dynamic 64) (Endpoint.simple (AppsEP.images (qaImage st) appsText) EP.noWrite));
   _ = SysEp.claimUarts me ns uarts 0;   # /services/uart/<n>, one per device
   con = (usvc, ns);
@@ -671,8 +683,8 @@ svcClock caps = expectI (fastR caps (stClock (capSt caps)) "/services/clock").
 # url is "<hash>/<fn>"; the answer is (1, fn) or (0, 0) -- a miss is
 # DATA, because a resolver that panics on absence cannot front a disk
 # module store or an FPRLive remote peer, where misses are routine.
-# Today's backend is the link-time module table (Mod.resolve); swapping
-# in .qa module archives or a remote node changes THIS function only.
+# Today's backend is System's own list (moduleFns); swapping in .qa
+# module archives or a remote node changes the endpoint main claims only.
 # through the funnel for the gate; the resolved value rides IFn.  (No
 # in-tree caller applies the fn today -- dynamic application goes through
 # Mod.fn PAPs -- so the opaque carrier is honest.)

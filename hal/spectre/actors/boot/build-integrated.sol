@@ -1,7 +1,11 @@
-# Build the integrated Spectre kernel, SD installer, FPGA image and app fixtures.
+# Intent: build the integrated Spectre kernel, SD installer, FPGA image and app fixtures.
+# Neighbors: hal/spectre/actors/spectre-build.sol, hal/spectre/tools/spectre-image.c.
 #
 #   sol hal/spectre/actors/boot/build-integrated.sol NEW-OUTPUT-DIRECTORY     (from the QOS root)
 #   SPECTRE_BOARD=spectre-84 sol hal/spectre/actors/boot/build-integrated.sol DIR   (the fprisc-84 image)
+#   sol hal/spectre/actors/boot/build-integrated.sol DIR kernel   (stop once the kernels are linked)
+# `kernel` needs no bitstream. Simple-Risc does not keep its bitstreams in git,
+# so this is the form CI runs.
 # SPECTRE_RUNTIME_REV overrides the runtime revision taken from fprisc.lock.json.
 # SPECTRE_IMAGE=system makes System.qa (programs/system.fpr, HARTS=1, console
 # con0 on qlink; needs SPECTRE_CONSOLE=qlink) the image the SD slot boots
@@ -95,12 +99,14 @@ systemImage qos fprisc out board env =
   _ = K.mkdirs "{out}/system";
   _ = B.command ["/bin/cp","{qos}/hal/spectre/actors/system/hal.c","{qos}/hal/spectre/actors/servo.h","{out}/system/"];
   _ = B.inDirectory "{out}/system" env ["{fprisc}/fpr","compile","--system=qos-native","--target=rv32","--prelude={out}/fprisc/core/prelude.fpr","{out}/qos/programs/system.fpr","app.s"];
-  _ = B.command ["make","-s","-C","{qos}/qos","BUILD={out}/sysbuild","{out}/sysbuild/apps_data.c"];
+  _ = S.registry qos out [];
   _ = S.target out board "system";
   B.command ["/bin/cp","{out}/system/fs.bin","{out}/boot/fs.bin"].
 sums out names = String.join "" (List.map (fn name -> path = "{out}/{name}"; sha = K.sha256 path; "{sha}  {name}\n") names).
+usage = "usage: sol hal/spectre/actors/boot/build-integrated.sol NEW-OUTPUT-DIRECTORY [kernel]".
 >! case args Unit of
-    [target] ->
+    target :: rest ->
+      kernelOnly = case rest of [] -> False | ["kernel"] -> True | _ -> error usage;
       qos = B.query ["/bin/pwd","-P"];
       boot = "{qos}/hal/spectre/actors/boot";
       _ = K.check "run from the QOS root" (K.isFile "{boot}/app.fpr");
@@ -118,8 +124,8 @@ sums out names = String.join "" (List.map (fn name -> path = "{out}/{name}"; sha
       pin = B.setting "SPECTRE_RUNTIME_REV" locked;
       _ = export fprisc pin ["runtime","machine/virt","machine/tangnano20k"] "{out}/src";
       _ = export checkout boardPin ["boards/tangnano20k/c","boards/tangnano20k/bootrom"] "{out}/board";
-      _ = B.command ["/bin/cp","{checkout}/{preset}/impl/pnr/sdram_test.fs","{out}/board/{preset}/impl/pnr/"];
-      _ = B.command ["/bin/cp","{checkout}/{preset}/bootrom-sdram.hex","{out}/board/{preset}/"];
+      _ = List.map (fn f -> B.command ["/bin/cp","{checkout}/{preset}/{f}","{out}/board/{preset}/{f}"])
+        (if kernelOnly then [] else ["impl/pnr/sdram_test.fs","bootrom-sdram.hex"]);
       board = "{out}/board";
       _ = B.command ["/bin/cp","{boot}/../atomic.c",out];
       _ = copyInto "{out}/boot" ["{boot}/../servo.h"];
@@ -131,24 +137,26 @@ sums out names = String.join "" (List.map (fn name -> path = "{out}/{name}"; sha
       _ = B.command ["/bin/cp","-R","{fprisc}/core","{fprisc}/std","{out}/fprisc/"];
       _ = B.command ["/bin/cp","-R","{qos}/core","{qos}/std","{qos}/programs","{qos}/.fpr","{out}/qos/"];
       env = [("LC_ALL","C"),("FPR_HOME","{out}/qos"),("FPR_PATH","{out}/fprisc"),("FPR_FOREIGN","{out}/qos/core/foreign.fpr"),("EXTRA","")];
-      tool = "{out}/spectre-image";
-      _ = B.command ["/bin/sh","-c","cc -O2 $(pkg-config --cflags liblz4) \"$0\" $(pkg-config --libs liblz4) -o \"$1\"","{qos}/hal/spectre/tools/spectre-image.c",tool];
       _ = B.inDirectory "{out}/boot" env ["{fprisc}/fpr","compile","--target=rv32","--prelude={out}/fprisc/core/prelude.fpr","app.fpr","app.s"];
       bsp = if spectreBoard == "spectre-84" then "spectre84" else "spectre54";
       _ = B.inDirectory qos [] (K.solCommand qos + ["tools/board.sol","bsp/{bsp}/board.json","{out}/board-devices"]);
       _ = S.target out board "boot";
       _ = (if B.setting "SPECTRE_IMAGE" "boot" == "system" then systemImage qos fprisc out board env else Unit);
-      _ = media out board tool;
-      _ = List.map (app "{out}/boot/apps" "{fprisc}/fpr" env tool False) ["spin","pendulum","hello"];
-      _ = List.map (app "{out}/boot/apps" "{fprisc}/fpr" env tool True) ["ping","pong"];
-      listed = List.append ["boot/fs.bin","boot/media.bin","boot/install.bin","boot/patched-pre.fs"]
-        (List.map (fn n -> "boot/apps/{n}.sxa") ["hello","pendulum","ping","pong","spin"]);
-      manifest = sums out listed;
-      _ = K.writeText "{out}/SHA256SUMS" manifest;
-      compilerSha = K.sha256 "{fprisc}/fpr"; preludeSha = K.sha256 "{fprisc}/core/prelude.fpr";
-      consoleMode = B.setting "SPECTRE_CONSOLE" "raw";
-      inputs = String.join "\n" ["board image {spectreBoard} ({preset}, slot {slot}), console {consoleMode}","runtime {pin}","board {boardPin}",String.trim (K.command ["git","-C",qos,"rev-parse","HEAD"]),String.trim (K.command ["git","-C",fprisc,"rev-parse","HEAD"]),
-        "{compilerSha}  {fprisc}/fpr","{preludeSha}  {fprisc}/core/prelude.fpr",String.trim (K.command [S.cc,"--version"])];
-      _ = K.writeText "{out}/build-inputs.txt" "{inputs}\n";
-      print manifest
-  | _ -> error "usage: sol hal/spectre/actors/boot/build-integrated.sol NEW-OUTPUT-DIRECTORY".
+      if kernelOnly then print "kernels linked in {out}"
+      else
+        tool = "{out}/spectre-image";
+        _ = B.command ["/bin/sh","-c","cc -O2 $(pkg-config --cflags liblz4) \"$0\" $(pkg-config --libs liblz4) -o \"$1\"","{qos}/hal/spectre/tools/spectre-image.c",tool];
+        _ = media out board tool;
+        _ = List.map (app "{out}/boot/apps" "{fprisc}/fpr" env tool False) ["spin","pendulum","hello"];
+        _ = List.map (app "{out}/boot/apps" "{fprisc}/fpr" env tool True) ["ping","pong"];
+        listed = List.append ["boot/fs.bin","boot/media.bin","boot/install.bin","boot/patched-pre.fs"]
+          (List.map (fn n -> "boot/apps/{n}.sxa") ["hello","pendulum","ping","pong","spin"]);
+        manifest = sums out listed;
+        _ = K.writeText "{out}/SHA256SUMS" manifest;
+        compilerSha = K.sha256 "{fprisc}/fpr"; preludeSha = K.sha256 "{fprisc}/core/prelude.fpr";
+        consoleMode = B.setting "SPECTRE_CONSOLE" "raw";
+        inputs = String.join "\n" ["board image {spectreBoard} ({preset}, slot {slot}), console {consoleMode}","runtime {pin}","board {boardPin}",String.trim (K.command ["git","-C",qos,"rev-parse","HEAD"]),String.trim (K.command ["git","-C",fprisc,"rev-parse","HEAD"]),
+          "{compilerSha}  {fprisc}/fpr","{preludeSha}  {fprisc}/core/prelude.fpr",String.trim (K.command [S.cc,"--version"])];
+        _ = K.writeText "{out}/build-inputs.txt" "{inputs}\n";
+        print manifest
+  | _ -> error usage.

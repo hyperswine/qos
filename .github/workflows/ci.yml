@@ -160,7 +160,9 @@ jobs:
           if [ "$QOS_NIGHTLY" = 1 ]; then
             sol tools/allocator-properties.sol --seed "$((GITHUB_RUN_NUMBER % 2147483646 + 1))" --steps 8192
           fi
-          sol tools/native-fixtures.sol plic virtio netpolicy blockrange leaseslots blocklifecycle disknative fsbench nativesave
+          sol tools/native-fixtures.sol plic virtio netpolicy blockrange leaseslots blocklifecycle disknative fsbench nativesave svcurl modulefns
+          # a function's word is as wide as a pointer, so this one runs on both widths
+          sol tools/native-fixtures.sol rv32 modulefns
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -172,6 +174,37 @@ jobs:
           export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
           sol tools/native-image-check.sol rv64
           sol tools/native-image-check.sol rv32
+      # System.qa has to fit the 2 MiB that the Spectre boot ROMs load, and no
+      # other step builds it for those boards. hdl is pinned because its memory
+      # map must match bsp/spectre-mpu: move the two together. The Spectre-84
+      # build reads simple-risc at a commit it names itself (boardPin), so it
+      # needs that repository's history.
+      - uses: actions/checkout@v4
+        with:
+          repository: hyperswine/hdl
+          ref: 427e09af2d6e73da642548b6bb98b4102ba95c69
+          path: hdl
+      - uses: actions/checkout@v4
+        with:
+          repository: hyperswine/simple-risc
+          fetch-depth: 0
+          path: simple-risc
+      - name: System.qa fits 2 MiB on both Spectre boards
+        run: |
+          export FPRISC_ROOT="$GITHUB_WORKSPACE/fprisc"
+          export FPRISC="$FPRISC_ROOT" SIMPLE_RISC="$GITHUB_WORKSPACE/simple-risc"
+          # hdl writes its memory map with the fpr on PATH
+          export PATH="$FPRISC_ROOT:$PATH"
+          sol tools/build-spectre-mpu.sol hdl /tmp/spectre-mpu
+          SPECTRE_BOARD=spectre-84 SPECTRE_CONSOLE=qlink SPECTRE_IMAGE=system \
+            sol hal/spectre/actors/boot/build-integrated.sol /tmp/spectre-84 kernel
+          # The link scripts already refuse a larger image. Measure it too, so
+          # the log shows the room left and a changed script cannot hide it.
+          for board in mpu 84; do
+            size=$(wc -c < "/tmp/spectre-$board/system/fs.bin")
+            echo "spectre-$board System.qa: $size of 2097152 bytes"
+            [ "$size" -le 2097152 ]
+          done
       # What an app author has: an SDK, a project and QEMU. The checkout only
       # supplies the project. (Portable's standalone apps need an AArch64
       # host; the portable-sdk job covers that target.)

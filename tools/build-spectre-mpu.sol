@@ -1,4 +1,5 @@
-# Generate the SD boot ROM and System.qa kernel without touching any media.
+# Intent: generate the SD boot ROM and System.qa kernel without touching any media.
+# Neighbors: hal/spectre/actors/spectre-build.sol, bsp/spectre-mpu/system.ld.S.
 # The kernel and ROM share the header emitted from the HDL fabric map.
 # FPRISC_ROOT=... fpr sol tools/build-spectre-mpu.sol HDL_ROOT NEW_OUTPUT
 B = use "sol/lib/build".
@@ -10,14 +11,6 @@ stage bsp work name origin limit march =
     "-msmall-data-limit=0","-I.","-T","{bsp}/boot.ld","-Wl,--defsym=ORIGIN_ADDR={origin},--defsym=LIMIT={limit}",
     "{bsp}/entry.S","{bsp}/{name}.c","-o","{name}.elf"];
   B.inDirectory work [] [S.objcopy,"-O","binary","-j",".text","{name}.elf","{name}.bin"].
-
-registry root work env =
-  names = ["TUIAppLauncher","HelloProc"];
-  dir = "{work}/sysbuild";
-  _ = K.mkdirs dir;
-  _ = List.map (fn name -> B.inDirectory root env (K.solCommand root +
-    ["tools/qa-placeholder.sol","apps/{name}.toml","{dir}/{name}.qa"])) names;
-  B.inDirectory root env (K.solCommand root + ["tools/qa-registry.sol","{dir}/apps_data.c"] + List.map (fn name -> "{dir}/{name}.qa") names).
 
 system root fpr bsp work mode =
   game = mode == "game";
@@ -50,7 +43,7 @@ system root fpr bsp work mode =
   _ = B.inDirectory work [] [S.cc,"-E","-P","-I.",(if handoff then "-DMPU_HANDOFF" else if installed then "-DMPU_DESKTOP_SD" else if game then "-DMPU_GAME" else if desktop then "-DMPU_DESKTOP" else if app then "-DMPU_DISPLAY_APP" else if soak then "-DMPU_SOAK" else "-UMPU_SOAK"),"{bsp}/system.ld.S","-o","src/machine/tangnano20k/link.ld"];
   _ = K.copy "{actors}/atomic.c" "{work}/atomic.c";
   _ = B.inDirectory root env (K.solCommand root + ["tools/board.sol","{bsp}/{config}.json","{work}/board-devices"]);
-  _ = registry root work env;
+  _ = S.registry root work env;
   _ = B.inDirectory "{work}/system" env ["{fpr}/fpr","compile","--system=qos-native","--target=rv32",
     "--prelude={fpr}/core/prelude.fpr","{root}/{entry}.fpr","app.s"];
   telemetry = if soak or app then [(if game then "-DMPU_GAME" else if desktop then "-DMPU_DESKTOP" else if app then "-DMPU_DISPLAY_APP" else "-DMPU_SOAK"),"-Wl,--wrap=buddy_alloc,--wrap=buddy_alloc_try,--wrap=buddy_realloc","{bsp}/metrics.c"] else [];
@@ -64,7 +57,7 @@ system root fpr bsp work mode =
   surface = if app then [(if installed then "{bsp}/desktop_sd.c" else "{bsp}/volume.c"),"{bsp}/surface.c","{bsp}/displaycheck.c"] else if graphics then ["{bsp}/surface.c","{bsp}/displaycheck.c"] else ["{bsp}/{disk}.c"];
   inputs = List.concat [(if game then ["{bsp}/game.c"] else []),(if mode == "parity" then ["{root}/tests/mpuparity.c"] else []),surface,telemetry,S.boardDevices work,["{root}/hal/link/qlink_sruart.c"],S.qosKernelAt root work,
     (if counter then [] else ["{bsp}/display.c"]),["{actors}/system/hal.c","system/app.s"],S.units work "system"];
-  S.linkWith opts work "rv32im_zicsr_zifencei" (S.withMod + ["bits"]) inputs "system/fs".
+  S.linkWith opts work "rv32im_zicsr_zifencei" S.withMod inputs "system/fs".
 
 >! (hdl,output,mode) = case args Unit of
       [h,d] -> (K.realpath h,d,"system")

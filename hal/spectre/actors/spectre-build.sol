@@ -1,8 +1,9 @@
-# The Spectre Native build steps, shared by build.sol (one actor probe) and
+# Intent: the Spectre Native build steps, shared by build.sol (one actor probe) and
 # boot/build-integrated.sol (the whole image). Every step runs in a scratch
 # root that holds `src` (the pinned FP-RISC runtime and machine sources) and
 # `atomic.c`, as the shell scripts these replace did.
 B = use "sol/lib/build".
+K = use "../../../tools/sdk/sdk".
 cc = "riscv64-unknown-elf-gcc".
 objcopy = "riscv64-unknown-elf-objcopy".
 words text = List.filter (fn w -> w != "") (String.split 32 (String.trim text)).
@@ -16,7 +17,9 @@ kernel runtime = List.append ["-nostdlib","-Wl,--gc-sections","-T","src/machine/
   "src/machine/virt/ctx.S","src/machine/virt/ctx_fab.c","src/machine/virt/memshim.c"]
   (List.append (List.map (fn name -> "src/runtime/{name}.c") runtime) ["hal.o"]).
 base = ["runtime","actors","buddy","i32","vec"].
-withMod = List.append base ["mod"].
+# what a program compiled from FP-RISC modules needs as well: the module
+# registry, and the Int bit operations the compiler calls
+withMod = List.append base ["mod","bits"].
 sd board = ["-I{board}/boards/tangnano20k/c","{board}/boards/tangnano20k/c/sd.c"].
 # the BLOCK class and its SD driver, from the QOS checkout QOS names
 # (hal/classes/block.c, hal/drivers/sd_spi.c): vfs and boot name their volume
@@ -33,7 +36,7 @@ consoleSources u = q = B.setting "QOS" "";
 boardDevices root = List.append ["{root}/board-devices/devtable.c"]
   (List.filter (fn l -> l != "") (String.lines (readPath "{root}/board-devices/sources.txt"))).
 # System.qa's own C: the loader and process images, the placeholder app
-# registry (generated into ROOT/sysbuild by qos/Makefile), the lifecycle, and
+# registry (generated into ROOT/sysbuild by `registry` below), the lifecycle, and
 # the RV32 PLIC and pin drivers shared with QEMU virt32
 qosKernel root = qosKernelAt (B.setting "QOS" "") root.
 # It loads process images, so it carries their handle contract too
@@ -44,6 +47,14 @@ qosKernelAt q root =
 # the compilation units an FP-RISC compile listed beside its app.s, as paths from the root
 units root dir = List.map (fn line -> if String.startsWith "./" line then "{dir}/{String.slice line 2 (String.len line)}" else line)
   (List.filter (fn line -> line != "") (List.map String.trim (String.lines (readPath "{root}/{dir}/app.s.units")))).
+# System.qa's placeholder app registry, ROOT/sysbuild/apps_data.c: the apps
+# the image ships in rodata, for a boot with no disk
+registry qos root env =
+  dir = "{root}/sysbuild"; names = ["TUIAppLauncher","HelloProc"];
+  _ = K.mkdirs dir;
+  _ = List.map (fn name -> B.inDirectory qos env (K.solCommand qos +
+    ["tools/qa-placeholder.sol","apps/{name}.toml","{dir}/{name}.qa"])) names;
+  B.inDirectory qos env (K.solCommand qos + ["tools/qa-registry.sol","{dir}/apps_data.c"] + List.map (fn name -> "{dir}/{name}.qa") names).
 # System.qa on an 8 MiB board: the runtime's memory sizes for big machines
 # (64 KiB buddy blocks, 128 KiB first stacks, slabs to 256 KiB) leave about
 # 96 blocks of a 6 MiB heap and run out at boot. Small blocks, first stacks
@@ -65,5 +76,5 @@ target root board name =
   else if name == "vfs" then link root "rv32im_zicsr" withMod (List.concat [sd board,blockClass Unit,["vfs/hal.c","vfs/app.s"],units root "vfs"]) "vfs/fs"
   else if name == "boot" then link root "rv32im_zicsr_zifencei" withMod (List.concat [sd board,boardDevices root,consoleSources Unit,["boot/hal.c","boot/app.s"],units root "boot"]) "boot/fs"
   else if name == "system" then (if B.setting "SPECTRE_CONSOLE" "raw" != "qlink" then error "the System.qa image needs SPECTRE_CONSOLE=qlink (its console is con0 on qlink)" else
-    linkWith smallMemory root "rv32im_zicsr_zifencei" (List.append withMod ["bits"]) (List.concat [sd board,boardDevices root,consoleSources Unit,qosKernel root,["system/hal.c","system/app.s"],units root "system"]) "system/fs")
+    linkWith smallMemory root "rv32im_zicsr_zifencei" withMod (List.concat [sd board,boardDevices root,consoleSources Unit,qosKernel root,["system/hal.c","system/app.s"],units root "system"]) "system/fs")
   else error "expected probe, idle, uart, sd, vfs, boot or system".
