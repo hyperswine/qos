@@ -450,7 +450,7 @@ jobs:
         run: |
           export PATH="$(brew --prefix lld)/bin:$PATH"
           "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol guishell panemvu appjobs
-          "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol filelazy bufferedsave recoverycopies
+          "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol filelazy bufferedsave recoverycopies twosessions
           "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol runprog
       - name: Smoke qos new and qos build
         run: |

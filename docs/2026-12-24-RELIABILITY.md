@@ -115,6 +115,46 @@ that takes 6.6 s, as it did before copies were listed.
 [The recovery copy test](../tests/recoverycopies.fpr) checks these
 promises, except the power cut, on v2 and v3 storage.
 
+## When two sessions use the namespace at once
+
+Every save makes and deletes a file, and the file manager claims and
+withdraws a name for each. It asks the namespace and waits for the
+answer. An actor waits by sender: the next message from the namespace is
+taken as the answer.
+
+The namespace also used to deliver opens itself. If another session
+opened a file while the manager was waiting, the manager took that open
+for its answer, panicked with `Int: expected Int or BigInt`, and the
+program ended. The lister behind every folder listing could fail in the
+same way when two sessions listed at once. So could an app service that
+claimed or withdrew a name while it was being opened.
+
+Opens now reach their owners from a second actor, `carry` in
+[epservice.fpr](../programs/mods/epservice.fpr). What an owner hears from
+the namespace itself is only ever the answer to its own question. The
+wire format, the client and the owners did not change. `carry` waits for
+nobody, so an owner that is busy does not hold up the namespace.
+
+| Cost of the second actor | Before | After |
+|---|---|---|
+| Open, write and close on one thread, M4 Mac, best of 6 | 4.5 us | 5.5 us |
+| Smallest heap for one app launch, RV32 System in QEMU | 8,879 KiB | 8,896 KiB |
+| Smallest heap for six launches, RV32 System in QEMU | 9,352 KiB | 9,436 KiB |
+
+Reads and writes on an open handle go straight to the owner and cost what
+they did. The heap sizes are from QEMU with the memory settings of the
+small boards. They are not those of a Spectre board, where this has not
+been run. The Spectre-MPU desktop last peaked 228 KiB under its limit on
+the board, so one more actor should fit.
+
+The pins moved from version 11 of the module to version 13, so they also
+gain version 12, which only programs that do not pin the module had: the
+namespace forgets the grants of a program that has ended.
+
+[The two-session test](../tests/twosessions.fpr) first asks each question
+an owner can ask while an open is certain to be waiting. It then runs two
+sessions that list, and two that save and open.
+
 ## Reproducing the checks
 
 Run from the QOS checkout with the compiler and SDK prerequisites in
@@ -126,7 +166,7 @@ same disposable disk with flush disabled.
 ```sh
 sol tools/build-host.sol plain
 sol tools/hosted-fixtures.sol guishell panemvu appjobs
-sol tools/hosted-fixtures.sol filelazy bufferedsave recoverycopies runprog
+sol tools/hosted-fixtures.sol filelazy bufferedsave recoverycopies twosessions runprog
 sol tools/native-fixtures.sol nativesave
 sol tools/fpr-lock.sol check
 sol tools/release-modules.sol check
