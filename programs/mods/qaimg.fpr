@@ -24,7 +24,7 @@ parse load =
 # is this LOAD consistent with an IMAGE of `imgLen` bytes?  (Whether the image
 # lies inside the window it is being placed in is the placer's own check: that
 # one guards a copy.)
-check : Img -> Int -> Result Img String .
+check : Img -> (imgLen : Int | imgLen >= 0) -> Result Img String .
 check m imgLen = if memsz m == 0
     then Err "placeholder .qa (memsz 0): nothing to load"
     else (if imgLen != imagesz m
@@ -95,23 +95,23 @@ memsz (Img _ _ _ _ _ a _ _) = a.
 
 # ---- one line ---------------------------------------------------------------
 # the index of the newline ending the line at i, or n (0-based)
-lineStop : String -> Int -> Int -> Int .
+lineStop : (s : String) -> (i : Int | i >= 0) -> (n : Int | n >= 0 and n <= len s) -> Int .
 lineStop s i n = lineStopGo s i n (n - i).
-lineStopGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int .
+lineStopGo : (s : String) -> (i : Int | i >= 0) -> (n : Int | n >= 0 and n <= len s) -> (rem : Int | measure rem) -> Int .
 lineStopGo s i n rem = if rem <= 0 then n else if String.at s i == 10 then i else lineStopGo s (i + 1) n (rem - 1).
 
 # the first space in [i, e), or e
-spaceIn : String -> Int -> Int -> Int .
+spaceIn : (s : String) -> (i : Int | i >= 0) -> (e : Int | e >= 0 and e <= len s) -> Int .
 spaceIn s i e = spaceInGo s i e (e - i).
-spaceInGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int .
+spaceInGo : (s : String) -> (i : Int | i >= 0) -> (e : Int | e >= 0 and e <= len s) -> (rem : Int | measure rem) -> Int .
 spaceInGo s i e rem = if rem <= 0 then e else if String.at s i == 32 then i else spaceInGo s (i + 1) e (rem - 1).
 
 isDigit c = and2 (c >= 48) (c <= 57).
 
 # the decimal starting at i (before e): (value, digits read); 0 digits = no number
-decimal : String -> Int -> Int -> Int -> Int -> (Int, Int) .
+decimal : (s : String) -> (i : Int | i >= 0) -> (e : Int | e >= 0 and e <= len s) -> Int -> (k : Int | k >= 0) -> (Int, Int) .
 decimal s i e acc k = decimalGo s i (e - i) (acc, k).
-decimalGo : String -> Int -> (rem : Int | measure rem) -> (Int, Int) -> (Int, Int) .
+decimalGo : (s : String) -> (i : Int | i >= 0) -> (rem : Int | measure rem) -> (Int, Int) -> (Int, Int) .
 decimalGo s i rem st =
   if rem <= 0 then st
   else
@@ -122,9 +122,9 @@ decimalGo s i rem st =
     else st.
 
 # ---- the fold ---------------------------------------------------------------
-go : String -> Int -> Int -> Img -> Img .
+go : (s : String) -> (i : Int | i >= 0) -> (n : Int | n >= 0 and n <= len s) -> Img -> Img .
 go s i n m = goStep s i n (n - i) m.
-goStep : String -> Int -> Int -> (rem : Int | measure rem) -> Img -> Img .
+goStep : (s : String) -> (i : Int | i >= 0) -> (n : Int | n >= 0 and n <= len s) -> (rem : Int | measure rem) -> Img -> Img .
 goStep s i n rem m =
   if rem <= 0 then m
   else if i >= n then m

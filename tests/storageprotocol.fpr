@@ -1,14 +1,14 @@
-# The typed TimedRpc wire: typed operations, typed error replies, and the
-# untimed V1 Rpc envelope no longer answered.
+# The typed TimedRpc wire: typed operations, typed error replies, and no
+# untimed V1 Rpc constructor.
 unsafe extbase.
 P = use "std/storageprotocol".
 List = use "std/list".
 String = use "std/string".
 C = use "std/storageclient".
 FS = use "std/fs".
-LegacyFS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
-B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
-S = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+LegacyFS = use "std/fs#b3:371dabec7d80b4dfebb44c9d3b472b01".
+B = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
+S = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 Endpoint = use "../programs/mods/epservice#b3:f50d266131b8353a1126a1999d4d1935".
@@ -81,8 +81,7 @@ main =
   _ = check (errorKind (C.request me (C.Owner (Some fs)) (P.ReadLatest "absent")) == P.MissingRecord) "real missing record";
   _ = value (C.request me (C.Owner (Some fs)) (P.Append "typed/value" "a\0b"));
   _ = check (ok (LegacyFS.readLatest me fs "typed/value") == "a\0b") "an older TimedRpc client cannot read a typed write";
-  _ = send fs (S.Rpc (AC.answersTo me) 2 "typed/value" "untimed");
-  _ = check (value (C.request me (C.Owner (Some fs)) (P.Replay "typed/value")) == "a\0b") "the untimed V1 Rpc was served";
+  _ = check (value (C.request me (C.Owner (Some fs)) (P.Replay "typed/value")) == "a\0b") "replay after typed write";
   _ = value (C.request me (C.Owner (Some fs)) P.Verify);
   ns = spawn Endpoint.namespace;
   service = spawn (Files.serve (Some fs));

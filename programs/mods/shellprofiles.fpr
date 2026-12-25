@@ -19,7 +19,7 @@ toggle p = {p | live = not p.live, stamp = 0, missed = 0, sequence = p.sequence 
              samples = (if p.live then fixture else Nil), nextRead = 0}.
 # The wire carries a strictly increasing sample counter and tenths
 # Celsius. Require canonical digits and bounded fields before parsing.
-digits : String -> (n : Int | measure n) -> Bool .
+digits : (text : String) -> (n : Int | n >= 0 and n <= len text and measure n) -> Bool .
 digits text n = if n <= 0 then True else
   v = String.at text (n - 1);
   v >= 48 and v <= 57 and digits text (n - 1).

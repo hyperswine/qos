@@ -34,33 +34,33 @@ optionalExtent qa name = case extent qa name of
 
 # ---- Helpers ----
 
-tableEnd : String -> Int -> Int .
+tableEnd : (qa : String) -> (i : Int | i >= 0) -> Int .
 tableEnd qa i = tableEndGo qa i (String.len qa - 1 - i).
-tableEndGo : String -> Int -> (rem : Int | measure rem) -> Int .
+tableEndGo : (qa : String) -> (i : Int | i >= 0) -> (rem : Int | measure rem) -> Int .
 tableEndGo qa i rem =
   if rem <= 0 then 0 - 1
   else if String.at qa i == 10 and String.at qa (i + 1) == 10 then i
   else tableEndGo qa (i + 1) (rem - 1).
 
-lineEnd : String -> Int -> Int -> Int .
+lineEnd : (qa : String) -> (i : Int | i >= 0) -> (limit : Int | limit >= 0 and limit <= len qa) -> Int .
 lineEnd qa i limit = lineEndGo qa i limit (limit - i).
-lineEndGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int .
+lineEndGo : (qa : String) -> (i : Int | i >= 0) -> (limit : Int | limit >= 0 and limit <= len qa) -> (rem : Int | measure rem) -> Int .
 lineEndGo qa i limit rem =
   if rem <= 0 then limit
   else if String.at qa i == 10 then i
   else lineEndGo qa (i + 1) limit (rem - 1).
 
-skipSpace : String -> Int -> Int -> Int .
+skipSpace : (qa : String) -> (i : Int | i >= 0) -> (limit : Int | limit >= 0 and limit <= len qa) -> Int .
 skipSpace qa i limit = skipSpaceGo qa i limit (limit - i).
-skipSpaceGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int .
+skipSpaceGo : (qa : String) -> (i : Int | i >= 0) -> (limit : Int | limit >= 0 and limit <= len qa) -> (rem : Int | measure rem) -> Int .
 skipSpaceGo qa i limit rem =
   if rem <= 0 then i
   else if String.at qa i == 32 then skipSpaceGo qa (i + 1) limit (rem - 1)
   else i.
 
-wordAt : String -> Int -> Int -> (String, Int) .
+wordAt : (qa : String) -> (i : Int | i >= 0) -> (limit : Int | limit >= 0 and limit <= len qa) -> (String, Int) .
 wordAt qa i limit = s = skipSpace qa i limit; wordGo qa s limit (limit - s) "".
-wordGo : String -> Int -> Int -> (rem : Int | measure rem) -> String -> (String, Int) .
+wordGo : (qa : String) -> (i : Int | i >= 0) -> (limit : Int | limit >= 0 and limit <= len qa) -> (rem : Int | measure rem) -> String -> (String, Int) .
 wordGo qa i limit rem acc =
   if rem <= 0 then (acc, i)
   else if String.at qa i == 32 then (acc, i)
@@ -69,7 +69,7 @@ wordGo qa i limit rem acc =
 parseNat : String -> Result Int String .
 parseNat s | String.len s == 0 = Err "empty section number".
 parseNat s = natGo s 0 (String.len s) (String.len s) 0.
-natGo : String -> Int -> Int -> (rem : Int | measure rem) -> Int -> Result Int String .
+natGo : (s : String) -> (i : Int | i >= 0) -> (n : Int | n >= 0 and n <= len s) -> (rem : Int | measure rem) -> Int -> Result Int String .
 natGo s i n rem acc =
   if rem <= 0 then Ok acc
   else
@@ -79,9 +79,9 @@ natGo s i n rem acc =
 extentTable qa name blank | blank < 0 = Err "unterminated QAR2 table".
 extentTable qa name blank = findSection qa name 5 blank (blank + 2).
 
-findSection : String -> String -> Int -> Int -> Int -> Result (Int, Int) String .
+findSection : (qa : String) -> String -> (i : Int | i >= 0) -> (blank : Int | blank >= 0 and blank <= len qa) -> (payload0 : Int | payload0 >= 0) -> Result (Int, Int) String .
 findSection qa name i blank payload0 = findSectionGo qa name i blank payload0 (blank - i).
-findSectionGo : String -> String -> Int -> Int -> Int -> (rem : Int | measure rem) -> Result (Int, Int) String .
+findSectionGo : (qa : String) -> String -> (i : Int | i >= 0) -> (blank : Int | blank >= 0 and blank <= len qa) -> (payload0 : Int | payload0 >= 0) -> (rem : Int | measure rem) -> Result (Int, Int) String .
 findSectionGo qa name i blank payload0 rem =
   if rem <= 0 then Err "no such section"
   else if i >= blank then Err "no such section"

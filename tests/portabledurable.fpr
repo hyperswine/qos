@@ -5,7 +5,7 @@ T = use "std/typedactor".
 AC = use "std/actor".
 QL = use "../programs/mods/qlog".
 B = use "std/blockio".
-Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 P = use "std/storageprotocol".
 # one TimedRpc to the qlog actor, and its correlated (id, typed result) reply
 request child me tag key pay = send child (Wire.TimedRpc (AC.answersTo me) (Sys.nextId Unit) (Wire.now Unit + Wire.defaultMs) tag key pay).

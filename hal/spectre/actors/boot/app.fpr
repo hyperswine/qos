@@ -1,6 +1,7 @@
-unsafe program.
+profile base, effects.
 FS = use "std/fs".
 QL = use "programs/mods/qlog".
+Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 spectreRun : String -> Int .
 spectreJob : Int -> Int -> Int .
 spectreTicks : Int -> Int .
@@ -12,6 +13,7 @@ space line i = if i >= String.len line then i else if String.at line i == 32 the
 soakLine k = "S{k} {String.fromCode 3}{String.fromCode 126}{String.fromCode 125} 0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".
 soakRun : unsafe Int -> Int -> Int .
 soakRun n k = if k >= n then n else _ = print (soakLine k); soakRun n (k + 1).
+soakCmd : unsafe Int -> Unit .
 soakCmd count = _ = soakRun count 0; print "soak done".
 # `keys N`: key events from the input device until N have arrived
 keyEvents : unsafe String -> Int -> Int .
@@ -22,11 +24,13 @@ keysLoop : unsafe Int -> Int -> Int .
 keysLoop want got = if got >= want then got else
   evs = inRead (device "in0");
   if String.len evs == 0 then _ = Sys.sleepUs 2000; keysLoop want got else keysLoop want (got + keyEvents evs 0).
+keysFor : unsafe Int -> Unit .
 keysFor want = _ = keysLoop want 0; print "keys done".
 showResult r = case r of Ok text -> print text | Err why -> print "error: {why}".
 create me fs name text = case FS.readLatest me fs name of
     Ok old -> print "already exists"
   | Err why -> if FS.missing why then (case FS.append me fs name text of Ok ack -> print "created {name}" | Err msg -> print "error: {msg}") else print "error: {why}".
+command : unsafe Me -> Actor Wire.Rpc -> String -> Unit .
 command me fs line =
   a = space line 0;
   op = String.sub line 0 a;
@@ -64,7 +68,9 @@ leadDigits : String -> Int -> (k : Int | measure k) -> Int .
 leadDigits s i k | k <= 0 = i.
 leadDigits s i k | String.at s i >= 48 and String.at s i <= 57 = leadDigits s (i + 1) (k - 1).
 leadDigits s i k = i.
+turn : unsafe Me -> Actor Wire.Rpc -> Unit -> (Bool, Unit) .
 turn me fs state = _ = command me fs (spectrePrompt Unit); (True,state).
+main : unsafe Unit .
 main =
   me = myself Unit;
   fs = spawn (QL.actorWith (QL.direct (device "blk")));

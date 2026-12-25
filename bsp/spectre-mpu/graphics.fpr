@@ -1,11 +1,12 @@
 profile extbase.
-unsafe program.
 S = use "std/surface".
 GX = use "../../programs/mods/graphics".
 AC = use "std/actor".
+EP = use "../../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 Sys.mpuDraw : Int -> Int -> Int -> Int -> Int -> String -> Int .
 Sys.mpuVideo : Int -> Int .
 
+queue : (n : Int | n >= 0) -> (items : List S.Item | measure items) -> Bool .
 queue n items =
   if n > 192 then False else case items of
       Nil -> True
@@ -25,7 +26,9 @@ render checkpoint items ents dist =
     if Sys.mpuDraw 5 0 0 0 0 "" == 1 then (1,614400) else (-2,0)
   else (-1,0).
 
+start : unsafe (Unit -> (Int, Int, Int)) -> Actor EP.Ep .
 start poll = startWith poll (fn u -> True).
+startWith : unsafe (Unit -> (Int, Int, Int)) -> (Unit -> Bool) -> Actor EP.Ep .
 startWith poll checkpoint =
   be = { init = fn w h -> (1024,600), mesh = fn name data -> 0, render = render checkpoint, poll = poll, snap = fn path -> 0 };
   AC.spawnWith (AC.Static 2) (GX.service 1024 600 be Nil).

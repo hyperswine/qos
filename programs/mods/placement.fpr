@@ -37,7 +37,7 @@ finish me root = case receiveFromRes (AC.answers me) (T.untyped root) of
                  if ok then Ok text else Err text.
 
 # Wait until `images` images are resident (True), or give up after n tries.
-settle : Int -> (n : Int | measure n) -> Bool .
+settle : (images : Int | images >= 0) -> (n : Int | n >= 0 and measure n) -> Bool .
 settle images n =
   if Sys.images 0 == images then True
   else if n <= 0 then False

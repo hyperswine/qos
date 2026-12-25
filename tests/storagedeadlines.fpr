@@ -1,15 +1,15 @@
 # One storage budget through a live relay, recovery, namespace and shutdown.
 unsafe program.
 T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
-FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
-B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+FS = use "std/fs#b3:371dabec7d80b4dfebb44c9d3b472b01".
+B = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-W = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+W = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 SP = use "std/storageprotocol".
 EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 ED = use "../programs/mods/epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
 Endpoint = use "../programs/mods/epservice#b3:f50d266131b8353a1126a1999d4d1935".
-Files = use "../programs/mods/files#b3:69e3c6ed7f525016d097c6457c656c05".
+Files = use "../programs/mods/files#b3:240480c673fae6c537352d61b28c6890".
 Sys.alive : Actor q -> Bool .
 ok (Ok value) = value.
 ok (Err why) = error why.

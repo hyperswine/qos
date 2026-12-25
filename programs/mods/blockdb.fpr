@@ -8,7 +8,7 @@
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
 Core = use "coreutil#b3:af0bd54e7488fa08a7ba64f2aa7dbbbe".
-B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+B = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
 RS = use "resourcesession".
 
 # ---- Exclusive Range Ownership Lock ----
@@ -21,7 +21,7 @@ RangeLock = Type (Claim String Int Int (Reply (Result Int String))
 rangeLock : Self RangeLock -> Unit .
 rangeLock self = _ = Sys.loop Nil (rlStep self); Unit.
 
-claimRange : Me -> Actor RangeLock -> String -> Int -> Int -> Result Int String .
+claimRange : Me -> Actor RangeLock -> String -> (startPage : Int | startPage >= 0) -> (pageCount : Int | pageCount >= 0) -> Result Int String .
 claimRange me lock owner startPage pageCount =
   if pageCount < 2 then Err "range too small: need at least 2 pages"
   else flatLock (T.call me lock (Claim owner startPage pageCount)).
@@ -36,7 +36,7 @@ DbSt = Type (DbSt (Actor (Actor (Int, Result B.Reply String), Int, B.Request)) I
 
 # Mount a database over [startPage, startPage + pageCount), recovering the
 # highest valid checksummed superblock slot on startup.
-serve : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Int -> Int -> Result (Actor RS.Req) String .
+serve : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> (startPage : Int | startPage >= 0) -> (pageCount : Int | pageCount >= 0) -> Result (Actor RS.Req) String .
 serve me blk startPage pageCount =
   if pageCount < 2 then Err "blockdb: need at least 2 pages for two-slot commits"
   else
@@ -45,7 +45,7 @@ serve me blk startPage pageCount =
     Ok owner.
 
 # Clear the two superblock pages on a disposable block image before a fresh mount.
-formatRange : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Int -> Result Int String .
+formatRange : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> (startPage : Int | startPage >= 0) -> Result Int String .
 formatRange me blk startPage =
   case writePage me blk startPage "EMPTY\n" of
       Err why -> Err why
@@ -57,7 +57,7 @@ formatRange me blk startPage =
 # Simulate a power cut / torn write on the next inactive slot without sealing
 # a valid checksummed commit. Recovery must ignore this slot and keep the last
 # committed generation intact.
-simulateInterruptedCommit : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> Int -> Int -> String -> Result Int String .
+simulateInterruptedCommit : Me -> Actor (Actor (Int, Result B.Reply String), Int, B.Request) -> (startPage : Int | startPage >= 0) -> (nextGen : Int | nextGen >= 1) -> String -> Result Int String .
 simulateInterruptedCommit me blk startPage nextGen partialPayload =
   slotPage = startPage + (nextGen % 2);
   torn = "BDB1|{nextGen}|999999|{partialPayload}\n";

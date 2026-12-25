@@ -8,6 +8,7 @@ profile base, effects.
 # All rectangles use half-open edges in the surface's logical pixels.
 Target = Type (None | Tile Int | Previous | Next | Content | Refresh | Home | Scrollbar).
 clamp lo hi n = if n < lo then lo else if n > hi then hi else n.
+rect : Int -> Int -> (w : Int | w >= 0) -> (h : Int | h >= 0) -> {x : Int, y : Int, w : Int, h : Int} .
 rect x y w h = {x = x, y = y, w = w, h = h}.
 inside r x y = x >= r.x and y >= r.y and x < r.x + r.w and y < r.y + r.h.
 valid w h = w > 0 and h > 0 and w <= 8192 and h <= 8192.
@@ -25,8 +26,11 @@ layout w h =
    header = header, top = top, footer = footer, cols = cols, rows = rows, capacity = cols * rows,
    tileW = max 1 ((content - (cols - 1) * gap) / cols), tileH = tileH}.
 max a b = if a > b then a else b.
+px : {scale : Int | r} -> (n : Int | n >= 0) -> Int .
 px l n = max 1 (n * l.scale / 1000).
+pages : {capacity : Int | r} -> (count : Int | count >= 0) -> Int .
 pages l count = max 1 ((count + l.capacity - 1) / l.capacity).
+tile : {margin : Int, cols : Int, tileW : Int, gap : Int, top : Int, tileH : Int, rowGap : Int | r} -> (slot : Int | slot >= 0) -> {x : Int, y : Int, w : Int, h : Int} .
 tile l slot = rect (l.margin + slot % l.cols * (l.tileW + l.gap))
   (l.top + slot / l.cols * (l.tileH + l.rowGap)) l.tileW l.tileH.
 panel l = rect l.margin l.top l.content (max 1 (l.footer - l.top - px l 12)).

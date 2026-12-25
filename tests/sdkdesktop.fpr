@@ -2,13 +2,13 @@
 # Run twice against one disk: the second process must load the first's state.
 unsafe program.
 T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
-QL = use "../programs/mods/qlog#b3:96c02ba9b50c6bd4da7ec9b23998fbb1".
+QL = use "../programs/mods/qlog#b3:8a85b4f46b34cefe97459eee2e1b2bfc".
 Plug = use "../programs/mods/plug".
 AP = use "../programs/mods/appclient".
 AW = use "../programs/mods/appwire".
 S = use "../programs/mods/scene2d".
-FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
-B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+FS = use "std/fs#b3:371dabec7d80b4dfebb44c9d3b472b01".
+B = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
 String = use "std/string".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 get (Ok value) = value.

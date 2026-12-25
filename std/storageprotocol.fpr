@@ -14,7 +14,7 @@
 # The error type ID travels on the wire. Keep its original hash even
 # when adding operation tags, since a running shell also has older clients.
 Abi = use "std/storageprotocol#b3:f9a10c6fdc49c83e98ff8a298c9d7eff".
-Wire = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
 
 StorageOp = Type (ReadLatest String | Append String String | Replay String | Delete String | Stats String | Compact | Quiesce | AppendBulk String | Verify | Replace String String | Generation String | Snapshot String | ReplaceAt String Int String | BufferedSave String String | CreateOnly String String).

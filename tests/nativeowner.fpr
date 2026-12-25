@@ -2,10 +2,10 @@ unsafe program.
 # Bind once, then keep using that syscall address across Qlog replacement.
 T = use "std/typedactor".
 AC = use "std/actor".
-FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
-B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
-Native = use "std/block#b3:c5b0cfcc63c2c8fbfd9f8e2da7c35599".
-S = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+FS = use "std/fs#b3:371dabec7d80b4dfebb44c9d3b472b01".
+B = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
+Native = use "std/block#b3:77e0095a8018df38517b62458c7da618".
+S = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 NI = use "nativeimage".
 blkTestStallNth : Int -> Int .
 probe me qa tag payload stall =

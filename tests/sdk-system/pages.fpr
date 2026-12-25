@@ -2,7 +2,7 @@
 # to arm a flush snapshot or restore it. There is no physical device.
 profile extbase.
 A = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+B = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
 L = use "std/list".
 S = use "std/string".
 empty = L.fold (fn s i -> String.cat s s) (String.fromCode 0) (L.range 1 12).

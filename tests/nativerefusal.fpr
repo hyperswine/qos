@@ -4,8 +4,8 @@ unsafe program.
 # dead and killed-during-request storage actor. Then serve a real request.
 T = use "std/typedactor".
 AC = use "std/actor".
-FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
-S = use "std/storage#b3:fefdb2f9b6388edcbb6d0ebb6849bcb9".
+FS = use "std/fs#b3:371dabec7d80b4dfebb44c9d3b472b01".
+S = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
 NI = use "nativeimage".
 Sys.images : Int -> Int .
 Sys.arenaFree : Int -> Int .

@@ -13,8 +13,8 @@
 #
 #   (retired) tools/disk-harden-check.py runs it
 AC = use "std/actor".
-FS = use "std/fs#b3:295234b203d0d52302ec81ce867bbca0".
-B = use "std/blockio#b3:cf4efcd4de3b41899202f7b07d8c3660".
+FS = use "std/fs#b3:371dabec7d80b4dfebb44c9d3b472b01".
+B = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
 dsk u = device "blk".
 reader : Actor String -> Int -> Self Unit -> Unit .
 reader boss p self = send boss (String.sub (blkRead (dsk 0) p) 0 5) >> Unit.
