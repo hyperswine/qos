@@ -552,6 +552,11 @@ fileWr2 path b next hs tidy to text r = case r of
 # file from before the record existed) is adopted on its first open.  A
 # read or delete of a path that does not exist is refused; a write creates
 # it.  (docs/2026-10-16-EDITOR.md)
+#
+# A recovery copy (filesTransient) is never in the record: it normally lives
+# for one save, and a line in the record costs pages for good.  Boot asks
+# storage for the ones it holds instead, which also finds the copy of a save
+# that a power cut interrupted.  (docs/2026-12-24-RELIABILITY.md)
 filesIndex = "sys/files".
 filesPolicyRead mgr until me client url =
   if strEq url FP.schemaUrl then Ok (IStr FP.schema)
@@ -583,18 +588,35 @@ filesCommit until ctx act to next =
         (FilesCtx st ns next (revision + 1) admin tidy, act).
 filesEntries : (xs : List String | measure xs) -> List (String, Option (Actor EP.Ep)) .
 filesEntries xs = case xs of Nil -> Nil | p :: rest -> (p, None) :: filesEntries rest.
-# boot: the files the record names (and the seeded two), registered for mgr
+# boot: the files the record names (and the seeded two) and the recovery
+# copies storage holds, registered for mgr
 filesKnownAtBoot : Me -> Actor Wire.Rpc -> List String .
-filesKnownAtBoot me st = case storage me st (SP.Replay filesIndex) of
+filesKnownAtBoot me st = cat (filesRecorded me st) (filesCopiesStored me st).
+filesRecorded : Me -> Actor Wire.Rpc -> List String .
+filesRecorded me st = case storage me st (SP.Replay filesIndex) of
     Ok log -> filesFold (lines log) ["/home/notes.txt", "/tmp/scratch.txt"]
   | Err why -> _ = Sys.logAt 1 "system: file index unreadable ({why}); only seeded files listed"; ["/home/notes.txt", "/tmp/scratch.txt"].
+# Request 14 answers the stored names with a given ending, one a line.  Only
+# the storage owner serves it (qlog's indexNames), so a refusal is logged and
+# costs the copies their listing, not their text: each still opens by its name.
+filesCopiesStored : Me -> Actor Wire.Rpc -> List String .
+filesCopiesStored me st = case rpc me st 14 copyEnding "" of
+    Ok names -> filesCopiesIn (lines names)
+  | Err why -> _ = Sys.logAt 1 "system: recovery copies not listed ({why})"; Nil.
+filesCopiesIn : (names : List String | measure names) -> List String .
+filesCopiesIn names = case names of
+    Nil -> Nil
+  | p :: rest -> if filesTransient p and (hasPrefix p "/home/" or hasPrefix p "/tmp/") then p :: filesCopiesIn rest else filesCopiesIn rest.
 filesFold : (changes : List String | measure changes) -> List String -> List String .
 filesFold changes acc = case changes of
     Nil -> acc
   | c :: rest -> filesFold rest (filesApply c acc).
 filesApply c acc = if String.len c < 2 then acc else
   path = String.sub c 1 (String.len c - 1);
-  if String.at c 0 == 43 then (if filesHas acc path then acc else cat acc [path])
+  # until 24 December 2026 opening a copy recorded it and deleting it did not
+  # take the line back: such a line says nothing about what is stored
+  if filesTransient path then acc
+  else if String.at c 0 == 43 then (if filesHas acc path then acc else cat acc [path])
   else if String.at c 0 == 45 then filesWithout acc path else acc.
 filesHas : (xs : List String | measure xs) -> String -> Bool .
 filesHas xs p = case xs of Nil -> False | q :: rest -> strEq q p or filesHas rest p.
@@ -663,6 +685,7 @@ filesOpen : FilesCtx -> Me -> List (String, Option (Actor EP.Ep)) -> Reply EP.Op
 filesOpen ctx me act to url mode =
   FilesCtx st ns policy revision admin tidy = ctx;
   deleting = strEq mode "delete";
+  if strEq mode "forget" then filesForget ctx me act to url else
   case filesEntry act url of
     Some actor -> (case running actor of
       Some a -> if deleting then filesDelete ctx me act to url actor else filesHand ctx act to url mode a
@@ -673,7 +696,7 @@ filesOpen ctx me act to url mode =
         # a file older than the record: adopt it, then serve this open
         _ = Sys.logAt 0 "system: adopting {url}";
         _ = filesOwn ns me url;
-        _ = filesNote st me "+{url}";
+        _ = (if filesTransient url then Unit else filesNote st me "+{url}");
         next = filesSet act url None;
         (if deleting then filesDelete ctx me next to url None else filesSpawn ctx me next to url mode)
       else _ = T.reply to (Refused "no such file: {url}"); (ctx, act).
@@ -697,6 +720,12 @@ filesStored : Actor Wire.Rpc -> Me -> String -> Bool .
 filesStored st me url = case storage me st (SP.Stats url) of
     Ok text -> filesRecords text > 0
   | Err why -> False.
+# storage answered that it holds no record: not the opposite of filesStored,
+# since a question that failed is no reason to forget a name
+filesNothingStored : Actor Wire.Rpc -> Me -> String -> Bool .
+filesNothingStored st me url = case storage me st (SP.Stats url) of
+    Ok text -> filesRecords text == 0
+  | Err why -> False.
 filesRecords text = at = strIndexOf "url-records=" text;
   if at < 0 then 0 else leadInt (String.sub text (at + 12) (String.len text - at - 12)).
 # delete: the file's actor ends, its path leaves the namespace and the
@@ -714,6 +743,21 @@ filesDelete ctx me act to url actor =
     Ok u -> T.reply to (Opened 0)
   | Err why -> T.reply to (Refused "delete {url}: {why}");
   (ctx, filesDrop act url).
+# "forget": a recovery copy's name was registered for a write that storage then
+# refused (a full disk), and listing it would promise a text that is not there.
+# Unlike a delete it removes no text: a copy that is stored after all, or that
+# another session is writing, keeps its name.
+filesForget : FilesCtx -> Me -> List (String, Option (Actor EP.Ep)) -> Reply EP.OpenRep -> String -> (FilesCtx, List (String, Option (Actor EP.Ep))) .
+filesForget ctx me act to url =
+  FilesCtx st ns policy revision admin tidy = ctx;
+  idle = case filesEntry act url of
+      Some (Some a) -> filesRetireWith policy (filesDeadline policy) me a
+    | other -> True;
+  if filesTransient url and idle and filesNothingStored st me url then
+    _ = EP.unregister me ns url; _ = T.reply to (Opened 0); (ctx, filesDrop act url)
+  # an actor that agreed to retire is ending: the next open needs a new one
+  else _ = T.reply to (Refused "{url} is kept: it is in use or holds a text"); (ctx, if idle then filesRested act url else act).
+filesRested act url = case filesEntry act url of Some a -> filesSet act url None | None -> act.
 # a new path: registered, recorded, then served like a known one
 filesMake : FilesCtx -> Me -> List (String, Option (Actor EP.Ep)) -> Reply EP.OpenRep -> String -> String -> (FilesCtx, List (String, Option (Actor EP.Ep))) .
 filesMake ctx me act to url mode =
@@ -723,8 +767,10 @@ filesMake ctx me act to url mode =
   _ = filesOwn ns me url;
   _ = (if filesTransient url then Unit else filesNote st me "+{url}");
   filesSpawn ctx me (filesSet act url None) to url mode.
-# an editor's safety copy lives only for one save: never in the record
-filesTransient url = String.len url > 6 and strEq (String.sub url (String.len url - 6) 6) ".~save".
+# the name of a recovery copy (appjobs' keepCopy): kept out of the record,
+# found by filesCopiesStored
+filesTransient url = String.len url > 6 and strEq (String.sub url (String.len url - 6) 6) copyEnding.
+copyEnding = ".~save".
 # a known path's actor, on its first open (live actors are bounded: each
 # caches its file's text; known files cost only their namespace entry)
 filesSpawn : FilesCtx -> Me -> List (String, Option (Actor EP.Ep)) -> Reply EP.OpenRep -> String -> String -> (FilesCtx, List (String, Option (Actor EP.Ep))) .

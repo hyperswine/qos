@@ -24,6 +24,7 @@ PC = use "preferencecontrol".
 PS = use "preferencestore".
 PG = use "std/hosted".
 L = use "std/list".
+S = use "std/string".
 O = use "std/option".
 AK = use "appkit".
 # ns, storage, policies: None when the app runs without one
@@ -384,23 +385,126 @@ readMode io me ns path mode state =
 
 saveFileWith io me ns storage path text expected state = saveWith False io me ns storage path text expected state.
 saveWith revisioned io me ns storage path text expected state =
-  # A successful writer must never remove another editor's recovery copy.
-  # Create-only also protects a surviving file if IDs repeat after restart.
-  copy = "{path}.{AC.nowMs Unit}-{Sys.nextId Unit}.~save";
-  case writePathWith io me ns copy "save-copy" text state of
-    (Err why, s1) -> (Err "save {path}: the safety copy {copy} failed ({why}); the file is unchanged", s1)
-  | (Ok u, s1) -> case saveTarget io me ns storage path expected text s1 of
-      (Err why, s2) -> (Err "save {path} failed ({why}); your text is safe in {copy}", s2)
+  case keepCopy io me ns path text state of
+    (Err why, s1) -> (Err "save {path}: the safety copy failed ({why}); the file is unchanged", s1)
+  | (Ok (copy, mine, others), s1) -> case saveTarget io me ns storage path expected text s1 of
+      (Err why, s2) -> unsaved io me ns path text copy mine "save {path} failed ({why})" s2
     | (Ok u2, s2) -> case (if revisioned then documentWith io me ns path s2 else readPathWith io me ns path s2) of
-        (Ok (AW.Document token back), s3) -> finishSave io me ns path copy text back [token] s3
-      | (Ok (AW.Text back), s3) -> finishSave io me ns path copy text back Nil s3
-      | (Ok other, s3) -> (Err "save {path}: it did not read back as text; your text is safe in {copy}", s3)
-      | (Err why, s3) -> (Err "save {path}: could not read it back ({why}); your text is safe in {copy}", s3).
-finishSave io me ns path copy text back tokens state =
-  if back != text then (Err "save {path}: it read back differently; your text is safe in {copy}", state) else
-    (removed, next) = deletePathWith io me ns copy state;
-    note = case removed of Ok u -> "saved {path} ({String.len text} bytes)" | Err why -> "saved {path}; cleanup of {copy} unconfirmed ({why})";
+        (Ok (AW.Document token back), s3) -> finishSave io me ns path copy mine others text back [token] s3
+      | (Ok (AW.Text back), s3) -> finishSave io me ns path copy mine others text back Nil s3
+      | (Ok other, s3) -> unsaved io me ns path text copy mine "save {path}: it did not read back as text" s3
+      | (Err why, s3) -> unsaved io me ns path text copy mine "save {path}: could not read it back ({why})" s3.
+# A successful writer must never remove a copy of someone else's text, nor a
+# copy that a refused save has just named. A copy's name says nothing about its
+# text (names can be listed by programs that may not read the file, and a name
+# made from the text would let them test a guess). So a save looks at the
+# copies its file has when it starts: one that holds this very text will do
+# while the save runs, and the save that stores a text removes the copies of
+# that text it listed then, after a restart too. A refused save leaves one
+# copy, stored at the refusal and named in its message (unsaved says why).
+# A copy's name: "<path>.<milliseconds>-<id>.~save". Create-only, which protects
+# a surviving file if IDs repeat after a restart.
+copyName path = "{path}.{AC.nowMs Unit}-{Sys.nextId Unit}.~save".
+copyEnding = ".~save".
+# NAME is a copy of PATH and of no other file: "/home/doc.md.1-2.~save" belongs
+# to "/home/doc.md", not to "/home/doc". Between the path and the ending stand
+# digits and "-" only (digits alone: a name from an earlier version).
+isCopyOf path name =
+  p = String.len path; n = String.len name;
+  n > p + 7 and S.startsWith "{path}." name and S.endsWith copyEnding name and copyTag (String.sub name (p + 1) (n - p - 7)) (n - p - 7).
+copyTag : String -> (left : Int | measure left) -> Bool .
+copyTag tag left = if left <= 0 then True else
+  c = String.at tag (left - 1);
+  ((c >= 48 and c <= 57) or c == 45) and copyTag tag (left - 1).
+# The copies PATH has now, by the namespace's list of names. A list that cannot
+# be had counts as none: the save then makes a copy of its own, which is safe.
+copiesOf io me ns path = case ns of
+    None -> Nil
+  | Some a -> case AC.deadlineAfter (CP.readMs io) of
+      Err why -> Nil
+    | Ok until -> case EP.flat (T.callUntil until me a (EP.NsList "{path}.")) of
+        Ok names -> L.filter (isCopyOf path) (S.lines names)
+      | Err why -> Nil.
+# Ok (NAME, MINE, OTHERS) once storage holds the text under NAME. MINE: this
+# save stored it just now; a copy it took was stored for an earlier attempt,
+# whose message names it. OTHERS are the copies of the file that may hold this
+# text too, for finishSave: a copy that was read here and held another text is
+# not among them, so a save reads each copy of its file once, not twice.
+# An empty text never takes an earlier copy: an empty copy reads like a name
+# with nothing stored behind it, and only a write that went through shows that
+# the copy is there.
+keepCopy io me ns path text state =
+  names = copiesOf io me ns path;
+  if text == "" then ownCopy io me ns path text names state else
+  case holding io me ns text names state of
+      (Some name, later, s1) -> (Ok (name, False, later), s1)
+    | (None, later, s1) -> ownCopy io me ns path text later s1.
+# The first of NAMES that holds TEXT, and the names still to be looked at: the
+# ones after it, and any before it that could not be read (finishSave tries
+# those again).
+holding : _ -> Me -> _ -> String -> (names : List String | measure names) -> _ -> (Option String, List String, _) .
+holding io me ns text names state = case names of
+    Nil -> (None, Nil, state)
+  | name :: rest ->
+      (seen, next) = readPathWith io me ns name state;
+      case seen of
+          Ok (AW.Text back) -> if back == text then (Some name, rest, next) else holding io me ns text rest next
+        | other -> (found, later, last) = holding io me ns text rest next; (found, name :: later, last).
+# A copy under a new name; a name that got no text goes at once.
+ownCopy io me ns path text others state =
+  own = copyName path;
+  case writePathWith io me ns own "save-copy" text state of
+    (Ok u, s1) -> (Ok (own, True, others), s1)
+  | (Err why, s1) -> (gone, s2) = withdrawWith io me ns own "forget" s1; (Err why, s2).
+# The save did not go through, and the message is about to name a copy. It must
+# not be the copy the save started with. Another session saving the same text
+# may have listed that one when it started; once that session has read the file
+# back it removes the copies it listed, even if a third save has changed the
+# file since and this message has gone out. A copy stored now is on no running
+# save's list: only a save that starts later and stores this text removes it.
+# The copy this save stored for itself at the start has then done its work and
+# goes, if it still holds the text; a copy it took stays, because an earlier
+# message names it. So every refused save leaves one copy, the one it names.
+# Where no new copy can be stored (a full disk, too many files open) the save
+# has only the copy it started with: it is read again, and named if it holds
+# the text. (An empty text reads the same from a copy and from no copy, and
+# nothing is lost either way.)
+unsaved io me ns path text copy mine what state =
+  case ownCopy io me ns path text Nil state of
+    (Ok (fresh, _, _), s1) ->
+      (Err "{what}; your text is safe in {fresh}", if mine then sweep io me ns text [copy] s1 else s1)
+  | (Err why, s1) ->
+      (seen, s2) = readPathWith io me ns copy s1;
+      there = case seen of Ok (AW.Text back) -> back == text | other -> False;
+      if there then (Err "{what}; your text is safe in {copy}", s2)
+      else (Err "{what}; its safety copy {copy} could not be confirmed and a new one could not be stored ({why})", s2).
+finishSave io me ns path copy mine others text back tokens state =
+  if back != text then unsaved io me ns path text copy mine "save {path}: it read back differently" state else
+    (removed, s1) = deletePathWith io me ns copy state;
+    next = sweep io me ns text others s1;
+    saved = "saved {path} ({String.len text} bytes)";
+    note = case removed of
+        Ok u -> saved
+      | Err why -> if alreadyGone why then saved else "saved {path}; cleanup of {copy} unconfirmed ({why})";
     (Ok (case tokens of token :: _ -> AW.Saved token note | Nil -> AW.Done note), next).
+# A copy this save took can be gone before it removes it: the session that
+# stored it was refused and dropped it, or another save of the same text
+# removed it. The file manager then answers that there is no such file. That
+# is the end the removal was after, and no news; any other answer is.
+alreadyGone why = strIndexOf "no such file" why >= 0.
+# The file holds TEXT now, so earlier copies of that text have done their work:
+# from failed attempts, before a restart too, or from a session that was saving
+# the same text. Copies of any other text stay. A session still in the middle
+# of its own save does not count on these: if it is refused, it stores a new
+# copy (unsaved).
+sweep : _ -> Me -> _ -> String -> (names : List String | measure names) -> _ -> _ .
+sweep io me ns text names state = case names of
+    Nil -> state
+  | name :: rest ->
+      (seen, s1) = readPathWith io me ns name state;
+      case seen of
+          Ok (AW.Text back) -> if back == text then (gone, s2) = deletePathWith io me ns name s1; sweep io me ns text rest s2 else sweep io me ns text rest s1
+        | other -> sweep io me ns text rest s1.
 saveTarget io me ns storage path Nil text state = writePathWith io me ns path "save" text state.
 saveTarget io me ns storage path expected text state =
   writeChecked io me ns path "snapshot-save" expected text state.
@@ -451,13 +555,16 @@ checkedWrite deadline me ep (expected :: _) text = case ED.readPairUntil deadlin
     Err why -> Err why
   | Ok (EP.IStr current) -> if current == expected then ED.writePairUntil deadline me ep (EP.IStr text) else Err "file changed since open"
   | Ok other -> Err "endpoint did not return text".
-deletePathWith io me ns path state =
+deletePathWith io me ns path state = withdrawWith io me ns path "delete" state.
+# an open that the file manager answers by removing: "delete" the file, or
+# "forget" the name of a copy that was never stored
+withdrawWith io me ns path mode state =
   (cleaned, ready) = ES.cleanupWithin (CP.cleanupMs io) me state;
   case cleaned of
     Err why -> (Err why, ready)
   | Ok u -> _ = vacant ready; case AC.deadlineAfter (CP.deleteMs io) of
       Err why -> (Err why, ES.Vacant)
-    | Ok deadline -> case openTracked deadline me ns path "delete" of
+    | Ok deadline -> case openTracked deadline me ns path mode of
         Err failure -> ES.failed failure
       | Ok ep ->
           ES.cleanupWithin (CP.cleanupMs io) me (ES.acquired ep).

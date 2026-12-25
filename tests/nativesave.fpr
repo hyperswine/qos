@@ -1,7 +1,12 @@
 #: expect nativesave: first boot HOLDS
 #: reopen nativesave: reopen HOLDS
 #: cflags -DQOS_BLK_TEST_NO_FLUSH
-# Boot twice on the same buffered virtio disk.
+# Intent: saving a document on Native, on storage that cannot compare or flush.
+# Boot twice on the same buffered virtio disk. Each boot saves one text and fails to save two
+# others. Every refused save leaves one recovery copy, the one its message names; the second boot
+# must find the two the first one left, and leaves two more.
+# Neighbors: tests/recoverycopies.fpr (the same promises on Portable, also on durable storage),
+# tools/native-fixtures.sol (runs both boots, in CI too), docs/2026-12-24-RELIABILITY.md.
 unsafe extbase.
 Lifecycle = use "../std/lifecycle".
 FS = use "../std/fs".
@@ -13,6 +18,8 @@ EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
 Jobs = use "../programs/mods/appjobs".
 CP = use "../programs/mods/apppolicy".
 Lease = use "../programs/mods/endpointstate".
+L = use "std/list".
+String = use "std/string".
 ok (Ok value) = value.
 ok (Err why) = error why.
 check True = Unit.
@@ -27,17 +34,23 @@ recovery (Err why) =
   start = strIndexOf label why;
   if start < 0 then error why else String.sub why (start + String.len label) (String.len why - start - String.len label).
 recovery (Ok _) = error "stale save unexpectedly succeeded".
+# how many recovery copies a boot would list
+copies me fs = L.length (L.filter (fn name -> String.endsWith ".~save" name) (Q.filesKnownAtBoot me fs)).
 main =
   me = myself Unit;
   ctx = ok (Lifecycle.start me);
   fs = case Lifecycle.files ctx of Some a -> a | None -> error "no files service";
   _ = check (strIndexOf " v=2 " (ok (FS.stats me fs "")) >= 0);
   ns = spawn Endpoint.namespace;
-  mgr = spawn (Q.filesMgr fs ns Nil);
+  # as boot does (Q.bootDiskUrls): a save finds its file's earlier copies by their listed names
+  known = Q.filesKnownAtBoot me fs;
+  mgr = spawn (Q.filesMgr fs ns known);
   _ = ok (EP.register me ns "/home" mgr);
+  _ = Q.filesRegister me ns mgr known;
   path = "/home/native-save";
   old = ok (FS.replay me fs path);
   _ = check (old == "" or old == "first");
+  _ = check (copies me fs == (if old == "" then 0 else 2));
   _ = check (refused (FS.snapshot me fs path));
   _ = check (refused (FS.replaceAt me fs path 0 "uncommitted"));
   _ = check (unsupported (C.request me (C.Owner (Some fs)) (P.Replace path "uncommitted")));
@@ -53,5 +66,7 @@ main =
   _ = check (ok (FS.replay me fs (recovery third)) == "third");
   _ = check (ok (FS.replay me fs path) == "first");
   _ = check (ok (FS.replay me fs (recovery again)) == "second");
+  # one for each refused save, on this boot and on the one before
+  _ = check (copies me fs == (if old == "" then 2 else 4));
   _ = ok (Lifecycle.stop me ctx);
   if old == "" then "nativesave: first boot HOLDS" else "nativesave: reopen HOLDS".
