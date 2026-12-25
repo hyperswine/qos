@@ -8,6 +8,7 @@
 
 /* qhost: the host side of a QOS Native board's qlink (hal/ql/qlink.h).
  *
+ *   qhost hdmi PORT on|off|status   Spectre-MPU GUI Shell shortcut
  *   qhost attach PORT [--mhz N | --spectre-mpu] [--settle S]
  *       An interactive console: keys go to the board in console frames,
  *       its console frames come back to this terminal (Ctrl-] quits).
@@ -19,6 +20,7 @@
  *       click X Y             absolute position and left-button press and release
  *       key CODE                a key press and release on the input channel
  *                               (an evdev key code)
+ *       hdmi on|off|status       set or read the Spectre-MPU HDMI output
  *       expect-tone SECONDS     wait for a tone on the audio channel
  *       expect TEXT SECONDS     wait until console output since the last
  *                               expect holds TEXT
@@ -74,7 +76,7 @@
 
 static int fd = -1;
 static int is_serial;
-/* Spectre-MPU uses a 469-clock divider at 54 MHz and a 16-byte RX queue. */
+/* Spectre-MPU uses 115200 baud at both 54 and 72 MHz and a 16-byte RX queue. */
 static int spectre_mpu;
 static double last_write;
 /* ---- what the board sends ---------------------------------------------------- */
@@ -87,6 +89,8 @@ static uint8_t *req;
 static size_t req_n, req_cap;
 static int req_ready;
 static int tones_heard;
+static uint8_t hdmi_serial;
+static int hdmi_reply = -1;
 static qlink_t ql;
 static int port_closed;
 /* ---- the board's other channels ---------------------------------------------- */
@@ -116,13 +120,42 @@ static void on_signal(int sig);
 static void restore_tty(void);
 static int attach(void);
 
+static int hdmi_action(const char *arg) {
+  if (!strcmp(arg, "off")) return QLINK_HDMI_OFF;
+  if (!strcmp(arg, "on")) return QLINK_HDMI_ON;
+  if (!strcmp(arg, "status")) return QLINK_HDMI_STATUS;
+  die(2, "expected hdmi on|off|status");
+  return -1;
+}
+
+static void hdmi(int action) {
+  uint8_t event[4] = {QLINK_HDMI, action, nonce, ++hdmi_serial};
+  hdmi_reply = -1;
+  double deadline = now_s() + 30;
+  send_msg(QLINK_CH_INPUT, event, sizeof event, deadline);
+  while (hdmi_reply < 0) {
+    if (now_s() > deadline) die(3, "no HDMI reply from Spectre GUI Shell");
+    pump(0.02);
+  }
+  if (hdmi_reply == QLINK_HDMI_UNSUPPORTED) die(1, "FPGA image lacks HDMI control");
+  if (hdmi_reply == QLINK_HDMI_TIMEOUT) die(3, "FPGA did not apply the HDMI request");
+  if (hdmi_reply > QLINK_HDMI_ON || (action != QLINK_HDMI_STATUS && action != hdmi_reply))
+    die(1, "unexpected HDMI state %d", hdmi_reply);
+  printf("hdmi %s\n", hdmi_reply ? "on" : "off");
+  fflush(stdout);
+}
+
 int main(int argc, char **argv) {
-  if (argc < 3 || (strcmp(argv[1], "attach") && strcmp(argv[1], "script")))
-    die(2, "usage: qhost attach PORT [--mhz N | --spectre-mpu] [--settle S] [--root DIR] | qhost script PORT [--mhz N | --spectre-mpu] [--settle S] [--root DIR] OP...");
+  int shortcut = argc >= 2 && !strcmp(argv[1], "hdmi");
+  if (shortcut && argc != 4) die(2, "usage: qhost hdmi PORT on|off|status");
+  if (argc < 3 || (!shortcut && strcmp(argv[1], "attach") && strcmp(argv[1], "script")))
+    die(2, "usage: qhost hdmi PORT on|off|status | qhost attach PORT [--mhz N | --spectre-mpu] [--settle S] [--root DIR] | qhost script PORT [--mhz N | --spectre-mpu] [--settle S] [--root DIR] OP...");
   const char *mode = argv[1], *port = argv[2];
   double mhz = 84, settle = 0, wait_hello = 3;
+  int action = shortcut ? hdmi_action(argv[3]) : -1;
+  if (shortcut) { spectre_mpu = 1; wait_hello = 15; echo_out = 0; }
   int i = 3;
-  for (; i < argc; ) {
+  for (; !shortcut && i < argc; ) {
     if (!strcmp(argv[i], "--spectre-mpu")) { spectre_mpu = 1; i++; continue; }
     if (i + 1 >= argc) break;
     if (!strcmp(argv[i], "--mhz")) mhz = atof(argv[i + 1]);
@@ -158,6 +191,7 @@ int main(int argc, char **argv) {
   signal(SIGHUP, on_signal);
   signal(SIGPIPE, SIG_IGN); /* a guest that powered off closes the socket */
   send_clock();
+  if (shortcut) { hdmi(action); return 0; }
   if (!strcmp(mode, "attach")) return attach();
   echo_out = 1;
   for (; i < argc;) {
@@ -224,6 +258,10 @@ int main(int argc, char **argv) {
       unsigned code = (unsigned)atoi(argv[i + 1]);
       uint8_t ev[8] = {1, (uint8_t)code, (uint8_t)(code >> 8), 1, 1, (uint8_t)code, (uint8_t)(code >> 8), 0};
       send_msg(QLINK_CH_INPUT, ev, sizeof ev, now_s() + (spectre_mpu ? 90 : 10));
+      i += 2;
+    } else if (!strcmp(op, "hdmi") && i + 1 < argc) {
+      if (!spectre_mpu) die(2, "hdmi requires --spectre-mpu");
+      hdmi(hdmi_action(argv[i + 1]));
       i += 2;
     } else if (!strcmp(op, "expect-tone") && i + 1 < argc) {
       double end = now_s() + atof(argv[i + 1]);
@@ -369,6 +407,11 @@ static int deliver(void *ctx, uint8_t ch, const uint8_t *p, size_t n) {
   (void)ctx;
   if (ch == QLINK_CH_CONTROL && n == 6 && !memcmp(p, "HELLO", 5)) { if (p[5] == nonce) hello_seen = 1; return 0; }
   if (!hello_seen) return 0; /* the board's previous session, before it answered */
+  if (ch == QLINK_CH_DISPLAY && n == 4 && p[0] == QLINK_HDMI &&
+      p[2] == nonce && p[3] == hdmi_serial) {
+    hdmi_reply = p[1];
+    return 0;
+  }
   if (ch == QLINK_CH_FILES) { req_bytes(p, n); return 0; }
   if (ch == QLINK_CH_AUDIO) {
     if (n == 5 && p[0] == 1) {

@@ -13,7 +13,7 @@ static int write_block(uint32_t lba, const uint32_t *p) {
 #else
   if (lba - LOG_BLOCK >= LOG_BLOCKS) return 0;
 #endif
-  SPI_CTRL = 769;
+  SPI_CTRL = CARD_RATE | 1u;
   int ok = 0;
   if (command(24, lba, 1) == 0) {
     spi(255);
@@ -34,7 +34,7 @@ static int write_block(uint32_t lba, const uint32_t *p) {
         break;
       }
   }
-  SPI_CTRL = 768;
+  SPI_CTRL = CARD_RATE;
   spi(255);
   uint32_t b[128];
   if (!ok || !read_block(lba, b))

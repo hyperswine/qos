@@ -56,6 +56,13 @@ enum {
   QLINK_CH_CONTROL = 0, QLINK_CH_CONSOLE = 1, QLINK_CH_INPUT = 2, QLINK_CH_DISPLAY = 3,
   QLINK_CH_CLOCK = 4, QLINK_CH_FILES = 5, QLINK_CH_AUDIO = 6, QLINK_CH_LOG = 7
 };
+/* Spectre GUI Shell. One four-byte INPUT event [HDMI, action, session,
+ * serial] gets a reliable DISPLAY reply [HDMI, applied state, session,
+ * serial]. OFF and ON are both requests and successful states. */
+enum {
+  QLINK_HDMI = 0x80, QLINK_HDMI_OFF = 0, QLINK_HDMI_ON = 1, QLINK_HDMI_STATUS = 2,
+  QLINK_HDMI_UNSUPPORTED = 3, QLINK_HDMI_TIMEOUT = 4
+};
 #define QLINK_ACK_ONLY 0x40u
 #define QLINK_UNRELIABLE 0x80u
 

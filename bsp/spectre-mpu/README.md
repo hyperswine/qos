@@ -1,7 +1,15 @@
 # Tang Nano 20K Spectre-MPU
 
-This profile targets the single-hart 54 MHz HDL Spectre-MPU. Build it from
-the QOS root with the locked compiler in FPRISC_ROOT, the HDL checkout in
+This profile defaults to the 72 MHz single-hart Spectre-MPU. Use
+`sh boards/tangnano20k/spectre-mpu/build.sh qos` in HDL and its
+`build/spectre-mpu/qos/scene.fs` with the UART loader from this build.
+To use the 54 MHz fallback export `SPECTRE_MHZ=54` before both builds.
+The separate world-space and SD ROM fabrics are fixed at 54 MHz, so
+build QOS with the same override for those. Do not mix a loader, kernel
+and FPGA image built for different clock rates.
+
+Build from the QOS root with the locked compiler in FPRISC_ROOT,
+the HDL checkout in
 HDL_ROOT and a fresh absolute directory in OUT. The build also uses the
 host's fpr for the HDL register generator and the GNU RISC-V bare-metal
 tools on PATH. It creates files only.
@@ -41,7 +49,25 @@ See [retained rendering and measurements](../../docs/2026-12-22-SPECTRE-MPU-RESP
 for the normal retained profile, test fixture, performance and limits.
 [Desktop speed](../../docs/2026-12-22-SPECTRE-MPU-SPEED.md) covers cache
 timings and the numbered card slots. The [slot 2 refresh](../../docs/2026-12-24-SPECTRE-MPU-SD-DESKTOP.md)
-gives the matching runtime, boot commands and desktop replay.
+gives the matching runtime, boot commands and desktop replay. Its
+`SPECTRE_MHZ=54` setting reproduces the original baseline. Omit it for
+the new default. The slot and checksum are unchanged. Divide the input
+cycle counter by 72,000 for milliseconds at 72 MHz, or 54,000 at 54 MHz.
+
+Two 72 MHz runs on the Tang Nano 20K passed the nine desktop scripts
+and four repeated navigation loops each. The median End/Home latency
+fell from 282 ms at 54 MHz to 213 and 216 ms. Clock opened in 4.64 s
+and Files in 5.95 s. All 148 presentation reports had zero scan misses.
+The normal retained build also ran on the panel. The observer confirmed
+that Clock and Files were both readable. At 81 MHz the desktop failed
+to start.
+
+On 2026-12-25, after three timing cuts in the HDL processor, `SPECTRE_MHZ=81`
+builds were run on three 81 MHz placements. One passed the nine scripts
+twice with zero scan misses in 192 reports and a median repaint latency of
+191 ms. One booted to the desktop. One refused the first app image every
+time. 81 MHz is accepted by the build but 72 MHz stays the default. See
+HDL's `docs/2026-12-25-SPECTRE-MPU-CLOCK-CEILING.md`.
 
 ### GUI Shell verification map
 
@@ -69,6 +95,33 @@ cc -O2 -Ihal/link tools/qhost/qhost.c hal/link/qlink.c -lm -o "$OUT/qhost"
 "$OUT/qhost" attach "$PORT" --spectre-mpu --wait 50
 ```
 
+### Switch HDMI from the host
+
+With the matching FPGA image and GUI Shell kernel running, close any
+interactive qhost session first. On the machine connected to the board,
+use the same serial port as above.
+
+```sh
+"$OUT/qhost" hdmi "$PORT" off
+"$OUT/qhost" hdmi "$PORT" status
+"$OUT/qhost" hdmi "$PORT" on
+```
+
+The shortcut selects Spectre-MPU automatically. It prints `hdmi on` or
+`hdmi off` on success. Repeating a setting is safe. In a desktop script
+use e.g. `"$OUT/qhost" script "$PORT" --spectre-mpu hdmi off delay 3000 hdmi on`.
+
+The shell processes the request while polling input. It replies with
+the FPGA's applied state after vertical blanking. A long-running app
+that stops polling can delay a reply. An older FPGA reports unsupported
+with this kernel. An older kernel can time out. Check `status` after
+a lost reply. The command checks the transmitter, so panel standby and
+the time to reacquire video depend on the display.
+
+HDMI starts on at FPGA reset. Switching off stops the external video
+signal while the desktop, rendering, page flips and QLink keep running.
+The setting survives a host disconnect. It is never saved to SD.
+
 ## Headless application test
 
 For an independently replaceable process package, build the optional
@@ -79,7 +132,7 @@ Use the same SDK and source revisions for the kernel and process.
 ```sh
 "$FPRISC_ROOT/fpr" sol tools/build-spectre-mpu.sol "$HDL_ROOT" "$TEST_OUT" counter
 "$FPRISC_ROOT/fpr" sol tools/mkdisk.sol "$TEST_OUT/test.img" 1 "$APP_DIR/build/riscv32-qos/tangnano20k/counter.qa"
-python3 "$HDL_ROOT/tools/spectre-mpu/ram.py" "$SERIAL" "$TEST_OUT/ram.bin" "$TEST_OUT/system/fs.bin" --volume "$TEST_OUT/test.img" --sram "$HDL_ROOT/build/spectre-mpu/scene.fs" --until nativecounter
+python3 "$HDL_ROOT/tools/spectre-mpu/ram.py" "$SERIAL" "$TEST_OUT/ram.bin" "$TEST_OUT/system/fs.bin" --volume "$TEST_OUT/test.img" --sram "$HDL_ROOT/build/spectre-mpu/qos/scene.fs" --until nativecounter
 ```
 
 The host sends the kernel and test volume separately from the FPGA
@@ -271,7 +324,7 @@ to Graphics.qa and has no device addresses in its drawing protocol.
   colour banks. Both engines drain at the mid-frame actor checkpoint.
   Only a completed flip clears the destination page's dirty bits.
   A rejected frame can be retried at a cheaper level of detail.
-* The GPU report uses 54 MHz cycles modulo 2^30 per launch. prepMax is
+* The GPU report uses system clock cycles modulo 2^30 per launch. prepMax is
   the longest elapsed interval from queue start through record preparation,
   including validation and any scheduling. flipMax covers request through
   acknowledgement. skipped counts back-page tile reuses. busy and fetchWait

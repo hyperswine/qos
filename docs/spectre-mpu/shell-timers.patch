@@ -1,0 +1,103 @@
+--- a/spectre/main.fpr
++++ b/spectre/main.fpr
+@@ -88,6 +88,7 @@
+ syncWins h vis kept acc = case vis of
+     Nil -> (Nil, Nil)
+   | w :: rest ->
++      kk = Sys.mtime Unit;
+       cKey = H.windowContentKey h w;
+       (ops1, entry) = case findSlot w.id kept of
+           Some (_, slot, px, py, pKey) ->
+@@ -95,7 +96,9 @@
+             if cKey == pKey then
+               if w.bounds.x == px and w.bounds.y == py then (Nil, e)
+               else ([sentinel "layer:move" slot (w.bounds.x - px) (w.bounds.y - py)], e)
+-            else (wrapLayer slot (H.windowLayer h w), e)
++            else (k0 = Sys.mtime Unit; es = H.windowLayer h w; k1 = Sys.mtime Unit;
++                  _ = print "shell window id={w.id} key={k0 - kk} layer={k1 - k0} entities={List.length es}";
++                  (wrapLayer slot es, e))
+         | None ->
+             slot = allocSlot 8 1 kept acc;
+             (wrapLayer slot (H.windowLayer h w), (w.id, slot, w.bounds.x, w.bounds.y, cKey));
+@@ -118,16 +121,25 @@
+       all = sentinel "layer:reset" 0 0 0 :: List.append bkOps (List.append winOps (List.append ovOps ordOps));
+       (all, ws, ord)
+     else
++      a0 = Sys.mtime Unit;
+       (clearOps, kept) = dropClosed vis prevWs;
+       bkOps = if prevBk == Some bkKey then Nil else wrapLayer 0 (H.backdropLayers h);
++      a1 = Sys.mtime Unit;
+       (winOps, ws) = syncWins h vis kept Nil;
++      a2 = Sys.mtime Unit;
+       ovOps = if prevOv == Some ovKey then Nil else wrapLayer 9 (H.overlayLayers h "--:--" pins);
++      a3 = Sys.mtime Unit;
++      _ = print "shell layers backdrop={a1 - a0} windows={a2 - a1} overlay={a3 - a2} overlayops={List.length ovOps}";
+       ord = 0 :: List.append (winSlots ws) [9];
+       ordOps = if ord == prevOrd then Nil else emitOrder 0 ord;
+       all = List.append clearOps (List.append bkOps (List.append winOps (List.append ovOps ordOps)));
+       (all, ws, ord);
+   if mode == 1 and ops == Nil then (1, Some bkKey, Some ovKey, newWs, newOrd) else
+-  case T.call me target (MV.Render Unit (Nil, (ops, 0 - 2), 0) 0 0) of
++  c0 = Sys.mtime Unit;
++  answer = T.call me target (MV.Render Unit (Nil, (ops, 0 - 2), 0) 0 0);
++  c1 = Sys.mtime Unit;
++  _ = print "shell render call={c1 - c0} ops={List.length ops}";
++  case answer of
+       Ok (1, _) -> (1, Some bkKey, Some ovKey, newWs, newOrd)
+     | Ok (n, _) ->
+         if n == 0 - 3 then (_ = show me target h pins; (0 - 1, None, None, Nil, Nil))
+--- a/spectre/windows/main.fpr
++++ b/spectre/windows/main.fpr
+@@ -54,17 +54,26 @@
+ 
+ turn pair =
+   me = myself Unit;
++  ta = Sys.mtime Unit;
+   ((reply,target,clients,pins,h,ptr,last,cache),policy) = A.tidy me pair;
++  tb = Sys.mtime Unit;
+   (kind,a,b) = case S.poll me target of Ok raw -> raw | Err why -> error why;
+   ((tag,key,value),next) = SI.adapt kind a b ptr;
+   event = if tag == 4 and value == 1 then SI.decode key else SI.Key 0;
+   idle = event == SI.Key 0;
+   _ = if idle then Sys.sleepUs 16000 else Unit;
+   tick = idle and F.elapsed last (F.now Unit) >= 1000;
++  t0 = Sys.mtime Unit;
+   changed = if idle then H.onTick 16 h else Boot.route pins event h;
++  t1 = Sys.mtime Unit;
+   if game changed.cmds then (False,((reply,target,clients,pins,{h | cmds=changed.cmds,recents=changed.recents},next,last,cache),policy)) else
+   fresh = if idle and not tick then H.clearCmds changed else applyCommands me clients h changed;
+-  cache1 = if (idle or Boot.isFallback cache) and H.visualKey fresh == H.visualKey h then cache else Boot.showLayered me target fresh pins cache;
++  t2 = Sys.mtime Unit;
++  same = (idle or Boot.isFallback cache) and H.visualKey fresh == H.visualKey h;
++  t3 = Sys.mtime Unit;
++  cache1 = if same then cache else Boot.showLayered me target fresh pins cache;
++  t4 = Sys.mtime Unit;
++  _ = if idle and same then Unit else print "shell turn idle={idle} tidy={tb - ta} route={t1 - t0} apply={t2 - t1} compare={t3 - t2} show={t4 - t3}";
+   stamp = if tick then F.now Unit else last;
+   (event != SI.Key SI.closeBase,((reply,target,clients,pins,fresh,next,stamp,cache1),policy)).
+ 
+--- a/src/hud.fpr
++++ b/src/hud.fpr
+@@ -770,12 +770,20 @@
+   List.append baseEs meshEs.
+ 
+ windowLayerAt vp l h w d =
+-  (es, slots) = S2.buildAtPos vp (windowTree l h w) w.bounds.x w.bounds.y d;
++  w0 = Sys.mtime Unit;
++  wt = windowTree l h w;
++  w1 = Sys.mtime Unit;
++  (es, slots) = S2.buildAtPos vp wt w.bounds.x w.bounds.y d;
++  w2 = Sys.mtime Unit;
+   vals = case w.frame of AW.Frame sid rev tree vs st -> vs | other -> Nil;
+   winBase = if slots == Nil then es else List.append es (S2.dyns slots vals);
++  w3 = Sys.mtime Unit;
+   ctrlEs = renderWinCtrls vp l h w w.ctrls 0 (d + 10);
+   tabEs = renderWinTabs vp l h w (List.length w.ctrls) (List.length w.tabs) (d + 10);
+-  List.append winBase (List.append ctrlEs tabEs).
++  out = List.append winBase (List.append ctrlEs tabEs);
++  w4 = Sys.mtime Unit;
++  _ = print "shell layer tree={w1 - w0} build={w2 - w1} dyns={w3 - w2} chrome={w4 - w3}";
++  out.
+ 
+ windowLayer h w =
+   l = h.layout;

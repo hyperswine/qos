@@ -8,7 +8,7 @@
 #define HIGH REG(MPU_CLINT + 0xbffc)
 #define ENABLE REG(MPU_PLIC + 0x2000)
 #define CLAIM REG(MPU_PLIC + 0x200004)
-#define INTERVAL 54000u
+#define INTERVAL (CORE_MHZ * 1000u)
 typedef struct {
   unsigned traps, msip, ticks, deadline, late, claims, acks, bytes, err;
 } Counters;
@@ -101,7 +101,7 @@ void rom_main(void) {
   text("START\n");
   unsigned start = NOW;
   unsigned loops = 0;
-  while (NOW - start < 108000000u) {
+  while (NOW - start < 2000u * INTERVAL) {
     unsigned i = (loops & 4095) + 1;
     SDRAM[i] = loops;
     if (SDRAM[i] != loops)

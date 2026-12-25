@@ -441,10 +441,27 @@ static int next_event(uint8_t *evt) {
   }
   return 1;
 }
+/* Keep the desktop alive while the HDMI pins are idle. Bit 5 advertises
+ * the switch. Older fabrics fault on reads as well as writes to +0x10. */
+static unsigned hdmi_state(unsigned action) {
+  if (!(VIDEO[0] & (1u << 5))) return QLINK_HDMI_UNSUPPORTED;
+  if (action != QLINK_HDMI_STATUS) {
+    VIDEO[4] = action;
+    /* Requested bit 0 and synchronized applied bit 1 must agree. */
+    if (!wait_for(VIDEO + 4, 3, action * 3)) return QLINK_HDMI_TIMEOUT;
+  }
+  return (VIDEO[4] >> 1) & 1;
+}
 static V read_key(V unused) {
   uint8_t evt[4];
-  if (!next_event(evt) || evt[0] < 1 || evt[0] > 3)
+  if (!next_event(evt)) return TAG(0);
+  if (evt[0] == QLINK_HDMI && evt[1] <= QLINK_HDMI_STATUS &&
+      evt[2] && evt[2] == qlink_board_port.session) {
+    evt[1] = hdmi_state(evt[1]);
+    qport_send(&qlink_board_port, QLINK_CH_DISPLAY, evt, sizeof evt);
     return TAG(0);
+  }
+  if (evt[0] < 1 || evt[0] > 3) return TAG(0);
 #ifdef MPU_RETAINED
   if (retained) {
     last_input=GPU[4]; input_pending=1;
