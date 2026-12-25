@@ -142,6 +142,49 @@ main 1,107,153 bytes (`24612dec…`), clock 463,824 (`ce4dc194…`),
 files 562,058 (`b7681e6d…`), terra 2,558,822 (`fbfa3c26…`). To use slot 3,
 build the kernel with `HANDOFF_SLOT=3 DESKTOP_CRC32=68ff2e46`.
 
+## A faster layout
+
+[A change to the layout module](spectre-mpu/layout-faster.patch)
+(`programs/mods/scene2d.fpr`, `fontm.fpr`) cuts the largest step. A profile
+on the Mac showed 43% of the layout outside text going to attribute
+lookups: each node's attribute list was scanned about 25 times, mostly to
+find nothing. Text width was measured twice for each label, and a
+character's advance was looked up through as many as 95 clauses in order.
+The change scans a node's attributes once into a bit mask, measures a
+label once, and finds an advance by binary search. The entity lists, slots
+and sizes it produces are byte for byte the same on a tree that uses every
+attribute kind.
+
+It is installed with the timers as **card slot 5** (5,184 sectors, CRC32
+`06617970`), and the same four scripts pass with zero scan misses in all
+57 presentation reports ([log](spectre-mpu/stages-72-slot5-uart.txt)).
+
+| Measured on the board | Slot 3 | Slot 5 |
+| --- | ---: | ---: |
+| Lay out the Files window, 73 entities | 46.0 ms | 20.0 ms |
+| Lay out the Clock window, 52 entities | 32.7 ms | 13.8 ms |
+| Overlay, 225 entities | 87.1 ms | 58.4 ms |
+| Overlay, 128 entities | 47.2 ms | 32.0 ms |
+| Main during a Files key, timers included | 128 ms | 102 ms |
+| Files key to the flip, timers included | 223 to 237 ms | 194 to 207 ms |
+
+* Both slots carry the timers, whose printing adds about 15 ms to a key.
+  Without them a key was 208 to 210 ms on slot 2; a pack with the faster
+  layout and no timers has not been built.
+* The Mac count predicted 55% off for a window, and the board gives 57%.
+  The overlay gains a third.
+* **All four packages must come from one SDK build.** Changing the layout
+  module changes the identity of the message types the shell and the apps
+  exchange. Card slot 4 (CRC32 `22a69f8c`) holds a pack with the new Main
+  and the earlier Clock, Files and Terra II: its desktop boots, and Clock
+  stops on launch with "no matching pattern". Do not use slot 4.
+* All six card slots are now written. Another pack needs a card whose slot
+  area is erased, or a way to erase a slot.
+
+Slot 5 packages: main 1,105,297 bytes, clock 463,832, files 558,777,
+terra 2,558,822. To use it, build the kernel with
+`HANDOFF_SLOT=5 DESKTOP_CRC32=06617970`.
+
 ## Launches
 
 | Launch | Total | One kernel loader actor |

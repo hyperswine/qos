@@ -1,0 +1,402 @@
+diff --git a/programs/mods/fontm.fpr b/programs/mods/fontm.fpr
+index 2af37c9a..206c56f6 100644
+--- a/programs/mods/fontm.fpr
++++ b/programs/mods/fontm.fpr
+@@ -11,102 +11,9 @@
+ ascent = 950.
+ line = 1200.
+ 
+-adv 32 = 348.
+-adv 33 = 456.   # !
+-adv 34 = 521.   # "
+-adv 35 = 838.   # #
+-adv 36 = 696.   # $
+-adv 37 = 1002.   # %
+-adv 38 = 872.   # &
+-adv 39 = 306.   # '
+-adv 40 = 457.   # (
+-adv 41 = 457.   # )
+-adv 42 = 523.   # *
+-adv 43 = 838.   # +
+-adv 44 = 380.   # ,
+-adv 45 = 415.   # -
+-adv 46 = 380.   # .
+-adv 47 = 366.   # /
+-adv 48 = 696.   # 0
+-adv 49 = 696.   # 1
+-adv 50 = 696.   # 2
+-adv 51 = 696.   # 3
+-adv 52 = 696.   # 4
+-adv 53 = 696.   # 5
+-adv 54 = 696.   # 6
+-adv 55 = 696.   # 7
+-adv 56 = 696.   # 8
+-adv 57 = 696.   # 9
+-adv 58 = 400.   # :
+-adv 59 = 400.   # ;
+-adv 60 = 838.   # <
+-adv 61 = 838.   # =
+-adv 62 = 838.   # >
+-adv 63 = 580.   # ?
+-adv 64 = 1000.   # @
+-adv 65 = 774.   # A
+-adv 66 = 762.   # B
+-adv 67 = 734.   # C
+-adv 68 = 830.   # D
+-adv 69 = 683.   # E
+-adv 70 = 683.   # F
+-adv 71 = 821.   # G
+-adv 72 = 837.   # H
+-adv 73 = 372.   # I
+-adv 74 = 372.   # J
+-adv 75 = 775.   # K
+-adv 76 = 638.   # L
+-adv 77 = 995.   # M
+-adv 78 = 837.   # N
+-adv 79 = 850.   # O
+-adv 80 = 733.   # P
+-adv 81 = 850.   # Q
+-adv 82 = 770.   # R
+-adv 83 = 720.   # S
+-adv 84 = 682.   # T
+-adv 85 = 812.   # U
+-adv 86 = 774.   # V
+-adv 87 = 1103.   # W
+-adv 88 = 771.   # X
+-adv 89 = 724.   # Y
+-adv 90 = 725.   # Z
+-adv 91 = 457.   # [
+-adv 92 = 366.
+-adv 93 = 457.   # ]
+-adv 94 = 838.   # ^
+-adv 95 = 500.   # _
+-adv 96 = 500.   # `
+-adv 97 = 675.   # a
+-adv 98 = 716.   # b
+-adv 99 = 593.   # c
+-adv 100 = 716.   # d
+-adv 101 = 678.   # e
+-adv 102 = 435.   # f
+-adv 103 = 716.   # g
+-adv 104 = 712.   # h
+-adv 105 = 343.   # i
+-adv 106 = 343.   # j
+-adv 107 = 665.   # k
+-adv 108 = 343.   # l
+-adv 109 = 1042.   # m
+-adv 110 = 712.   # n
+-adv 111 = 687.   # o
+-adv 112 = 716.   # p
+-adv 113 = 716.   # q
+-adv 114 = 493.   # r
+-adv 115 = 595.   # s
+-adv 116 = 478.   # t
+-adv 117 = 712.   # u
+-adv 118 = 652.   # v
+-adv 119 = 924.   # w
+-adv 120 = 645.   # x
+-adv 121 = 652.   # y
+-adv 122 = 582.   # z
+-adv 123 = 712.   # {
+-adv 124 = 366.   # |
+-adv 125 = 712.   # }
+-adv 126 = 838.   # ~
+-adv c = 580.
++# A binary search over the code point: seven comparisons for any printable
++# ASCII character, where a clause per character is tried in order (up to 95).
++adv c = if c < 32 or c > 126 then 580 else (if c < 79 then (if c < 55 then (if c < 43 then (if c < 37 then (if c < 34 then (if c < 33 then 348 else 456) else (if c < 35 then 521 else (if c < 36 then 838 else 696))) else (if c < 40 then (if c < 38 then 1002 else (if c < 39 then 872 else 306)) else (if c < 41 then 457 else (if c < 42 then 457 else 523)))) else (if c < 49 then (if c < 46 then (if c < 44 then 838 else (if c < 45 then 380 else 415)) else (if c < 47 then 380 else (if c < 48 then 366 else 696))) else (if c < 52 then (if c < 50 then 696 else (if c < 51 then 696 else 696)) else (if c < 53 then 696 else (if c < 54 then 696 else 696))))) else (if c < 67 then (if c < 61 then (if c < 58 then (if c < 56 then 696 else (if c < 57 then 696 else 696)) else (if c < 59 then 400 else (if c < 60 then 400 else 838))) else (if c < 64 then (if c < 62 then 838 else (if c < 63 then 838 else 580)) else (if c < 65 then 1000 else (if c < 66 then 774 else 762)))) else (if c < 73 then (if c < 70 then (if c < 68 then 734 else (if c < 69 then 830 else 683)) else (if c < 71 then 683 else (if c < 72 then 821 else 837))) else (if c < 76 then (if c < 74 then 372 else (if c < 75 then 372 else 775)) else (if c < 77 then 638 else (if c < 78 then 995 else 837)))))) else (if c < 103 then (if c < 91 then (if c < 85 then (if c < 82 then (if c < 80 then 850 else (if c < 81 then 733 else 850)) else (if c < 83 then 770 else (if c < 84 then 720 else 682))) else (if c < 88 then (if c < 86 then 812 else (if c < 87 then 774 else 1103)) else (if c < 89 then 771 else (if c < 90 then 724 else 725)))) else (if c < 97 then (if c < 94 then (if c < 92 then 457 else (if c < 93 then 366 else 457)) else (if c < 95 then 838 else (if c < 96 then 500 else 500))) else (if c < 100 then (if c < 98 then 675 else (if c < 99 then 716 else 593)) else (if c < 101 then 716 else (if c < 102 then 678 else 435))))) else (if c < 115 then (if c < 109 then (if c < 106 then (if c < 104 then 716 else (if c < 105 then 712 else 343)) else (if c < 107 then 343 else (if c < 108 then 665 else 343))) else (if c < 112 then (if c < 110 then 1042 else (if c < 111 then 712 else 687)) else (if c < 113 then 716 else (if c < 114 then 716 else 493)))) else (if c < 121 then (if c < 118 then (if c < 116 then 595 else (if c < 117 then 478 else 712)) else (if c < 119 then 652 else (if c < 120 then 924 else 645))) else (if c < 124 then (if c < 122 then 652 else (if c < 123 then 582 else 712)) else (if c < 125 then 366 else (if c < 126 then 712 else 838))))))).
+ 
+ # width of a string in milli-em
+ width : String -> Int .
+diff --git a/programs/mods/scene2d.fpr b/programs/mods/scene2d.fpr
+index 0138a17d..69371b91 100644
+--- a/programs/mods/scene2d.fpr
++++ b/programs/mods/scene2d.fpr
+@@ -72,8 +72,11 @@ Gfx = Type (Scene statics dynamics lights camera
+           | Sl idx x y sc fg cap vp fs).
+ 
+ # A node with its size, and its children with theirs. Sizes come from
+-# one bottom-up pass, so placing a tree never measures it again.
+-Sized = Type (Sized node w h (List Sized)).
++# one bottom-up pass, so placing a tree never measures it again. `mask`
++# says which attributes the node carries (maskOf), so no later step scans
++# the attribute list for one that is absent. A Lbl here already holds the
++# text cut to its Ellip width.
++Sized = Type (Sized node mask w h (List Sized)).
+ 
+ # ---- place + emit: one walk building (statics, slots) ----------------------
+ # Ctx threads (ents, slots) exactly like genview's Ctx threads
+@@ -176,6 +179,22 @@ ellipOf xs = case xs of Nil -> 0 | Ellip w :: r -> w | a :: r -> ellipOf r.
+ bgaOf : (xs : List At | measure xs) -> _ .
+ bgaOf xs = case xs of Nil -> (False, (0, 0, 0, 0)) | Bga c :: r -> (True, c) | a :: r -> bgaOf r.
+ 
++# One scan of a node's attributes into a bit per kind. Most nodes carry
++# three or four of the nineteen kinds; before this, placing a node scanned
++# its list about twenty-five times, mostly to find nothing.
++mRow = 1. mPad = 2. mGap = 4. mW = 8. mH = 16. mGrow = 32. mBg = 64. mFg = 128.
++mBord = 256. mSc = 512. mFs = 1024. mRound = 2048. mShadow = 4096. mBga = 8192.
++mCenter = 16384. mMid = 32768. mClip = 65536. mScroll = 131072. mEllip = 262144.
++maskOf xs = maskGo xs 0.
++maskGo : (xs : List At | measure xs) -> Int -> Int .
++maskGo xs m = case xs of Nil -> m | a :: r -> maskGo r (bor m (bitOf a)).
++bitOf a = case a of
++    Row -> mRow | Col -> 0 | Pad p -> mPad | Gap g -> mGap | W w -> mW | H h -> mH | Grow -> mGrow
++  | Bg c -> mBg | Fg c -> mFg | Bord c -> mBord | Sc x -> mSc | Fs e -> mFs | Round r -> mRound
++  | Shadow -> mShadow | Bga c -> mBga | Center -> mCenter | Mid -> mMid | Clip -> mClip
++  | Scroll sx sy -> mScroll | Ellip w -> mEllip.
++has m b = band m b != 0.
++
+ attrsOf (Box a k) = a.
+ attrsOf (Lbl a t) = a.
+ attrsOf (Slot a i c) = a.
+@@ -189,25 +208,7 @@ propW t e = (Fm.width t * e) / 1000.
+ propH e = (Fm.line * e) / 1000.
+ # a Slot in the proportional face reserves 0.62 em per character
+ propCap cap e = (cap * 620 * e) / 1000.
+-textSize a n t =
+-  e = fsOf a;
+-  (w, h) = if e > 0
+-    then (propW t e, propH e)
+-    else (textW n (scOf a), textH (scOf a));
+-  cap = ellipOf a;
+-  if cap > 0 and w > cap then (cap, h) else (w, h).
+-
+-# the text that fits a capped label: the longest prefix plus ".."
+-fitText a t =
+-  cap = ellipOf a;
+-  e = fsOf a;
+-  if cap == 0
+-    then t
+-    else (if e > 0
+-      then fitP t e cap
+-      else fitB t (scOf a) cap).
+-fitP t e cap | propW t e <= cap = t.
+-fitP t e cap = fpGo t 0 (String.len t) (cap * 1000 / e - Fm.width "..") 0.
++# a label cut to its Ellip width is the longest prefix that fits, plus ".."
+ fpGo : _ -> Int -> (rem : Int | measure rem) -> Int -> Int -> _ .
+ fpGo t i rem lim acc | rem <= 0 = t + "..".
+ fpGo t i rem lim acc =
+@@ -220,32 +221,47 @@ fitB t sc cap =
+     else String.sub t 0 (imax 0 (most - 2)) + "..".
+ 
+ # override natural size with W/H when given
+-sized a (nw, nh) =
+-  w = wOf a; h = hOf a;
++sized m a (nw, nh) =
++  w = if has m mW then wOf a else 0 - 1;
++  h = if has m mH then hOf a else 0 - 1;
+   ((if w < 0 then nw else w),
+    (if h < 0 then nh else h)).
+ 
+-measure root = case sizeOf root of Sized n w h kids -> (w, h).
++measure root = case sizeOf root of Sized n m w h kids -> (w, h).
+ 
+ # Plain recursion on the tree. A Sys.loop here would copy the whole
+ # pending tree after every node.
+ sizeOf : (n : Sn | measure n) -> Sized .
+ sizeOf n = case n of
+     Lbl a t ->
+-      (w, h) = sized a (textSize a (String.len t) t);
+-      Sized n w h Nil
++      # the text is measured once: its width decides both the size and
++      # whether it is cut, and place gets the cut text
++      m = maskOf a;
++      e = if has m mFs then fsOf a else 0;
++      sc = if has m mSc then scOf a else 1;
++      cap = if has m mEllip then ellipOf a else 0;
++      (nw, nh) = if e > 0 then (propW t e, propH e) else (textW (String.len t) sc, textH sc);
++      over = cap > 0 and nw > cap;
++      t1 = if cap == 0 then t
++        else if e > 0 then (if over then fpGo t 0 (String.len t) (cap * 1000 / e - Fm.width "..") 0 else t)
++        else fitB t sc cap;
++      (w, h) = sized m a (if over then (cap, nh) else (nw, nh));
++      Sized (Lbl a t1) m w h Nil
+   | Slot a i cap ->
+-      e = fsOf a;
+-      (w, h) = sized a (if e > 0 then (propCap cap e, propH e) else (textW cap (scOf a), textH (scOf a)));
+-      Sized n w h Nil
++      m = maskOf a;
++      e = if has m mFs then fsOf a else 0;
++      sc = if has m mSc then scOf a else 1;
++      (w, h) = sized m a (if e > 0 then (propCap cap e, propH e) else (textW cap sc, textH sc));
++      Sized n m w h Nil
+   | Box a xs ->
++      m = maskOf a;
+       kids = sizesOf xs;
+-      row = isRow a;
++      row = has m mRow;
+       (sw, sh, count) = msum row kids;
+-      p = padOf a;
+-      gaps = if count > 1 then gapOf a * (count - 1) else 0;
+-      (w, h) = sized a (if row then (sw + gaps + 2 * p, sh + 2 * p) else (sw + 2 * p, sh + gaps + 2 * p));
+-      Sized n w h kids.
++      p = if has m mPad then padOf a else 0;
++      gaps = if count > 1 and has m mGap then gapOf a * (count - 1) else 0;
++      (w, h) = sized m a (if row then (sw + gaps + 2 * p, sh + 2 * p) else (sw + 2 * p, sh + gaps + 2 * p));
++      Sized n m w h kids.
+ sizesOf : (xs : List Sn | measure xs) -> List Sized .
+ sizesOf xs = case xs of
+     Nil -> Nil
+@@ -254,7 +270,7 @@ sizesOf xs = case xs of
+ msum : _ -> (xs : List Sized | measure xs) -> (Int, Int, Int) .
+ msum row xs = case xs of
+     Nil -> (0, 0, 0)
+-  | Sized k kw kh deep :: r ->
++  | Sized k km kw kh deep :: r ->
+       (sw, sh, n) = msum row r;
+       if row
+         then (kw + sw, imax kh sh, n + 1)
+@@ -276,35 +292,39 @@ fin (C2 es sl vp) = (rev Nil es, rev Nil sl).
+ # depth budget per node: shadow at d, the border fill at d+1, the fill
+ # at d+2 (inset one px when there is a border, which is what makes the
+ # border a ring), text and children from d+3
+-node c n x y d = case sizeOf n of Sized m w h kids -> place (Sized m w h kids) c x y w h d.
++node c n x y d = case sizeOf n of Sized n1 m w h kids -> place (Sized n1 m w h kids) c x y w h d.
+ 
+ # w and h are the final size: a parent may have grown or stretched it.
+ place : (s : Sized | measure s) -> C2 -> Int -> Int -> Int -> Int -> Int -> C2 .
+-place s c x y w h d = case s of Sized n nw nh kids ->
++place s c x y w h d = case s of Sized n m nw nh kids ->
+   a = attrsOf n;
+-  c1 = boxShadow c a x y w h d;
+-  c2 = boxBord c1 a x y w h (d + 1);
+-  c3 = boxBg c2 a x y w h (d + 2);
++  c1 = if has m mShadow then boxShadow c a x y w h d else c;
++  c2 = if has m mBord then boxBord c1 a x y w h (d + 1) else c1;
++  c3 = if has m (mBg + mBga) then boxBg c2 m a x y w h (d + 2) else c2;
+   case n of
+-      Lbl b t0 ->
+-        e = fsOf a;
+-        t = fitText a t0;
++      Lbl b t ->
++        e = if has m mFs then fsOf a else 0;
+         if e > 0
+-          then addEnt c3 (textEnt (vpOf c3) t x y e (fgCol a) (d + 3))
+-          else emitText c3 t x y (scOf a) (fgCol a) (d + 3)
++          then addEnt c3 (textEnt (vpOf c3) t x y e (fgCol m a) (d + 3))
++          else emitText c3 t x y (if has m mSc then scOf a else 1) (fgCol m a) (d + 3)
+     | Slot b i cap ->
+-        addSlot c3 (Sl i x y (scOf a) (fgCol a) cap (vpOf c3) (fsOf a))
++        addSlot c3 (Sl i x y (if has m mSc then scOf a else 1) (fgCol m a) cap (vpOf c3) (if has m mFs then fsOf a else 0))
+     | Box b xs ->
+-        row = isRow a;
+-        p = padOf a;
+-        slack = grownSlack row a kids w h p;
++        row = has m mRow;
++        p = if has m mPad then padOf a else 0;
++        g = if has m mGap then gapOf a else 0;
++        ng = countGrow kids;
++        # the leftover along the axis is needed only when a child grows
++        # into it or the box centres its children
++        left = if ng > 0 or has m mCenter then leftover row g kids w h p else 0;
++        slack = if ng > 0 then idiv left ng else 0;
+         cross = if row then h - 2 * p else w - 2 * p;
+-        lead = if centers a then leadSlack row a kids w h p else 0;
++        lead = if has m mCenter and ng == 0 then idiv left 2 else 0;
+         (lx, ly) = if row then (lead, 0) else (0, lead);
+-        (sx, sy) = scrollOf a;
+-        c4 = if clips a then addEnt c3 (clipEnt (vpOf c3) x y w h) else c3;
+-        c5 = placeKids kids c4 (row, mids a) (x + p + lx - sx) (y + p + ly - sy) (gapOf a, slack, cross) (d + 3);
+-        if clips a then addEnt c5 clipOff else c5.
++        (sx, sy) = if has m mScroll then scrollOf a else (0, 0);
++        c4 = if has m mClip then addEnt c3 (clipEnt (vpOf c3) x y w h) else c3;
++        c5 = placeKids kids c4 (row, has m mMid) (x + p + lx - sx) (y + p + ly - sy) (g, slack, cross) (d + 3);
++        if has m mClip then addEnt c5 clipOff else c5.
+ 
+ # the walker's clip entity: everything after it in the list is cut to
+ # the rect until the zero-sized one lifts it
+@@ -313,39 +333,24 @@ clipEnt vp x y w h =
+   Ent "clip" (idiv2 ((2 * x + w - vw) * pxm), idiv2 ((vh - 2 * y - h) * pxm), 0) 0 (w * pxm, h * pxm, 1) (0, 0, 0, 0).
+ clipOff = Ent "clip" (0, 0, 0) 0 (0, 0, 0) (0, 0, 0, 0).
+ 
+-# half the leftover along the axis, when nothing grows into it
+-leadSlack row a kids w h p =
++# the space left along the axis after the children and the gaps
++leftover row g kids w h p =
+   (mw, mh, n) = msum row kids;
+-  g = gapOf a;
+   gaps = if n > 1 then g * (n - 1) else 0;
+   avail = if row then w - 2 * p else h - 2 * p;
+   used = if row then mw + gaps else mh + gaps;
+-  if countGrow kids > 0
+-    then 0
+-    else idiv (avail - used) 2.
++  avail - used.
+ 
+-fgCol a = (has, col) = fgOf a; if has then col else (900, 910, 930).
++fgCol m a = if has m mFg then (case fgOf a of (found, col) -> col) else (900, 910, 930).
+ 
+ addSlot (C2 es sl vp) s = C2 es (s :: sl) vp.
+ 
+-# leftover space along the axis, split among Grow children
+-grownSlack row a kids w h p =
+-  (mw, mh, n) = msum row kids;
+-  g = gapOf a;
+-  gaps = if n > 1 then g * (n - 1) else 0;
+-  avail = if row then w - 2 * p else h - 2 * p;
+-  used = if row then mw + gaps else mh + gaps;
+-  ng = countGrow kids;
+-  if ng > 0
+-    then idiv (avail - used) ng
+-    else 0.
+-
+ countGrow : (xs : List Sized | measure xs) -> Int .
+ countGrow xs = case xs of
+     Nil -> 0
+-  | Sized k kw kh deep :: r ->
++  | Sized k km kw kh deep :: r ->
+       n = countGrow r;
+-      if grows (attrsOf k) then n + 1 else n.
++      if has km mGrow then n + 1 else n.
+ 
+ idiv a b | b == 0 = 0.
+ idiv a b | a < 0 = 0.
+@@ -358,19 +363,19 @@ idiv a b = a / b.
+ placeKids : (xs : List Sized | measure xs) -> C2 -> _ -> Int -> Int -> _ -> Int -> C2 .
+ placeKids xs c rm x y p3 d = case xs of
+     Nil -> c
+-  | s :: r -> case s of Sized k kw kh deep ->
++  | s :: r -> case s of Sized k km kw kh deep ->
+       (row, mid) = rm;
+       (g, slack, cross) = p3;
+-      extra = if grows (attrsOf k) then slack else 0;
++      extra = if has km mGrow then slack else 0;
+       if row then
+         c2 = if mid
+           then place s c x (y + idiv (cross - kh) 2) (kw + extra) kh d
+-          else place s c x y (kw + extra) (kh + stretchD (hOf (attrsOf k)) kh cross) d;
++          else place s c x y (kw + extra) (kh + stretchD (if has km mH then hOf (attrsOf k) else 0 - 1) kh cross) d;
+         placeKids r c2 rm (x + kw + extra + g) y p3 d
+       else
+         c2 = if mid
+           then place s c (x + idiv (cross - kw) 2) y kw (kh + extra) d
+-          else place s c x y (kw + stretchD (wOf (attrsOf k)) kw cross) (kh + extra) d;
++          else place s c x y (kw + stretchD (if has km mW then wOf (attrsOf k) else 0 - 1) kw cross) (kh + extra) d;
+         placeKids r c2 rm x (y + kh + extra + g) p3 d.
+ 
+ # stretch delta: only when the child did not fix the dimension, and
+@@ -440,17 +445,14 @@ idiv2 n = n / 2.
+ 
+ # the fill: Bg (opaque) or Bga (translucent), inset by one px inside a
+ # border so the border shows as a ring
+-boxBg c a x y w h d =
+-  (has, col) = bgOf a;
+-  (hasA, colA) = bgaOf a;
+-  (hasB, colB) = bordOf a;
+-  i = if hasB then 1 else 0;
+-  r = roundOf a;
++boxBg c m a x y w h d =
++  i = if has m mBord then 1 else 0;
++  r = if has m mRound then roundOf a else 0;
+   ri = if r > 0 then r - i else 0;
+-  if has
+-    then rrect c (x + i) (y + i) (w - 2 * i) (h - 2 * i) ri d (opaque col)
+-    else if hasA
+-      then rrect c (x + i) (y + i) (w - 2 * i) (h - 2 * i) ri d colA
++  if has m mBg
++    then (case bgOf a of (found, col) -> rrect c (x + i) (y + i) (w - 2 * i) (h - 2 * i) ri d (opaque col))
++    else if has m mBga
++      then (case bgaOf a of (found, colA) -> rrect c (x + i) (y + i) (w - 2 * i) (h - 2 * i) ri d colA)
+       else c.
+ 
+ # the shadow: a darker, translucent copy three px lower and one px wider
