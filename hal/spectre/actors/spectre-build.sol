@@ -10,7 +10,8 @@ words text = List.filter (fn w -> w != "") (String.split 32 (String.trim text)).
 extra = words (B.setting "EXTRA" "").
 # the CPU clock the board C converts its timebase with (Spectre-54 or Spectre-84)
 mhz = B.setting "SPECTRE_MHZ" "54".
-flags march = List.append extra ["-march={march}","-DCORE_MHZ={mhz}","-mabi=ilp32","-mno-relax","-msmall-data-limit=0","-ffixed-x27","-DFPR_NHARTS=1",
+flags march = flagsAt mhz march.
+flagsAt freq march = List.append extra ["-march={march}","-DCORE_MHZ={freq}","-mabi=ilp32","-mno-relax","-msmall-data-limit=0","-ffixed-x27","-DFPR_NHARTS=1",
   "-ffreestanding","-fno-builtin","-Os","-ffunction-sections","-fdata-sections","-Isrc/runtime","-Isrc/machine/virt"].
 hal = ["-Dhal_mtime=spectre_raw_ticks","-Dhal_timer_arm=spectre_raw_arm","-Dhal_putc=unused_uart","-Dhal_poweroff=unused_poweroff"].
 kernel runtime = List.append ["-nostdlib","-Wl,--gc-sections","-T","src/machine/tangnano20k/link.ld","src/machine/tangnano20k/crt0.S",
@@ -62,8 +63,9 @@ registry qos root env =
 # (a 64 KiB slab plus its header took a 128 KiB block):
 smallMemory = ["-DFPR_BUDDY_MIN=4096","-DFPR_STACK_SZ=16376","-DFPR_SLAB_SZ=32760","-DFPR_SLAB_MIN=4088","-DFPR_MSG_SLAB_SZ=16376"].
 link root march runtime rest stem = linkWith [] root march runtime rest stem.
-linkWith more root march runtime rest stem =
-  f = List.append (flags march) more;
+linkWith more root march runtime rest stem = linkWithClock mhz more root march runtime rest stem.
+linkWithClock freq more root march runtime rest stem =
+  f = List.append (flagsAt freq march) more;
   _ = B.inDirectory root [] (List.concat [[cc],f,hal,["-c","src/machine/virt/hal.c","-o","hal.o"]]);
   _ = B.inDirectory root [] (List.concat [[cc],f,kernel runtime,rest,["atomic.c","-lgcc","-o","{stem}.elf"]]);
   B.inDirectory root [] [objcopy,"-O","binary","{stem}.elf","{stem}.bin"].

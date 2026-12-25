@@ -6,8 +6,10 @@ B = use "sol/lib/build".
 K = use "sdk/sdk".
 S = use "../hal/spectre/actors/spectre-build".
 
+# This board uses the HDL QOS image. Other Spectre boards keep their clocks.
+clockMHz = B.setting "SPECTRE_MHZ" "72".
 stage bsp work name origin limit march =
-  _ = B.inDirectory work [] [S.cc,"-march={march}","-mabi=ilp32","-Os","-ffreestanding","-nostdlib","-mno-relax",
+  _ = B.inDirectory work [] [S.cc,"-DCORE_MHZ={clockMHz}","-march={march}","-mabi=ilp32","-Os","-ffreestanding","-nostdlib","-mno-relax",
     "-msmall-data-limit=0","-I.","-T","{bsp}/boot.ld","-Wl,--defsym=ORIGIN_ADDR={origin},--defsym=LIMIT={limit}",
     "{bsp}/entry.S","{bsp}/{name}.c","-o","{name}.elf"];
   B.inDirectory work [] [S.objcopy,"-O","binary","-j",".text","{name}.elf","{name}.bin"].
@@ -57,7 +59,7 @@ system root fpr bsp work mode =
   surface = if app then [(if installed then "{bsp}/desktop_sd.c" else "{bsp}/volume.c"),"{bsp}/surface.c","{bsp}/displaycheck.c"] else if graphics then ["{bsp}/surface.c","{bsp}/displaycheck.c"] else ["{bsp}/{disk}.c"];
   inputs = List.concat [(if game then ["{bsp}/game.c"] else []),(if mode == "parity" then ["{root}/tests/mpuparity.c"] else []),surface,telemetry,S.boardDevices work,["{root}/hal/link/qlink_sruart.c"],S.qosKernelAt root work,
     (if counter then [] else ["{bsp}/display.c"]),["{actors}/system/hal.c","system/app.s"],S.units work "system"];
-  S.linkWith opts work "rv32im_zicsr_zifencei" S.withMod inputs "system/fs".
+  S.linkWithClock clockMHz opts work "rv32im_zicsr_zifencei" S.withMod inputs "system/fs".
 
 >! (hdl,output,mode) = case args Unit of
       [h,d] -> (K.realpath h,d,"system")
@@ -86,7 +88,9 @@ system root fpr bsp work mode =
   fpr = K.fpriscRoot root;
   bsp = "{root}/bsp/spectre-mpu";
   _ = K.check "expected a new build directory" (not (K.pathExists output));
-  _ = K.check "Spectre-MPU requires SPECTRE_MHZ=54" (S.mhz == "54");
+  # 81 is a clock under qualification: see the HDL clock ceiling record.
+  _ = K.check "Spectre-MPU requires SPECTRE_MHZ=54, 72 or 81" (clockMHz == "54" or clockMHz == "72" or clockMHz == "81");
+  _ = print "Spectre-MPU {clockMHz} MHz";
   _ = K.mkdirs output;
   work = K.realpath output;
   map = "{hdl}/boards/tangnano20k/spectre-mpu/firmware/registers.fpr";

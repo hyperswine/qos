@@ -1,5 +1,12 @@
 #pragma once
 #include "board.h"
+/* SPI divides the system clock by 2 * (divider + 1). Keep the
+ * card at 6 MHz on the 72 MHz image and 6.75 MHz at 54 and 81 MHz. */
+#if defined(CORE_MHZ) && (CORE_MHZ == 72 || CORE_MHZ == 81)
+#define CARD_RATE (5u << 8)
+#else
+#define CARD_RATE (3u << 8)
+#endif
 static void put(char c) {
   while (!(UART_STATUS & 1u)) {
   }
@@ -44,7 +51,7 @@ static uint32_t command(uint32_t n, uint32_t arg, uint32_t crc) {
   return 255;
 }
 static int read_block(uint32_t block, volatile uint32_t *to) {
-  SPI_CTRL = (3u << 8) | 1u; /* 54 MHz / 8 = 6.75 MHz */
+  SPI_CTRL = CARD_RATE | 1u;
   uint32_t token = 255;
   if (command(17, block, 1) == 0)
     for (uint32_t i = 0; i < 200000u && token == 255u; i++)
@@ -59,14 +66,14 @@ static int read_block(uint32_t block, volatile uint32_t *to) {
     spi(255);
     spi(255);
   }
-  SPI_CTRL = 3u << 8;
+  SPI_CTRL = CARD_RATE;
   spi(255);
   return token == 254u;
 }
 static int init_card(void) {
   uint32_t r = 255, v = 0, tries;
   SPI_CTRL =
-      255u << 8; /* 105 kHz; at least 74 clocks before the card is selected */
+      255u << 8; /* 105 or 141 kHz, at least 74 clocks before the card is selected */
   for (int i = 0; i < 10; i++)
     spi(255);
   SPI_CTRL = (255u << 8) | 1u;

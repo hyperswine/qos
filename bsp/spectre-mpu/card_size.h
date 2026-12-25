@@ -4,7 +4,7 @@
 static unsigned last_sector(void) {
   uint8_t csd[16];
   unsigned token=255, last=0;
-  SPI_CTRL=769;
+  SPI_CTRL=CARD_RATE | 1u;
   if (!command(9,0,1))
     for (unsigned i=0;i<200000 && token==255;i++) token=spi(255);
   if (token==254) {
@@ -14,7 +14,7 @@ static unsigned last_sector(void) {
     if ((csd[0]>>6)==1)
       last=(((csd[7]&63u)<<16 | csd[8]<<8 | csd[9])<<10) | 1023u;
   }
-  SPI_CTRL=768;
+  SPI_CTRL=CARD_RATE;
   spi(255);
   return last;
 }

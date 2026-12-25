@@ -34,7 +34,7 @@ void rom_main(void) {
   UART_CTRL = 4;
   UART_STATUS = 4;
   say("MPU RAM\n");
-  rate(72);
+  rate(CORE_MHZ * 4u / 3u); /* 750000 baud */
   unsigned request = get();
   if (request != '?' && request != 'V' && request != 'W' && request != 'D' && request != 'M' && request != 'G')
     for (;;) {
@@ -55,7 +55,7 @@ void rom_main(void) {
     if ((i & 1023) == 1023 || i + 1 == (n + volume) / 4)
       put(UART_STATUS & 4 ? '-' : '+');
   }
-  rate(469);
+  rate((CORE_MHZ * 1000000u + 57600u) / 115200u);
   if (volume)
     for (unsigned i = volume / 4; i < capacity / 4; i++)
       *disk_word(request, i) = 0;
