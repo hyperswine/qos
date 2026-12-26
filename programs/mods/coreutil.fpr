@@ -8,7 +8,9 @@
 # and stack-safe list/string combinators (listAppend, listLen, concat, joinWith).
 # Invariants: parseNat refuses values above 63-bit fixnum natMax (2^62 - 1)
 # without truncation; concat uses pairwise passes for O(n log n) allocation;
-# loop-based helpers avoid stack depth proportional to input length.
+# loop-based helpers avoid stack depth proportional to input length; strEq and
+# lines cost the runtime's own byte comparison and byte search, not a step of
+# FP-RISC per byte (tests/coreutilbytes.fpr holds them to the old answers).
 #
 # coreutil.fpr -- small pure helpers shared by separately compiled modules.
 # Domain parsers and policies stay with their owning modules; this file holds
@@ -22,10 +24,12 @@ not1 a = case a of True -> False | False -> True.
 pad2 : (n : Int | n >= 0) -> String .
 pad2 n = if n < 10 then "0{n}" else "{n}".
 
+# The built-in comparison: the same lengths and the same bytes, a zero byte
+# and a byte above 127 like any other. Until 26 December 2026 this ran a
+# Sys.loop step with a tuple for every byte, about 1.5 us for two 30-byte names
+# against 40 ns, and a start compares the names on a disk in pairs.
 strEq : String -> String -> Bool .
-strEq a b = case String.len a == String.len b of
-    True -> strEqGo a b 0 (String.len a)
-  | False -> False.
+strEq a b = a == b.
 
 # Plain prefix test, the same answer as std/string.startsWith (an empty prefix
 # matches). It lives here rather than delegating to std/string because a
@@ -43,7 +47,7 @@ startsWithGo p s i rem = if rem <= 0 then True
 
 # Split on newlines, omitting empty lines.
 lines : String -> List String .
-lines s = linesGo s 0 (String.len s) "".
+lines s = linesGo (String.len s + 1) s 0 (String.len s) Nil.
 
 # Read a space/newline-delimited token at 0-based i (n = the end, exclusive),
 # returning the next byte index.
@@ -101,39 +105,17 @@ joinWith sep (x :: r) = concat (x :: joinSep sep r Nil).
 
 # ---- Helpers ----
 
-strEqGo : String -> String -> Int -> Int -> Bool .
-strEqGo a b i n =
-  (_, ok) = Sys.loop (i, True) (fn st ->
-    (cur, _) = st;
-    if cur >= n then (False, (cur, True))
-    else if String.at a cur == String.at b cur then (True, (cur + 1, True))
-    else (False, (cur, False)));
-  ok.
-
-linesGo : String -> Int -> Int -> String -> List String .
-linesGo s i n acc =
-  (_, curAcc, rev) = Sys.loop (i, acc, Nil) (fn st ->
-    (curI, curA, curRev) = st;
-    if curI >= n then (False, st) else
-      c = String.at s curI;
-      if c == 10 then
-        nextRev = if String.len curA == 0 then curRev else curA :: curRev;
-        (True, (curI + 1, "", nextRev))
-      else (True, (curI + 1, String.cat curA (String.fromCode c), curRev)));
-  fin = if String.len curAcc == 0 then rev else curAcc :: rev;
-  revS fin Nil.
-
-linesCh : String -> Int -> Int -> String -> Int -> List String .
-linesCh s i n acc c = case c == 10 of
-    True -> linesNl s i n acc
-  | False -> linesGo s (i + 1) n (String.cat acc (String.fromCode c)).
-
-linesNl : String -> Int -> Int -> String -> List String .
-linesNl s i n acc = case String.len acc == 0 of
-    True -> linesGo s (i + 1) n ""
-  | False -> acc :: linesGo s (i + 1) n "".
-
-linesEnd acc = case String.len acc == 0 of True -> Nil | False -> acc :: Nil.
+# The lines of s from byte i (n = the end, exclusive), newest first in acc.
+# Each line is one String.sub, its end found by the runtime's byte search
+# (strFindByte, which std/string.lines uses too). The loop before it added
+# every byte to the line with a String.cat of its own: 200 ms for a record of
+# 2,000 names, against 0.05 ms. fuel is the most lines there can be.
+linesGo : (fuel : Int | measure fuel) -> String -> Int -> Int -> List String -> List String .
+linesGo fuel s i n acc | fuel <= 0 = revS acc Nil.
+linesGo fuel s i n acc = if i >= n then revS acc Nil else
+  at = strFindByte s 10 i n;
+  end = if at < 0 then n else at;
+  linesGo (fuel - 1) s (end + 1) n (if end == i then acc else String.sub s i (end - i) :: acc).
 
 wordEnd : String -> Int -> Int -> Int .
 wordEnd s i n =

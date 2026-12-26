@@ -1,0 +1,105 @@
+#: expect coreutilbytes: HOLDS
+# Intent: hold coreutil's strEq and lines to the answers they gave before 26 December 2026, when
+# each stopped running a step of FP-RISC for every byte (programs/mods/coreutil.fpr).
+# Method: the loops they were, copied here as `was...`, answer the same questions. strEq: every
+# pair of the 256 byte values, alone and at the start, the middle and the end of a longer string
+# (9 and 17 bytes, so a comparison a word at a time meets them in each place), then strings of
+# different lengths that agree as far as the shorter goes, a zero byte included. lines: for each
+# byte value, texts with it beside newlines, at both ends and alone; then no text, only newlines,
+# a line of 5,000 bytes and 20,000 lines.
+# Runs on Portable (tools/hosted-fixtures.sol) and on Native, both widths (tools/native-fixtures.sol).
+# Neighbors: tests/coreutil.fpr (the other helpers), tests/startbench.fpr (what the change is for).
+C = use "../programs/mods/coreutil".
+
+# ---- the helpers as they were ---------------------------------------------------------------
+wasStrEq : String -> String -> Bool .
+wasStrEq a b = case String.len a == String.len b of
+    True -> wasStrEqGo a b 0 (String.len a)
+  | False -> False.
+wasStrEqGo : String -> String -> Int -> Int -> Bool .
+wasStrEqGo a b i n =
+  (_, ok) = Sys.loop (i, True) (fn st ->
+    (cur, _) = st;
+    if cur >= n then (False, (cur, True))
+    else if String.at a cur == String.at b cur then (True, (cur + 1, True))
+    else (False, (cur, False)));
+  ok.
+wasLines : String -> List String .
+wasLines s =
+  (_, curAcc, rev) = Sys.loop (0, "", Nil) (fn st ->
+    (curI, curA, curRev) = st;
+    if curI >= String.len s then (False, st) else
+      c = String.at s curI;
+      if c == 10 then
+        nextRev = if String.len curA == 0 then curRev else curA :: curRev;
+        (True, (curI + 1, "", nextRev))
+      else (True, (curI + 1, String.cat curA (String.fromCode c), curRev)));
+  fin = if String.len curAcc == 0 then rev else curAcc :: rev;
+  rev2 fin Nil.
+rev2 : (xs : List String | measure xs) -> List String -> List String .
+rev2 xs acc = case xs of Nil -> acc | x :: r -> rev2 r (x :: acc).
+
+# ---- strEq ----------------------------------------------------------------------------------
+ch b = String.fromCode b.
+# one pair: the new answer is the old one, whichever side each string is on
+agree : String -> String -> Bool .
+agree a b = C.strEq a b == wasStrEq a b and C.strEq b a == wasStrEq b a.
+# x and y alone and inside longer strings; the two sides are never one allocation
+shapes : Int -> Int -> Bool .
+shapes x y =
+  agree (ch x) (ch y)
+  and agree (ch x + "12345678") (ch y + "12345678")
+  and agree ("1234" + ch x + "5678") ("1234" + ch y + "5678")
+  and agree ("12345678" + ch x) ("12345678" + ch y)
+  and agree ("1234567812345678" + ch x) ("1234567812345678" + ch y).
+# how many of the 65,536 pairs of byte values disagree
+pairsWrong : Int .
+pairsWrong = Sys.loop (0, 0) (fn (i, wrong) ->
+  if i >= 65536 then (False, (i, wrong))
+  else (True, (i + 1, if shapes (i / 256) (i % 256) then wrong else wrong + 1))) |> second.
+second (a, b) = b.
+# one string a prefix of the other, by this byte: never equal, "" and a zero byte included
+lengths : Int -> Bool .
+lengths b =
+  agree "" (ch b) and agree "name" ("name" + ch b) and agree (ch b + "name") "name"
+  and agree (ch b) (ch b + ch 0) and agree (ch b + ch b) (ch b)
+  and C.strEq "name" ("name" + ch b) == False and C.strEq (ch b + ch b) (ch b + ch b).
+lengthsWrong : Int .
+lengthsWrong = Sys.loop (0, 0) (fn (b, wrong) ->
+  if b >= 256 then (False, (b, wrong)) else (True, (b + 1, if lengths b then wrong else wrong + 1))) |> second.
+
+# ---- lines ----------------------------------------------------------------------------------
+sameList : (xs : List String | measure xs) -> List String -> Bool .
+sameList xs ys = case xs of
+    Nil -> (case ys of Nil -> True | _ -> False)
+  | x :: xr -> (case ys of Nil -> False | y :: yr -> wasStrEq x y and x == y and sameList xr yr).
+split : String -> Bool .
+split text = sameList (C.lines text) (wasLines text).
+texts : Int -> Bool .
+texts b =
+  split (ch b) and split ("ab" + ch b + "cd") and split (ch b + "\n" + ch b)
+  and split ("\n\n" + ch b + "\n") and split (ch b + ch b + "\n\n" + ch b)
+  and split ("one\n" + ch b + "\ntwo") and split (ch b + "\n").
+textsWrong : Int .
+textsWrong = Sys.loop (0, 0) (fn (b, wrong) ->
+  if b >= 256 then (False, (b, wrong)) else (True, (b + 1, if texts b then wrong else wrong + 1))) |> second.
+times : Int -> String -> String .
+times n piece = C.concat (pieces n piece Nil).
+pieces : (n : Int | measure n) -> String -> List String -> List String .
+pieces n piece acc | n <= 0 = acc.
+pieces n piece acc = pieces (n - 1) piece (piece :: acc).
+edges : Bool .
+edges = split "" and split "\n" and split "\n\n\n" and split "no newline" and split "ends\n"
+  and split (times 5000 "x") and split (times 5000 "x" + "\n" + times 5000 "y")
+  and C.listLen (C.lines (times 20000 "x\n")) == 20000 and C.listLen (C.lines (times 20000 "\n")) == 0
+  and split (times 2000 "/home/bench/file-name\n").
+
+main =
+  # every byte value is one byte of a string, or the pairs above test less than they say
+  oneByte = Sys.loop (0, True) (fn (b, ok) -> if b >= 256 then (False, (b, ok)) else (True, (b + 1, ok and String.len (ch b) == 1 and String.at (ch b) 0 == b))) |> second;
+  broken = (if oneByte then "" else "\n  a byte value is not one byte of a string")
+    + (if pairsWrong == 0 then "" else "\n  strEq: {pairsWrong} of 65,536 pairs of byte values answered differently")
+    + (if lengthsWrong == 0 then "" else "\n  strEq: {lengthsWrong} of 256 byte values answered differently for strings of two lengths")
+    + (if textsWrong == 0 then "" else "\n  lines: {textsWrong} of 256 byte values split differently")
+    + (if edges then "" else "\n  lines: an empty, unended, long or many-lined text split differently");
+  print (if broken == "" then "coreutilbytes: HOLDS" else "coreutilbytes: BROKEN{broken}").

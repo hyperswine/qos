@@ -1,0 +1,82 @@
+#: expect startbench: DONE
+# Intent: time a start of the file manager on a disk whose record names many files.
+# A start reads the record (`sys/files`), drops the names it has twice and claims every name in
+# the namespace. Each of those steps compares names in pairs, so the cost of one comparison
+# (programs/mods/coreutil.fpr strEq, and the namespace's own in programs/mods/epservice.fpr)
+# decides how long a start takes as the disk fills.
+# Method: the real storage owner, file manager and namespace over a block service held in memory.
+# For 100, 500 and 2,000 files with names of one length (30 bytes), three starts each; the line
+# for a size gives every start in milliseconds. It asserts only that each start listed every file.
+# Neighbors: tests/recoverycopies.fpr (the same disk), tests/epbench.fpr, tests/coreutil.fpr.
+unsafe extbase.
+B = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+FS = use "../std/fs".
+Q = use "../programs/mods/qsys".
+L = use "std/list".
+String = use "std/string".
+
+# ---- a disk in memory: the newest write of a page is first in the list ----------------------
+size = 4096.
+zero = String.repeat size (String.fromCode 0).
+page pages n = case pages of
+    [] -> zero
+  | (p, bytes) :: rest -> if p == n then bytes else page rest n.
+span : _ -> Int -> (count : Int | measure count) -> String .
+span pages p count = if count <= 0 then "" else page pages p + span pages (p + 1) (count - 1).
+padded data = data + String.sub zero 0 (size - String.len data).
+put pages p bytes =
+  if bytes == "" then pages
+  else n = if String.len bytes < size then String.len bytes else size;
+    put ((p, padded (String.sub bytes 0 n)) :: pages) (p + 1) (String.sub bytes n (String.len bytes - n)).
+diskStep count self pages =
+  (who, id, cmd) = receive self;
+  (result, next) = case cmd of
+      B.Timed until B.Capacity -> (B.Pages count, pages)
+    | B.Timed until B.Flush -> (B.Flushed True, pages)
+    | B.Timed until (B.Read p) -> (B.Page (page pages p), pages)
+    | B.Timed until (B.ReadRange p n) -> (B.Page (span pages p n), pages)
+    | B.Timed until (B.Write p bytes) -> (B.Written (String.len bytes), put pages p bytes)
+    | B.Timed until (B.WriteRecord p hdr payload) ->
+        (B.Written (String.len hdr + String.len payload), put ((p, padded hdr) :: pages) (p + 1) payload)
+    | _ -> error "unexpected block request";
+  _ = AC.reply (who, id) (Ok result);
+  (True, next).
+disk count self = _ = Sys.loop Nil (diskStep count self); Unit.
+
+ok (Ok value) = value.
+ok (Err why) = error why.
+
+# "/home/bench/file-name-00000042": 30 bytes whatever n is
+name n = digits = "{n}"; "/home/bench/file-name-" + String.repeat (8 - String.len digits) "0" + digits.
+# the record's lines for files from..from+count-1, as a start reads them
+noted from count = String.join "" (L.map (fn n -> "+{name n}\n") (L.range from (from + count - 1))).
+
+# one start over the disk: the time until every name is claimed, and how many it lists
+start me dev =
+  fs = FS.serveBlock dev;
+  t0 = Sys.uptimeMs Unit;
+  Q.Qsys ns st vfs log apps = Q.bootWire me (Some fs) Nil;
+  ms = Sys.uptimeMs Unit - t0;
+  listed = case T.call me ns (EP.NsList "/home/bench") of
+      Ok (Ok text) -> L.length (Q.lines text)
+    | other -> error "no listing";
+  _ = kill fs;
+  (ms, listed).
+
+sized me files =
+  dev = spawn (disk 1024);
+  fs = FS.serveBlock dev;
+  _ = Sys.loop 1 (fn n -> _ = ok (FS.append me fs "sys/files" (noted n 100)); (n + 100 <= files, n + 100));
+  _ = kill fs;
+  runs = L.map (fn i -> start me dev) [1, 2, 3];
+  _ = kill dev;
+  _ = print "startbench: {files} files: {String.join " " (L.map (fn (ms, listed) -> "{ms}") runs)} ms";
+  L.all (fn (ms, listed) -> listed == files) runs.
+
+main =
+  me = myself Unit;
+  if L.all (fn files -> sized me files) [100, 500, 2000] then "startbench: DONE"
+  else "startbench: a start did not list every file".
