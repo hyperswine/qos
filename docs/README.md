@@ -208,6 +208,7 @@ Source-adjacent READMEs under `tools/` stay beside the tools they explain.
 | 2026-12-23 | [SDK developer workflow](2026-12-23-DEVELOPER-WORKFLOW.md) | Diagnostics, typed services, asynchronous commands, reproducible tests and desktop previews |
 | 2026-12-23 | [FP-RISC pin d8fd5d31](2026-12-23-FPRISC-PIN-D8FD5D31.md) | Change record: the edits the new compiler asked for, why the next SDK rebuilds every app, and what was run |
 | 2026-12-25 | [Where a Spectre-MPU desktop event spends its time](2026-12-25-SPECTRE-MPU-STAGE-TIMES.md) | Measurement: clocks per instruction and time per actor for a key event, launches and idle at 72 MHz on the Tang Nano 20K |
+| 2026-12-26 | [Where the Spectre-MPU processor's clocks go](2026-12-26-SPECTRE-MPU-WHERE-CLOCKS-GO.md) | Measurement: 4.00 of 6.4 clocks an instruction are the state machine; cache misses are at most 11% |
 | 2026-12-25 | [QOS release stages](2026-12-25-RELEASE-STAGES-INTENT.md) | Intent for dev through release, with evidence for SDKs, desktop builds and Native images. |
 | 2026-12-25 | [Composable QOS system profiles](2026-12-25-SYSTEM-PROFILES-INTENT.md) | Resolve board features into an inspectable build plan with explicit requirements. |
 | 2026-12-18 | [Real apps](2026-12-18-REAL-APPS.md) | Direction: each desktop app is its own repository and SDK project with public imports and declared grants; the API the six onboard apps need, the order of the work, and developing apps on QOS itself |

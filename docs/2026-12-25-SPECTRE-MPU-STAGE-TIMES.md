@@ -21,7 +21,8 @@ whatever the work.
 The processor's state list suggests at least 4 clocks for a register
 instruction and about 6 for a load or store. That floor is read from the HDL
 source and was not measured. How much of the rest is cache misses is not
-known: the run had no miss counter.
+known: the run had no miss counter. The 26 December run measures it:
+4.00 clocks of every instruction are the state machine.
 
 ## One key event
 
@@ -57,6 +58,11 @@ Building the surface driver with `-O2` instead of `-Os` changed nothing:
 flatten and compare stayed the same and binning rose from 9.5 to 11.5 ms.
 These three walk about 110 KiB of scene memory through an 8 KiB cache, so
 they are bound by memory, not by instruction count.
+
+**Corrected on 26 December:** a run with miss counters shows these stages
+wait for data at most 8 to 12% of the time, and binning spends a third of its
+clocks in multiply or divide. See
+[Where the processor's clocks go](2026-12-26-SPECTRE-MPU-WHERE-CLOCKS-GO.md).
 
 ## Inside the shell
 
@@ -178,6 +184,8 @@ It is installed with the timers as **card slot 5** (5,184 sectors, CRC32
   exchange. Card slot 4 (CRC32 `22a69f8c`) holds a pack with the new Main
   and the earlier Clock, Files and Terra II: its desktop boots, and Clock
   stops on launch with "no matching pattern". Do not use slot 4.
+  **Replaced on 26 December** by a pack built from main (CRC32 `43fc9590`):
+  see [Where the processor's clocks go](2026-12-26-SPECTRE-MPU-WHERE-CLOCKS-GO.md).
 * All six card slots are now written. Another pack needs a card whose slot
   area is erased, or a way to erase a slot.
 

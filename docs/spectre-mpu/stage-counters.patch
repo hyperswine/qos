@@ -1,6 +1,67 @@
+diff --git a/bsp/spectre-mpu/hud.h b/bsp/spectre-mpu/hud.h
+index d65b746c..9e882540 100644
+--- a/bsp/spectre-mpu/hud.h
++++ b/bsp/spectre-mpu/hud.h
+@@ -142,13 +142,23 @@ static int ui_sin(int a) {
+   return sign*(1024*16*t/(385631-4*t));
+ }
+ static int ui_coord(int scaled) { return (scaled+204800+25)/50-4096; }
++#ifdef MPU_STAGES
++static void st_layer(int slot,unsigned items);
++static unsigned st_ents;
++#endif
+ static V ui_entity(V mesh,V pos,V yaw,V scale,V color) {
+   int x,y,z,w,h,d,r,g,b;
+   if (!ui_xyz(pos,&x,&y,&z) || !ui_xyz(scale,&w,&h,&d) || !ui_xyz(color,&r,&g,&b) ||
+       r<0 || g<0 || b<0 || r>1000 || g>1000 || b>1000) return TAG(0);
+ #ifdef MPU_RETAINED
++#ifdef MPU_STAGES
++  st_ents++;
++#endif
+   if (ui_is(mesh,"layer:reset")) return TAG(layer_reset());
+   if (ui_is(mesh,"layer:begin")) return TAG(layer_begin(x));
++#ifdef MPU_STAGES
++  if (ui_is(mesh,"layer:commit")) st_layer(x,ui_used);
++#endif
+   if (ui_is(mesh,"layer:commit")) return TAG(layer_commit(x));
+   if (ui_is(mesh,"layer:move")) return TAG(layer_move(x,y,z));
+   if (ui_is(mesh,"layer:clear")) return TAG(layer_clear(x));
+diff --git a/bsp/spectre-mpu/retained.h b/bsp/spectre-mpu/retained.h
+index 8505b800..6e428a80 100644
+--- a/bsp/spectre-mpu/retained.h
++++ b/bsp/spectre-mpu/retained.h
+@@ -32,6 +32,10 @@ static ui_retained_mem retained_mem;
+ #define layers (&retained_mem.layers)
+ #endif
+ static unsigned current_scene, retained;
++#ifdef MPU_STAGES
++static void st_bin_done(void);
++static void st_cmp_done(void);
++#endif
+ /* Decode directly into the unused scene. Leave the displayed list
+  * immutable until admission and every tile capacity check succeed. */
+ static ui_item *next_items(void) {
+@@ -154,9 +158,15 @@ static int retain_scene(void) {
+         s->order[t][s->count[t]++]=i;
+       }
+   }
++#ifdef MPU_STAGES
++  st_bin_done();
++#endif
+   for (int t=0;t<80;t++)
+     if (!retained || !same_tile(s,scenes+current_scene,t))
+       repaint[0][t]=repaint[1][t]=1;
++#ifdef MPU_STAGES
++  st_cmp_done();
++#endif
+   current_scene=1-current_scene;
+   retained=1;
+   return 1;
+diff --git a/bsp/spectre-mpu/surface.c b/bsp/spectre-mpu/surface.c
+index bbb84efb..09ba498c 100644
 --- a/bsp/spectre-mpu/surface.c
 +++ b/bsp/spectre-mpu/surface.c
-@@ -104,6 +104,93 @@
+@@ -104,6 +104,146 @@ static void report_observation(void) {
    qcon_putc('\n');
  }
  #endif
@@ -11,14 +72,44 @@
 + * report follows each scene presentation; an input event restarts it. */
 +static inline unsigned st_cyc(void) { unsigned v; asm volatile("csrr %0,0xC00" : "=r"(v)); return v; }
 +static inline unsigned st_ins(void) { unsigned v; asm volatile("csrr %0,0xC02" : "=r"(v)); return v; }
++/* MPU_PERF: the fabric was built with SPECTRE_PERF=1, so the processor has
++ * twelve more counters (HDL components/improved-rv32imac/perf.fpr): clocks in
++ * a fetch, in a data access and in multiply or divide, cache misses on a
++ * fetch and on a data read, data accesses, split fetches, clocks asleep,
++ * then what retired: conditional branches, taken ones, direct and indirect
++ * jumps.
++ * They are charged exactly as clocks and instructions are. On a fabric
++ * without them the first read traps. */
++enum { ST_H = 12 };
++#ifdef MPU_PERF
++static void st_hpm(unsigned *v) {
++  asm volatile("csrr %0,0xC03" : "=r"(v[0])); asm volatile("csrr %0,0xC04" : "=r"(v[1]));
++  asm volatile("csrr %0,0xC05" : "=r"(v[2])); asm volatile("csrr %0,0xC06" : "=r"(v[3]));
++  asm volatile("csrr %0,0xC07" : "=r"(v[4])); asm volatile("csrr %0,0xC08" : "=r"(v[5]));
++  asm volatile("csrr %0,0xC09" : "=r"(v[6])); asm volatile("csrr %0,0xC0A" : "=r"(v[7]));
++  asm volatile("csrr %0,0xC0B" : "=r"(v[8])); asm volatile("csrr %0,0xC0C" : "=r"(v[9]));
++  asm volatile("csrr %0,0xC0D" : "=r"(v[10])); asm volatile("csrr %0,0xC0E" : "=r"(v[11]));
++}
++#else
++static void st_hpm(unsigned *v) { for (unsigned k = 0; k < ST_H; k++) v[k] = 0; }
++#endif
 +enum { ST_N = 24 };
-+static struct { unsigned actor, pid, role, cyc, ins, runs; } st_row[ST_N];
++static struct { unsigned actor, pid, role, cyc, ins, runs, h[ST_H]; } st_row[ST_N];
++static unsigned st_h0[ST_H], st_th[ST_H], st_mh[ST_H];
 +static unsigned st_cur, st_c0, st_i0, st_used = 1, st_lost, st_emit, st_input;
 +static unsigned st_paint_c, st_paint_i, st_ent, st_tc, st_ti;
 +enum { P_FLAT, P_BIN, P_CMP, P_EMIT, P_GPU, P_FLIP, P_TEST, P_N };
-+static unsigned st_pc[P_N], st_pi[P_N], st_mc, st_mi, st_items;
-+#define ST_MARK() (st_mc = st_cyc(), st_mi = st_ins())
-+#define ST_ADD(k) (st_pc[k] += st_cyc() - st_mc, st_pi[k] += st_ins() - st_mi, ST_MARK())
++static unsigned st_pc[P_N], st_pi[P_N], st_ph[P_N][ST_H], st_mc, st_mi, st_items;
++static void st_mark(void) { st_mc = st_cyc(); st_mi = st_ins(); st_hpm(st_mh); }
++static void st_add(unsigned k) {
++  unsigned h[ST_H];
++  st_pc[k] += st_cyc() - st_mc; st_pi[k] += st_ins() - st_mi;
++  st_hpm(h);
++  for (unsigned j = 0; j < ST_H; j++) st_ph[k][j] += h[j] - st_mh[j];
++  st_mark();
++}
++#define ST_MARK() st_mark()
++#define ST_ADD(k) st_add(k)
 +static struct { int slot; unsigned items; } st_ly[16];
 +static unsigned st_lyn;
 +static void st_layer(int slot,unsigned items) { if (st_lyn < 16) { st_ly[st_lyn].slot = slot; st_ly[st_lyn].items = items; st_lyn++; } }
@@ -26,7 +117,9 @@
 +static struct { unsigned row, cyc, ins; } st_tr[ST_TR];
 +static unsigned st_trn, st_seg_c, st_seg_i;
 +static void st_charge(void) {
-+  unsigned c = st_cyc(), i = st_ins();
++  unsigned c = st_cyc(), i = st_ins(), h[ST_H];
++  st_hpm(h);
++  for (unsigned j = 0; j < ST_H; j++) { st_row[st_cur].h[j] += h[j] - st_h0[j]; st_th[j] += h[j] - st_h0[j]; st_h0[j] = h[j]; }
 +  st_seg_c += c - st_c0; st_seg_i += i - st_i0;
 +  st_row[st_cur].cyc += c - st_c0; st_row[st_cur].ins += i - st_i0;
 +  st_tc += c - st_c0; st_ti += i - st_i0;
@@ -54,9 +147,13 @@
 +static void st_cmp_done(void) { ST_ADD(P_CMP); }
 +static void st_reset(unsigned input) {
 +  st_charge();
-+  for (unsigned r = 0; r < ST_N; r++) st_row[r].cyc = st_row[r].ins = st_row[r].runs = 0;
++  for (unsigned r = 0; r < ST_N; r++) {
++    st_row[r].cyc = st_row[r].ins = st_row[r].runs = 0;
++    for (unsigned j = 0; j < ST_H; j++) st_row[r].h[j] = 0;
++  }
 +  st_paint_c = st_paint_i = st_ent = st_tc = st_ti = st_lost = 0;
-+  for (unsigned k = 0; k < P_N; k++) st_pc[k] = st_pi[k] = 0;
++  for (unsigned j = 0; j < ST_H; j++) st_th[j] = 0;
++  for (unsigned k = 0; k < P_N; k++) { st_pc[k] = st_pi[k] = 0; for (unsigned j = 0; j < ST_H; j++) st_ph[k][j] = 0; }
 +  st_input = input;
 +  st_trn = 0; st_seg_c = st_seg_i = 0; st_lyn = 0; st_ents = 0;
 +}
@@ -64,8 +161,19 @@
 +  while (*name) qcon_putc(*name++);
 +  probe_number(value);
 +}
++#ifdef MPU_PERF
++static void st_where(const unsigned *h) {
++  static const char *const name[ST_H] = {" fetch="," data="," long="," fmiss="," dmiss="," access="," split="," sleep=",
++    " branch="," taken="," jump="," indirect="};
++  for (unsigned j = 0; j < ST_H; j++) st_num(name[j], h[j]);
++  qcon_putc(10);
++}
++#endif
 +static void st_report(void) {
 +  st_charge();
++#ifdef MPU_PERF
++  st_num("st where all clocks=", st_tc); st_num(" instr=", st_ti); st_where(st_th);
++#endif
 +  st_num("stages input=", st_input); st_num(" clocks=", st_tc); st_num(" instr=", st_ti);
 +  st_num(" paintclocks=", st_paint_c); st_num(" paintinstr=", st_paint_i);
 +  st_num(" items=", st_items); st_num(" entities=", st_ents); st_num(" lost=", st_lost); qcon_putc(10);
@@ -74,12 +182,18 @@
 +  for (unsigned k = 0; k < P_N; k++) {
 +    st_num("st part=", k); qcon_putc(' '); for (const char *q = part[k]; *q; q++) qcon_putc(*q);
 +    st_num(" clocks=", st_pc[k]); st_num(" instr=", st_pi[k]); qcon_putc(10);
++#ifdef MPU_PERF
++    st_num("st where part=", k); st_where(st_ph[k]);
++#endif
 +  }
 +  for (unsigned r = 0; r < st_used; r++) {
 +    if (!st_row[r].cyc) continue;
 +    st_num("st row=", r); st_num(" actor=", st_row[r].actor); st_num(" pid=", st_row[r].pid);
 +    st_num(" role=", st_row[r].role); st_num(" clocks=", st_row[r].cyc);
 +    st_num(" instr=", st_row[r].ins); st_num(" runs=", st_row[r].runs); qcon_putc(10);
++#ifdef MPU_PERF
++    st_num("st where row=", r); st_where(st_row[r].h);
++#endif
 +  }
 +  {
 +    for (unsigned k = 0; k < st_trn && (st_input || k < 40); k++) {
@@ -87,14 +201,14 @@
 +      st_num(" clocks=", st_tr[k].cyc); st_num(" instr=", st_tr[k].ins); qcon_putc(10);
 +    }
 +  }
-+  st_c0 = st_cyc(); st_i0 = st_ins(); /* the report itself is not charged */
++  st_c0 = st_cyc(); st_i0 = st_ins(); st_hpm(st_h0); /* the report itself is not charged */
 +  st_reset(0);
 +}
 +#endif
  static int begin_frame(void) {
  #ifdef MPU_HUD
    ui_reset();
-@@ -253,6 +340,9 @@
+@@ -253,6 +393,9 @@ static int paint_rows(int first, int end) {
        drawn=0;
        begin_cycles=GPU[4];
        begin_busy=GPU[8];
@@ -104,7 +218,7 @@
        if (!moving && !retain_scene()) return 0;
      }
    }
-@@ -296,7 +386,13 @@
+@@ -296,7 +439,13 @@ static int paint_rows(int first, int end) {
  #ifdef MPU_GAME
  #ifdef MPU_HUD
  #ifdef MPU_RETAINED
@@ -118,7 +232,7 @@
  #else
        int n = ui_used ? ui_directory(DESC,x,y) : directory(DESC,x,y);
  #endif
-@@ -321,18 +417,30 @@
+@@ -321,18 +470,30 @@ static int paint_rows(int first, int end) {
        GPU[0] = n;
        if (!wait_for(GPU,1,0) || !wait_for(VIDEO,1,0)) return 0;
        VIDEO[1] = target*8192 + y*8 + x/TILE_W;
@@ -149,7 +263,7 @@
    if (!moving && ui_used) {
      report_observation();
      if (glyphs("Row01")) { for (const char *p="rows first\n";*p;p++) qcon_putc(*p); }
-@@ -342,6 +450,9 @@
+@@ -342,6 +503,9 @@ static int paint_rows(int first, int end) {
    if (ui_used) report_observation();
  #endif
  #endif
@@ -159,10 +273,11 @@
  #ifdef MPU_GAME
  #ifdef MPU_HUD
    if (ui_used) {
-@@ -380,6 +491,18 @@
+@@ -379,6 +543,18 @@ static V draw(V kind, V x, V y, V w, V h, V data) {
+       for (const char *p = "fixture note presented\n"; *p; ++p) hal_putc(*p);
      return TAG(ok);
    }
- #endif
++#endif
 +#ifdef MPU_STAGES
 +  st_row[st_cur].role |= 1;
 +  if (UNTAG(kind) == 4 || UNTAG(kind) == 5 || UNTAG(kind) == 15) {
@@ -174,11 +289,10 @@
 +    if (st_emit) { st_emit = 0; st_report(); }
 +    return TAG(ok);
 +  }
-+#endif
+ #endif
    if (UNTAG(kind) == 0) return TAG(begin_frame());
    if (UNTAG(kind) == 4) return TAG(paint_rows(0,300));
-   if (UNTAG(kind) == 5) return TAG(paint_rows(300,600));
-@@ -465,6 +588,9 @@
+@@ -465,6 +641,9 @@ static V read_key(V unused) {
  #ifdef MPU_RETAINED
    if (retained) {
      last_input=GPU[4]; input_pending=1;
@@ -188,69 +302,34 @@
      unsigned pos=evt[1]+256u*evt[2]+65536u*evt[3];
  #ifdef MPU_WINDOW_TEST
      if (evt[0]==1 && pos==65536+64) {
---- a/bsp/spectre-mpu/retained.h
-+++ b/bsp/spectre-mpu/retained.h
-@@ -32,6 +32,10 @@
- #define layers (&retained_mem.layers)
- #endif
- static unsigned current_scene, retained;
+diff --git a/hal/link/qlink_port.h b/hal/link/qlink_port.h
+index 34ccc320..83b29551 100644
+--- a/hal/link/qlink_port.h
++++ b/hal/link/qlink_port.h
+@@ -88,7 +88,13 @@ typedef struct qport_serial {
+ /* console output written while no host is attached: the latest bytes are
+  * kept and replayed when a session opens, after a line that says how many
+  * earlier bytes were dropped (nobody could have read them) */
 +#ifdef MPU_STAGES
-+static void st_bin_done(void);
-+static void st_cmp_done(void);
++/* The stage-time kernel prints a report of several KiB after every scene,
++ * also while no host is listening: keep all of it. */
++#define QPORT_BACKLOG 65536u
++#else
+ #define QPORT_BACKLOG 4096u
 +#endif
- /* Decode directly into the unused scene. Leave the displayed list
-  * immutable until admission and every tile capacity check succeed. */
- static ui_item *next_items(void) {
-@@ -154,9 +158,15 @@
-         s->order[t][s->count[t]++]=i;
-       }
-   }
-+#ifdef MPU_STAGES
-+  st_bin_done();
-+#endif
-   for (int t=0;t<80;t++)
-     if (!retained || !same_tile(s,scenes+current_scene,t))
-       repaint[0][t]=repaint[1][t]=1;
-+#ifdef MPU_STAGES
-+  st_cmp_done();
-+#endif
-   current_scene=1-current_scene;
-   retained=1;
-   return 1;
---- a/bsp/spectre-mpu/hud.h
-+++ b/bsp/spectre-mpu/hud.h
-@@ -142,13 +142,23 @@
-   return sign*(1024*16*t/(385631-4*t));
- }
- static int ui_coord(int scaled) { return (scaled+204800+25)/50-4096; }
-+#ifdef MPU_STAGES
-+static void st_layer(int slot,unsigned items);
-+static unsigned st_ents;
-+#endif
- static V ui_entity(V mesh,V pos,V yaw,V scale,V color) {
-   int x,y,z,w,h,d,r,g,b;
-   if (!ui_xyz(pos,&x,&y,&z) || !ui_xyz(scale,&w,&h,&d) || !ui_xyz(color,&r,&g,&b) ||
-       r<0 || g<0 || b<0 || r>1000 || g>1000 || b>1000) return TAG(0);
- #ifdef MPU_RETAINED
-+#ifdef MPU_STAGES
-+  st_ents++;
-+#endif
-   if (ui_is(mesh,"layer:reset")) return TAG(layer_reset());
-   if (ui_is(mesh,"layer:begin")) return TAG(layer_begin(x));
-+#ifdef MPU_STAGES
-+  if (ui_is(mesh,"layer:commit")) st_layer(x,ui_used);
-+#endif
-   if (ui_is(mesh,"layer:commit")) return TAG(layer_commit(x));
-   if (ui_is(mesh,"layer:move")) return TAG(layer_move(x,y,z));
-   if (ui_is(mesh,"layer:clear")) return TAG(layer_clear(x));
+ 
+ typedef struct qport {
+   qport_serial io;
+diff --git a/tools/build-spectre-mpu.sol b/tools/build-spectre-mpu.sol
+index dad08690..d8c3c4b3 100644
 --- a/tools/build-spectre-mpu.sol
 +++ b/tools/build-spectre-mpu.sol
-@@ -62,7 +62,7 @@
+@@ -62,7 +62,7 @@ system root fpr bsp work mode =
    # packed 4 KiB profile to standalone surfaces and the desktop.
    interactive = app or graphics;
    slabs = if interactive then List.map (fn flag -> if flag == "-DFPR_MSG_SLAB_SZ=16376" then "-DFPR_MSG_SLAB_SZ=4088" else flag) S.smallMemory else S.smallMemory;
 -  opts = (if slot == "" then [] else ["-DHANDOFF_SLOT={slot}"]) + (if cached then ["-DMPU_RETAINED"] else []) + (if handoff then ["-DMPU_HANDOFF","-DMPU_GAME","-DFPR_IMAGE_WINDOW_START=0x80360000u","-DFPR_IMAGE_WINDOW_END=0x80600000u"] else []) + (if paged then ["-DMPU_PAGE_DISK"] else []) + (if installed then ["-DMPU_DESKTOP_SD","-DDESKTOP_IMAGE_CRC=0x{pin}u"] else []) + (if bench or mode == "windows-test" or mode == "windows-sd-test" or mode == "paged-test" or mode == "handoff-test" then ["-DMPU_WINDOW_TEST"] else []) + (if windows then ["-DMPU_HUD","-DMPU_WINDOWS"] else if mode == "hud" then ["-DMPU_HUD"] else []) + (if game then ["-DFPR_IMAGE_WINDOW_START=0x802c1000u","-DFPR_IMAGE_WINDOW_END=0x80600000u"] else []) + (if mode == "desktop-test" then ["-DMPU_TEST_NOTE"] else []) + (if interactive then [] else ["-DFPR_MSG_PACK=0"]) + slabs + (if counter then [] else ["-DSPECTRE_MPU_MIRROR"]) + ["-DSPECTRE_QLINK","-DSPECTRE_MPU","-I.","-I{bsp}","-I{actors}","-I{root}/hal/link"];
-+  opts = (if slot == "" then [] else ["-DHANDOFF_SLOT={slot}"]) + (if cached then ["-DMPU_RETAINED"] else []) + (if handoff then ["-DMPU_HANDOFF","-DMPU_GAME","-DFPR_IMAGE_WINDOW_START=0x80360000u","-DFPR_IMAGE_WINDOW_END=0x80600000u"] else []) + (if paged then ["-DMPU_PAGE_DISK"] else []) + (if installed then ["-DMPU_DESKTOP_SD","-DDESKTOP_IMAGE_CRC=0x{pin}u"] else []) + (if B.setting "MPU_STAGES" "0" == "1" then ["-DFPR_SCHED_PROBE","-DMPU_STAGES"] else []) + (if bench or mode == "windows-test" or mode == "windows-sd-test" or mode == "paged-test" or mode == "handoff-test" then ["-DMPU_WINDOW_TEST"] else []) + (if windows then ["-DMPU_HUD","-DMPU_WINDOWS"] else if mode == "hud" then ["-DMPU_HUD"] else []) + (if game then ["-DFPR_IMAGE_WINDOW_START=0x802c1000u","-DFPR_IMAGE_WINDOW_END=0x80600000u"] else []) + (if mode == "desktop-test" then ["-DMPU_TEST_NOTE"] else []) + (if interactive then [] else ["-DFPR_MSG_PACK=0"]) + slabs + (if counter then [] else ["-DSPECTRE_MPU_MIRROR"]) + ["-DSPECTRE_QLINK","-DSPECTRE_MPU","-I.","-I{bsp}","-I{actors}","-I{root}/hal/link"];
++  opts = (if slot == "" then [] else ["-DHANDOFF_SLOT={slot}"]) + (if cached then ["-DMPU_RETAINED"] else []) + (if handoff then ["-DMPU_HANDOFF","-DMPU_GAME","-DFPR_IMAGE_WINDOW_START=0x80360000u","-DFPR_IMAGE_WINDOW_END=0x80600000u"] else []) + (if paged then ["-DMPU_PAGE_DISK"] else []) + (if installed then ["-DMPU_DESKTOP_SD","-DDESKTOP_IMAGE_CRC=0x{pin}u"] else []) + (if B.setting "MPU_STAGES" "0" == "1" then ["-DFPR_SCHED_PROBE","-DMPU_STAGES"] else []) + (if B.setting "MPU_PERF" "0" == "1" then ["-DMPU_PERF"] else []) + (if bench or mode == "windows-test" or mode == "windows-sd-test" or mode == "paged-test" or mode == "handoff-test" then ["-DMPU_WINDOW_TEST"] else []) + (if windows then ["-DMPU_HUD","-DMPU_WINDOWS"] else if mode == "hud" then ["-DMPU_HUD"] else []) + (if game then ["-DFPR_IMAGE_WINDOW_START=0x802c1000u","-DFPR_IMAGE_WINDOW_END=0x80600000u"] else []) + (if mode == "desktop-test" then ["-DMPU_TEST_NOTE"] else []) + (if interactive then [] else ["-DFPR_MSG_PACK=0"]) + slabs + (if counter then [] else ["-DSPECTRE_MPU_MIRROR"]) + ["-DSPECTRE_QLINK","-DSPECTRE_MPU","-I.","-I{bsp}","-I{actors}","-I{root}/hal/link"];
    surface = if app then [(if installed then "{bsp}/desktop_sd.c" else "{bsp}/volume.c"),"{bsp}/surface.c","{bsp}/displaycheck.c"] else if graphics then ["{bsp}/surface.c","{bsp}/displaycheck.c"] else ["{bsp}/{disk}.c"];
    inputs = List.concat [(if game then ["{bsp}/game.c"] else []),(if mode == "parity" then ["{root}/tests/mpuparity.c"] else []),surface,telemetry,S.boardDevices work,["{root}/hal/link/qlink_sruart.c"],S.qosKernelAt root work,
      (if counter then [] else ["{bsp}/display.c"]),["{actors}/system/hal.c","system/app.s"],S.units work "system"];
