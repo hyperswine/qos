@@ -453,16 +453,20 @@ FPR_FN(fpr_g_Sys_x2eretireActors, g_sys_retire_actors, 1);
 static V g_sys_reserve_pid(V d) { (void)d; return TAG((sw)__atomic_fetch_add(&g_next_pid, 1, __ATOMIC_RELAXED)); }
 FPR_FN(fpr_g_Sys_x2ereservePid, g_sys_reserve_pid, 1);
 
-/* The RPC envelope is a DECLARED FPR constructor (svc.fpr's TimedRpc),
+/* The RPC envelope is a DECLARED FPR constructor (std/storage's TimedRpc),
  * and constructor tids are content-addressed by (unit hash, type name) —
  * C cannot know the tag statically. So bindStore takes a PROTOTYPE Rpc
  * value alongside the actor: we read tid/var off its header once at
  * boot and mint real Rpc values from then on. The tid crosses the ABI
  * as data, which is the only place it can honestly live. */
 static V g_sys_bind_store(V a, V rpc_proto) {
-  if (!ISPTR(rpc_proto) || ((hdr_t *)rpc_proto)->var != 1)
+  if (!ISPTR(rpc_proto))
     fpr_cpanic("Sys.bindStore: expected TimedRpc prototype");
   hdr_t *p = (hdr_t *)rpc_proto;
+  /* mkrpc writes six fields. The variant number follows the storage
+   * module's constructor declaration order and can change between pins. */
+  if (fpr_layout_fields(p->tid, p->var) != 6)
+    fpr_cpanic("Sys.bindStore: expected six-field TimedRpc prototype");
   g_rpc_tid = p->tid;
   g_rpc_var = p->var;
   g_store_actor = a;
