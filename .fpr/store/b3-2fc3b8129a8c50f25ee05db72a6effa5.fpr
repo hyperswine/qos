@@ -1,0 +1,222 @@
+# Intent: Server-side namespace registry and generic endpoint owner loops
+# (directory lister, stateless callback owner, and lease-bounded deadline owner).
+# Ownership: Runs as OS service actors spawned by System; clients and services
+# must share the same pinned ep.fpr wire version.
+# Contract: Exports NsSt, Lease, namespace, lister, simple, and simpleUntil,
+# plus re-exported ep.fpr message constructors.
+# Invariants: Namespace authorizes NsOpen by caller pid and forwards envelopes
+# to the registered owner, through an actor of its own (carry): what an owner
+# hears from the namespace itself is only ever the answer to its own request.
+# Claiming or withdrawing a name compares it with the registered names by the
+# built-in ==, so a start that claims every file on a disk is not held up.
+# namespace/lister/simple use AC.tidySmall for bounded heap reclamation;
+# simpleUntil caps handles at 64 with 60s leases and sweeps dead/expired
+# clients on each request.
+#
+# Endpoint owners. Clients and services must share the same ep wire version.
+
+EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+
+Open = EP.Open. Read = EP.Read. Write = EP.Write. Close = EP.Close.
+Opened = EP.Opened. Refused = EP.Refused.
+NsReg = EP.NsReg. NsUnreg = EP.NsUnreg. NsOpen = EP.NsOpen.
+NsGrant = EP.NsGrant. NsList = EP.NsList.
+
+
+# The only durable namespace state is the registry and grants. Adaptive
+# copying reclaims request history after about 32 KiB of temporary work.
+NsSt = Type (NsSt (List (String, Actor EP.Ep)) (List (Int, List (String, String))) AC.Tidy).
+
+Lease = Type (Lease Int String AnyActor Int).
+
+# An open for an owner, and who is told whether it was delivered.
+Carry = Type (Carry (Actor EP.Ep) EP.Ep (Reply (Result Unit String))).
+
+namespace : Self EP.Ns -> Unit .
+namespace self =
+  carrier = T.startWith (AC.Static 1) carry;
+  _ = Sys.loop (NsSt Nil Nil AC.tidySmall) (nsStep carrier self); Unit.
+
+# Directory handles remain live across reclamation.
+lister : Actor EP.Ns -> Self EP.Ep -> Unit .
+lister ns self = _ = Sys.loop (Nil, 1, AC.tidySmall) (lsStep ns self); Unit.
+
+# Stateless callback service, retaining its callbacks and open handles.
+simple : (Me -> AnyActor -> String -> Result EP.IoV String) -> (Me -> AnyActor -> String -> EP.IoV -> Result EP.IoV String) -> Self EP.Ep -> Unit .
+simple rd wr self = _ = Sys.loop ((rd, wr), (Nil, 1), AC.tidySmall) (sStep self); Unit.
+
+# Deadline-aware callbacks; same open/close namespace protocol. Each timed
+# operation forwards its original absolute budget rather than starting anew.
+# Files opens are leases: abandoned opens expire after 60 seconds, dead
+# clients are swept on the next request, and at most 64 handles are retained.
+simpleUntil : (Int -> Me -> AnyActor -> String -> Result EP.IoV String) -> (Int -> Me -> AnyActor -> String -> EP.IoV -> Result EP.IoV String) -> Self EP.Ep -> Unit .
+simpleUntil rd wr self = _ = Sys.loop (Nil, 1) (untilStep rd wr self); Unit.
+
+# ---- Helpers ----
+
+nsStep : Actor Carry -> Self EP.Ns -> NsSt -> (Bool, NsSt) .
+nsStep carrier self (NsSt ents grants tidy) =
+  ((es, gs), t) = T.tidy self ((ents, grants), tidy);
+  (True, nsMsg carrier (T.me self) (NsSt es gs t) (T.take self)).
+
+# Opens reach their owners from here and not from the namespace, because an
+# owner asks the namespace things too: the file manager claims and withdraws
+# names, the lister reads them. It waits for the answer by its sender, and an
+# open from that same sender would be read as the answer. The send is tried
+# once: this actor waits for nobody, so the namespace, which waits for it, is
+# never held up by an owner.
+carry : Self Carry -> Unit .
+carry self = T.serveEach self carried Unit.
+carried : Unit -> Carry -> Unit .
+carried u (Carry owner open to) = _ = T.reply to (T.tell owner open); Unit.
+
+# The rules are EP.nsMsg's; this state also carries when to reclaim, and an open
+# goes to its owner through the carrier. A claim and a withdrawal are decided
+# here, by EP.nsReg's and EP.nsUnreg's rules and with their answers, because
+# the pinned ep compares two names of one length a byte at a step (its strEq
+# is coreutil v3.0's loop, about 1.5 us for 30 bytes): a start claims every
+# file the disk's record names, each compared with all before it, and 2,000
+# files took 2.6 s of it. tests/startbench.fpr measures that start.
+nsMsg : Actor Carry -> Me -> NsSt -> EP.Ns -> NsSt .
+nsMsg carrier me (NsSt ents grants tidy) q = case q of
+    NsOpen url mode to -> nsOpen carrier me ents grants url mode to >> NsSt ents grants tidy
+  | NsGrant pid gs to ->
+      # grantsOf uses the first row for a PID and defaults to Nil.
+      # Remove obsolete rows so revoked processes retain no grant history.
+      next = case gs of
+          Nil -> withoutPid grants pid
+        | _ -> (pid, EP.copyGrants gs) :: withoutPid grants pid;
+      T.reply to (Ok 1) >> NsSt ents next tidy
+  | NsReg url owner to -> (case ownerOf ents url of
+        Some other -> T.reply to (Err "taken: {url}") >> NsSt ents grants tidy
+      | None -> T.reply to (Ok 1) >> NsSt (EP.cat ents ((String.cat url "", owner) :: Nil)) grants tidy)
+  | NsUnreg url to0 ->
+      (from, to) = EP.caller to0;
+      if EP.ownedBy from (ownerOf ents url)
+        then T.reply to (Ok 1) >> NsSt (without ents url) grants tidy
+        else T.reply to (Err "not the owner of {url}") >> NsSt ents grants tidy
+  | other ->
+      EP.NsSt es gs = EP.nsMsg (EP.NsSt ents grants) other;
+      NsSt es gs tidy.
+
+# EP.nsOpen: authorize by the CALLER's pid, resolve, hand the open over. The
+# client hears the owner and the id only once the open is in the owner's mailbox.
+nsOpen : Actor Carry -> Me -> List (String, Actor EP.Ep) -> List (Int, List (String, String)) -> String -> String -> Reply (Result (Actor EP.Ep, Int) String) -> Result Unit String .
+nsOpen carrier me ents grants url mode to0 =
+  (from, to) = EP.caller to0;
+  if not (EP.allowed grants (Sys.pidOf from) url mode) then T.reply to (Err "not granted: {url} ({mode})") else
+  case EP.resolve ents url of
+      None -> T.reply to (Err "no such url: {url}")
+    | Some owner ->
+        id = Sys.nextId Unit;
+        open = EP.Open url mode (T.now (T.Later (T.toInt (T.untyped from)) id (T.toInt owner)));
+        (case T.call me carrier (Carry owner open) of
+            Ok (Ok u) -> T.reply to (Ok (owner, id))
+          | Ok (Err why) -> T.reply to (Err "{url}: its owner {why}")
+          | Err why -> T.reply to (Err "{url}: not delivered, {why}")).
+
+# EP.ownerOf and EP.without, with the built-in comparison.
+ownerOf : (ents : List (String, Actor EP.Ep) | measure ents) -> String -> Option (Actor EP.Ep) .
+ownerOf ents url = case ents of
+    Nil -> None
+  | (u, o) :: r -> if u == url then Some o else ownerOf r url.
+
+without : (ents : List (String, Actor EP.Ep) | measure ents) -> String -> List (String, Actor EP.Ep) .
+without ents url = case ents of
+    Nil -> Nil
+  | (u, o) :: r -> if u == url then without r url else (u, o) :: without r url.
+
+withoutPid : (xs : List (Int, List (String, String)) | measure xs) -> Int -> List (Int, List (String, String)) .
+withoutPid xs pid = case xs of
+    Nil -> Nil
+  | row :: rest -> (p, _) = row;
+      if p == pid then withoutPid rest pid else row :: withoutPid rest pid.
+
+lsStep : Actor EP.Ns -> Self EP.Ep -> (List (Int, String), Int, AC.Tidy) -> (Bool, (List (Int, String), Int, AC.Tidy)) .
+lsStep ns self (hs, next, tidy) =
+  ((hs2, next2), t2) = T.tidy self ((hs, next), tidy);
+  (hs3, next3) = EP.lsMsg ns (T.me self) hs2 next2 (T.take self);
+  (True, (hs3, next3, t2)).
+
+sStep self ((rd, wr), (hs, next), tidy) = case tidy of
+  AC.Tidy slack limit ->
+    # Below the limit T.tidy hands its pair back unchanged: test the limit
+    # first, so the common request builds no state tuple to take apart.
+    ((rd2, wr2), (hs2, next2), t2) =
+      if heapUsed Unit < limit then ((rd, wr), (hs, next), tidy)
+      else
+        (((rd3, wr3), (hs3, next3)), t3) = T.tidy self (((rd, wr), (hs, next)), tidy);
+        ((rd3, wr3), (hs3, next3), t3);
+    (hs4, next4) = EP.sMsg (rd2, wr2) (T.me self) (hs2, next2) (T.take self);
+    (True, ((rd2, wr2), (hs4, next4), t2)).
+
+untilStep rd wr self state =
+  (handles, next) = state;
+  command = T.take self;
+  # ONE clock read per request: the sweep, the Open lease, the Timed check
+  # and an untimed operation's 10 s budget all use this `now`.
+  now = AC.nowMs Unit;
+  # When nothing expired or died, `cur` is the state the loop already holds
+  # and a Read or Write hands it back as is: no list or pair is rebuilt.
+  cur = if allLive now handles then state else (sweepLeases now handles, next);
+  (True, untilDispatch rd wr (T.me self) now cur command).
+
+untilDispatch rd wr me now cur command =
+  (handles, next) = cur;
+  case command of
+    EP.Open url mode to0 -> if leaseCount handles >= 64 or String.len url > 2048 then
+      _ = T.reply to0 (EP.Refused "endpoint: handle budget exhausted"); cur
+      else (from, to) = EP.caller to0; _ = T.reply to (EP.Opened next);
+        (Lease next (String.cat url "") from (now + 60000) :: handles, next + 1)
+  | EP.Timed until q -> if now >= until then _ = EP.refuse EP.late q; cur
+      else untilOperation rd wr until me cur q
+  | other -> untilOperation rd wr (now + 10000) me cur other.
+
+untilOperation rd wr until me cur command =
+  (handles, next) = cur;
+  case command of
+    EP.Read h n to0 -> (from, to) = EP.caller to0;
+      _ = T.reply to (case findLease handles h from of
+          None -> Err "no such handle"
+        | Some url -> rd until me from url);
+      cur
+  | EP.Write h value to0 -> (from, to) = EP.caller to0;
+      _ = T.reply to (case findLease handles h from of
+          None -> Err "no such handle"
+        | Some url -> wr until me from url value);
+      cur
+  | EP.Close h to0 -> (from, to) = EP.caller to0; _ = T.reply to (Ok 0); (removeLease handles h from, next)
+  | other -> _ = EP.refuse "endpoint: invalid timed operation" other; cur.
+
+# A lease is swept once it has expired or its client has ended. The list is
+# rebuilt only when one has (allLive first, without allocating).
+allLive : Int -> (xs : List Lease | measure xs) -> Bool .
+allLive now xs = case xs of
+    Nil -> True
+  | Lease h url client until :: rest ->
+      if now >= until or not (EP.live client) then False else allLive now rest.
+
+sweepLeases : Int -> (xs : List Lease | measure xs) -> List Lease .
+sweepLeases now xs = case xs of
+    Nil -> Nil
+  | Lease h url client until :: rest ->
+      tail = sweepLeases now rest;
+      if now >= until or not (EP.live client) then tail else Lease h url client until :: tail.
+
+leaseCount : (xs : List Lease | measure xs) -> Int .
+leaseCount xs = case xs of
+    Nil -> 0
+  | _ :: rest -> 1 + leaseCount rest.
+
+# the url of a handle this client opened
+findLease : (xs : List Lease | measure xs) -> Int -> AnyActor -> Option String .
+findLease xs h from = case xs of
+    Nil -> None
+  | Lease id url client until :: rest -> if id == h then (if T.same client from then Some url else None) else findLease rest h from.
+
+removeLease : (xs : List Lease | measure xs) -> Int -> AnyActor -> List Lease .
+removeLease xs h from = case xs of
+    Nil -> Nil
+  | Lease id url client until :: rest -> if id == h and T.same client from then rest else Lease id url client until :: removeLease rest h from.

@@ -160,9 +160,9 @@ jobs:
           if [ "$QOS_NIGHTLY" = 1 ]; then
             sol tools/allocator-properties.sol --seed "$((GITHUB_RUN_NUMBER % 2147483646 + 1))" --steps 8192
           fi
-          sol tools/native-fixtures.sol plic virtio netpolicy blockrange leaseslots blocklifecycle disknative fsbench nativesave svcurl modulefns
+          sol tools/native-fixtures.sol plic virtio netpolicy blockrange leaseslots blocklifecycle disknative fsbench nativesave svcurl modulefns coreutilbytes
           # a function's word is as wide as a pointer, so this one runs on both widths
-          sol tools/native-fixtures.sol rv32 modulefns
+          sol tools/native-fixtures.sol rv32 modulefns coreutilbytes
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -450,7 +450,7 @@ jobs:
         run: |
           export PATH="$(brew --prefix lld)/bin:$PATH"
           "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol guishell panemvu appjobs
-          "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol filelazy bufferedsave recoverycopies twosessions
+          "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol filelazy bufferedsave recoverycopies twosessions coreutilbytes
           "$FPRISC_ROOT/fpr" sol tools/hosted-fixtures.sol runprog
       - name: Smoke qos new and qos build
         run: |

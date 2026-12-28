@@ -7,6 +7,8 @@
 # Invariants: Namespace authorizes NsOpen by caller pid and forwards envelopes
 # to the registered owner, through an actor of its own (carry): what an owner
 # hears from the namespace itself is only ever the answer to its own request.
+# Claiming or withdrawing a name compares it with the registered names by the
+# built-in ==, so a start that claims every file on a disk is not held up.
 # namespace/lister/simple use AC.tidySmall for bounded heap reclamation;
 # simpleUntil caps handles at 64 with 60s leases and sweeps dead/expired
 # clients on each request.
@@ -71,7 +73,12 @@ carried : Unit -> Carry -> Unit .
 carried u (Carry owner open to) = _ = T.reply to (T.tell owner open); Unit.
 
 # The rules are EP.nsMsg's; this state also carries when to reclaim, and an open
-# goes to its owner through the carrier.
+# goes to its owner through the carrier. A claim and a withdrawal are decided
+# here, by EP.nsReg's and EP.nsUnreg's rules and with their answers, because
+# the pinned ep compares two names of one length a byte at a step (its strEq
+# is coreutil v3.0's loop, about 1.5 us for 30 bytes): a start claims every
+# file the disk's record names, each compared with all before it, and 2,000
+# files took 2.6 s of it. tests/startbench.fpr measures that start.
 nsMsg : Actor Carry -> Me -> NsSt -> EP.Ns -> NsSt .
 nsMsg carrier me (NsSt ents grants tidy) q = case q of
     NsOpen url mode to -> nsOpen carrier me ents grants url mode to >> NsSt ents grants tidy
@@ -82,6 +89,14 @@ nsMsg carrier me (NsSt ents grants tidy) q = case q of
           Nil -> withoutPid grants pid
         | _ -> (pid, EP.copyGrants gs) :: withoutPid grants pid;
       T.reply to (Ok 1) >> NsSt ents next tidy
+  | NsReg url owner to -> (case ownerOf ents url of
+        Some other -> T.reply to (Err "taken: {url}") >> NsSt ents grants tidy
+      | None -> T.reply to (Ok 1) >> NsSt (EP.cat ents ((String.cat url "", owner) :: Nil)) grants tidy)
+  | NsUnreg url to0 ->
+      (from, to) = EP.caller to0;
+      if EP.ownedBy from (ownerOf ents url)
+        then T.reply to (Ok 1) >> NsSt (without ents url) grants tidy
+        else T.reply to (Err "not the owner of {url}") >> NsSt ents grants tidy
   | other ->
       EP.NsSt es gs = EP.nsMsg (EP.NsSt ents grants) other;
       NsSt es gs tidy.
@@ -101,6 +116,17 @@ nsOpen carrier me ents grants url mode to0 =
             Ok (Ok u) -> T.reply to (Ok (owner, id))
           | Ok (Err why) -> T.reply to (Err "{url}: its owner {why}")
           | Err why -> T.reply to (Err "{url}: not delivered, {why}")).
+
+# EP.ownerOf and EP.without, with the built-in comparison.
+ownerOf : (ents : List (String, Actor EP.Ep) | measure ents) -> String -> Option (Actor EP.Ep) .
+ownerOf ents url = case ents of
+    Nil -> None
+  | (u, o) :: r -> if u == url then Some o else ownerOf r url.
+
+without : (ents : List (String, Actor EP.Ep) | measure ents) -> String -> List (String, Actor EP.Ep) .
+without ents url = case ents of
+    Nil -> Nil
+  | (u, o) :: r -> if u == url then without r url else (u, o) :: without r url.
 
 withoutPid : (xs : List (Int, List (String, String)) | measure xs) -> Int -> List (Int, List (String, String)) .
 withoutPid xs pid = case xs of
