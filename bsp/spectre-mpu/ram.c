@@ -5,6 +5,14 @@
 #include "desktop_volume.h"
 #include "game_volume.h"
 #define DIVIDER REG(MPU_UART + 16)
+#ifdef SPU_SERVER
+/* The Spectre-SPU's server kernels carry a whole application and its
+ * libraries. Nothing but SDRAM bounds an image loaded over the UART; the
+ * 2 MiB of board.h is the SD boot slot's size. 4 MiB leaves the other half
+ * of memory for the heap. */
+#undef MAX_BYTES
+#define MAX_BYTES 0x400000u
+#endif
 static unsigned get(void) {
   while (!(UART_STATUS & 2)) {
   }

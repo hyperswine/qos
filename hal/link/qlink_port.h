@@ -121,6 +121,11 @@ typedef struct qport {
   uint32_t file_max;
   int file_state; /* 0 idle, 1 waiting, 2 answered */
   uint8_t file_status;
+  /* A channel the port does not know (8 and above: sockets, qlink_sock.c)
+   * goes to whoever claimed it. -1 refuses a reliable frame, as deliver
+   * does. NULL: such frames are dropped. */
+  int (*other)(void *ctx, uint8_t ch, const uint8_t *payload, uint32_t n);
+  void *other_ctx;
 } qport_t;
 
 void qport_init(qport_t *p, const qport_serial *io);

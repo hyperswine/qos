@@ -302,6 +302,8 @@ static int deliver(void *ctx, uint8_t ch, const uint8_t *b, size_t n) {
     clock_frame(p, b, n);
   } else if (ch == QLINK_CH_FILES) {
     file_bytes(p, b, (uint32_t)n);
+  } else if (ch > QLINK_CH_LOG && p->other) {
+    return p->other(p->other_ctx, ch, b, (uint32_t)n);
   }
   return 0;
 }

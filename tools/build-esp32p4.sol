@@ -1,0 +1,92 @@
+# Intent: Build a QOS kernel for the ESP32-P4 Function EV board whose program
+# is a server written for a hosted machine (logbook, inventory), as
+# tools/build-spectre-spu.sol does for the Spectre-SPU: the same runtime,
+# hosted primitives (hal/os/os.c) and program source, on this board's hooks
+# (hal/esp32p4/kernel.c) with connections over the C6's Wi-Fi (hal/net).
+# Owns: this profile's inputs and flags, and the loader image.
+# FPRISC_ROOT=... P4_WIFI_ENV=FILE fpr sol tools/build-esp32p4.sol NEW_OUTPUT ENTRY.fpr [ARGUMENTS [SEED_DIR]]
+#   P4_WIFI_ENV a file with the lines WIFI_SSID=... and WIFI_PASSWORD=...
+#               (everything after the first = is the value). The network's
+#               name and passphrase end up in NEW_OUTPUT/wifi_secret.h and
+#               inside kernel.bin: keep NEW_OUTPUT out of any repository.
+#   ENTRY.fpr, ARGUMENTS, SEED_DIR as for build-spectre-spu.sol.
+# Makes NEW_OUTPUT/loader.bin (for the ROM downloader: esptool load_ram) and
+# NEW_OUTPUT/kernel.bin (which the loader takes over the UART). Nothing here
+# writes the board's flash.
+B = use "sol/lib/build".
+K = use "sdk/sdk".
+S = use "../hal/spectre/actors/spectre-build".
+V = use "../hal/os/server-build".
+
+# The HP core is rv32imafc; the runtime keeps no float state, so the
+# soft-float ABI and no F.
+march = "rv32imac_zicsr_zifencei".
+# the board hooks hal/esp32p4/kernel.c supplies in place of the virt layer's
+unused = List.map (fn name -> "-Dhal_{name}=virt_{name}") ["mtime","timer_arm","timer_park","ipi_send","ipi_clear","putc","poweroff","wfi_enable","wfi"].
+
+# NAME=value lines of the Wi-Fi file as C byte lists, so no character of a
+# name or passphrase needs escaping.
+secretHeader path =
+  rows = List.filter (fn l -> String.contains "=" l and not (String.startsWith "#" (String.trim l))) (String.lines (K.readText path));
+  valueOf name = case List.filter (fn l -> String.startsWith "{name}=" l) rows of
+      [l] -> String.slice l (String.len name + 1) (String.len l)
+    | [] -> error "{path} has no {name}= line"
+    | _ -> error "{path} has more than one {name}= line";
+  bytes text = "{openBrace}{String.join "," (List.map (fn c -> "{c}") (String.codes text))}{closeBrace}";
+  ssid = valueOf "WIFI_SSID";
+  pass = valueOf "WIFI_PASSWORD";
+  _ = K.check "WIFI_SSID is empty or longer than the 32 bytes a network name can have" (String.len ssid > 0 and String.len ssid <= 32);
+  _ = K.check "WIFI_PASSWORD is empty or longer than the 64 bytes WPA allows" (String.len pass > 0 and String.len pass <= 64);
+  "#define WIFI_SSID_BYTES {bytes ssid}\n#define WIFI_PASSWORD_BYTES {bytes pass}\n".
+openBrace = String.fromCode 123.
+closeBrace = String.fromCode 125.
+
+loader p4 work =
+  _ = B.inDirectory work [] [S.cc,"-march=rv32imc_zicsr","-mabi=ilp32","-Os","-ffreestanding","-nostdlib","-mno-relax","-msmall-data-limit=0",
+    "-ffunction-sections","-fdata-sections","-Wall","-Wextra","-I{p4}","-T","{p4}/ram.ld","-Wl,--gc-sections",
+    "{p4}/start.S","{p4}/trap.c","{p4}/board.c","{p4}/clock.c","{p4}/psram.c","{p4}/loader.c","-lgcc","-o","loader.elf"];
+  B.inDirectory work [] ["/usr/bin/env","esptool.py","--chip","esp32p4","elf2image","--flash_size","32MB","-o","loader.bin","loader.elf"].
+
+kernel root fpr p4 work entry arguments =
+  K.mkdirs "{work}/system";
+  K.mkdirs "{work}/src/machine";
+  K.copyTree "{fpr}/runtime" "{work}/src/runtime";
+  K.copyTree "{fpr}/machine/virt" "{work}/src/machine/virt";
+  K.copy "{root}/hal/spectre/actors/atomic.c" "{work}/atomic.c";
+  # The program is compiled from where its project is, so its own modules resolve.
+  _ = B.inDirectory "{work}/system" [("FPR_PATH",fpr),("LC_ALL","C.UTF-8")] ["{fpr}/fpr","compile","--system=qos-native","--target=rv32",
+    "--prelude={fpr}/core/prelude.fpr",entry,"app.s"];
+  # One program, no loaded processes: the small-memory sizes of the 8 MiB
+  # board (spectre-build.sol smallMemory) leave the most heap here too.
+  flags = S.flagsAt "0" march + S.smallMemory + S.words (B.setting "SERVER_CFLAGS" "") +
+    ["-DFPR_MSG_PACK=0","-DOS_ARGS=\"{arguments}\"","-I.","-I{p4}","-I{root}/hal/os","-I{root}/hal/net"];
+  _ = B.inDirectory work [] (List.concat [[S.cc],flags,unused,["-c","src/machine/virt/hal.c","-o","hal.o"]]);
+  inputs = List.concat [["{p4}/start.S","{p4}/trap.c","{p4}/board.c","{p4}/hosted.c","{p4}/wifi.c","{p4}/kernel.c","{root}/hal/net/net.c",
+    "{root}/hal/os/os.c","{root}/hal/os/ramfs.c","{root}/hal/os/csprng.c","seed.S","{root}/hal/core/lifecycle.c","system/app.s"],S.units work "system",
+    ["src/machine/virt/ctx.S","src/machine/virt/ctx_fab.c","src/machine/virt/memshim.c"],
+    List.map (fn name -> "src/runtime/{name}.c") S.withMod,["hal.o","atomic.c"]];
+  _ = B.inDirectory work [] (List.concat [[S.cc],flags,["-nostdlib","-Wl,--gc-sections","-T","{p4}/kernel.ld"],inputs,["-lgcc","-o","kernel.elf"]]);
+  B.inDirectory work [] [S.objcopy,"-O","binary","kernel.elf","kernel.bin"].
+
+>! (output,entry,arguments,seed) = case args Unit of
+      [d,e] -> (d,K.realpath e,"","")
+    | [d,e,a] -> (d,K.realpath e,a,"")
+    | [d,e,a,s] -> (d,K.realpath e,a,K.realpath s)
+    | _ -> error "usage: build-esp32p4.sol NEW_OUTPUT ENTRY.fpr [ARGUMENTS [SEED_DIR]]";
+  root = K.qosRoot;
+  fpr = K.fpriscRoot root;
+  p4 = "{root}/hal/esp32p4";
+  wifi = B.setting "P4_WIFI_ENV" "";
+  K.check "set P4_WIFI_ENV to a file with WIFI_SSID= and WIFI_PASSWORD= lines: the kernel joins that network" (wifi != "");
+  K.check "expected a new build directory" (not (K.pathExists output));
+  K.check "an argument holds a double quote or a backslash, which the build cannot pass on" (not (String.contains "\"" arguments) and not (String.contains "\\" arguments));
+  K.mkdirs output;
+  work = K.realpath output;
+  K.writeText "{work}/wifi_secret.h" "";
+  _ = K.command ["/bin/chmod","600","{work}/wifi_secret.h"];
+  K.writeText "{work}/wifi_secret.h" (secretHeader wifi);
+  K.writeText "{work}/seed.S" (V.seedTable seed);
+  loader p4 work >>
+  kernel root fpr p4 work entry arguments >>
+  B.command ["riscv64-unknown-elf-size","{work}/loader.elf","{work}/kernel.elf"] >>
+  print "Kernel SHA256 {K.sha256 "{work}/kernel.bin"}".

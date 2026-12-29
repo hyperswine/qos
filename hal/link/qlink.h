@@ -54,7 +54,8 @@
 
 enum {
   QLINK_CH_CONTROL = 0, QLINK_CH_CONSOLE = 1, QLINK_CH_INPUT = 2, QLINK_CH_DISPLAY = 3,
-  QLINK_CH_CLOCK = 4, QLINK_CH_FILES = 5, QLINK_CH_AUDIO = 6, QLINK_CH_LOG = 7
+  QLINK_CH_CLOCK = 4, QLINK_CH_FILES = 5, QLINK_CH_AUDIO = 6, QLINK_CH_LOG = 7,
+  QLINK_CH_SOCKETS = 8 /* TCP connections a host accepts for the board: qlink_sock.h */
 };
 /* Spectre GUI Shell. One four-byte INPUT event [HDMI, action, session,
  * serial] gets a reliable DISPLAY reply [HDMI, applied state, session,

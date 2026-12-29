@@ -1,7 +1,10 @@
 #include "mpu.h"
 OUTPUT_ARCH(riscv)
 ENTRY(_start)
-#ifdef MPU_HANDOFF
+#ifdef SPU_SERVER
+/* The Spectre-SPU has no scanout: all 8 MiB is the kernel's. */
+#define KERNEL_BYTES 0x800000
+#elif defined(MPU_HANDOFF)
 #define KERNEL_BYTES 0x360000
 #elif defined(MPU_GAME)
 #define KERNEL_BYTES 0x2c0000
@@ -22,7 +25,12 @@ SECTIONS {
   .rodata : { *(.rodata .rodata.* .srodata .srodata.*) } > RAM
   .data : { . = ALIGN(16); *(.data .data.*) PROVIDE(__global_pointer$ = . + 0x800); *(.sdata .sdata.*) } > RAM
   _image_end = .;
+#ifdef SPU_SERVER
+  /* bsp/spectre-mpu/ram.c built with -DMAX_BYTES for this profile */
+  ASSERT(_image_end - ORIGIN(RAM) <= 4M, "the SPU server loader takes images up to 4 MiB")
+#else
   ASSERT(_image_end - ORIGIN(RAM) <= 2M, "SDRAM loader currently supports 2 MiB images")
+#endif
   .bss (NOLOAD) : {
     . = ALIGN(16); _bss_start = .;
     *(.bss .bss.* .sbss .sbss.* COMMON)
