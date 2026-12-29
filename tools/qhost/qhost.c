@@ -895,6 +895,21 @@ static int sock_send(uint8_t op, uint8_t id, const uint8_t *body, size_t n) {
   return qlink_send(&ql, QLINK_CH_SOCKETS, frame, 4 + n) == 0;
 }
 
+/* Return credit only after the TCP socket accepted the bytes. */
+static void flush_socket(sconn *c) {
+  if (!c->out_n) return;
+  ssize_t written = write(c->fd, c->out, c->out_n);
+  if (written > 0) {
+    c->out_n -= (size_t)written;
+    memmove(c->out, c->out + written, c->out_n);
+    c->drained += (uint16_t)written;
+    relayed_out += (uint64_t)written;
+  } else if (written < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+    c->out_n = 0;
+    c->aborted = c->peer_done = 1;
+  }
+}
+
 static int serve(void) {
   for (int i = 0; i < 256; i++) sc[i].fd = -1;
   unsigned turn = 1;
@@ -987,11 +1002,7 @@ static int serve(void) {
     for (int i = 1; i < 256; i++) {
       sconn *c = &sc[i];
       if (c->fd < 0) continue;
-      if (c->out_n) {
-        ssize_t k = write(c->fd, c->out, c->out_n);
-        if (k > 0) { memmove(c->out, c->out + k, c->out_n - (size_t)k); c->out_n -= (size_t)k; c->drained += (uint16_t)k; relayed_out += (uint64_t)k; }
-        else if (k < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) { c->out_n = 0; c->aborted = c->peer_done = 1; } /* the peer has gone: drop what was for it */
-      }
+      flush_socket(c);
       if (c->board_done && !c->out_n) sock_free(c);
     }
     if (now_s() - told > 10) {

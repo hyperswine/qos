@@ -37,6 +37,8 @@ jobs:
           /tmp/server-net
           cc tests/qlink-sockets.c hal/link/qlink_sock.c hal/os/csprng.c -o /tmp/server-sockets
           /tmp/server-sockets
+          cc -Ihal/link tests/qhost-sockets.c hal/link/qlink.c -lm -o /tmp/relay-sockets
+          /tmp/relay-sockets
       - name: Read compiler pin
         id: pin
         run: echo "revision=$(jq -r .revision fprisc.lock.json)" >> "$GITHUB_OUTPUT"

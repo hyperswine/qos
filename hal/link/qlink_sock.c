@@ -79,12 +79,13 @@ static void message(uint8_t op, uint8_t id, const uint8_t *body, uint32_t n) {
   } else if (op == QSOCK_CLOSE) {
     if (c->state == FREE) return; /* closed here first: the two crossed */
     c->ended = 1; /* the host frees the number when our CLOSE reaches it */
-  } else if (op == QSOCK_DRAIN && n == 2 && slot[id]) {
+  } else if (op == QSOCK_DRAIN && n == 2) {
+    if (!slot[id]) return; /* a drain crossed our close */
     unsigned bytes = body[0] | (unsigned)body[1] << 8;
     if (bytes <= QSOCK_WINDOW - c->send_room) c->send_room += bytes;
     else faults++;
-  } else if (op == QSOCK_ABORT && slot[id]) {
-    c->ended = c->aborted = 1;
+  } else if (op == QSOCK_ABORT) {
+    if (slot[id]) c->ended = c->aborted = 1;
   } else if (op == QSOCK_ENTROPY) {
     csprng_seed(body, n);
   } else {

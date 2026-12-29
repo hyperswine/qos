@@ -59,6 +59,7 @@ int main(void) {
   assert(osnet_write(slow, data, 1) < 0);
   osnet_close(slow);
   osnet_close(fast);
+  receive(QSOCK_DRAIN, 2, 12, 0); /* already closed locally */
   assert(closes[1] == 1 && closes[2] == 1 && qsock_faults() == 0);
   puts("qlink sockets: PASS");
 }
