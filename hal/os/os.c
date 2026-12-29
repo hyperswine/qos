@@ -23,6 +23,12 @@
  * POSIX. 0, 1 and 2 are never given out. One hart: no locking. */
 #include "fpr.h"
 #include "ramfs.h"
+#ifdef P4_PERSIST
+#include "../esp32p4/store.h"
+static int checkpoint(int r) { return r < 0 ? r : p4_save(); }
+#else
+static int checkpoint(int r) { return r; }
+#endif
 #include "osnet.h"
 
 void *buddy_alloc(uw bytes);
@@ -90,6 +96,11 @@ static void boot(void) {
   if (done) return;
   done = 1;
   rf_clock(seconds_now);
+#ifdef P4_PERSIST
+  int mounted = p4_mount();
+  if (mounted < 0) fpr_cpanic("P4: cannot mount persistent files");
+  if (mounted) return;
+#endif
   for (const seed_t *s = os_seed_files; s->path; s++) {
     /* the folders on the way, then the file */
     char dir[256];
@@ -224,6 +235,7 @@ static V file_put(V pathv, V datav, const char *mode, const char *who) {
   if (h < 0) return err(rf_error(h));
   int r = d->len > 0x7fffffffu ? RF_EINVAL : rf_write(h, d->bytes, (uint32_t)d->len);
   rf_close(h);
+  r = checkpoint(r);
   return r < 0 ? err(rf_error(r)) : fpr_mkresult(0, "");
 }
 static V h_file_write(V p, V d) { return file_put(p, d, "w", "fileWrite: expected Strings"); }
@@ -280,7 +292,7 @@ static V h_mkdir(V pathv) { MARK('M');
   char *path = path_of(pathv, "Os.mkdir: the path is not a String");
   int r = rf_mkdir(path);
   buddy_free(path);
-  return unit_or(r);
+  return unit_or(checkpoint(r));
 }
 FPR_FN(fpr_g_Os_x2emkdir, h_mkdir, 1);
 
@@ -288,7 +300,7 @@ static V h_remove(V pathv) {
   char *path = path_of(pathv, "Os.remove: the path is not a String");
   int r = rf_remove(path);
   buddy_free(path);
-  return unit_or(r);
+  return unit_or(checkpoint(r));
 }
 FPR_FN(fpr_g_Os_x2eremove, h_remove, 1);
 
@@ -298,7 +310,7 @@ static V h_rename(V fromv, V tov) {
   int r = rf_rename(from, to);
   buddy_free(from);
   buddy_free(to);
-  return unit_or(r);
+  return unit_or(checkpoint(r));
 }
 FPR_FN(fpr_g_Os_x2erename, h_rename, 2);
 
@@ -340,11 +352,12 @@ static V h_seek(V fdv, V atv) {
 }
 FPR_FN(fpr_g_Os_x2eseek, h_seek, 2);
 
-/* Nothing to do: a write is already where it will stay, which is memory.
- * A program that syncs for durability gets none here; the kernel says so
- * once at start (os_announce). */
+/* Persistent builds flush writable handles on sync and close. */
 static V h_sync(V fdv) {
   fd_t *f = fd_of(fdv);
+#ifdef P4_PERSIST
+  if (f && f->kind == FILE_FD) return unit_or(rf_checkpoint(f->id));
+#endif
   return f ? ok(V_UNIT) : err(rf_error(RF_EBADF));
 }
 FPR_FN(fpr_g_Os_x2esync, h_sync, 1);
@@ -406,11 +419,17 @@ FPR_FN(fpr_g_Os_x2ewrite, h_write, 2);
 static V h_close(V fdv) {
   fd_t *f = fd_of(fdv);
   if (!f) return err(rf_error(RF_EBADF));
-  if (f->kind == FILE_FD) rf_close(f->id);
+  int result = 0;
+  if (f->kind == FILE_FD) {
+#ifdef P4_PERSIST
+    result = rf_checkpoint(f->id);
+#endif
+    rf_close(f->id);
+  }
   else if (f->kind == LISTENER) osnet_unlisten((uint16_t)f->id);
   else if (f->kind == CONN) osnet_close(f->id);
   f->kind = NONE;
-  return ok(V_UNIT);
+  return unit_or(result);
 }
 FPR_FN(fpr_g_Os_x2eclose, h_close, 1);
 

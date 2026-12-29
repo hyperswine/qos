@@ -67,9 +67,11 @@ at 360 MHz): 1.8 s to write, 1.1 s to read, no wrong word.
 - `net_test.c`'s random numbers (TCP sequence numbers, DHCP ids) come from
   the timer and are guessable. The kernel seeds its generator from the
   chip's random number register (16 words, 60 us apart) and stirs in frame
-  arrival times. The SAR ADC noise source ESP-IDF turns on for that
-  register is not turned on here, so the seed is weaker than ESP-IDF's.
-- Images are RAM-loaded: the ROM downloader takes at most the 64 KiB at
+  arrival times. On revision 1.x, `entropy.c` enables the ADC1 noise
+  source during collection and checks conversion completion and adjacent
+  repeated words. Startup stops on failure. These checks do not measure
+  entropy or certify the source.
+- In the default RAM build, the ROM downloader takes at most the 64 KiB at
   0x4ff10000 (tests, the loader), the loader puts the kernel in PSRAM.
   Nothing is written to flash, and a reset returns the board to what its
   flash holds.
@@ -91,10 +93,100 @@ at 360 MHz): 1.8 s to write, 1.1 s to read, no wrong word.
   domain: at 360 MHz, read the count once and take that many bytes
   (`p4_read`), or bytes are read that were never there.
 - The kernel polls: no interrupts, no timer wake-up. An idle board spins.
-- There is no time source, so the wall clock starts at 0.
+- Until SNTP succeeds, Os.wallClock returns uptime in seconds. Set
+  `-DP4_SNTP_SERVER=0xa29fc801u` for 162.159.200.1 or substitute your own
+  numeric IPv4 time server. No peer is configured by default. The client
+  uses UDP port 123, retries after timeout and refreshes hourly. Time is
+  unauthenticated and can jump. Keep deadlines on the monotonic clock.
 
 ## Not done
 
-- Booting from flash (it would overwrite what the board's flash holds).
-- PSRAM at 200 MHz, the ADC noise source, SNTP, four-line SDIO writes.
+- Removable SD storage, PSRAM at 200 MHz and four-line SDIO writes.
 - IPv6, outgoing connections, DNS, out-of-order reassembly.
+
+## Standalone server on the Function EV, P4 revision 1.3
+
+The optional flash build uses the existing second-stage bootloader. The
+loader in internal SRAM checks the partition map, initializes PSRAM, copies
+the mapped kernel and checks its CRC before jumping. The kernel runs from
+PSRAM. SPI operations switch to an internal stack and use a 256-byte SRAM
+buffer while external caches are suspended. ROM entry points and the
+application descriptor follow FP-RISC's ESP32-P4 bare-metal flash bench.
+
+Only use the layout below on the qualified 32 MiB board with secure boot
+and flash encryption disabled. **The binary, private build directory and
+installed image contain the Wi-Fi credentials in cleartext.** Protect the
+backup too. Keep these files out of the repository.
+
+From the repository root with FPRISC_ROOT and P4_WIFI_ENV set, OUT an
+unused absolute path and BACKUP a private directory, use esptool.py 4.14
+with the following steps. Install pkg-config, OpenSSL development headers and zlib first. Keep stable power during programming.
+
+```sh
+umask 077
+esp() { esptool.py --chip esp32p4 --port "$PORT" --baud 921600 "$@"; }
+esp read_flash 0 0x2000000 "$BACKUP/original.bin"
+esp verify_flash 0 "$BACKUP/original.bin"
+shasum -a 256 "$BACKUP/original.bin" > "$BACKUP/original.sha256"
+
+SERVER_CFLAGS="-DP4_PERSIST -DP4_SNTP_SERVER=0xa29fc801u" \
+  fpr sol tools/build-esp32p4.sol "$OUT" "$PWD/tests/p4-server.fpr" "--port=6700 --address=0.0.0.0"
+fpr sol tools/p4-flash.sol "$OUT" "$BACKUP/original.bin"
+```
+
+Stop on any failure. The layout tool requires the original factory table,
+erased target space and a P4 image with a valid SHA-256 digest. It writes
+local files only. The original nvs, phy_init, factory and storage partitions
+remain in place. Install and verify the application and OTA selection
+before publishing the new table.
+
+```sh
+esp --after no_reset write_flash 0xd10000 "$OUT/flash.bin" 0xee0000 "$OUT/selector.bin" &&
+esp --after no_reset verify_flash 0xd10000 "$OUT/flash.bin" 0xee0000 "$OUT/selector.bin" &&
+esp --after no_reset write_flash 0x8000 "$OUT/qos-table.bin" &&
+esp verify_flash 0x8000 "$OUT/qos-table.bin"
+```
+
+A hardware reset now boots the test app. It checks a 32-byte read from
+`/dev/urandom`, appends one byte to boot.log and serves the count and
+wall clock on TCP 6700. Check the count before and after reset. To select
+the original firmware again, restore and verify the backed-up 4096-byte
+table at 0x8000 (also emitted as factory-table.bin). That leaves the QOS
+credentials and files in flash. Restoring the entire verified backup
+also removes them and discards any changes made since the backup.
+
+### Persistence semantics
+
+The 1 MiB partition at 0xf00000 holds two 512 KiB snapshots, including
+paths and metadata. Successful whole-file writes, append, rename,
+mkdir, remove, and sync or close of a changed writable file checkpoint
+the whole tree, including other open files. First mount uses seed files
+only when there is no committed snapshot. Each save erases the necessary
+sectors of the alternate bank and verifies the bytes before publishing
+a marker. Mount picks the newest CRC-valid generation. A failed save
+can leave RAM ahead of flash. Treat errors as failures and restart after
+an I/O fault. This is for small infrequent writes. There is no wear
+levelling, file encryption or multi-call transaction isolation.
+
+Host checks are in tests/p4-{store,time,entropy}.c and tests/p4-layout.c.
+
+### Hardware check, 30 December 2026
+
+On one Function EV rev 1.3, the complete 32 MiB backup matched the device
+digest before installation. Data beyond the factory storage partition
+occupied 0xc10000 through 0xd0ffff, so the OTA slot starts at 0xd10000
+and has 0x1d0000 bytes available including loader and padding. The
+303,456-byte application, selector and table passed flash verification.
+
+| Hardware reset | Seconds to SNTP | Persisted boot count | HTTP 200 checks |
+|---|---:|---:|---:|
+| First | 5.44 | 1 | 5 |
+| Second | 7.48 | 2 | 10 |
+| Third | 5.40 | 3 | 10 |
+
+Each reset entered QOS from flash in about 0.30 s, passed the ADC startup
+check and served the test application after Wi-Fi joined. The final UTC
+sample on each run agreed with the host to the displayed second. Resets
+used the serial adapter's reset line with power connected. Write
+interruptions were simulated on the host at 44 I/O boundaries. No
+physical power-cut, endurance or removable-card tests were performed.

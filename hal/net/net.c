@@ -54,6 +54,8 @@ static int ip_send(const uint8_t *to_mac, uint32_t from, uint32_t to, uint8_t pr
   return eth_send(to_mac, 0x0800, IPH + payload);
 }
 
+#include "sntp.inc"
+
 /* ---- DHCP ------------------------------------------------------------------ */
 enum { D_INIT, D_SELECTING, D_REQUESTING, D_BOUND, D_RENEWING };
 static struct {
@@ -463,7 +465,9 @@ void net_input(const uint8_t *f, uint32_t n) {
   uint16_t type = rd16(f + 12);
   if (type == 0x0806) {
     const uint8_t *a = f + ETH;
-    if (n < ETH + 28 || rd16(a) != 1 || rd16(a + 2) != 0x0800 || rd16(a + 6) != 1 || !ip || rd32(a + 24) != ip) return;
+    if (n < ETH + 28 || rd16(a) != 1 || rd16(a + 2) != 0x0800 || !ip || rd32(a + 24) != ip) return;
+    if (rd16(a+6)==2) { time_arp(f); return; }
+    if (rd16(a+6)!=1) return;
     net_stats.arp_in++;
     uint8_t *r = out + ETH;
     wr16(r, 1); wr16(r + 2, 0x0800); r[4] = 6; r[5] = 4; wr16(r + 6, 2);
@@ -491,6 +495,7 @@ void net_input(const uint8_t *f, uint32_t n) {
     return;
   }
   if (!ip || to != ip) { net_stats.not_for_us++; return; }
+  if (h[9] == 17) { time_input(from,p,len); return; }
   if (h[9] == 1 && len >= 8 && p[0] == 8) {
     if (fold(sum(p, len, 0))) { net_stats.bad_checksum++; return; }
     if (len > sizeof out - ETH - IPH) return;
@@ -509,6 +514,7 @@ void net_input(const uint8_t *f, uint32_t n) {
 
 void net_tick(void) {
   dhcp_tick();
+  time_tick();
   tcp_tick();
 }
 
@@ -516,6 +522,7 @@ void net_init(const net_host_t *h) { host = *h; }
 
 void net_start(const uint8_t m[6]) {
   copy(mac, m, 6);
+  nt.state = TIME_IDLE;
   ip = mask = gateway = 0;
   zero((uint8_t *)&dhcp, sizeof dhcp);
   zero((uint8_t *)&net_stats, sizeof net_stats);
@@ -525,6 +532,7 @@ uint32_t net_address(void) { return ip; }
 uint32_t net_gateway(void) { return gateway; }
 
 void net_link_down(void) {
+  nt.state = TIME_IDLE;
   ip = mask = gateway = 0;
   dhcp.state = D_INIT;
   tcp_reset_all();

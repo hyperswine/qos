@@ -24,6 +24,7 @@ void p4_console_baud(uint32_t baud);
 void p4_console_drain(void);
 int p4_console_overran(void);
 
+int p4_seed(void);
 void p4_clock_init(void);
 uint64_t p4_now_us(void);
 void p4_delay_us(uint32_t us);

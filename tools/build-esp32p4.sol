@@ -61,7 +61,7 @@ kernel root fpr p4 work entry arguments =
   flags = S.flagsAt "0" march + S.smallMemory + S.words (B.setting "SERVER_CFLAGS" "") +
     ["-DFPR_MSG_PACK=0","-DOS_ARGS=\"{arguments}\"","-I.","-I{p4}","-I{root}/hal/os","-I{root}/hal/net"];
   _ = B.inDirectory work [] (List.concat [[S.cc],flags,unused,["-c","src/machine/virt/hal.c","-o","hal.o"]]);
-  inputs = List.concat [["{p4}/start.S","{p4}/trap.c","{p4}/board.c","{p4}/hosted.c","{p4}/wifi.c","{p4}/kernel.c","{root}/hal/net/net.c",
+  inputs = List.concat [["{p4}/start.S","{p4}/trap.c","{p4}/board.c","{p4}/hosted.c","{p4}/wifi.c","{p4}/clock.c","{p4}/entropy.c","{p4}/kernel.c","{root}/hal/net/net.c",
     "{root}/hal/os/os.c","{root}/hal/os/ramfs.c","{root}/hal/os/csprng.c","seed.S","{root}/hal/core/lifecycle.c","system/app.s"],S.units work "system",
     ["src/machine/virt/ctx.S","src/machine/virt/ctx_fab.c","src/machine/virt/memshim.c"],
     List.map (fn name -> "src/runtime/{name}.c") S.withMod,["hal.o","atomic.c"]];

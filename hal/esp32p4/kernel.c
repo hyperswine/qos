@@ -9,18 +9,14 @@
  * socket call service the Wi-Fi link by polling it, so the timer and
  * wake hooks the runtime arms do nothing here.
  *
- * Random numbers: the chip's generator register, read at the rate
- * Espressif tested it. Its SAR-ADC noise source is not switched on here
- * (ESP-IDF's bootloader_random_enable does that), so the seed rests on the
- * generator's clock-jitter source alone; when frames arrive is stirred in
- * and never counted. Treat it as weaker than a host's entropy until the
- * noise source is on.
+ * ADC1 supplies startup entropy. Wall time is optional unicast SNTP.
  */
 #include "fpr.h"
 #include "../net/net.h"
 #include "../os/csprng.h"
 #include "../os/osnet.h"
 #include "p4.h"
+#include "store.h"
 #include "wifi.h"
 #include "wifi_secret.h"
 
@@ -82,38 +78,42 @@ void osnet_poll(void) {
   }
   if (wifi_state() != WIFI_UP) return;
   net_tick();
+  static int synced;
+  uint64_t utc = net_epoch_ms();
+  if (utc && !synced) {
+    synced=1; say("P4 SNTP: Unix seconds "); p4_dec((uint32_t)(utc/1000)); say("\n");
+  }
   if (!announced && net_address()) {
     announced = 1;
     say("P4 network: address "); dotted(net_address()); say(" gateway "); dotted(net_gateway()); say("\n");
   }
 }
-/* No clock on this board knows the date, and nothing here asks a time server. */
-uint64_t osnet_epoch_ms(void) { return 0; }
+uint64_t osnet_epoch_ms(void) { return net_epoch_ms(); }
 int osnet_random(uint8_t *out, uint32_t n) { return csprng_read(out, n); }
 int osnet_trace(void) { return wifi_state(); }
 
-static void seed(void) {
-  enum { RNG_DATA = 0x501101a4, WORDS = 16 };
-  uint32_t w[WORDS], differ = 0;
-  for (int i = 0; i < WORDS; i++) {
-    p4_delay_us(60); /* 75,000 bytes a second is what the generator was tested at: four bytes take 54 us */
-    w[i] = REG(RNG_DATA);
-    differ |= w[i] ^ w[0];
-  }
-  if (!differ) { say("P4 entropy: the generator gave one value 16 times; no seed, so Os.random will refuse\n"); return; }
-  csprng_seed((const uint8_t *)w, sizeof w);
-  for (int i = 0; i < WORDS; i++) w[i] = 0;
-}
-
 /* ---- what the runtime asks of a board --------------------------------------- */
-void p4_main(uint32_t memory_bytes) {
+void p4_main(uint32_t memory_bytes, p4_io service) {
+#ifdef P4_PERSIST
+  if ((uintptr_t)service < 0x4ff10000 || (uintptr_t)service >= 0x4ff20000) {
+    say("P4 STOP: persistent kernel requires flash boot\n");
+    return;
+  }
+  p4_bind(service);
+#else
+  (void)service;
+#endif
   p4_clock_init();
   say("\nQOS on ESP32-P4: memory "); p4_dec(memory_bytes >> 20); say(" MiB, heap "); p4_dec((uint32_t)(_heap_end - _heap_start) >> 10); say(" KiB\n");
   if (memory_bytes != (uint32_t)(uintptr_t)_memory_bytes) {
     say("P4 STOP: this kernel was linked for "); p4_dec((uint32_t)(uintptr_t)_memory_bytes >> 20); say(" MiB of PSRAM\n");
     return;
   }
-  seed();
+  if (!p4_seed()) { say("P4 STOP: ADC entropy check failed\n"); return; }
+  say("P4 entropy: SAR ADC seed ready\n");
+#ifdef P4_SNTP_SERVER
+  net_time_server(P4_SNTP_SERVER);
+#endif
   static const net_host_t host = {send, now_ms, take, give, dice};
   net_init(&host);
   join();

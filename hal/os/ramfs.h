@@ -24,7 +24,7 @@
 #include <stdint.h>
 
 enum { RF_ENOENT = -1, RF_EEXIST = -2, RF_ENOTDIR = -3, RF_EISDIR = -4, RF_ENOTEMPTY = -5,
-       RF_EBADF = -6, RF_ENOMEM = -7, RF_EINVAL = -8, RF_EACCES = -9 };
+       RF_EBADF = -6, RF_ENOMEM = -7, RF_EINVAL = -8, RF_EACCES = -9, RF_EIO = -10, RF_ENOSPC = -11 };
 enum { RF_FILE = 0, RF_DIR = 1 };
 
 const char *rf_error(int code);
@@ -45,5 +45,8 @@ int rf_read(int handle, void *into, uint32_t max);       /* 0 at the end */
 int rf_write(int handle, const void *from, uint32_t n);  /* n, or nothing written */
 int rf_seek(int handle, uint32_t at);                    /* the new position */
 int rf_size(int handle, uint32_t *size);
+#ifdef P4_PERSIST
+int rf_checkpoint(int handle);
+#endif
 int rf_close(int handle);
 #endif

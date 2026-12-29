@@ -118,5 +118,5 @@ void p4_main(void) {
   psram_code_written();
   p4_puts("P4 LOADER jump\n");
   p4_console_drain();
-  ((void (*)(uint32_t))PSRAM_BASE)(bytes);
+  ((void (*)(uint32_t, uintptr_t))PSRAM_BASE)(bytes, 0);
 }
