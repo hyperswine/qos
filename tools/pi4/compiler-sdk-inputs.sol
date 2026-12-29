@@ -14,6 +14,7 @@ stage qos fpr sdk kind py =
   _ = stageFiles qos "{sdk}/qos" "qos/appside" ["qos_abi.h","link-qosplug.ld"];
   _ = stageFiles qos "{sdk}/qos" "hal/virt" ["qos-virt.mk"];
   _ = stageFiles qos "{sdk}/qos" "tools" ["qa-pack.sol","mkimports.sol","app-manifest.sol"];
+  _ = stageFiles qos "{sdk}/qos" "tools/lib" ["publish.sol"];
   # qa-pack and mkimports use the elfqar package (fpr-pkg.lock; fpr pkg install)
   _ = command ["mkdir","-p","{sdk}/qos/.fpr/deps"];
   _ = command ["cp","-pLR","{qos}/.fpr/deps/elfqar","{sdk}/qos/.fpr/deps/elfqar"];

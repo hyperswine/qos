@@ -4,6 +4,7 @@
 # Shared by the Pi drivers (check, main-soak, soak, hdmi-readback): public-key
 # SSH and SCP to root@HOST from the Mac. Sol does not run on the Pi; every
 # device step is a POSIX shell command sent over SSH.
+Publish = use "../lib/publish".
 J = use "../lib/json".
 need r = case r of Ok x -> x | Err why -> error "{why}".
 # one shell word, single-quoted
@@ -24,15 +25,8 @@ local argv =
   if code == 0 then String.trim out else error "{argv}: {err}".
 stamp u = local ["date","-u","+%Y%m%dT%H%M%SZ"].
 # written now, not at commit: the drivers keep running processes afterwards
-write path text =
-  bytes = need (Utf8.encode text);
-  scratch = tempDir "pi-driver-write";
-  w = need (Stream.openWrite "{scratch}/bytes" (Bytes.len bytes + 1));
-  (result,w2) = Stream.writeChunk bytes w;
-  _ = need (Stream.closeWrite w2);
-  _ = need result;
-  _ = need (Fs.copyPublishNow "{scratch}/bytes" path 65536 True);
-  Unit.
+write path text = Publish.textNow path text.
+
 number key value = need (J.num (field key value)).
 flag key value = need (J.bool (field key value)).
 keyPress code = "{event 1 code 1}{event 1 code 0}".

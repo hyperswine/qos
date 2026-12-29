@@ -43,7 +43,7 @@ main argv =
 
 # ---- Helpers ----
 
-setting name fallback = case K.need (Env.get name) of EnvText value -> if value == "" then fallback else value | EnvMissing -> fallback.
+setting name fallback = value = K.envText name; if value == "" then fallback else value.
 options = List.map (fn name -> CLI.Option name "" CLI.One) ["root","fprisc","harts","out","name","disk-mb"] +
   [CLI.Option "plugin" "" CLI.Many] + List.map (fn name -> CLI.Option name "" CLI.Switch) ["bundle","gfx","no-plugins","verbose","help"].
 invoke root env argv =
@@ -59,14 +59,19 @@ compilerBuild root env = if K.isFile "{root}/.installed" then K.check "installed
 identifier name = String.len name > 0 and String.len name <= 64 and
   List.all (fn c -> (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or List.has c [45,46,95]) (String.codes name)
   and not (String.startsWith "." name) and not (String.startsWith "-" name) and not (String.contains ".." name).
+doubleQuote = 34.
+singleQuote = 39.
+backslash = 92.
+commentStart = 35.
+assignment = 61.
 stripComment raw =
   (_,_,_,codes) = List.fold (fn state c ->
     (quote,escaped,done,out) = state;
     if done then state else if escaped then (quote,False,False,c::out) else
-    if quote == 34 and c == 92 then (quote,True,False,c::out) else
+    if quote == doubleQuote and c == backslash then (quote,True,False,c::out) else
     if quote != 0 and c == quote then (0,False,False,c::out) else
-    if quote == 0 and (c == 34 or c == 39) then (c,False,False,c::out) else
-    if quote == 0 and c == 35 then (0,False,True,out) else (quote,False,False,c::out)) (0,False,False,[]) (String.codes raw);
+    if quote == 0 and (c == doubleQuote or c == singleQuote) then (c,False,False,c::out) else
+    if quote == 0 and c == commentStart then (0,False,True,out) else (quote,False,False,c::out)) (0,False,False,[]) (String.codes raw);
   String.join "" (List.map String.fromCode (List.rev codes)).
 # The contributor manifest has string-valued [app] and [build] fields.
 # JSON's string decoder handles quoted escapes; literal TOML strings pass
@@ -79,7 +84,7 @@ manifest path =
       _ = K.check "unsupported contributor manifest table: {line}" (List.has line ["[app]","[build]"]);
       (String.sub line 1 (String.len line - 2),entries)
     else
-      equal = String.find 61 line;
+      equal = String.find assignment line;
       _ = K.check "manifest assignment expected: {line}" (equal > 0 and section != "");
       key = section+"."+String.trim (String.sub line 0 equal);
       _ = K.check "duplicate manifest field: {key}" (not (List.any (fn p -> (k,_) = p; k == key) entries));

@@ -10,6 +10,7 @@
 # one run, so it must not take transactional observations a later step of
 # the same run would invalidate.
 P = use "sol/lib/proc".
+Publish = use "../lib/publish".
 J = use "../lib/json".
 D = use "sol/lib/digest".
 
@@ -67,14 +68,7 @@ readText path =
   need (Utf8.decode (Bytes.concat (List.rev (need result)))).
 
 # written now: bytes to private scratch, then published in place
-writeText path text =
-  scratch = tempDir "sdk-write";
-  w = need (Stream.openWrite "{scratch}/bytes" 16777216);
-  (result, w2) = Stream.writeChunk (need (Utf8.encode text)) w;
-  _ = need (Stream.closeWrite w2);
-  _ = need result;
-  _ = need (Fs.copyPublishNow "{scratch}/bytes" path 65536 True);
-  Unit.
+writeText path text = Publish.textNow path text.
 
 writeJson path value = writeText path "{J.pretty value}\n".
 

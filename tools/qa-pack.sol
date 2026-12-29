@@ -3,6 +3,7 @@
 
 # QAR2 archives from a linked ELF, written by the elfqar library
 # (ELF64 or ELF32; relocations checked against the moved link).
+Publish = use "lib/publish".
 Io = use "elfqar/solio".
 Qar = use "elfqar/qar".
 O = use "std/option".
@@ -13,24 +14,11 @@ nativeFields versions = case versions of
 pack : unsafe String -> String -> String -> String -> Int -> Bool -> Bool -> String -> Unit .
 pack man input moved dest delta relocatable plugin extra =
   opts = {relocatable = relocatable, moved = (if moved == "" then O.None else O.Some (Io.readFile moved)), delta = delta, imports = plugin, extra = extra};
-  publish dest (need (Qar.write Io.io (readPath man) (Io.readFile input) opts)).
+  Publish.bytesNow dest (need (Qar.write Io.io (readPath man) (Io.readFile input) opts)).
 
 # ---- Helpers ----
 
 need result = case result of Ok value -> value | Err why -> error "{why}".
-writeChunks : Bytes -> Int -> (rem : Int | measure rem) -> ByteWriter -> ByteWriter .
-writeChunks bytes off rem writer =
-  if rem <= 0 then writer else
-  if off == Bytes.len bytes then writer else
-    size = if Bytes.len bytes - off < 65536 then Bytes.len bytes - off else 65536;
-    (result,next) = Stream.writeChunk (unwrap (Bytes.slice off size bytes)) writer;
-    _ = need result; writeChunks bytes (off + size) (rem - 1) next.
-publish : String -> Bytes -> Unit .
-publish path bytes =
-  scratch = tempDir "qa-pack"; file = "{scratch}/archive";
-  writer = need (Stream.openWrite file 65536);
-  _ = need (Stream.closeWrite (writeChunks bytes 0 (Bytes.len bytes) writer));
-  _ = need (Fs.copyPublishNow file path 65536 True); Unit.
 abiVersion text =
   value = parseInt text;
   if and (value > 0) (value <= 999999999) then value else error "ABI version outside 1..999999999".
