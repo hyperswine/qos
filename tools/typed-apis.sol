@@ -72,7 +72,11 @@ gameCases = [
 checkResult name valid spec =
   ProcessResult code out err = K.need (Proc.runNow spec);
   log = out + err;
-  mismatch = String.contains "TYPE ERRORS" log and String.contains "Type mismatch" log;
+  # A wrong argument reads "I expected `Int` for argument 1 of `f`, ..." from
+  # the compiler that says which side was promised, and "Type mismatch in
+  # application of f" from the ones before it; an operator keeps "Type
+  # mismatch in (+)" in both. Either sentence under the banner is the refusal.
+  mismatch = String.contains "TYPE ERRORS" log and (String.contains "Type mismatch" log or String.contains "I expected `" log);
   ok = if valid then code == 0 else code == 1 and mismatch;
   K.check "{name} valid={valid} exited {code}\n{String.slice log 0 (Numeric.min 1800 (String.len log))}" ok.
 
