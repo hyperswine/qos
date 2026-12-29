@@ -43,6 +43,10 @@ jobs:
         working-directory: fprisc
         run: |
           rm -f cabal.project.freeze
+          # The freeze file pins GHC-specific packages, so keep discarding it,
+          # but retain the compatible megaparsec series: megaparsec 10 changed
+          # ErrorItem and breaks the pinned FP-RISC lexer.
+          printf '\nconstraints: megaparsec < 10\n' >> cabal.project.local
           # cabal update sometimes exits with "https not supported" on a
           # fresh debian:trixie container; retry a couple of times.
           i=1
@@ -268,6 +272,10 @@ jobs:
         working-directory: fprisc
         run: |
           rm -f cabal.project.freeze
+          # The freeze file pins GHC-specific packages, so keep discarding it,
+          # but retain the compatible megaparsec series: megaparsec 10 changed
+          # ErrorItem and breaks the pinned FP-RISC lexer.
+          printf '\nconstraints: megaparsec < 10\n' >> cabal.project.local
           i=1
           while true; do
             cabal update && break
@@ -344,6 +352,10 @@ jobs:
           PKG_CONFIG_PATH: /opt/homebrew/opt/libarchive/lib/pkgconfig
         run: |
           rm -f cabal.project.freeze
+          # The freeze file pins GHC-specific packages, so keep discarding it,
+          # but retain the compatible megaparsec series: megaparsec 10 changed
+          # ErrorItem and breaks the pinned FP-RISC lexer.
+          printf '\nconstraints: megaparsec < 10\n' >> cabal.project.local
           cabal update
           make fpr
       - name: Install fpr packages
