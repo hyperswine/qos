@@ -176,6 +176,76 @@ Two things about the method changed:
   rest of the script. That looks like a fault in the port's replay after
   an overflow. It was not looked into.
 
+## What a fill waits for, and reads against writes (27 December)
+
+The processor build gained four more counters
+([hdl board README](https://github.com/hyperswine/hdl/blob/main/boards/tangnano20k/spectre-mpu/README.md)):
+clocks a fetch's cache fill waited for SDRAM to accept it, the same for a
+data read's fill, clocks in data accesses that write, and instructions that
+wrote memory. [stage-counters.patch](spectre-mpu/stage-counters.patch) now
+reads all sixteen and [where.py](spectre-mpu/where.py) prints them. One run
+of the four scripts on the sixteen-counter build at 72 MHz, card slot 4, no
+scan misses ([log](spectre-mpu/where-72-waits-uart.txt)):
+
+| | Main | Files | Clock | Graphics service |
+| --- | ---: | ---: | ---: | ---: |
+| Clocks an instruction | 7.10 | 7.02 | 7.41 | 6.54 |
+| Fetch fills per 1,000 instructions | 30.0 | 24.9 | 38.9 | 6.8 |
+| Clocks a fetch fill waited for SDRAM | 7.5 | 7.1 | 6.4 | 7.3 |
+| Data fills per 1,000 instructions | 18.6 | 15.2 | 20.5 | 9.3 |
+| Clocks a data fill waited for SDRAM | 9.0 | 9.9 | 9.7 | 10.6 |
+| Share of data accesses that write | 39% | 40% | 41% | 28% |
+| Clocks a write | 5.90 | 6.41 | 6.11 | 7.18 |
+| Clocks a read | 4.08 | 3.66 | 4.21 | 3.23 |
+
+* A fill waits 6 to 11 clocks before SDRAM takes it; an idle SDRAM takes it
+  in one. That is 0.22 clocks an instruction for Main's fetches and 0.17 for
+  its data reads, 5.5% of its clocks together. The counters do not say what
+  SDRAM was busy with (a scanout row, a graphics engine, a store, a refresh).
+* A fetch fill costs Main 25.7 clocks in all. About 8 of the remaining 18
+  are the burst up to the wanted word; the rest is fetches held until a
+  burst ends, because the cache answers nothing while one is in flight. That
+  split is read from the hardware description, not counted.
+* A write takes about 6 clocks against a minimum of two, a read about 4.
+  Writes wait for the one-entry store buffer: 0.38 clocks an instruction in
+  Main, 5.4% of its clocks.
+
+The patch also raises the qlink console backlog to 64 KiB under
+`MPU_STAGES`. With sixteen counters a report is longer, and at 4 KiB the
+port dropped output and the replay timed out waiting for the desktop.
+
+## A cache that answers during a fill, and processors that fetch ahead (27 December)
+
+Two hardware changes in the hdl repository were measured with this page's
+kernel (sixteen counters), card slot 4 and the same four scripts at 72 MHz.
+Every run made 21 or 22 reports with no missed frame. The hdl page
+`docs/2026-12-26-SPECTRE-MPU-PIPELINE-PROPOSAL.md` has the method and the
+limits.
+
+| Hardware | Runs | Files, ms | Files | Main | Clock | Everything |
+|---|---:|---:|---:|---:|---:|---:|
+| Multicycle core, cache as before | 3 | 187.5 | 7.02 | 7.10 | 7.40 | 5.98 |
+| Multicycle core, cache answers words as they arrive | 2 | 182.3 | 6.82 | 6.85 | 7.09 | 5.94 |
+| `pipe`: fetch queue | 1 | 140.7 | 5.26 | 5.21 | 5.55 | 4.47 |
+| `pipe2`: and a decode slot | 2 | 123.5 | 4.62 | 4.58 | 4.90 | 4.22 |
+| `pipe3`: and a guess for JAL and branches | 3 placements | 121.1 | 4.53 | 4.43 | 4.81 | 3.86 |
+
+The last four columns are clocks an instruction. Files runs the same 1.92
+million instructions each time, so its milliseconds compare directly: the
+last row does that work in two thirds of the time.
+
+In the three `pipe` rows two counters mean something else, and `where.py`
+still prints them under the old names: "fetch" is clocks with nothing to
+run because the fetch unit had not delivered, and "split" is the number of
+times the fetch unit was emptied. With the guess, Main empties it 102 times
+per 1,000 instructions instead of 182, and the kernel 25 instead of 208.
+
+`docs/spectre-mpu/where-72-pipes-uart.txt` holds the summary rows of one
+run of each (`s1` streaming cache, `p1a`, `p2a`, `p3a`).
+
+None of the three is the default processor: they pass on the board, and
+they do not close 72 MHz at Gowin's slow corner on every placement.
+
 ## Card slot 4 now matches main
 
 Done the same day. Slot 4 held the pack marked "do not use" (CRC32

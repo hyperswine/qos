@@ -58,10 +58,10 @@ index 8505b800..6e428a80 100644
    retained=1;
    return 1;
 diff --git a/bsp/spectre-mpu/surface.c b/bsp/spectre-mpu/surface.c
-index bbb84efb..09ba498c 100644
+index bbb84efb..4e0eb7ba 100644
 --- a/bsp/spectre-mpu/surface.c
 +++ b/bsp/spectre-mpu/surface.c
-@@ -104,6 +104,146 @@ static void report_observation(void) {
+@@ -104,6 +104,150 @@ static void report_observation(void) {
    qcon_putc('\n');
  }
  #endif
@@ -77,10 +77,11 @@ index bbb84efb..09ba498c 100644
 + * a fetch, in a data access and in multiply or divide, cache misses on a
 + * fetch and on a data read, data accesses, split fetches, clocks asleep,
 + * then what retired: conditional branches, taken ones, direct and indirect
-+ * jumps.
++ * jumps, then clocks a fetch's and a data read's line fill waited for SDRAM
++ * to accept it, clocks in writing data accesses, and writing accesses.
 + * They are charged exactly as clocks and instructions are. On a fabric
 + * without them the first read traps. */
-+enum { ST_H = 12 };
++enum { ST_H = 16 };
 +#ifdef MPU_PERF
 +static void st_hpm(unsigned *v) {
 +  asm volatile("csrr %0,0xC03" : "=r"(v[0])); asm volatile("csrr %0,0xC04" : "=r"(v[1]));
@@ -89,6 +90,8 @@ index bbb84efb..09ba498c 100644
 +  asm volatile("csrr %0,0xC09" : "=r"(v[6])); asm volatile("csrr %0,0xC0A" : "=r"(v[7]));
 +  asm volatile("csrr %0,0xC0B" : "=r"(v[8])); asm volatile("csrr %0,0xC0C" : "=r"(v[9]));
 +  asm volatile("csrr %0,0xC0D" : "=r"(v[10])); asm volatile("csrr %0,0xC0E" : "=r"(v[11]));
++  asm volatile("csrr %0,0xC0F" : "=r"(v[12])); asm volatile("csrr %0,0xC10" : "=r"(v[13]));
++  asm volatile("csrr %0,0xC11" : "=r"(v[14])); asm volatile("csrr %0,0xC12" : "=r"(v[15]));
 +}
 +#else
 +static void st_hpm(unsigned *v) { for (unsigned k = 0; k < ST_H; k++) v[k] = 0; }
@@ -164,7 +167,8 @@ index bbb84efb..09ba498c 100644
 +#ifdef MPU_PERF
 +static void st_where(const unsigned *h) {
 +  static const char *const name[ST_H] = {" fetch="," data="," long="," fmiss="," dmiss="," access="," split="," sleep=",
-+    " branch="," taken="," jump="," indirect="};
++    " branch="," taken="," jump="," indirect=",
++    " fwait="," dwait="," wclk="," writes="};
 +  for (unsigned j = 0; j < ST_H; j++) st_num(name[j], h[j]);
 +  qcon_putc(10);
 +}
@@ -208,7 +212,7 @@ index bbb84efb..09ba498c 100644
  static int begin_frame(void) {
  #ifdef MPU_HUD
    ui_reset();
-@@ -253,6 +393,9 @@ static int paint_rows(int first, int end) {
+@@ -253,6 +397,9 @@ static int paint_rows(int first, int end) {
        drawn=0;
        begin_cycles=GPU[4];
        begin_busy=GPU[8];
@@ -218,7 +222,7 @@ index bbb84efb..09ba498c 100644
        if (!moving && !retain_scene()) return 0;
      }
    }
-@@ -296,7 +439,13 @@ static int paint_rows(int first, int end) {
+@@ -296,7 +443,13 @@ static int paint_rows(int first, int end) {
  #ifdef MPU_GAME
  #ifdef MPU_HUD
  #ifdef MPU_RETAINED
@@ -232,7 +236,7 @@ index bbb84efb..09ba498c 100644
  #else
        int n = ui_used ? ui_directory(DESC,x,y) : directory(DESC,x,y);
  #endif
-@@ -321,18 +470,30 @@ static int paint_rows(int first, int end) {
+@@ -321,18 +474,30 @@ static int paint_rows(int first, int end) {
        GPU[0] = n;
        if (!wait_for(GPU,1,0) || !wait_for(VIDEO,1,0)) return 0;
        VIDEO[1] = target*8192 + y*8 + x/TILE_W;
@@ -263,7 +267,7 @@ index bbb84efb..09ba498c 100644
    if (!moving && ui_used) {
      report_observation();
      if (glyphs("Row01")) { for (const char *p="rows first\n";*p;p++) qcon_putc(*p); }
-@@ -342,6 +503,9 @@ static int paint_rows(int first, int end) {
+@@ -342,6 +507,9 @@ static int paint_rows(int first, int end) {
    if (ui_used) report_observation();
  #endif
  #endif
@@ -273,7 +277,7 @@ index bbb84efb..09ba498c 100644
  #ifdef MPU_GAME
  #ifdef MPU_HUD
    if (ui_used) {
-@@ -379,6 +543,18 @@ static V draw(V kind, V x, V y, V w, V h, V data) {
+@@ -379,6 +547,18 @@ static V draw(V kind, V x, V y, V w, V h, V data) {
        for (const char *p = "fixture note presented\n"; *p; ++p) hal_putc(*p);
      return TAG(ok);
    }
@@ -292,7 +296,7 @@ index bbb84efb..09ba498c 100644
  #endif
    if (UNTAG(kind) == 0) return TAG(begin_frame());
    if (UNTAG(kind) == 4) return TAG(paint_rows(0,300));
-@@ -465,6 +641,9 @@ static V read_key(V unused) {
+@@ -465,6 +645,9 @@ static V read_key(V unused) {
  #ifdef MPU_RETAINED
    if (retained) {
      last_input=GPU[4]; input_pending=1;

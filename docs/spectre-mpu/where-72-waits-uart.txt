@@ -1,0 +1,1301 @@
+Launch Clock and Files
+placed main pid=1 free=1024000
+scene tiles=80 paint=4322550 raster=397815 input=0 scan=3019 misses=0
+headers
+trial live=0 geometry=0
+st where all clocks=3662295577 instr=624171106 fetch=737393917 data=427495394 long=721851 fmiss=2737035 dmiss=1024120 access=151650108 split=154300 sleep=0 branch=131547502 taken=120717623 jump=6858152 indirect=7461332 fwait=3022992 dwait=1160185 wclk=41815329 writes=15680371
+stages input=0 clocks=3662295577 instr=624171106 paintclocks=5166199 paintinstr=857473 items=705 entities=207 lost=0
+st layer slot=0 items=209
+st layer slot=9 items=496
+st part=0 flatten clocks=164084 instr=28406
+st where part=0 fetch=32828 data=17733 long=7 fmiss=73 dmiss=494 access=7110 split=0 sleep=0 branch=3546 taken=3534 jump=3530 indirect=9 fwait=91 dwait=498 wclk=7137 writes=3556
+st part=1 bin clocks=263260 instr=30139
+st where part=1 fetch=33959 data=14873 long=94016 fmiss=50 dmiss=470 access=5732 split=0 sleep=0 branch=4987 taken=2499 jump=1795 indirect=5 fwait=53 dwait=517 wclk=3926 writes=1950
+st part=2 compare clocks=3770 instr=639
+st where part=2 fetch=702 data=567 long=0 fmiss=5 dmiss=1 access=189 split=0 sleep=0 branch=160 taken=159 jump=80 indirect=4 fwait=5 dwait=1 wclk=540 writes=181
+st part=3 emit clocks=798528 instr=136090
+st where part=3 fetch=151699 data=99847 long=10338 fmiss=769 dmiss=828 access=42838 split=0 sleep=0 branch=28177 taken=22186 jump=1203 indirect=400 fwait=886 dwait=893 wclk=68534 writes=30586
+st part=4 gpuwait clocks=447527 instr=78570
+st where part=4 fetch=83638 data=55347 long=0 fmiss=100 dmiss=80 access=16834 split=0 sleep=0 branch=28628 taken=14274 jump=0 indirect=640 fwait=2960 dwait=80 wclk=46310 writes=1920
+st part=5 flipwait clocks=2084761 instr=372262
+st where part=5 fetch=372374 data=223393 long=1 fmiss=8 dmiss=2 access=74465 split=0 sleep=0 branch=148859 taken=74431 jump=1 indirect=13 fwait=17 dwait=2 wclk=70 writes=27
+st part=6 testprint clocks=674083 instr=101110
+st where part=6 fetch=136783 data=126102 long=6902 fmiss=652 dmiss=3820 access=20951 split=0 sleep=0 branch=25453 taken=9884 jump=7209 indirect=1283 fwait=3023 dwait=51749 wclk=14195 writes=2852
+st row=0 actor=0 pid=0 role=0 clocks=1499043818 instr=243698973 runs=0
+st where row=0 fetch=320755476 data=203385105 long=105692 fmiss=28616 dmiss=50488 access=69400977 split=0 sleep=0 branch=67867346 taken=64450394 jump=1818291 indirect=3591733 fwait=31051 dwait=51687 wclk=2979146 writes=1468959
+st row=1 actor=1 pid=0 role=0 clocks=6634 instr=838 runs=1
+st where row=1 fetch=2049 data=1224 long=9 fmiss=92 dmiss=33 access=356 split=0 sleep=0 branch=54 taken=34 jump=3 indirect=38 fwait=90 dwait=33 wclk=557 writes=179
+st row=2 actor=0 pid=0 role=0 clocks=1937598459 instr=347794091 runs=16
+st where row=2 fetch=356516987 data=189886505 long=18617 fmiss=610321 dmiss=319173 access=71658751 split=56873 sleep=0 branch=58647017 taken=53278742 jump=3438845 indirect=1997064 fwait=674486 dwait=347504 wclk=23123753 writes=9255615
+st row=3 actor=2 pid=0 role=0 clocks=69326842 instr=9533428 runs=30
+st where row=3 fetch=19866285 data=11256020 long=70958 fmiss=810148 dmiss=224312 access=3334315 split=0 sleep=0 branch=1287236 taken=680431 jump=419692 indirect=664506 fwait=893643 dwait=242989 wclk=5489887 writes=1646650
+st row=4 actor=3 pid=0 role=0 clocks=9613220 instr=1480129 runs=34
+st where row=4 fetch=2365779 data=1263742 long=63421 fmiss=65209 dmiss=26085 access=418185 split=0 sleep=0 branch=241940 taken=142674 jump=106642 indirect=75988 fwait=72448 dwait=28977 wclk=609341 writes=208737
+st row=5 actor=5 pid=0 role=0 clocks=3953107 instr=603199 runs=17
+st where row=5 fetch=1009143 data=530415 long=872 fmiss=30661 dmiss=11026 access=177854 split=0 sleep=0 branch=85085 taken=50090 jump=47917 indirect=28280 fwait=33741 dwait=12017 wclk=252541 writes=90183
+st row=6 actor=4 pid=0 role=0 clocks=11980800 instr=1955135 runs=16
+st where row=6 fetch=2318039 data=1841605 long=728 fmiss=27456 dmiss=9868 access=628952 split=0 sleep=0 branch=497513 taken=437093 jump=53972 indirect=39396 fwait=30159 dwait=10810 wclk=344300 writes=129049
+st row=7 actor=6 pid=0 role=0 clocks=79748128 instr=11093353 runs=41
+st where row=7 fetch=22584742 data=12684935 long=105242 fmiss=898089 dmiss=254546 access=3795438 split=0 sleep=0 branch=1515888 taken=826886 jump=532550 indirect=747696 fwait=986910 dwait=273952 wclk=6195156 writes=1888429
+st row=8 actor=7 pid=0 role=0 clocks=14858776 instr=2266686 runs=54
+st where row=8 fetch=3694354 data=1995780 long=102293 fmiss=104116 dmiss=44021 access=648200 split=0 sleep=0 branch=367211 taken=208131 jump=150799 indirect=121061 fwait=115586 dwait=48270 wclk=931192 writes=312608
+st row=9 actor=9 pid=0 role=0 clocks=6470526 instr=984915 runs=27
+st where row=9 fetch=1655020 data=874629 long=1406 fmiss=49696 dmiss=19461 access=290126 split=0 sleep=0 branch=138886 taken=81849 jump=78311 indirect=46096 fwait=55604 dwait=21204 wclk=410888 writes=146839
+st row=10 actor=8 pid=0 role=0 clocks=11749304 instr=1913440 runs=26
+st where row=10 fetch=2548001 data=1546552 long=1173 fmiss=45521 dmiss=20951 access=585084 split=0 sleep=0 branch=326831 taken=267639 jump=91566 indirect=44285 fwait=50505 dwait=22772 wclk=608821 writes=251349
+st row=11 actor=11 pid=0 role=0 clocks=465861 instr=65470 runs=5
+st where row=11 fetch=133157 data=65971 long=4867 fmiss=5282 dmiss=1550 access=20073 split=0 sleep=0 branch=9493 taken=4991 jump=2969 indirect=4174 fwait=5774 dwait=1665 wclk=29727 writes=9423
+st row=12 actor=10 pid=0 role=0 clocks=679975 instr=98606 runs=5
+st where row=12 fetch=190726 data=94668 long=171 fmiss=7084 dmiss=2276 access=28801 split=0 sleep=0 branch=15103 taken=7506 jump=4817 indirect=6478 fwait=7779 dwait=2484 wclk=41639 writes=13116
+st row=13 actor=12 pid=0 role=1 clocks=8311126 instr=1367702 runs=4
+st where row=13 fetch=1609110 data=1018471 long=212744 fmiss=13871 dmiss=12340 access=319933 split=0 sleep=0 branch=334479 taken=178715 jump=35461 indirect=25018 fwait=20363 dwait=63327 wclk=349895 writes=103609
+st row=14 actor=14 pid=0 role=0 clocks=106030 instr=16057 runs=1
+st where row=14 fetch=27357 data=14426 long=26 fmiss=869 dmiss=301 access=4764 split=0 sleep=0 branch=2495 taken=1110 jump=1236 indirect=795 fwait=983 dwait=328 wclk=6766 writes=2379
+st row=15 actor=13 pid=0 role=0 clocks=84248 instr=12833 runs=1
+st where row=15 fetch=21902 data=11004 long=17 fmiss=691 dmiss=229 access=3762 split=0 sleep=0 branch=1850 taken=864 jump=1154 indirect=581 fwait=806 dwait=274 wclk=5410 writes=2027
+st row=16 actor=15 pid=1 role=0 clocks=1423688 instr=223178 runs=8
+st where row=16 fetch=359520 data=171239 long=238 fmiss=9506 dmiss=3329 access=59507 split=5349 sleep=0 branch=37459 taken=28577 jump=24408 indirect=8765 fwait=10596 dwait=3733 wclk=97507 writes=37973
+st row=17 actor=16 pid=1 role=0 clocks=6875035 instr=1063073 runs=6
+st where row=17 fetch=1736270 data=853103 long=33377 fmiss=29807 dmiss=24131 access=275030 split=92078 sleep=0 branch=171616 taken=71897 jump=49519 indirect=59378 fwait=32468 dwait=28159 wclk=338803 writes=113247
+st run=0 row=0 pid=0 clocks=1496812472 instr=243420045
+st run=1 row=1 pid=0 clocks=6634 instr=838
+st run=2 row=0 pid=0 clocks=4826 instr=667
+st run=3 row=2 pid=0 clocks=618977807 instr=109832906
+st run=4 row=0 pid=0 clocks=7855 instr=984
+st run=5 row=3 pid=0 clocks=623978 instr=108703
+st run=6 row=0 pid=0 clocks=7985 instr=1001
+st run=7 row=4 pid=0 clocks=1285003 instr=223814
+st run=8 row=0 pid=0 clocks=9858 instr=1256
+st run=9 row=5 pid=0 clocks=68923 instr=10511
+st run=10 row=0 pid=0 clocks=7743 instr=967
+st run=11 row=6 pid=0 clocks=181316 instr=26394
+st run=12 row=0 pid=0 clocks=8646 instr=1066
+st run=13 row=5 pid=0 clocks=151921 instr=21876
+st run=14 row=0 pid=0 clocks=8578 instr=1066
+st run=15 row=4 pid=0 clocks=236208 instr=35068
+st run=16 row=0 pid=0 clocks=8443 instr=1049
+st run=17 row=3 pid=0 clocks=117519 instr=16398
+st run=18 row=0 pid=0 clocks=8283 instr=1049
+st run=19 row=4 pid=0 clocks=158371 instr=23435
+st run=20 row=0 pid=0 clocks=8419 instr=1049
+st run=21 row=3 pid=0 clocks=117952 instr=16477
+st run=22 row=0 pid=0 clocks=8292 instr=1049
+st run=23 row=4 pid=0 clocks=207481 instr=30823
+st run=24 row=0 pid=0 clocks=9788 instr=1250
+st run=25 row=6 pid=0 clocks=787935 instr=128594
+st run=26 row=0 pid=0 clocks=7879 instr=967
+st run=27 row=5 pid=0 clocks=257147 instr=39421
+st run=28 row=0 pid=0 clocks=8568 instr=1066
+st run=29 row=4 pid=0 clocks=305587 instr=46811
+st run=30 row=0 pid=0 clocks=8456 instr=1049
+st run=31 row=3 pid=0 clocks=277135 instr=43510
+st run=32 row=0 pid=0 clocks=8315 instr=1049
+st run=33 row=4 pid=0 clocks=210772 instr=31160
+st run=34 row=0 pid=0 clocks=9805 instr=1250
+st run=35 row=6 pid=0 clocks=782196 instr=127852
+st run=36 row=0 pid=0 clocks=7859 instr=967
+st run=37 row=5 pid=0 clocks=247614 instr=37904
+st run=38 row=0 pid=0 clocks=8580 instr=1066
+st run=39 row=4 pid=0 clocks=305599 instr=46811
+hud presented peak=1224704 misses=0 scan=3027 hi=57133 lo=27744
+cursor tiles=80 paint=3454991 raster=401586 input=3474417 scan=3171 misses=0
+cursor tiles=2 paint=1676361 raster=8661 input=1695903 scan=3202 misses=0
+cursor tiles=3 paint=2452530 raster=15486 input=2472503 scan=3236 misses=0
+cursor tiles=4 paint=1981003 raster=24753 input=2000751 scan=3289 misses=0
+scene tiles=3 paint=2400840 raster=20850 input=12916635 scan=3298 misses=0
+headers
+trial live=0 geometry=0
+st where all clocks=14535236 instr=2194527 fetch=3149034 data=2408287 long=199800 fmiss=34341 dmiss=26586 access=553171 split=75149 sleep=0 branch=493751 taken=239869 jump=64847 indirect=91491 fwait=255495 dwait=273582 wclk=998088 writes=155265
+stages input=2 clocks=14535236 instr=2194527 paintclocks=4203016 paintinstr=663358 items=705 entities=128 lost=0
+st layer slot=9 items=496
+st part=0 flatten clocks=181117 instr=28406
+st where part=0 fetch=33084 data=34510 long=7 fmiss=73 dmiss=495 access=7110 split=0 sleep=0 branch=3546 taken=3534 jump=3530 indirect=9 fwait=340 dwait=2056 wclk=20467 writes=3556
+st part=1 bin clocks=280542 instr=30139
+st where part=1 fetch=33766 data=32348 long=94016 fmiss=36 dmiss=463 access=5732 split=0 sleep=0 branch=4987 taken=2499 jump=1795 indirect=5 fwait=39 dwait=1731 wclk=15300 writes=1950
+st part=2 compare clocks=248187 instr=34967
+st where part=2 fetch=44390 data=62385 long=1688 fmiss=89 dmiss=1113 access=17881 split=0 sleep=0 branch=9162 taken=885 jump=804 indirect=4 fwait=872 dwait=19788 wclk=332 writes=25
+st part=3 emit clocks=302543 instr=45981
+st where part=3 fetch=51844 data=64626 long=2903 fmiss=226 dmiss=318 access=13965 split=0 sleep=0 branch=10299 taken=8364 jump=516 indirect=63 fwait=1007 dwait=3921 wclk=50428 writes=10104
+st part=4 gpuwait clocks=50788 instr=8795
+st where part=4 fetch=9410 data=6690 long=0 fmiss=13 dmiss=3 access=1857 split=0 sleep=0 branch=3273 taken=1633 jump=0 indirect=56 fwait=423 dwait=3 wclk=4763 writes=168
+st part=5 flipwait clocks=3422920 instr=611179
+st where part=5 fetch=611313 data=366999 long=2 fmiss=10 dmiss=2 access=122261 split=0 sleep=0 branch=244380 taken=122193 jump=2 indirect=26 fwait=10 dwait=2 wclk=374 writes=54
+st part=6 testprint clocks=2267156 instr=338391
+st where part=6 fetch=392247 data=506061 long=15794 fmiss=1442 dmiss=4450 access=110322 split=0 sleep=0 branch=46187 taken=23591 jump=8207 indirect=37296 fwait=8347 dwait=55423 wclk=247852 writes=28969
+st row=0 actor=0 pid=0 role=0 clocks=24585 instr=2872 runs=0
+st where row=0 fetch=7277 data=5804 long=16 fmiss=252 dmiss=96 access=1228 split=0 sleep=0 branch=216 taken=132 jump=12 indirect=88 fwait=1325 dwait=350 wclk=3280 writes=572
+st row=13 actor=12 pid=0 role=3 clocks=9035615 instr=1435265 runs=1
+st where row=13 fetch=1670803 data=1447439 long=176306 fmiss=8894 dmiss=10850 access=358352 split=0 sleep=0 branch=373026 taken=189115 jump=28071 indirect=50614 fwait=64016 dwait=119274 wclk=542580 writes=75319
+st row=17 actor=16 pid=1 role=0 clocks=5475036 instr=756390 runs=5
+st where row=17 fetch=1470954 data=955044 long=23478 fmiss=25195 dmiss=15640 access=193591 split=75149 sleep=0 branch=120509 taken=50622 jump=36764 indirect=40789 fwait=190154 dwait=153958 wclk=452228 writes=79374
+st run=0 row=13 pid=0 clocks=2782431 instr=465455
+st run=1 row=17 pid=1 clocks=622823 instr=77086
+st run=2 row=17 pid=1 clocks=4789 instr=530
+st run=3 row=0 pid=0 clocks=6160 instr=718
+st run=4 row=17 pid=1 clocks=562603 instr=72226
+st run=5 row=17 pid=1 clocks=4759 instr=530
+st run=6 row=0 pid=0 clocks=6132 instr=718
+st run=7 row=17 pid=1 clocks=571393 instr=74182
+st run=8 row=17 pid=1 clocks=4513 instr=530
+st run=9 row=0 pid=0 clocks=6147 instr=718
+st run=10 row=17 pid=1 clocks=577343 instr=75408
+st run=11 row=17 pid=1 clocks=4747 instr=530
+st run=12 row=0 pid=0 clocks=6146 instr=718
+st run=13 row=17 pid=1 clocks=3122066 instr=455368
+hud presented peak=1314816 misses=0 scan=3344 hi=37939 lo=46478
+placed clock pid=2 free=737280
+scene tiles=48 paint=5041064 raster=459290 input=333824454 scan=3626 misses=0
+headers 112,72,573
+trial live=1 geometry=3
+st where all clocks=335848300 instr=57541479 fetch=67089809 data=38162178 long=430390 fmiss=453538 dmiss=175448 access=9746371 split=231171 sleep=0 branch=5282495 taken=4129415 jump=1305700 indirect=617228 fwait=2994484 dwait=1371363 wclk=19158582 writes=2729609
+stages input=3 clocks=335848300 instr=57541479 paintclocks=7395387 paintinstr=1151838 items=1259 entities=250 lost=0
+st layer slot=1 items=303
+st layer slot=9 items=747
+st part=0 flatten clocks=327857 instr=50618
+st where part=0 fetch=58818 data=66674 long=10 fmiss=104 dmiss=865 access=12662 split=0 sleep=0 branch=6325 taken=6308 jump=6302 indirect=11 fwait=646 dwait=4005 wclk=41504 writes=6328
+st part=1 bin clocks=508989 instr=54825
+st where part=1 fetch=61488 data=60385 long=167960 fmiss=65 dmiss=831 access=10396 split=0 sleep=0 branch=9067 taken=4539 jump=3281 indirect=5 fwait=68 dwait=7131 wclk=25584 writes=3582
+st part=2 compare clocks=92485 instr=13211
+st where part=2 fetch=16528 data=22887 long=604 fmiss=53 dmiss=371 access=6577 split=0 sleep=0 branch=3418 taken=413 jump=334 indirect=4 fwait=75 dwait=6815 wclk=822 writes=117
+st part=3 emit clocks=1407862 instr=212666
+st where part=3 fetch=237727 data=288420 long=36540 fmiss=831 dmiss=1460 access=64896 split=0 sleep=0 branch=45508 taken=35679 jump=2791 indirect=432 fwait=4132 dwait=10782 wclk=230084 writes=46328
+st part=4 gpuwait clocks=496849 instr=86485
+st where part=4 fetch=91200 data=62309 long=0 fmiss=73 dmiss=48 access=17969 split=0 sleep=0 branch=32914 taken=16433 jump=0 indirect=384 fwait=3325 dwait=594 wclk=34653 writes=1152
+st part=5 flipwait clocks=2230040 instr=398157
+st where part=5 fetch=398529 data=238937 long=1 fmiss=8 dmiss=3 access=79644 split=0 sleep=0 branch=159217 taken=79610 jump=1 indirect=13 fwait=270 dwait=3 wclk=70 writes=27
+st part=6 testprint clocks=2020711 instr=300250
+st where part=6 fetch=367903 data=434044 long=17917 fmiss=1355 dmiss=6243 access=86797 split=0 sleep=0 branch=50676 taken=22964 jump=11029 indirect=25359 fwait=10324 dwait=85440 wclk=167198 writes=19576
+st row=0 actor=0 pid=0 role=0 clocks=129178 instr=15445 runs=0
+st where row=0 fetch=38969 data=28315 long=86 fmiss=1320 dmiss=531 access=6568 split=0 sleep=0 branch=1212 taken=722 jump=85 indirect=468 fwait=5971 dwait=1629 wclk=14942 writes=3052
+st row=12 actor=10 pid=0 role=0 clocks=62179 instr=7452 runs=1
+st where row=12 fetch=21361 data=10989 long=21 fmiss=699 dmiss=223 access=2467 split=0 sleep=0 branch=1122 taken=465 jump=198 indirect=511 fwait=4877 dwait=1805 wclk=4302 writes=980
+st row=13 actor=12 pid=0 role=3 clocks=11711792 instr=1796506 runs=1
+st where row=13 fetch=2202546 data=1972136 long=351079 fmiss=15152 dmiss=17918 access=439736 split=0 sleep=0 branch=408051 taken=219664 jump=51395 indirect=51499 fwait=116593 dwait=183473 wclk=941013 writes=140110
+st row=15 actor=13 pid=0 role=0 clocks=310777366 instr=53893646 runs=11
+st where row=15 fetch=61336922 data=33832917 long=32943 fmiss=377454 dmiss=120053 access=8825846 split=56880 sleep=0 branch=4577498 taken=3784467 jump=1166105 indirect=463001 fwait=2430768 dwait=846130 wclk=17072447 writes=2393662
+st row=17 actor=16 pid=1 role=0 clocks=12344584 instr=1717824 runs=13
+st where row=17 fetch=3270334 data=2160037 long=42931 fmiss=54435 dmiss=34454 access=440312 split=165510 sleep=0 branch=277146 taken=115779 jump=83679 indirect=94580 fwait=408387 dwait=316688 wclk=1044857 writes=178442
+st row=18 actor=17 pid=2 role=0 clocks=823201 instr=110606 runs=2
+st where row=18 fetch=219677 data=157784 long=3330 fmiss=4478 dmiss=2269 access=31442 split=8781 sleep=0 branch=17466 taken=8318 jump=4238 indirect=7169 fwait=27888 dwait=21638 wclk=81021 writes=13363
+st run=0 row=13 pid=0 clocks=144514 instr=20012
+st run=1 row=17 pid=1 clocks=459440 instr=55237
+st run=2 row=15 pid=0 clocks=5947893 instr=746844
+st run=3 row=15 pid=0 clocks=4431 instr=530
+st run=4 row=0 pid=0 clocks=6123 instr=718
+st run=5 row=15 pid=0 clocks=4746517 instr=566827
+st run=6 row=15 pid=0 clocks=4539 instr=530
+st run=7 row=0 pid=0 clocks=5821 instr=718
+st run=8 row=15 pid=0 clocks=4747251 instr=566827
+st run=9 row=15 pid=0 clocks=3790 instr=530
+st run=10 row=0 pid=0 clocks=5116 instr=718
+st run=11 row=15 pid=0 clocks=4744145 instr=566827
+st run=12 row=15 pid=0 clocks=4499 instr=530
+st run=13 row=0 pid=0 clocks=5814 instr=718
+st run=14 row=15 pid=0 clocks=4742876 instr=566827
+st run=15 row=15 pid=0 clocks=4272 instr=530
+st run=16 row=0 pid=0 clocks=5934 instr=718
+st run=17 row=15 pid=0 clocks=4993185 instr=601983
+st run=18 row=15 pid=0 clocks=4407 instr=530
+st run=19 row=0 pid=0 clocks=6129 instr=718
+st run=20 row=15 pid=0 clocks=74190110 instr=11533512
+st run=21 row=15 pid=0 clocks=4451 instr=530
+st run=22 row=0 pid=0 clocks=6137 instr=718
+st run=23 row=15 pid=0 clocks=562980 instr=82462
+st run=24 row=12 pid=0 clocks=62179 instr=7452
+st run=25 row=15 pid=0 clocks=1362671 instr=182232
+st run=26 row=15 pid=0 clocks=4553 instr=530
+st run=27 row=0 pid=0 clocks=6125 instr=718
+st run=28 row=15 pid=0 clocks=204405131 instr=38436788
+st run=29 row=0 pid=0 clocks=8366 instr=955
+st run=30 row=17 pid=1 clocks=48064 instr=5533
+st run=31 row=0 pid=0 clocks=5954 instr=667
+st run=32 row=18 pid=2 clocks=439336 instr=58607
+st run=33 row=17 pid=1 clocks=817055 instr=119213
+st run=34 row=15 pid=0 clocks=299665 instr=38277
+st run=35 row=0 pid=0 clocks=8398 instr=950
+st run=36 row=18 pid=2 clocks=383865 instr=51999
+st run=37 row=0 pid=0 clocks=5232 instr=667
+st run=38 row=17 pid=1 clocks=1220618 instr=172266
+st run=39 row=17 pid=1 clocks=4040 instr=530
+st run=40 row=0 pid=0 clocks=5408 instr=718
+st run=41 row=17 pid=1 clocks=529251 instr=70026
+st run=42 row=17 pid=1 clocks=4722 instr=530
+st run=43 row=0 pid=0 clocks=6158 instr=718
+st run=44 row=17 pid=1 clocks=636283 instr=80770
+st run=45 row=17 pid=1 clocks=4795 instr=530
+st run=46 row=0 pid=0 clocks=6180 instr=718
+st run=47 row=17 pid=1 clocks=558046 instr=73046
+st run=48 row=17 pid=1 clocks=4790 instr=530
+st run=49 row=0 pid=0 clocks=6135 instr=718
+st run=50 row=17 pid=1 clocks=578238 instr=74081
+st run=51 row=17 pid=1 clocks=4776 instr=530
+st run=52 row=0 pid=0 clocks=6169 instr=718
+st run=53 row=17 pid=1 clocks=547693 instr=71148
+st run=54 row=17 pid=1 clocks=4499 instr=530
+st run=55 row=0 pid=0 clocks=6134 instr=718
+st run=56 row=17 pid=1 clocks=530176 instr=69084
+st run=57 row=17 pid=1 clocks=4536 instr=530
+st run=58 row=0 pid=0 clocks=6062 instr=718
+st run=59 row=17 pid=1 clocks=584601 instr=75882
+st run=60 row=17 pid=1 clocks=4474 instr=530
+st run=61 row=0 pid=0 clocks=6392 instr=718
+st run=62 row=17 pid=1 clocks=821852 instr=102553
+st run=63 row=17 pid=1 clocks=4051 instr=530
+st run=64 row=0 pid=0 clocks=5391 instr=718
+st run=65 row=17 pid=1 clocks=4972584 instr=744215
+hud presented peak=1548288 misses=0 scan=3744 hi=36833 lo=5744
+cursor tiles=48 paint=3859646 raster=459615 input=3879784 scan=3755 misses=0
+scene tiles=3 paint=3201823 raster=26051 input=19647147 scan=3768 misses=0
+headers 112,72,573
+trial live=1 geometry=3
+st where all clocks=21644578 instr=3218051 fetch=4712992 data=3700639 long=358736 fmiss=53841 dmiss=41884 access=819710 split=117694 sleep=0 branch=694618 taken=344709 jump=102254 indirect=121461 fwait=406286 dwait=421966 wclk=1680996 writes=264520
+stages input=2 clocks=21644578 instr=3218051 paintclocks=5529656 paintinstr=855224 items=1259 entities=193 lost=0
+st layer slot=9 items=747
+st part=0 flatten clocks=327767 instr=50618
+st where part=0 fetch=58804 data=66589 long=10 fmiss=104 dmiss=866 access=12662 split=0 sleep=0 branch=6325 taken=6308 jump=6302 indirect=11 fwait=393 dwait=3726 wclk=41486 writes=6328
+st part=1 bin clocks=513890 instr=54825
+st where part=1 fetch=62210 data=64564 long=167960 fmiss=66 dmiss=833 access=10396 split=0 sleep=0 branch=9067 taken=4539 jump=3281 indirect=5 fwait=529 dwait=9390 wclk=26429 writes=3582
+st part=2 compare clocks=467845 instr=64913
+st where part=2 fetch=90149 data=115074 long=3114 fmiss=485 dmiss=2367 access=33569 split=0 sleep=0 branch=17004 taken=1599 jump=1517 indirect=4 fwait=4695 dwait=32832 wclk=347 writes=27
+st part=3 emit clocks=1667513 instr=252458
+st where part=3 fetch=281961 data=343375 long=39183 fmiss=930 dmiss=1783 access=76878 split=0 sleep=0 branch=54673 taken=43146 jump=3166 indirect=459 fwait=4862 dwait=16090 wclk=269709 writes=55031
+st part=4 gpuwait clocks=521161 instr=91405
+st where part=4 fetch=93722 data=65772 long=0 fmiss=42 dmiss=7 access=18995 split=0 sleep=0 branch=34777 taken=17363 jump=0 indirect=408 fwait=1515 dwait=7 wclk=36235 writes=1224
+st part=5 flipwait clocks=3551584 instr=634149
+st where part=5 fetch=634290 data=380806 long=2 fmiss=10 dmiss=3 access=126855 split=0 sleep=0 branch=253568 taken=126787 jump=2 indirect=26 fwait=10 dwait=253 wclk=149 writes=54
+st part=6 testprint clocks=2662385 instr=396351
+st where part=6 fetch=470021 data=588020 long=19439 fmiss=1579 dmiss=6509 access=123825 split=0 sleep=0 branch=59079 taken=28471 jump=11465 indirect=39604 fwait=12853 dwait=86012 wclk=263412 writes=30813
+st row=0 actor=0 pid=0 role=0 clocks=42470 instr=5026 runs=0
+st where row=0 fetch=12688 data=9650 long=28 fmiss=441 dmiss=168 access=2149 split=0 sleep=0 branch=378 taken=231 jump=21 indirect=154 fwait=1739 dwait=713 wclk=5428 writes=1001
+st row=13 actor=12 pid=0 role=3 clocks=13269319 instr=2064692 runs=1
+st where row=13 fetch=2439042 data=2250336 long=321166 fmiss=13526 dmiss=18423 access=527484 split=0 sleep=0 branch=511031 taken=268307 jump=45081 indirect=60537 fwait=103020 dwait=204502 wclk=980686 writes=145192
+st row=17 actor=16 pid=1 role=0 clocks=8332789 instr=1148333 runs=8
+st where row=17 fetch=2261262 data=1440653 long=37542 fmiss=39874 dmiss=23293 access=290077 split=117694 sleep=0 branch=183209 taken=76171 jump=57152 indirect=60770 fwait=301527 dwait=216751 wclk=694882 writes=118327
+st run=0 row=13 pid=0 clocks=4678002 instr=750329
+st run=1 row=17 pid=1 clocks=617109 instr=73508
+st run=2 row=17 pid=1 clocks=4523 instr=530
+st run=3 row=0 pid=0 clocks=6069 instr=718
+st run=4 row=17 pid=1 clocks=548880 instr=71495
+st run=5 row=17 pid=1 clocks=4521 instr=530
+st run=6 row=0 pid=0 clocks=6187 instr=718
+st run=7 row=17 pid=1 clocks=584835 instr=76052
+st run=8 row=17 pid=1 clocks=4503 instr=530
+st run=9 row=0 pid=0 clocks=6327 instr=718
+st run=10 row=17 pid=1 clocks=533925 instr=68287
+st run=11 row=17 pid=1 clocks=4771 instr=530
+st run=12 row=0 pid=0 clocks=6186 instr=718
+st run=13 row=17 pid=1 clocks=537863 instr=69281
+st run=14 row=17 pid=1 clocks=4057 instr=530
+st run=15 row=0 pid=0 clocks=5399 instr=718
+st run=16 row=17 pid=1 clocks=571897 instr=74474
+st run=17 row=17 pid=1 clocks=4540 instr=530
+st run=18 row=0 pid=0 clocks=6151 instr=718
+st run=19 row=17 pid=1 clocks=689084 instr=87116
+st run=20 row=17 pid=1 clocks=4508 instr=530
+st run=21 row=0 pid=0 clocks=6151 instr=718
+st run=22 row=17 pid=1 clocks=4217773 instr=624410
+hud presented peak=1548288 misses=0 scan=3822 hi=39902 lo=6224
+placed files pid=3 free=679936
+scene tiles=57 paint=6127649 raster=686947 input=436004097 scan=4191 misses=0
+headers 112,72,573 148,108,573
+trial live=1 geometry=7
+rows first
+st where all clocks=438412591 instr=75115875 fetch=86088228 data=51253236 long=607620 fmiss=521487 dmiss=215526 access=13007229 split=384463 sleep=0 branch=7051036 taken=5553701 jump=2061528 indirect=795996 fwait=3388729 dwait=1704105 wclk=26741307 writes=3811759
+stages input=3 clocks=438412591 instr=75115875 paintclocks=8975302 paintinstr=1382886 items=1675 entities=358 lost=0
+st layer slot=1 items=303
+st layer slot=2 items=304
+st layer slot=9 items=859
+st part=0 flatten clocks=435960 instr=67310
+st where part=0 fetch=78155 data=88660 long=13 fmiss=135 dmiss=1153 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=407 dwait=5317 wclk=55360 writes=8410
+st part=1 bin clocks=683924 instr=73665
+st where part=1 fetch=83266 data=82637 long=223505 fmiss=81 dmiss=1105 access=13959 split=0 sleep=0 branch=12171 taken=6091 jump=4417 indirect=5 fwait=488 dwait=7920 wclk=38213 writes=4848
+st part=2 compare clocks=105664 instr=14765
+st where part=2 fetch=19668 data=26403 long=677 fmiss=85 dmiss=476 access=7409 split=0 sleep=0 branch=3816 taken=459 jump=372 indirect=4 fwait=915 dwait=7647 wclk=1168 writes=135
+st part=3 emit clocks=1997956 instr=300611
+st where part=3 fetch=338113 data=412247 long=52963 fmiss=1074 dmiss=2168 access=91319 split=0 sleep=0 branch=65180 taken=51127 jump=3674 indirect=513 fwait=9095 dwait=16774 wclk=326334 writes=65380
+st part=4 gpuwait clocks=730508 instr=127970
+st where part=4 fetch=132923 data=88149 long=0 fmiss=91 dmiss=57 access=26392 split=0 sleep=0 branch=49193 taken=24568 jump=0 indirect=456 fwait=3265 dwait=1304 wclk=38194 writes=1368
+st part=5 flipwait clocks=2251174 instr=401932
+st where part=5 fetch=402042 data=241458 long=1 fmiss=8 dmiss=3 access=80399 split=0 sleep=0 branch=160727 taken=80365 jump=1 indirect=13 fwait=8 dwait=3 wclk=70 writes=27
+st part=6 testprint clocks=2405642 instr=354905
+st where part=6 fetch=440686 data=523914 long=21566 fmiss=1759 dmiss=7970 access=104470 split=0 sleep=0 branch=59295 taken=31088 jump=14055 indirect=30779 fwait=12354 dwait=97515 wclk=205193 writes=23635
+st row=0 actor=0 pid=0 role=0 clocks=178523 instr=20652 runs=0
+st where row=0 fetch=52288 data=43216 long=115 fmiss=1794 dmiss=725 access=8777 split=0 sleep=0 branch=1629 taken=968 jump=117 indirect=624 fwait=7092 dwait=3168 wclk=22916 writes=4077
+st row=11 actor=11 pid=0 role=0 clocks=181652 instr=21285 runs=3
+st where row=11 fetch=62148 data=32673 long=1698 fmiss=2160 dmiss=690 access=6911 split=0 sleep=0 branch=2997 taken=1329 jump=514 indirect=1383 fwait=13781 dwait=3797 wclk=13713 writes=2741
+st row=12 actor=10 pid=0 role=0 clocks=306089 instr=39469 runs=2
+st where row=12 fetch=91809 data=56333 long=71 fmiss=2914 dmiss=927 access=11598 split=0 sleep=0 branch=6037 taken=2790 jump=1677 indirect=2706 fwait=15577 dwait=5862 wclk=27912 writes=5021
+st row=13 actor=12 pid=0 role=3 clocks=15221017 instr=2318316 runs=1
+st where row=13 fetch=2862258 data=2603540 long=481948 fmiss=20538 dmiss=24571 access=570876 split=0 sleep=0 branch=503383 taken=281032 jump=73901 indirect=66727 fwait=154187 dwait=237692 wclk=1300546 writes=194532
+st row=14 actor=14 pid=0 role=0 clocks=395874957 instr=68965829 runs=11
+st where row=14 fetch=76214140 data=43737822 long=59933 fmiss=387669 dmiss=117974 access=11430694 split=56880 sleep=0 branch=5922506 taken=5004809 jump=1814902 indirect=499725 fwait=2408583 dwait=783799 wclk=23027152 writes=3216819
+st row=15 actor=13 pid=0 role=0 clocks=1252842 instr=182672 runs=2
+st where row=15 fetch=278676 data=243409 long=69 fmiss=4078 dmiss=3344 access=50949 split=0 sleep=0 branch=31984 taken=14464 jump=7424 indirect=12549 fwait=29644 dwait=28442 wclk=121584 writes=19495
+st row=17 actor=16 pid=1 role=0 clocks=20338360 instr=2854107 runs=18
+st where row=17 fetch=5251010 data=3611493 long=59443 fmiss=82572 dmiss=55901 access=732002 split=261766 sleep=0 branch=468052 taken=195591 jump=135245 indirect=163224 fwait=621922 dwait=532090 wclk=1736926 writes=290504
+st row=18 actor=17 pid=2 role=0 clocks=387782 instr=52441 runs=1
+st where row=18 fetch=102030 data=74613 long=1375 fmiss=2009 dmiss=1080 access=14857 split=4104 sleep=0 branch=8354 taken=3849 jump=1851 indirect=3455 fwait=12676 dwait=9268 wclk=38483 writes=6107
+st row=19 actor=18 pid=3 role=0 clocks=4671369 instr=661104 runs=7
+st where row=19 fetch=1173869 data=850137 long=2968 fmiss=17753 dmiss=10314 access=180565 split=61713 sleep=0 branch=106094 taken=48869 jump=25897 indirect=45603 fwait=125267 dwait=99987 wclk=452075 writes=72463
+st run=0 row=13 pid=0 clocks=144435 instr=20011
+st run=1 row=17 pid=1 clocks=639013 instr=75825
+st run=2 row=15 pid=0 clocks=65589 instr=8383
+st run=3 row=18 pid=2 clocks=387782 instr=52441
+st run=4 row=15 pid=0 clocks=1187253 instr=174289
+st run=5 row=17 pid=1 clocks=829815 instr=119814
+st run=6 row=14 pid=0 clocks=5893816 instr=746929
+st run=7 row=14 pid=0 clocks=4449 instr=530
+st run=8 row=0 pid=0 clocks=6083 instr=718
+st run=9 row=14 pid=0 clocks=4685984 instr=566821
+st run=10 row=14 pid=0 clocks=4288 instr=530
+st run=11 row=0 pid=0 clocks=5873 instr=718
+st run=12 row=14 pid=0 clocks=4676940 instr=566821
+st run=13 row=14 pid=0 clocks=4260 instr=530
+st run=14 row=0 pid=0 clocks=5893 instr=718
+st run=15 row=14 pid=0 clocks=4677229 instr=566821
+st run=16 row=14 pid=0 clocks=4288 instr=530
+st run=17 row=0 pid=0 clocks=6213 instr=718
+st run=18 row=14 pid=0 clocks=4677713 instr=566821
+st run=19 row=14 pid=0 clocks=4322 instr=530
+st run=20 row=0 pid=0 clocks=6256 instr=718
+st run=21 row=14 pid=0 clocks=4916107 instr=601981
+st run=22 row=14 pid=0 clocks=4469 instr=530
+st run=23 row=0 pid=0 clocks=6062 instr=718
+st run=24 row=14 pid=0 clocks=90556821 instr=14104544
+st run=25 row=14 pid=0 clocks=4747 instr=530
+st run=26 row=0 pid=0 clocks=6051 instr=718
+st run=27 row=14 pid=0 clocks=914460 instr=131589
+st run=28 row=12 pid=0 clocks=83752 instr=10746
+st run=29 row=14 pid=0 clocks=1372903 instr=185559
+st run=30 row=14 pid=0 clocks=4485 instr=530
+st run=31 row=0 pid=0 clocks=6143 instr=718
+st run=32 row=14 pid=0 clocks=273142057 instr=50881777
+st run=33 row=0 pid=0 clocks=8297 instr=955
+st run=34 row=17 pid=1 clocks=49017 instr=5652
+st run=35 row=0 pid=0 clocks=5947 instr=667
+st run=36 row=19 pid=3 clocks=136904 instr=17856
+st run=37 row=12 pid=0 clocks=222337 instr=28723
+st run=38 row=0 pid=0 clocks=8363 instr=950
+st run=39 row=19 pid=3 clocks=131782 instr=17094
+st run=40 row=0 pid=0 clocks=5900 instr=667
+st run=41 row=11 pid=0 clocks=66389 instr=8045
+st run=42 row=19 pid=3 clocks=149300 instr=19347
+st run=43 row=11 pid=0 clocks=60654 instr=7031
+st run=44 row=19 pid=3 clocks=126282 instr=15744
+st run=45 row=11 pid=0 clocks=54609 instr=6209
+st run=46 row=19 pid=3 clocks=1005985 instr=141664
+st run=47 row=19 pid=3 clocks=4422 instr=530
+st run=48 row=0 pid=0 clocks=6005 instr=718
+st run=49 row=19 pid=3 clocks=1822081 instr=262643
+st run=50 row=17 pid=1 clocks=2074245 instr=306554
+st run=51 row=14 pid=0 clocks=325619 instr=41926
+st run=52 row=0 pid=0 clocks=8647 instr=950
+Jump to the last and first rows twice
+st run=57 row=0 pid=0 clocks=6063 instr=718
+st run=58 row=17 pid=1 clocks=518421 instr=69527
+st run=59 row=17 pid=1 clocks=4487 instr=530
+st run=60 row=0 pid=0 clocks=6419 instr=718
+st run=61 row=17 pid=1 clocks=561251 instr=71455
+st run=62 row=17 pid=1 clocks=4719 instr=530
+st run=63 row=0 pid=0 clocks=6177 instr=718
+st run=64 row=17 pid=1 clocks=390818 instr=53023
+st run=65 row=17 pid=1 clocks=4473 instr=530
+st run=66 row=0 pid=0 clocks=6380 instr=718
+st run=67 row=17 pid=1 clocks=535877 instr=70342
+st run=68 row=17 pid=1 clocks=4794 instr=530
+st run=69 row=0 pid=0 clocks=6186 instr=718
+st run=70 row=17 pid=1 clocks=613991 instr=79069
+st run=71 row=17 pid=1 clocks=4542 instr=530
+st run=72 row=0 pid=0 clocks=6164 instr=718
+st run=73 row=17 pid=1 clocks=620701 instr=80489
+st run=74 row=17 pid=1 clocks=4564 instr=530
+st run=75 row=0 pid=0 clocks=6118 instr=718
+st run=76 row=17 pid=1 clocks=565106 instr=72677
+st run=77 row=17 pid=1 clocks=4553 instr=530
+st run=78 row=0 pid=0 clocks=6369 instr=718
+st run=79 row=17 pid=1 clocks=554212 instr=71552
+st run=80 row=17 pid=1 clocks=4514 instr=530
+st run=81 row=0 pid=0 clocks=6164 instr=718
+st run=82 row=17 pid=1 clocks=559107 instr=72032
+st run=83 row=17 pid=1 clocks=4506 instr=530
+st run=84 row=0 pid=0 clocks=6096 instr=718
+st run=85 row=17 pid=1 clocks=531988 instr=69137
+st run=86 row=17 pid=1 clocks=4542 instr=530
+st run=87 row=0 pid=0 clocks=6393 instr=718
+st run=88 row=17 pid=1 clocks=582139 instr=75690
+st run=89 row=17 pid=1 clocks=4824 instr=530
+st run=90 row=0 pid=0 clocks=6173 instr=718
+st run=91 row=17 pid=1 clocks=534207 instr=68596
+st run=92 row=17 pid=1 clocks=4543 instr=530
+st run=93 row=0 pid=0 clocks=6145 instr=718
+st run=94 row=17 pid=1 clocks=7627250 instr=1124979
+hud presented peak=1732608 misses=0 scan=4309 hi=28186 lo=6005
+scene tiles=57 paint=6391506 raster=686755 input=16209779 scan=4446 misses=0
+headers 112,72,573 148,108,573
+trial live=1 geometry=7
+rows last
+st where all clocks=18605952 instr=2743420 fetch=3901068 data=3376110 long=355087 fmiss=39709 dmiss=39319 access=730689 split=90199 sleep=0 branch=579750 taken=295304 jump=96180 indirect=107934 fwait=287574 dwait=400484 wclk=1582802 writes=247812
+stages input=1 clocks=18605952 instr=2743420 paintclocks=9226394 paintinstr=1404976 items=1675 entities=75 lost=0
+st layer slot=2 items=304
+st part=0 flatten clocks=435778 instr=67310
+st where part=0 fetch=77653 data=88980 long=13 fmiss=135 dmiss=1152 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=146 dwait=5586 wclk=54915 writes=8410
+st part=1 bin clocks=683218 instr=73665
+st where part=1 fetch=83319 data=81878 long=223505 fmiss=81 dmiss=1105 access=13959 split=0 sleep=0 branch=12171 taken=6091 jump=4417 indirect=5 fwait=716 dwait=10305 wclk=35094 writes=4848
+st part=2 compare clocks=666592 instr=91163
+st where part=2 fetch=124691 data=173035 long=4358 fmiss=556 dmiss=3473 access=47329 split=0 sleep=0 branch=23874 taken=2229 jump=2148 indirect=4 fwait=4555 dwait=56607 wclk=110 writes=37
+st part=3 emit clocks=1997563 instr=300611
+st where part=3 fetch=334104 data=413320 long=52963 fmiss=1119 dmiss=2060 access=91319 split=0 sleep=0 branch=65180 taken=51127 jump=3674 indirect=513 fwait=5424 dwait=17928 wclk=327329 writes=65380
+st part=4 gpuwait clocks=729274 instr=127985
+st where part=4 fetch=132908 data=87960 long=0 fmiss=101 dmiss=57 access=26395 split=0 sleep=0 branch=49199 taken=24571 jump=0 indirect=456 fwait=3131 dwait=1027 wclk=38548 writes=1368
+st part=5 flipwait clocks=1957594 instr=349507
+st where part=5 fetch=349617 data=210003 long=1 fmiss=8 dmiss=3 access=69914 split=0 sleep=0 branch=139757 taken=69880 jump=1 indirect=13 fwait=8 dwait=3 wclk=70 writes=27
+st part=6 testprint clocks=2393310 instr=353007
+st where part=6 fetch=439632 data=520495 long=21292 fmiss=1722 dmiss=8005 access=103629 split=0 sleep=0 branch=59279 taken=30999 jump=14078 indirect=30405 fwait=13461 dwait=97902 wclk=202898 writes=23349
+st row=0 actor=0 pid=0 role=0 clocks=33000 instr=3771 runs=0
+st where row=0 fetch=9521 data=8360 long=21 fmiss=352 dmiss=140 access=1595 split=0 sleep=0 branch=309 taken=180 jump=26 indirect=112 fwait=1424 dwait=392 wclk=4744 writes=739
+st row=13 actor=12 pid=0 role=3 clocks=10800886 instr=1638341 runs=1
+st where row=13 fetch=1935406 data=1968433 long=343676 fmiss=9176 dmiss=19440 access=439764 split=0 sleep=0 branch=395661 taken=215414 jump=45341 indirect=40473 fwait=64372 dwait=214799 wclk=883784 writes=132766
+st row=14 actor=14 pid=0 role=0 clocks=318867 instr=41887 runs=1
+st where row=14 fetch=90939 data=60303 long=77 fmiss=2729 dmiss=908 access=12755 split=0 sleep=0 branch=6429 taken=3360 jump=2747 indirect=2469 fwait=14684 dwait=5777 wclk=33033 writes=6394
+st row=17 actor=16 pid=1 role=0 clocks=5958524 instr=846462 runs=5
+st where row=17 fetch=1501819 data=1061343 long=9521 fmiss=22261 dmiss=15639 access=218829 split=71412 sleep=0 branch=142083 taken=60496 jump=39813 indirect=50048 fwait=173828 dwait=150856 wclk=508525 writes=85073
+st row=19 actor=18 pid=3 role=0 clocks=1494675 instr=212959 runs=1
+st where row=19 fetch=363383 data=277671 long=1792 fmiss=5191 dmiss=3192 access=57746 split=18787 sleep=0 branch=35268 taken=15854 jump=8253 indirect=14832 fwait=33266 dwait=28660 wclk=152716 writes=22840
+st run=0 row=13 pid=0 clocks=145361 instr=20088
+st run=1 row=17 pid=1 clocks=142069 instr=17170
+st run=2 row=14 pid=0 clocks=318867 instr=41887
+st run=3 row=0 pid=0 clocks=8375 instr=950
+st run=4 row=19 pid=3 clocks=1494675 instr=212959
+st run=5 row=0 pid=0 clocks=5988 instr=667
+st run=6 row=17 pid=1 clocks=2482785 instr=360753
+st run=7 row=17 pid=1 clocks=4549 instr=530
+st run=8 row=0 pid=0 clocks=6149 instr=718
+st run=9 row=17 pid=1 clocks=464313 instr=61084
+st run=10 row=17 pid=1 clocks=4563 instr=530
+st run=11 row=0 pid=0 clocks=6385 instr=718
+st run=12 row=17 pid=1 clocks=507804 instr=66058
+st run=13 row=17 pid=1 clocks=4501 instr=530
+st run=14 row=0 pid=0 clocks=6103 instr=718
+st run=15 row=17 pid=1 clocks=2347940 instr=339807
+hud presented peak=1732608 misses=0 scan=4501 hi=34149 lo=42832
+scene tiles=8 paint=3680460 raster=112345 input=13291566 scan=4524 misses=0
+headers 112,72,573 148,108,573
+trial live=1 geometry=7
+rows first
+st where all clocks=15689584 instr=2295608 fetch=3401688 data=2794300 long=311157 fmiss=37794 dmiss=36452 access=607145 split=90108 sleep=0 branch=469580 taken=221477 jump=88742 indirect=106327 fwait=276607 dwait=386166 wclk=1180186 writes=181132
+stages input=1 clocks=15689584 instr=2295608 paintclocks=6516975 paintinstr=989718 items=1675 entities=75 lost=0
+st layer slot=2 items=304
+st part=0 flatten clocks=435591 instr=67310
+st where part=0 fetch=78369 data=88077 long=13 fmiss=134 dmiss=1152 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=658 dwait=4500 wclk=54705 writes=8410
+st part=1 bin clocks=683819 instr=73665
+st where part=1 fetch=83120 data=82678 long=223505 fmiss=81 dmiss=1105 access=13959 split=0 sleep=0 branch=12171 taken=6091 jump=4417 indirect=5 fwait=748 dwait=8095 wclk=36767 writes=4848
+st part=2 compare clocks=666374 instr=91163
+st where part=2 fetch=126330 data=171178 long=4358 fmiss=594 dmiss=3512 access=47329 split=0 sleep=0 branch=23874 taken=2229 jump=2148 indirect=4 fwait=5497 dwait=54569 wclk=110 writes=37
+st part=3 emit clocks=278959 instr=41312
+st where part=3 fetch=47717 data=58086 long=8892 fmiss=193 dmiss=329 access=12572 split=0 sleep=0 branch=8830 taken=6809 jump=515 indirect=72 fwait=1623 dwait=3133 wclk=45287 writes=8982
+st part=4 gpuwait clocks=118358 instr=20815
+st where part=4 fetch=21398 data=14017 long=0 fmiss=13 dmiss=8 access=4275 split=0 sleep=0 branch=8046 taken=4019 jump=0 indirect=64 fwait=341 dwait=8 wclk=5351 writes=192
+st part=5 flipwait clocks=1868457 instr=333597
+st where part=5 fetch=333916 data=200207 long=1 fmiss=7 dmiss=3 access=66732 split=0 sleep=0 branch=133393 taken=66698 jump=1 indirect=13 fwait=223 dwait=3 wclk=83 writes=27
+st part=6 testprint clocks=2394787 instr=353350
+st where part=6 fetch=438427 data=521919 long=21434 fmiss=1749 dmiss=7961 access=103875 split=0 sleep=0 branch=59155 taken=30998 jump=14046 indirect=30567 fwait=12599 dwait=98843 wclk=203460 writes=23447
+st row=0 actor=0 pid=0 role=0 clocks=32844 instr=3771 runs=0
+st where row=0 fetch=9276 data=8449 long=21 fmiss=352 dmiss=140 access=1595 split=0 sleep=0 branch=309 taken=180 jump=26 indirect=112 fwait=1179 dwait=382 wclk=4848 writes=739
+st row=13 actor=12 pid=0 role=3 clocks=7867377 instr=1188686 runs=1
+st where row=13 fetch=1432962 data=1379920 long=299744 fmiss=7245 dmiss=16549 access=315608 split=0 sleep=0 branch=285115 taken=141351 jump=37854 indirect=38721 fwait=52835 dwait=192011 wclk=482335 writes=65848
+st row=14 actor=14 pid=0 role=0 clocks=325591 instr=41883 runs=1
+st where row=14 fetch=95939 data=62043 long=77 fmiss=2739 dmiss=920 access=12753 split=0 sleep=0 branch=6429 taken=3361 jump=2747 indirect=2469 fwait=17773 dwait=6994 wclk=34375 writes=6393
+st row=17 actor=16 pid=1 role=0 clocks=5970455 instr=848871 runs=5
+st where row=17 fetch=1499579 data=1065876 long=9523 fmiss=22289 dmiss=15667 access=219467 split=71409 sleep=0 branch=142571 taken=60750 jump=39954 indirect=50193 fwait=169026 dwait=155517 wclk=507718 writes=85312
+st row=19 actor=18 pid=3 role=0 clocks=1493317 instr=212397 runs=1
+st where row=19 fetch=363932 data=278012 long=1792 fmiss=5169 dmiss=3176 access=57722 split=18699 sleep=0 branch=35156 taken=15835 jump=8161 indirect=14832 fwait=35794 dwait=31262 wclk=150910 writes=22840
+st run=0 row=13 pid=0 clocks=144961 instr=20084
+st run=1 row=17 pid=1 clocks=142334 instr=17191
+st run=2 row=14 pid=0 clocks=325591 instr=41883
+st run=3 row=0 pid=0 clocks=8223 instr=950
+st run=4 row=19 pid=3 clocks=1493317 instr=212397
+st run=5 row=0 pid=0 clocks=5988 instr=667
+st run=6 row=17 pid=1 clocks=2480841 instr=360753
+st run=7 row=17 pid=1 clocks=4549 instr=530
+st run=8 row=0 pid=0 clocks=6149 instr=718
+st run=9 row=17 pid=1 clocks=458482 instr=61112
+st run=10 row=17 pid=1 clocks=4563 instr=530
+st run=11 row=0 pid=0 clocks=6381 instr=718
+st run=12 row=17 pid=1 clocks=513640 instr=66075
+st run=13 row=17 pid=1 clocks=4500 instr=530
+st run=14 row=0 pid=0 clocks=6103 instr=718
+st run=15 row=17 pid=1 clocks=2361546 instr=342150
+hud presented peak=1732608 misses=0 scan=4583 hi=28186 lo=6005
+scene tiles=8 paint=4238196 raster=111794 input=14124369 scan=4607 misses=0
+headers 112,72,573 148,108,573
+trial live=1 geometry=7
+rows last
+st where all clocks=16538860 instr=2438993 fetch=3563841 data=2908089 long=310951 fmiss=38571 dmiss=37127 access=638495 split=90199 sleep=0 branch=517424 taken=244922 jump=90287 indirect=109800 fwait=280556 dwait=391135 wclk=1208273 writes=184915
+stages input=1 clocks=16538860 instr=2438993 paintclocks=7091787 paintinstr=1091578 items=1675 entities=75 lost=0
+st layer slot=2 items=304
+st part=0 flatten clocks=436204 instr=67310
+st where part=0 fetch=77652 data=89407 long=13 fmiss=135 dmiss=1152 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=415 dwait=5837 wclk=55065 writes=8410
+st part=1 bin clocks=682154 instr=73665
+st where part=1 fetch=83424 data=80709 long=223505 fmiss=81 dmiss=1105 access=13959 split=0 sleep=0 branch=12171 taken=6091 jump=4417 indirect=5 fwait=1038 dwait=11257 wclk=31947 writes=4848
+st part=2 compare clocks=665989 instr=91163
+st where part=2 fetch=124690 data=172433 long=4358 fmiss=556 dmiss=3473 access=47329 split=0 sleep=0 branch=23874 taken=2229 jump=2148 indirect=4 fwait=4554 dwait=56005 wclk=110 writes=37
+st part=3 emit clocks=281832 instr=41312
+st where part=3 fetch=48582 data=59912 long=8892 fmiss=240 dmiss=346 access=12572 split=0 sleep=0 branch=8830 taken=6809 jump=515 indirect=72 fwait=943 dwait=1756 wclk=48081 writes=8982
+st part=4 gpuwait clocks=117850 instr=20635
+st where part=4 fetch=21913 data=13967 long=0 fmiss=25 dmiss=8 access=4239 split=0 sleep=0 branch=7974 taken=3983 jump=0 indirect=64 fwait=916 dwait=8 wclk=5060 writes=192
+st part=5 flipwait clocks=2426064 instr=433212
+st where part=5 fetch=433300 data=259970 long=1 fmiss=6 dmiss=3 access=86655 split=0 sleep=0 branch=173239 taken=86621 jump=1 indirect=13 fwait=6 dwait=3 wclk=70 writes=27
+st part=6 testprint clocks=2411338 instr=355775
+st where part=6 fetch=439986 data=527163 long=21226 fmiss=1718 dmiss=8001 access=104707 split=0 sleep=0 branch=59504 taken=31144 jump=14077 indirect=30888 fwait=11413 dwait=98379 wclk=207396 writes=23650
+st row=0 actor=0 pid=0 role=0 clocks=33102 instr=3771 runs=0
+st where row=0 fetch=9803 data=8180 long=21 fmiss=352 dmiss=140 access=1595 split=0 sleep=0 branch=309 taken=180 jump=26 indirect=112 fwait=1697 dwait=903 wclk=3774 writes=739
+st row=13 actor=12 pid=0 role=3 clocks=8442598 instr=1290528 runs=1
+st where row=13 fetch=1533551 data=1447395 long=299536 fmiss=7269 dmiss=16560 access=336329 split=0 sleep=0 branch=325228 taken=161378 jump=37883 indirect=39042 fwait=51213 dwait=193535 wclk=486829 writes=66053
+st row=14 actor=14 pid=0 role=0 clocks=327966 instr=42126 runs=1
+st where row=14 fetch=95087 data=64296 long=79 fmiss=2782 dmiss=920 access=12877 split=0 sleep=0 branch=6392 taken=3369 jump=2741 indirect=2510 fwait=16766 dwait=7519 wclk=35268 writes=6468
+st row=17 actor=16 pid=1 role=0 clocks=5977004 instr=849496 runs=5
+st where row=17 fetch=1500534 data=1068968 long=9522 fmiss=22331 dmiss=15681 access=219682 split=71412 sleep=0 branch=142767 taken=60769 jump=39962 indirect=50215 fwait=166846 dwait=154274 wclk=512879 writes=85336
+st row=19 actor=18 pid=3 role=0 clocks=1758190 instr=253072 runs=1
+st where row=19 fetch=424866 data=319250 long=1793 fmiss=5837 dmiss=3826 access=68012 split=18787 sleep=0 branch=42728 taken=19226 jump=9675 indirect=17921 fwait=44034 dwait=34904 wclk=169523 writes=26319
+st run=0 row=13 pid=0 clocks=143929 instr=20066
+st run=1 row=17 pid=1 clocks=142327 instr=17195
+st run=2 row=14 pid=0 clocks=327966 instr=42126
+st run=3 row=0 pid=0 clocks=8377 instr=950
+st run=4 row=19 pid=3 clocks=1758190 instr=253072
+st run=5 row=0 pid=0 clocks=6008 instr=667
+st run=6 row=17 pid=1 clocks=2485537 instr=361291
+st run=7 row=17 pid=1 clocks=4549 instr=530
+st run=8 row=0 pid=0 clocks=6149 instr=718
+st run=9 row=17 pid=1 clocks=464313 instr=61084
+st run=10 row=17 pid=1 clocks=4563 instr=530
+st run=11 row=0 pid=0 clocks=6381 instr=718
+st run=12 row=17 pid=1 clocks=508480 instr=66058
+st run=13 row=17 pid=1 clocks=4739 instr=530
+st run=14 row=0 pid=0 clocks=6187 instr=718
+st run=15 row=17 pid=1 clocks=2362496 instr=342278
+hud presented peak=1732608 misses=0 scan=4665 hi=34149 lo=42832
+scene tiles=8 paint=3723047 raster=112338 input=13335070 scan=4688 misses=0
+headers 112,72,573 148,108,573
+trial live=1 geometry=7
+rows first
+st where all clocks=15727443 instr=2302733 fetch=3404070 data=2801521 long=311157 fmiss=37854 dmiss=36522 access=608407 split=90108 sleep=0 branch=472696 taken=223017 jump=88740 indirect=106181 fwait=268872 dwait=386646 wclk=1182094 writes=181040
+stages input=1 clocks=15727443 instr=2302733 paintclocks=6553980 paintinstr=996821 items=1675 entities=75 lost=0
+st layer slot=2 items=304
+st part=0 flatten clocks=435703 instr=67310
+st where part=0 fetch=77876 data=88682 long=13 fmiss=134 dmiss=1152 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=396 dwait=5333 wclk=55564 writes=8410
+st part=1 bin clocks=683673 instr=73665
+st where part=1 fetch=83128 data=82524 long=223505 fmiss=81 dmiss=1105 access=13959 split=0 sleep=0 branch=12171 taken=6091 jump=4417 indirect=5 fwait=756 dwait=7850 wclk=37500 writes=4848
+st part=2 compare clocks=664735 instr=91163
+st where part=2 fetch=125937 data=169932 long=4358 fmiss=594 dmiss=3512 access=47329 split=0 sleep=0 branch=23874 taken=2229 jump=2148 indirect=4 fwait=5104 dwait=53327 wclk=110 writes=37
+st part=3 emit clocks=278925 instr=41312
+st where part=3 fetch=47474 data=58295 long=8892 fmiss=193 dmiss=329 access=12572 split=0 sleep=0 branch=8830 taken=6809 jump=515 indirect=72 fwait=1371 dwait=3787 wclk=45059 writes=8982
+st part=4 gpuwait clocks=118352 instr=20815
+st where part=4 fetch=21405 data=14054 long=0 fmiss=13 dmiss=8 access=4275 split=0 sleep=0 branch=8046 taken=4019 jump=0 indirect=64 fwait=348 dwait=8 wclk=5417 writes=192
+st part=5 flipwait clocks=1913144 instr=341577
+st where part=5 fetch=341896 data=204994 long=1 fmiss=7 dmiss=3 access=68328 split=0 sleep=0 branch=136585 taken=68294 jump=1 indirect=13 fwait=223 dwait=3 wclk=75 writes=27
+st part=6 testprint clocks=2389474 instr=352473
+st where part=6 fetch=437676 data=520616 long=21434 fmiss=1749 dmiss=7962 access=103534 split=0 sleep=0 branch=59083 taken=30950 jump=14045 indirect=30421 fwait=12525 dwait=98905 wclk=202186 writes=23349
+st row=0 actor=0 pid=0 role=0 clocks=33044 instr=3771 runs=0
+st where row=0 fetch=10533 data=7392 long=21 fmiss=352 dmiss=140 access=1595 split=0 sleep=0 branch=309 taken=180 jump=26 indirect=112 fwait=1444 dwait=654 wclk=3774 writes=739
+st row=13 actor=12 pid=0 role=3 clocks=7900295 instr=1195801 runs=1
+st where row=13 fetch=1435047 data=1382537 long=299744 fmiss=7239 dmiss=16570 access=316864 split=0 sleep=0 branch=288240 taken=142903 jump=37854 indirect=38575 fwait=48674 dwait=189861 wclk=484631 writes=65750
+st row=14 actor=14 pid=0 role=0 clocks=327386 instr=41874 runs=1
+st where row=14 fetch=94454 data=65359 long=77 fmiss=2798 dmiss=962 access=12754 split=0 sleep=0 branch=6424 taken=3358 jump=2746 indirect=2469 fwait=16788 dwait=6000 wclk=37591 writes=6394
+st row=17 actor=16 pid=1 role=0 clocks=5974365 instr=848896 runs=5
+st where row=17 fetch=1499137 data=1070128 long=9523 fmiss=22294 dmiss=15672 access=219474 split=71409 sleep=0 branch=142569 taken=60743 jump=39954 indirect=50193 fwait=165788 dwait=154712 wclk=512008 writes=85317
+st row=19 actor=18 pid=3 role=0 clocks=1492353 instr=212391 runs=1
+st where row=19 fetch=364899 data=276105 long=1792 fmiss=5171 dmiss=3178 access=57720 split=18699 sleep=0 branch=35154 taken=15833 jump=8160 indirect=14832 fwait=36178 dwait=35419 wclk=144090 writes=22840
+st run=0 row=13 pid=0 clocks=140791 instr=20096
+st run=1 row=17 pid=1 clocks=142430 instr=17167
+st run=2 row=14 pid=0 clocks=327386 instr=41874
+st run=3 row=0 pid=0 clocks=8332 instr=950
+st run=4 row=19 pid=3 clocks=1492353 instr=212391
+st run=5 row=0 pid=0 clocks=5987 instr=667
+st run=6 row=17 pid=1 clocks=2484747 instr=360827
+st run=7 row=17 pid=1 clocks=4549 instr=530
+st run=8 row=0 pid=0 clocks=6149 instr=718
+st run=9 row=17 pid=1 clocks=458538 instr=61112
+st run=10 row=17 pid=1 clocks=4548 instr=530
+st run=11 row=0 pid=0 clocks=6405 instr=718
+st run=12 row=17 pid=1 clocks=512293 instr=66058
+st run=13 row=17 pid=1 clocks=4718 instr=530
+st run=14 row=0 pid=0 clocks=6171 instr=718
+st run=15 row=17 pid=1 clocks=2362542 instr=342142
+hud presented peak=1732608 misses=0 scan=4745 hi=28186 lo=6005
+Raise, move and widen Clock
+cursor tiles=12 paint=2648463 raster=148877 input=2668303 scan=4903 misses=0
+scene tiles=4 paint=4137824 raster=36247 input=25712879 scan=4922 misses=0
+headers 112,72,573 148,108,573
+trial live=1 geometry=7
+rows first
+st where all clocks=30041732 instr=4405372 fetch=6763369 data=5019401 long=637467 fmiss=85257 dmiss=60792 access=1117493 split=186979 sleep=0 branch=880139 taken=421936 jump=154294 indirect=196778 fwait=677590 dwait=621065 wclk=2180792 writes=341474
+stages input=2 clocks=30041732 instr=4405372 paintclocks=8905350 paintinstr=1336526 items=1675 entities=300 lost=0
+st layer slot=2 items=304
+st layer slot=9 items=859
+st part=0 flatten clocks=435737 instr=67310
+st where part=0 fetch=77910 data=88682 long=13 fmiss=135 dmiss=1154 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=659 dwait=4815 wclk=54913 writes=8410
+st part=1 bin clocks=682278 instr=73665
+st where part=1 fetch=83371 data=80886 long=223505 fmiss=81 dmiss=1105 access=13959 split=0 sleep=0 branch=12171 taken=6091 jump=4417 indirect=5 fwait=724 dwait=10130 wclk=34885 writes=4848
+st part=2 compare clocks=697702 instr=95741
+st where part=2 fetch=132113 data=178187 long=4582 fmiss=632 dmiss=3640 access=49715 split=0 sleep=0 branch=25079 taken=2332 jump=2251 indirect=4 fwait=5638 dwait=55829 wclk=78 writes=25
+st part=3 emit clocks=723198 instr=110110
+st where part=3 fetch=124171 data=146415 long=14540 fmiss=452 dmiss=855 access=33282 split=0 sleep=0 branch=24490 taken=19443 jump=1217 indirect=144 fwait=2501 dwait=7015 wclk=114636 writes=23970
+st part=4 gpuwait clocks=196379 instr=34510
+st where part=4 fetch=35415 data=23514 long=0 fmiss=23 dmiss=5 access=7126 split=0 sleep=0 branch=13244 taken=6614 jump=0 indirect=128 fwait=544 dwait=5 wclk=11242 writes=384
+st part=5 flipwait clocks=4298717 instr=767614
+st where part=5 fetch=767748 data=460621 long=2 fmiss=9 dmiss=3 access=153548 split=0 sleep=0 branch=306954 taken=153480 jump=2 indirect=26 fwait=9 dwait=3 wclk=132 writes=54
+st part=6 testprint clocks=4996904 instr=716605
+st where part=6 fetch=965993 data=969493 long=195279 fmiss=9882 dmiss=8384 access=217424 split=0 sleep=0 branch=94457 taken=49976 jump=16617 indirect=74554 fwait=95551 dwait=110738 wclk=448749 writes=53352
+st row=0 actor=0 pid=0 role=0 clocks=74304 instr=8616 runs=0
+st where row=0 fetch=21527 data=18265 long=48 fmiss=756 dmiss=288 access=3684 split=0 sleep=0 branch=648 taken=396 jump=36 indirect=264 fwait=3147 dwait=1049 wclk=9989 writes=1716
+st row=13 actor=12 pid=0 role=3 clocks=17174664 instr=2630210 runs=1
+st where row=13 fetch=3267205 data=2801119 long=585493 fmiss=25408 dmiss=23914 access=670173 split=0 sleep=0 branch=599809 taken=306819 jump=63881 indirect=104774 fwait=211957 dwait=270162 wclk=1134753 writes=159348
+st row=17 actor=16 pid=1 role=0 clocks=12792764 instr=1766546 runs=13
+st where row=17 fetch=3474637 data=2200017 long=51926 fmiss=59093 dmiss=36590 access=443636 split=186979 sleep=0 branch=279682 taken=114721 jump=90377 indirect=91740 fwait=462486 dwait=349854 wclk=1036050 writes=180410
+st run=0 row=13 pid=0 clocks=3469526 instr=574686
+st run=1 row=17 pid=1 clocks=561913 instr=67179
+st run=2 row=17 pid=1 clocks=4520 instr=530
+st run=3 row=0 pid=0 clocks=6061 instr=718
+st run=4 row=17 pid=1 clocks=454489 instr=59894
+st run=5 row=17 pid=1 clocks=4830 instr=530
+st run=6 row=0 pid=0 clocks=6159 instr=718
+st run=7 row=17 pid=1 clocks=488194 instr=63982
+st run=8 row=17 pid=1 clocks=4565 instr=530
+st run=9 row=0 pid=0 clocks=6392 instr=718
+st run=10 row=17 pid=1 clocks=498076 instr=64326
+st run=11 row=17 pid=1 clocks=4469 instr=530
+st run=12 row=0 pid=0 clocks=6148 instr=718
+st run=13 row=17 pid=1 clocks=690182 instr=89815
+st run=14 row=17 pid=1 clocks=4830 instr=530
+st run=15 row=0 pid=0 clocks=6111 instr=718
+st run=16 row=17 pid=1 clocks=576954 instr=74709
+st run=17 row=17 pid=1 clocks=4527 instr=530
+st run=18 row=0 pid=0 clocks=6062 instr=718
+st run=19 row=17 pid=1 clocks=540136 instr=69611
+st run=20 row=17 pid=1 clocks=4777 instr=530
+st run=21 row=0 pid=0 clocks=6137 instr=718
+st run=22 row=17 pid=1 clocks=567894 instr=73401
+st run=23 row=17 pid=1 clocks=4525 instr=530
+st run=24 row=0 pid=0 clocks=6380 instr=718
+st run=25 row=17 pid=1 clocks=553443 instr=70963
+st run=26 row=17 pid=1 clocks=4765 instr=530
+st run=27 row=0 pid=0 clocks=6123 instr=718
+st run=28 row=17 pid=1 clocks=560027 instr=73948
+st run=29 row=17 pid=1 clocks=4506 instr=530
+st run=30 row=0 pid=0 clocks=6401 instr=718
+st run=31 row=17 pid=1 clocks=526718 instr=68176
+st run=32 row=17 pid=1 clocks=4499 instr=530
+st run=33 row=0 pid=0 clocks=6149 instr=718
+st run=34 row=17 pid=1 clocks=814489 instr=102483
+st run=35 row=17 pid=1 clocks=4814 instr=530
+st run=36 row=0 pid=0 clocks=6181 instr=718
+st run=37 row=17 pid=1 clocks=5904622 instr=881699
+hud presented peak=1732608 misses=0 scan=4998 hi=30139 lo=60702
+scene tiles=49 paint=5457175 raster=637716 input=35251470 scan=5036 misses=0
+headers 148,108,573 112,72,573
+trial live=1 geometry=15
+rows first
+st where all clocks=37695281 instr=5463875 fetch=8635257 data=6666466 long=538051 fmiss=112292 dmiss=88387 access=1398428 split=257167 sleep=0 branch=995560 taken=483155 jump=230777 indirect=253960 fwait=859129 dwait=846672 wclk=3243991 writes=521071
+stages input=3 clocks=37695281 instr=5463875 paintclocks=8339987 paintinstr=1269659 items=1675 entities=358 lost=0
+st layer slot=2 items=304
+st layer slot=1 items=303
+st layer slot=9 items=859
+st part=0 flatten clocks=435796 instr=67310
+st where part=0 fetch=78221 data=88702 long=13 fmiss=135 dmiss=1155 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=697 dwait=5312 wclk=55419 writes=8410
+st part=1 bin clocks=682751 instr=73665
+st where part=1 fetch=82606 data=82133 long=223505 fmiss=81 dmiss=1105 access=13959 split=0 sleep=0 branch=12171 taken=6091 jump=4417 indirect=5 fwait=284 dwait=10747 wclk=36185 writes=4848
+st part=2 compare clocks=346065 instr=48211
+st where part=2 fetch=65038 data=85959 long=2368 fmiss=242 dmiss=1717 access=24789 split=0 sleep=0 branch=12522 taken=1272 jump=1144 indirect=4 fwait=2822 dwait=25116 wclk=622 writes=119
+st part=3 emit clocks=1671771 instr=250240
+st where part=3 fetch=281524 data=346508 long=48379 fmiss=984 dmiss=1855 access=76089 split=0 sleep=0 branch=53923 taken=41986 jump=3102 indirect=441 fwait=6632 dwait=17091 wclk=270932 writes=54385
+st part=4 gpuwait clocks=673251 instr=118460
+st where part=4 fetch=122353 data=78990 long=0 fmiss=78 dmiss=49 access=24378 split=0 sleep=0 branch=45669 taken=22810 jump=0 indirect=392 fwait=2443 dwait=648 wclk=34111 writes=1176
+st part=5 flipwait clocks=1770929 instr=316172
+st where part=5 fetch=316282 data=190013 long=1 fmiss=8 dmiss=3 access=63247 split=0 sleep=0 branch=126423 taken=63213 jump=1 indirect=13 fwait=8 dwait=3 wclk=70 writes=27
+st part=6 testprint clocks=2441089 instr=359297
+st where part=6 fetch=451696 data=530212 long=22137 fmiss=1777 dmiss=8373 access=105077 split=0 sleep=0 branch=60527 taken=31398 jump=14366 indirect=30784 fwait=16978 dwait=102543 wclk=203234 writes=23629
+st row=0 actor=0 pid=0 role=0 clocks=94384 instr=10951 runs=0
+st where row=0 fetch=29804 data=20701 long=61 fmiss=982 dmiss=384 access=4665 split=0 sleep=0 branch=849 taken=510 jump=56 indirect=332 fwait=4968 dwait=1941 wclk=10828 writes=2169
+st row=13 actor=12 pid=0 role=3 clocks=14905521 instr=2256135 runs=1
+st where row=13 fetch=2817122 data=2584223 long=479629 fmiss=20416 dmiss=26615 access=565251 split=0 sleep=0 branch=470294 taken=260296 jump=80791 indirect=66425 fwait=159169 dwait=266445 wclk=1255239 writes=188860
+st row=14 actor=14 pid=0 role=0 clocks=2921905 instr=434600 runs=2
+st where row=14 fetch=620081 data=563339 long=85 fmiss=7644 dmiss=6866 access=117078 split=0 sleep=0 branch=78312 taken=34671 jump=16410 indirect=31283 fwait=60722 dwait=64877 wclk=287447 writes=43088
+st row=15 actor=13 pid=0 role=0 clocks=311340 instr=39791 runs=1
+st where row=15 fetch=91651 data=60442 long=83 fmiss=2693 dmiss=921 access=12208 split=0 sleep=0 branch=5988 taken=3185 jump=2705 indirect=2295 fwait=14497 dwait=5338 wclk=34583 writes=6224
+st row=17 actor=16 pid=1 role=0 clocks=17776222 instr=2483808 runs=16
+st where row=17 fetch=4662606 data=3122645 long=55746 fmiss=74150 dmiss=49783 access=633798 split=240912 sleep=0 branch=400310 taken=166592 jump=122282 indirect=136616 fwait=571720 dwait=468728 wclk=1490653 writes=254899
+st row=18 actor=17 pid=2 role=0 clocks=383612 instr=52067 runs=1
+st where row=18 fetch=101246 data=72729 long=1376 fmiss=1924 dmiss=1043 access=14741 split=4104 sleep=0 branch=8308 taken=3838 jump=1847 indirect=3425 fwait=13955 dwait=10841 wclk=36174 writes=6059
+st row=19 actor=18 pid=3 role=0 clocks=1302297 instr=186523 runs=1
+st where row=19 fetch=312747 data=242387 long=1071 fmiss=4483 dmiss=2775 access=50687 split=12151 sleep=0 branch=31499 taken=14063 jump=6686 indirect=13584 fwait=34098 dwait=28502 wclk=129067 writes=19772
+st run=0 row=13 pid=0 clocks=138623 instr=20062
+st run=1 row=17 pid=1 clocks=461129 instr=55551
+st run=2 row=14 pid=0 clocks=66144 instr=8386
+st run=3 row=19 pid=3 clocks=1302297 instr=186523
+st run=4 row=14 pid=0 clocks=2855761 instr=426214
+st run=5 row=17 pid=1 clocks=1805435 instr=265759
+st run=6 row=15 pid=0 clocks=311340 instr=39791
+st run=7 row=0 pid=0 clocks=8698 instr=950
+st run=8 row=18 pid=2 clocks=383612 instr=52067
+st run=9 row=0 pid=0 clocks=5961 instr=667
+st run=10 row=17 pid=1 clocks=1230594 instr=172462
+st run=11 row=17 pid=1 clocks=4045 instr=530
+st run=12 row=0 pid=0 clocks=5392 instr=718
+st run=13 row=17 pid=1 clocks=469856 instr=61880
+st run=14 row=17 pid=1 clocks=4514 instr=530
+st run=15 row=0 pid=0 clocks=6125 instr=718
+st run=16 row=17 pid=1 clocks=506463 instr=65222
+st run=17 row=17 pid=1 clocks=4537 instr=530
+st run=18 row=0 pid=0 clocks=6160 instr=718
+st run=19 row=17 pid=1 clocks=607538 instr=78407
+st run=20 row=17 pid=1 clocks=4494 instr=530
+st run=21 row=0 pid=0 clocks=6126 instr=718
+st run=22 row=17 pid=1 clocks=472222 instr=64975
+st run=23 row=17 pid=1 clocks=4798 instr=530
+st run=24 row=0 pid=0 clocks=6185 instr=718
+st run=25 row=17 pid=1 clocks=590522 instr=76831
+st run=26 row=17 pid=1 clocks=4517 instr=530
+st run=27 row=0 pid=0 clocks=6148 instr=718
+st run=28 row=17 pid=1 clocks=627286 instr=80826
+st run=29 row=17 pid=1 clocks=4522 instr=530
+st run=30 row=0 pid=0 clocks=6412 instr=718
+st run=31 row=17 pid=1 clocks=556653 instr=72806
+st run=32 row=17 pid=1 clocks=4490 instr=530
+st run=33 row=0 pid=0 clocks=6415 instr=718
+st run=34 row=17 pid=1 clocks=558950 instr=71302
+st run=35 row=17 pid=1 clocks=4808 instr=530
+st run=36 row=0 pid=0 clocks=6127 instr=718
+st run=37 row=17 pid=1 clocks=550658 instr=71799
+st run=38 row=17 pid=1 clocks=4810 instr=530
+st run=39 row=0 pid=0 clocks=6185 instr=718
+st run=40 row=17 pid=1 clocks=539507 instr=69354
+st run=41 row=17 pid=1 clocks=4758 instr=530
+st run=42 row=0 pid=0 clocks=6167 instr=718
+st run=43 row=17 pid=1 clocks=580820 instr=75893
+st run=44 row=17 pid=1 clocks=4538 instr=530
+st run=45 row=0 pid=0 clocks=6132 instr=718
+st run=46 row=17 pid=1 clocks=537297 instr=68479
+st run=47 row=17 pid=1 clocks=4550 instr=530
+st run=48 row=0 pid=0 clocks=6151 instr=718
+st run=49 row=17 pid=1 clocks=7621911 instr=1125372
+hud presented peak=1798144 misses=0 scan=5130 hi=1876 lo=35350
+cursor tiles=49 paint=4610923 raster=637512 input=4630591 scan=5143 misses=0
+scene tiles=47 paint=5330540 raster=622073 input=11907834 scan=5149 misses=0
+headers 148,108,573 164,93,573
+trial live=1 geometry=31
+rows first
+st where all clocks=14351440 instr=2228362 fetch=2570229 data=2523182 long=344574 fmiss=11063 dmiss=18559 access=580143 split=8584 sleep=0 branch=590976 taken=329486 jump=41063 indirect=54070 fwait=76376 dwait=189561 wclk=1192152 writes=180210
+stages input=2 clocks=14351440 instr=2228362 paintclocks=8485010 paintinstr=1298528 items=1675 entities=1 lost=0
+st part=0 flatten clocks=707965 instr=111833
+st where part=0 fetch=123799 data=136326 long=616 fmiss=199 dmiss=1209 access=26226 split=0 sleep=0 branch=15076 taken=13237 jump=10505 indirect=1223 fwait=489 dwait=5025 wclk=92432 writes=12955
+st part=1 bin clocks=679613 instr=73027
+st where part=1 fetch=82084 data=82096 long=223469 fmiss=81 dmiss=1105 access=13851 split=0 sleep=0 branch=12071 taken=6041 jump=4367 indirect=5 fwait=397 dwait=10893 wclk=33185 writes=4776
+st part=2 compare clocks=275917 instr=37991
+st where part=2 fetch=51964 data=70334 long=1799 fmiss=270 dmiss=1452 access=19535 split=0 sleep=0 branch=9899 taken=1006 jump=921 indirect=4 fwait=1579 dwait=21562 wclk=760 writes=115
+st part=3 emit clocks=3236835 instr=484916
+st where part=3 fetch=547341 data=668486 long=91828 fmiss=1864 dmiss=3500 access=147501 split=0 sleep=0 branch=104418 taken=81356 jump=6045 indirect=864 fwait=13309 dwait=28820 wclk=527086 writes=105429
+st part=4 gpuwait clocks=1329923 instr=233825
+st where part=4 fetch=239972 data=159415 long=0 fmiss=133 dmiss=51 access=48109 split=0 sleep=0 branch=90170 taken=45037 jump=0 indirect=768 fwait=3828 dwait=1280 wclk=65138 writes=2304
+st part=5 flipwait clocks=3813110 instr=680834
+st where part=5 fetch=681047 data=408835 long=2 fmiss=16 dmiss=5 access=136192 split=0 sleep=0 branch=272242 taken=136124 jump=2 indirect=26 fwait=16 dwait=5 wclk=144 writes=54
+st part=6 testprint clocks=3108758 instr=459132
+st where part=6 fetch=554108 data=694532 long=23857 fmiss=2012 dmiss=8621 access=143545 split=0 sleep=0 branch=69260 taken=37114 jump=14817 indirect=45578 fwait=14409 dwait=104077 wclk=306306 writes=35303
+st row=13 actor=12 pid=0 role=3 clocks=13941884 instr=2176595 runs=1
+st where row=13 fetch=2432380 data=2460297 long=342820 fmiss=7647 dmiss=17343 access=567143 split=0 sleep=0 branch=582285 taken=325576 jump=37803 indirect=51912 fwait=50609 dwait=183276 wclk=1161460 writes=175015
+st row=17 actor=16 pid=1 role=0 clocks=409556 instr=51767 runs=1
+st where row=17 fetch=137849 data=62885 long=1754 fmiss=3416 dmiss=1216 access=13000 split=8584 sleep=0 branch=8691 taken=3910 jump=3260 indirect=2158 fwait=25767 dwait=6285 wclk=30692 writes=5195
+st run=0 row=13 pid=0 clocks=5428507 instr=874353
+st run=1 row=17 pid=1 clocks=409556 instr=51767
+hud presented peak=1798144 misses=0 scan=5180 hi=52449 lo=44714
+scene tiles=47 paint=5740806 raster=624124 input=15173053 scan=5199 misses=0
+headers 148,108,573 164,93,573
+trial live=1 geometry=31
+rows first
+st where all clocks=17617268 instr=2407666 fetch=3602949 data=2896148 long=359074 fmiss=42968 dmiss=35135 access=627851 split=98394 sleep=1128426 branch=520562 taken=263082 jump=89520 indirect=86590 fwait=305631 dwait=340343 wclk=1319611 writes=203463
+stages input=3 clocks=17617268 instr=2407666 paintclocks=8618116 paintinstr=1313887 items=1675 entities=54 lost=0
+st layer slot=1 items=303
+st part=0 flatten clocks=430233 instr=67310
+st where part=0 fetch=77916 data=83172 long=13 fmiss=134 dmiss=1154 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=408 dwait=4265 wclk=50378 writes=8410
+st part=1 bin clocks=684580 instr=73027
+st where part=1 fetch=82073 data=87074 long=223469 fmiss=81 dmiss=1105 access=13851 split=0 sleep=0 branch=12071 taken=6041 jump=4367 indirect=5 fwait=548 dwait=11537 wclk=38785 writes=4776
+st part=2 compare clocks=578099 instr=80149
+st where part=2 fetch=111350 data=142427 long=3870 fmiss=522 dmiss=3047 access=41559 split=0 sleep=0 branch=20925 taken=2014 jump=1895 indirect=4 fwait=5402 dwait=39951 wclk=562 writes=101
+st part=3 emit clocks=1568293 instr=234828
+st where part=3 fetch=264993 data=325997 long=43449 fmiss=951 dmiss=1789 access=71458 split=0 sleep=0 branch=50540 taken=39389 jump=2943 indirect=423 fwait=5319 dwait=15690 wclk=255226 writes=51071
+st part=4 gpuwait clocks=660105 instr=115855
+st where part=4 fetch=119629 data=80137 long=0 fmiss=78 dmiss=47 access=23829 split=0 sleep=0 branch=44697 taken=22325 jump=0 indirect=376 fwait=2352 dwait=1572 wclk=32212 writes=1128
+st part=5 flipwait clocks=1951075 instr=348387
+st where part=5 fetch=348497 data=209084 long=1 fmiss=8 dmiss=3 access=69690 split=0 sleep=0 branch=139309 taken=69656 jump=1 indirect=13 fwait=8 dwait=12 wclk=70 writes=27
+st part=6 testprint clocks=2441502 instr=359383
+st where part=6 fetch=448758 data=533219 long=22137 fmiss=1775 dmiss=8371 access=105113 split=0 sleep=0 branch=60539 taken=31400 jump=14366 indirect=30796 fwait=12953 dwait=102195 wclk=205793 writes=23637
+st row=0 actor=0 pid=0 role=0 clocks=1187531 instr=6808 runs=0
+st where row=0 fetch=18100 data=10878 long=2874 fmiss=592 dmiss=199 access=2374 split=0 sleep=1128426 branch=582 taken=286 jump=43 indirect=250 fwait=3515 dwait=478 wclk=5687 writes=1062
+st row=13 actor=12 pid=0 role=3 clocks=10174344 instr=1542330 runs=2
+st where row=13 fetch=1840620 data=1833541 long=330856 fmiss=9291 dmiss=19085 access=410871 split=0 sleep=0 branch=373031 taken=200579 jump=45173 indirect=40385 fwait=67827 dwait=201091 wclk=798462 writes=118445
+st row=15 actor=13 pid=0 role=0 clocks=296668 instr=38434 runs=1
+st where row=15 fetch=86976 data=55877 long=79 fmiss=2634 dmiss=907 access=11766 split=0 sleep=0 branch=5781 taken=3092 jump=2667 indirect=2185 fwait=15173 dwait=6381 wclk=30348 writes=6028
+st row=17 actor=16 pid=1 role=0 clocks=5560587 instr=766570 runs=7
+st where row=17 fetch=1552989 data=918018 long=23314 fmiss=28373 dmiss=13842 access=187622 split=93988 sleep=0 branch=132692 taken=55221 jump=39740 indirect=40291 fwait=207595 dwait=120850 wclk=445660 writes=71670
+st row=18 actor=17 pid=2 role=0 clocks=398138 instr=53524 runs=1
+st where row=18 fetch=104264 data=77834 long=1951 fmiss=2078 dmiss=1102 access=15218 split=4406 sleep=0 branch=8476 taken=3904 jump=1897 indirect=3479 fwait=11521 dwait=11543 wclk=39454 writes=6258
+st run=0 row=13 pid=0 clocks=144625 instr=20041
+st run=1 row=17 pid=1 clocks=554953 instr=67048
+st run=2 row=17 pid=1 clocks=4757 instr=530
+st run=3 row=0 pid=0 clocks=6126 instr=718
+st run=4 row=17 pid=1 clocks=646357 instr=85230
+st run=5 row=13 pid=0 clocks=156688 instr=20630
+st run=6 row=17 pid=1 clocks=74401 instr=8705
+st run=7 row=0 pid=0 clocks=1154521 instr=3037
+st run=8 row=17 pid=1 clocks=85523 instr=10437
+st run=9 row=15 pid=0 clocks=296668 instr=38434
+st run=10 row=0 pid=0 clocks=8346 instr=950
+st run=11 row=18 pid=2 clocks=398138 instr=53524
+st run=12 row=0 pid=0 clocks=6012 instr=667
+st run=13 row=17 pid=1 clocks=1769727 instr=250989
+st run=14 row=17 pid=1 clocks=4543 instr=530
+st run=15 row=0 pid=0 clocks=6134 instr=718
+st run=16 row=17 pid=1 clocks=510947 instr=68995
+st run=17 row=17 pid=1 clocks=4568 instr=530
+st run=18 row=0 pid=0 clocks=6392 instr=718
+st run=19 row=17 pid=1 clocks=1904811 instr=273576
+hud presented peak=1798144 misses=0 scan=5262 hi=20841 lo=17604
+cursor tiles=40 paint=3475821 raster=586862 input=3495527 scan=5273 misses=0
+cursor tiles=3 paint=1877657 raster=25954 input=1897350 scan=5277 misses=0
+scene tiles=48 paint=5661077 raster=648872 input=12813229 scan=5286 misses=0
+headers 148,108,573 164,93,617
+trial live=1 geometry=63
+rows first
+st where all clocks=15261185 instr=2331256 fetch=2991284 data=2605293 long=339323 fmiss=21856 dmiss=25369 access=596201 split=42589 sleep=0 branch=573062 taken=297677 jump=62771 indirect=75665 fwait=162344 dwait=257824 wclk=1112676 writes=166876
+stages input=2 clocks=15261185 instr=2331256 paintclocks=8542210 paintinstr=1309599 items=1675 entities=54 lost=0
+st layer slot=1 items=303
+st part=0 flatten clocks=430292 instr=67310
+st where part=0 fetch=77597 data=83550 long=13 fmiss=135 dmiss=1154 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=135 dwait=5031 wclk=50023 writes=8410
+st part=1 bin clocks=689421 instr=74066
+st where part=1 fetch=83366 data=86400 long=223535 fmiss=81 dmiss=1105 access=14049 split=0 sleep=0 branch=12217 taken=6114 jump=4440 indirect=5 fwait=427 dwait=12416 wclk=36055 writes=4908
+st part=2 compare clocks=390587 instr=54095
+st where part=2 fetch=74016 data=97735 long=2600 fmiss=328 dmiss=2038 access=27933 split=0 sleep=0 branch=14096 taken=1399 jump=1296 indirect=4 fwait=2901 dwait=28532 wclk=830 writes=117
+st part=3 emit clocks=1584109 instr=237817
+st where part=3 fetch=266617 data=327979 long=43273 fmiss=940 dmiss=1622 access=72440 split=0 sleep=0 branch=50806 taken=39273 jump=3067 indirect=459 fwait=6034 dwait=11386 wclk=260027 writes=51725
+st part=4 gpuwait clocks=712535 instr=125285
+st where part=4 fetch=129317 data=86104 long=0 fmiss=96 dmiss=48 access=25771 split=0 sleep=0 branch=48329 taken=24139 jump=0 indirect=408 fwait=2394 dwait=586 wclk=36286 writes=1224
+st part=5 flipwait clocks=3821961 instr=682464
+st where part=5 fetch=682648 data=409565 long=2 fmiss=13 dmiss=5 access=136518 split=0 sleep=0 branch=272894 taken=136450 jump=2 indirect=26 fwait=13 dwait=5 wclk=136 writes=54
+st part=6 testprint clocks=3097019 instr=457580
+st where part=6 fetch=551587 data=691654 long=23725 fmiss=1992 dmiss=8608 access=142950 split=0 sleep=0 branch=69121 taken=37023 jump=14809 indirect=45366 fwait=13308 dwait=104229 wclk=304065 writes=35115
+st row=0 actor=0 pid=0 role=0 clocks=12527 instr=1436 runs=0
+st where row=0 fetch=3376 data=3399 long=8 fmiss=126 dmiss=48 access=614 split=0 sleep=0 branch=108 taken=66 jump=6 indirect=44 fwait=410 dwait=548 wclk=1777 writes=286
+st row=13 actor=12 pid=0 role=3 clocks=12260348 instr=1912800 runs=1
+st where row=13 fetch=2181040 data=2096097 long=331750 fmiss=8309 dmiss=17204 access=491889 split=0 sleep=0 branch=505671 taken=269191 jump=39936 indirect=54012 fwait=58229 dwait=185412 wclk=866323 writes=124666
+st row=17 actor=16 pid=1 role=0 clocks=2988310 instr=417020 runs=3
+st where row=17 fetch=806868 data=505797 long=7565 fmiss=13421 dmiss=8117 access=103698 split=42589 sleep=0 branch=67283 taken=28420 jump=22829 indirect=21609 fwait=103705 dwait=71864 wclk=244576 writes=41924
+st run=0 row=13 pid=0 clocks=2679027 instr=449820
+st run=1 row=17 pid=1 clocks=529179 instr=68605
+st run=2 row=17 pid=1 clocks=4577 instr=530
+st run=3 row=0 pid=0 clocks=6421 instr=718
+st run=4 row=17 pid=1 clocks=509811 instr=68668
+st run=5 row=17 pid=1 clocks=4522 instr=530
+st run=6 row=0 pid=0 clocks=6106 instr=718
+st run=7 row=17 pid=1 clocks=1940221 instr=278687
+hud presented peak=1798144 misses=0 scan=5328 hi=63069 lo=36941
+scene tiles=48 paint=5959475 raster=656124 input=12751331 scan=5345 misses=0
+headers 148,108,573 164,93,617
+trial live=1 geometry=63
+rows first
+st where all clocks=15195525 instr=2237131 fetch=3233938 data=2659647 long=353409 fmiss=36020 dmiss=31152 access=582054 split=72483 sleep=0 branch=496825 taken=252428 jump=77626 indirect=77027 fwait=257820 dwait=323649 wclk=1178131 writes=184189
+stages input=3 clocks=15195525 instr=2237131 paintclocks=8836228 paintinstr=1353402 items=1675 entities=54 lost=0
+st layer slot=1 items=303
+st part=0 flatten clocks=429848 instr=67310
+st where part=0 fetch=77886 data=82817 long=13 fmiss=134 dmiss=1154 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=640 dwait=4282 wclk=51201 writes=8410
+st part=1 bin clocks=692326 instr=74621
+st where part=1 fetch=84265 data=86156 long=223565 fmiss=81 dmiss=1105 access=14139 split=0 sleep=0 branch=12307 taken=6159 jump=4485 indirect=5 fwait=686 dwait=10858 wclk=36921 writes=4968
+st part=2 compare clocks=553630 instr=75915
+st where part=2 fetch=104232 data=142239 long=3643 fmiss=460 dmiss=2909 access=39353 split=0 sleep=0 branch=19818 taken=1912 jump=1810 indirect=4 fwait=4024 dwait=44818 wclk=827 writes=105
+st part=3 emit clocks=1546413 instr=231529
+st where part=3 fetch=261892 data=318170 long=45176 fmiss=882 dmiss=1727 access=70510 split=0 sleep=0 branch=49444 taken=38126 jump=2955 indirect=432 fwait=7585 dwait=12995 wclk=251385 writes=50332
+st part=4 gpuwait clocks=692883 instr=121660
+st where part=4 fetch=126719 data=82939 long=0 fmiss=77 dmiss=48 access=25004 split=0 sleep=0 branch=46984 taken=23468 jump=0 indirect=384 fwait=3625 dwait=475 wclk=34322 writes=1152
+st part=5 flipwait clocks=2169564 instr=387357
+st where part=5 fetch=387467 data=232723 long=1 fmiss=8 dmiss=3 access=77484 split=0 sleep=0 branch=154897 taken=77450 jump=1 indirect=13 fwait=8 dwait=3 wclk=341 writes=27
+st part=6 testprint clocks=2441484 instr=359384
+st where part=6 fetch=447474 data=534481 long=22137 fmiss=1771 dmiss=8375 access=105113 split=0 sleep=0 branch=60539 taken=31400 jump=14367 indirect=30796 fwait=11939 dwait=103737 wclk=205035 writes=23637
+st row=0 actor=0 pid=0 role=0 clocks=33318 instr=3771 runs=0
+st where row=0 fetch=11045 data=7154 long=21 fmiss=352 dmiss=144 access=1595 split=0 sleep=0 branch=309 taken=180 jump=26 indirect=112 fwait=2690 dwait=901 wclk=2989 writes=739
+st row=13 actor=12 pid=0 role=3 clocks=10013484 instr=1526826 runs=1
+st where row=13 fetch=1794688 data=1779118 long=332370 fmiss=7876 dmiss=17918 access=402220 split=0 sleep=0 branch=381552 taken=202880 jump=39880 indirect=39223 fwait=60491 dwait=198477 wclk=749291 writes=111119
+st row=15 actor=13 pid=0 role=0 clocks=300965 instr=38430 runs=1
+st where row=15 fetch=86078 data=61088 long=79 fmiss=2606 dmiss=888 access=11763 split=0 sleep=0 branch=5782 taken=3097 jump=2666 indirect=2185 fwait=14025 dwait=6304 wclk=35298 writes=6027
+st row=17 actor=16 pid=1 role=0 clocks=4462139 instr=615889 runs=5
+st where row=17 fetch=1239691 data=739333 long=19563 fmiss=23261 dmiss=11159 access=151661 split=68293 sleep=0 branch=100857 taken=42420 jump=33202 indirect=32078 fwait=165596 dwait=105875 wclk=355555 writes=60217
+st row=18 actor=17 pid=2 role=0 clocks=385619 instr=52215 runs=1
+st where row=18 fetch=102436 data=72954 long=1376 fmiss=1925 dmiss=1043 access=14815 split=4190 sleep=0 branch=8325 taken=3851 jump=1852 indirect=3429 fwait=15018 dwait=12092 wclk=34998 writes=6087
+st run=0 row=13 pid=0 clocks=145299 instr=20045
+st run=1 row=17 pid=1 clocks=561800 instr=67708
+st run=2 row=17 pid=1 clocks=4511 instr=530
+st run=3 row=0 pid=0 clocks=6401 instr=718
+st run=4 row=17 pid=1 clocks=205469 instr=24966
+st run=5 row=15 pid=0 clocks=300965 instr=38430
+st run=6 row=0 pid=0 clocks=8678 instr=950
+st run=7 row=18 pid=2 clocks=385619 instr=52215
+st run=8 row=0 pid=0 clocks=5993 instr=667
+st run=9 row=17 pid=1 clocks=1250814 instr=176431
+st run=10 row=17 pid=1 clocks=4507 instr=530
+Move Files out and back
+st run=15 row=17 pid=1 clocks=1922445 instr=275891
+hud presented peak=1798144 misses=0 scan=5400 hi=46716 lo=54657
+scene tiles=42 paint=6006963 raster=609037 input=0 scan=5414 misses=0
+headers 148,108,573 164,93,617
+trial live=1 geometry=63
+rows first
+st where all clocks=17180977 instr=2382850 fetch=3399057 data=2786474 long=335289 fmiss=35512 dmiss=35655 access=609446 split=71960 sleep=1128757 branch=556787 taken=268753 jump=86362 indirect=73345 fwait=252366 dwait=376915 wclk=1166130 writes=185576
+stages input=0 clocks=17180977 instr=2382850 paintclocks=7613186 paintinstr=1175675 items=1675 entities=54 lost=0
+st layer slot=1 items=303
+st part=0 flatten clocks=430327 instr=67310
+st where part=0 fetch=77672 data=83510 long=13 fmiss=135 dmiss=1154 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=160 dwait=4274 wclk=50262 writes=8410
+st part=1 bin clocks=689330 instr=74621
+st where part=1 fetch=83813 data=83612 long=223565 fmiss=81 dmiss=1105 access=14139 split=0 sleep=0 branch=12307 taken=6159 jump=4485 indirect=5 fwait=254 dwait=10908 wclk=36108 writes=4968
+st part=2 compare clocks=759890 instr=104561
+st where part=2 fetch=143588 data=193200 long=5002 fmiss=648 dmiss=3975 access=54335 split=0 sleep=0 branch=27389 taken=2542 jump=2461 indirect=4 fwait=5840 dwait=59531 wclk=83 writes=25
+st part=3 emit clocks=1312952 instr=196078
+st where part=3 fetch=219601 data=270900 long=42184 fmiss=690 dmiss=1262 access=59835 split=0 sleep=0 branch=41529 taken=31835 jump=2548 indirect=378 fwait=5517 dwait=10386 wclk=214392 writes=42649
+st part=4 gpuwait clocks=641374 instr=112715
+st where part=4 fetch=117029 data=76463 long=0 fmiss=79 dmiss=42 access=23131 split=0 sleep=0 branch=43616 taken=21787 jump=0 indirect=336 fwait=2948 dwait=286 wclk=30131 writes=1008
+st part=5 flipwait clocks=2341925 instr=418182
+st where part=5 fetch=418292 data=250959 long=1 fmiss=8 dmiss=3 access=83649 split=0 sleep=0 branch=167227 taken=83615 jump=1 indirect=13 fwait=8 dwait=3 wclk=70 writes=27
+st part=6 testprint clocks=1169778 instr=170815
+st where part=6 fetch=240110 data=235069 long=11483 fmiss=935 dmiss=7895 access=35347 split=0 sleep=0 branch=44075 taken=20461 jump=13621 indirect=1729 fwait=5381 dwait=104016 wclk=19332 writes=3840
+st row=0 actor=0 pid=0 role=0 clocks=1180567 instr=6090 runs=0
+st where row=0 fetch=15884 data=8675 long=2870 fmiss=529 dmiss=175 access=2067 split=0 sleep=1128757 branch=528 taken=253 jump=40 indirect=228 fwait=3022 dwait=532 wclk=3976 writes=919
+st row=13 actor=12 pid=0 role=3 clocks=9291713 instr=1422787 runs=2
+st where row=13 fetch=1709560 data=1570191 long=320814 fmiss=8687 dmiss=19016 access=360339 split=0 sleep=0 branch=387082 taken=195248 jump=43063 indirect=14387 fwait=62423 dwait=220900 wclk=558268 writes=90034
+st row=15 actor=13 pid=0 role=0 clocks=296851 instr=38278 runs=1
+st where row=15 fetch=84411 data=59248 long=80 fmiss=2575 dmiss=880 access=11722 split=0 sleep=0 branch=5762 taken=3082 jump=2664 indirect=2163 fwait=13118 dwait=5673 wclk=34358 writes=6008
+st row=17 actor=16 pid=1 role=0 clocks=6016785 instr=862238 runs=6
+st where row=17 fetch=1486497 data=1071776 long=9574 fmiss=21632 dmiss=14465 access=220138 split=67562 sleep=0 branch=154950 taken=66271 jump=38699 indirect=53088 fwait=163330 dwait=140876 wclk=528899 writes=82372
+st row=18 actor=17 pid=2 role=0 clocks=395061 instr=53457 runs=1
+st where row=18 fetch=102705 data=76584 long=1951 fmiss=2089 dmiss=1119 access=15180 split=4398 sleep=0 branch=8465 taken=3899 jump=1896 indirect=3479 fwait=10473 dwait=8934 wclk=40629 writes=6243
+st run=0 row=13 pid=0 clocks=469180 instr=70160
+st run=1 row=17 pid=1 clocks=1634694 instr=244592
+st run=2 row=13 pid=0 clocks=176025 instr=23573
+st run=3 row=17 pid=1 clocks=74058 instr=8693
+st run=4 row=0 pid=0 clocks=1154920 instr=3037
+st run=5 row=17 pid=1 clocks=86149 instr=10635
+st run=6 row=15 pid=0 clocks=296851 instr=38278
+st run=7 row=0 pid=0 clocks=7391 instr=950
+st run=8 row=18 pid=2 clocks=395061 instr=53457
+st run=9 row=0 pid=0 clocks=5993 instr=667
+st run=10 row=17 pid=1 clocks=1769502 instr=250902
+st run=11 row=17 pid=1 clocks=4487 instr=530
+st run=12 row=0 pid=0 clocks=6112 instr=718
+st run=13 row=17 pid=1 clocks=511707 instr=69251
+st run=14 row=17 pid=1 clocks=4835 instr=530
+st run=15 row=0 pid=0 clocks=6151 instr=718
+st run=16 row=17 pid=1 clocks=1931353 instr=277105
+hud presented peak=1798144 misses=0 scan=5418 hi=1907 lo=33601
+scene tiles=2 paint=10439694 raster=37247 input=0 scan=5493 misses=0
+headers 148,108,573 164,93,617
+trial live=1 geometry=63
+rows first
+st where all clocks=117914941 instr=11921589 fetch=17709196 data=15767946 long=634783 fmiss=196560 dmiss=102606 access=3585104 split=734690 sleep=36116660 branch=1873330 taken=886178 jump=297900 indirect=1161745 fwait=1635123 dwait=965521 wclk=8553785 writes=1070294
+stages input=0 clocks=117914941 instr=11921589 paintclocks=38821681 paintinstr=5855212 items=1675 entities=54 lost=0
+st layer slot=1 items=303
+st part=0 flatten clocks=434988 instr=67310
+st where part=0 fetch=77399 data=88443 long=13 fmiss=134 dmiss=1154 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=415 dwait=5043 wclk=55361 writes=8410
+st part=1 bin clocks=692327 instr=74621
+st where part=1 fetch=84267 data=86155 long=223565 fmiss=81 dmiss=1105 access=14139 split=0 sleep=0 branch=12307 taken=6159 jump=4485 indirect=5 fwait=688 dwait=10858 wclk=36924 writes=4968
+st part=2 compare clocks=759663 instr=104645
+st where part=2 fetch=145782 data=190439 long=5006 fmiss=693 dmiss=4025 access=54379 split=0 sleep=0 branch=27411 taken=2544 jump=2463 indirect=4 fwait=7042 dwait=56515 wclk=74 writes=25
+st part=3 emit clocks=49204 instr=7275
+st where part=3 fetch=9266 data=10126 long=950 fmiss=88 dmiss=65 access=2255 split=0 sleep=0 branch=1472 taken=1087 jump=112 indirect=18 fwait=591 dwait=296 wclk=8057 writes=1599
+st part=4 gpuwait clocks=38793 instr=6830
+st where part=4 fetch=7050 data=4577 long=0 fmiss=8 dmiss=2 access=1394 split=0 sleep=0 branch=2662 taken=1330 jump=0 indirect=16 fwait=116 dwait=264 wclk=1452 writes=48
+st part=5 flipwait clocks=1526061 instr=272452
+st where part=5 fetch=272526 data=163781 long=1 fmiss=5 dmiss=2 access=54503 split=0 sleep=0 branch=108935 taken=54469 jump=1 indirect=13 fwait=5 dwait=11 wclk=66 writes=27
+st part=6 testprint clocks=27941394 instr=4202980
+st where part=6 fetch=4458100 data=6479433 long=192085 fmiss=9821 dmiss=8771 access=1520371 split=0 sleep=0 branch=391824 taken=246527 jump=30379 indirect=626944 fwait=99005 dwait=102839 wclk=3926962 writes=428490
+st row=0 actor=0 pid=0 role=0 clocks=36975988 instr=100153 runs=0
+st where row=0 fetch=251312 data=115859 long=91307 fmiss=7965 dmiss=1911 access=26174 split=0 sleep=36116660 branch=8991 taken=3545 jump=567 indirect=4506 fwait=52580 dwait=8129 wclk=52462 writes=10908
+st row=13 actor=12 pid=0 role=3 clocks=45129959 instr=6725465 runs=33
+st where row=13 fetch=7802701 data=9961906 long=463207 fmiss=52029 dmiss=30140 access=2337885 split=0 sleep=0 branch=784471 taken=436961 jump=93845 indirect=849843 fwait=339393 dwait=281225 wclk=5762481 writes=667168
+st row=15 actor=13 pid=0 role=0 clocks=302116 instr=38429 runs=1
+st where row=15 fetch=86416 data=61906 long=78 fmiss=2601 dmiss=889 access=11758 split=0 sleep=0 branch=5786 taken=3096 jump=2668 indirect=2185 fwait=15344 dwait=7943 wclk=34664 writes=6023
+st row=17 actor=16 pid=1 role=0 clocks=35109723 instr=5004111 runs=68
+st where row=17 fetch=9462145 data=5553409 long=78241 fmiss=131876 dmiss=68561 access=1194115 split=730292 sleep=0 branch=1065622 taken=438680 jump=198925 indirect=301732 fwait=1212462 dwait=657173 wclk=2667033 writes=379956
+st row=18 actor=17 pid=2 role=0 clocks=397155 instr=53431 runs=1
+st where row=18 fetch=106622 data=74866 long=1950 fmiss=2089 dmiss=1105 access=15172 split=4398 sleep=0 branch=8460 taken=3896 jump=1895 indirect=3479 fwait=15344 dwait=11051 wclk=37145 writes=6239
+st run=0 row=13 pid=0 clocks=467309 instr=69973
+st run=1 row=17 pid=1 clocks=634918 instr=91968
+st run=2 row=13 pid=0 clocks=148469 instr=19753
+st run=3 row=17 pid=1 clocks=74802 instr=8705
+st run=4 row=0 pid=0 clocks=1154531 instr=3037
+st run=5 row=17 pid=1 clocks=734269 instr=105659
+st run=6 row=13 pid=0 clocks=147698 instr=19762
+st run=7 row=17 pid=1 clocks=74365 instr=8705
+st run=8 row=0 pid=0 clocks=1154521 instr=3037
+st run=9 row=17 pid=1 clocks=734284 instr=105659
+st run=10 row=13 pid=0 clocks=147488 instr=19766
+st run=11 row=17 pid=1 clocks=74634 instr=8705
+st run=12 row=0 pid=0 clocks=1154470 instr=3037
+st run=13 row=17 pid=1 clocks=741311 instr=105683
+st run=14 row=13 pid=0 clocks=142587 instr=19762
+st run=15 row=17 pid=1 clocks=74027 instr=8705
+st run=16 row=0 pid=0 clocks=1154404 instr=3037
+st run=17 row=17 pid=1 clocks=741264 instr=105663
+st run=18 row=13 pid=0 clocks=148722 instr=19766
+st run=19 row=17 pid=1 clocks=74633 instr=8705
+st run=20 row=0 pid=0 clocks=1154483 instr=3037
+st run=21 row=17 pid=1 clocks=736211 instr=105671
+st run=22 row=13 pid=0 clocks=147896 instr=19765
+st run=23 row=17 pid=1 clocks=74176 instr=8705
+st run=24 row=0 pid=0 clocks=1154530 instr=3037
+st run=25 row=17 pid=1 clocks=736905 instr=105659
+st run=26 row=13 pid=0 clocks=176851 instr=23648
+st run=27 row=17 pid=1 clocks=73837 instr=8693
+st run=28 row=0 pid=0 clocks=1155033 instr=3037
+st run=29 row=17 pid=1 clocks=1992337 instr=296944
+st run=30 row=13 pid=0 clocks=142426 instr=19762
+st run=31 row=17 pid=1 clocks=72660 instr=8565
+st run=32 row=0 pid=0 clocks=1154520 instr=3037
+st run=33 row=17 pid=1 clocks=740100 instr=105647
+st run=34 row=13 pid=0 clocks=148805 instr=19786
+st run=35 row=17 pid=1 clocks=74313 instr=8705
+st run=36 row=0 pid=0 clocks=1155074 instr=3037
+st run=37 row=17 pid=1 clocks=736549 instr=105647
+st run=38 row=13 pid=0 clocks=147662 instr=19774
+st run=39 row=17 pid=1 clocks=74485 instr=8705
+hud presented peak=1798144 misses=0 scan=5604 hi=55491 lo=29239
+cursor tiles=5 paint=2257057 raster=64674 input=2276851 scan=5613 misses=0
+scene tiles=50 paint=5181671 raster=671730 input=33342881 scan=5642 misses=0
+headers 164,93,617 148,108,573
+trial live=1 geometry=63
+rows first
+st where all clocks=35751833 instr=5163840 fetch=8225934 data=6333315 long=537217 fmiss=109553 dmiss=83953 access=1324343 split=257219 sleep=0 branch=931582 taken=449850 jump=218316 indirect=238854 fwait=807321 dwait=798096 wclk=3105576 writes=494759
+stages input=3 clocks=35751833 instr=5163840 paintclocks=8029057 paintinstr=1215805 items=1675 entities=358 lost=0
+st layer slot=1 items=303
+st layer slot=2 items=304
+st layer slot=9 items=859
+st part=0 flatten clocks=435725 instr=67310
+st where part=0 fetch=78189 data=88391 long=13 fmiss=135 dmiss=1153 access=16834 split=0 sleep=0 branch=8414 taken=8392 jump=8384 indirect=13 fwait=1202 dwait=4548 wclk=55124 writes=8410
+st part=1 bin clocks=686239 instr=74621
+st where part=1 fetch=83763 data=80571 long=223565 fmiss=81 dmiss=1105 access=14139 split=0 sleep=0 branch=12307 taken=6159 jump=4485 indirect=5 fwait=420 dwait=10700 wclk=32600 writes=4968
+st part=2 compare clocks=394778 instr=54791
+st where part=2 fetch=71643 data=101427 long=2688 fmiss=199 dmiss=1947 access=28221 split=0 sleep=0 branch=14236 taken=1433 jump=1304 indirect=4 fwait=1531 dwait=31975 wclk=1286 writes=121
+st part=3 emit clocks=1617599 instr=242124
+st where part=3 fetch=270289 data=335950 long=47220 fmiss=877 dmiss=1577 access=73709 split=0 sleep=0 branch=51780 taken=40003 jump=3078 indirect=450 fwait=5426 dwait=13418 wclk=268210 writes=52632
+st part=4 gpuwait clocks=708533 instr=124650
+st where part=4 fetch=128928 data=84243 long=0 fmiss=89 dmiss=50 access=25630 split=0 sleep=0 branch=48110 taken=24030 jump=0 indirect=400 fwait=2696 dwait=515 wclk=35571 writes=1200
+st part=5 flipwait clocks=1453201 instr=259482
+st where part=5 fetch=259592 data=155735 long=1 fmiss=8 dmiss=3 access=51909 split=0 sleep=0 branch=103747 taken=51875 jump=1 indirect=13 fwait=8 dwait=3 wclk=70 writes=27
+st part=6 testprint clocks=2405749 instr=355039
+st where part=6 fetch=442277 data=521626 long=21834 fmiss=1759 dmiss=7976 access=104476 split=0 sleep=0 branch=59315 taken=31092 jump=14058 indirect=30784 fwait=12872 dwait=96455 wclk=204324 writes=23628
+st row=0 actor=0 pid=0 role=0 clocks=94263 instr=10951 runs=0
+st where row=0 fetch=27337 data=23047 long=61 fmiss=982 dmiss=379 access=4665 split=0 sleep=0 branch=849 taken=510 jump=56 indirect=332 fwait=2770 dwait=1228 wclk=12235 writes=2169
+st row=13 actor=12 pid=0 role=3 clocks=14383851 instr=2167852 runs=1
+st where row=13 fetch=2716504 data=2517120 long=478812 fmiss=20482 dmiss=25672 access=547662 split=0 sleep=0 branch=444408 taken=243919 jump=76415 indirect=66503 fwait=150301 dwait=258557 wclk=1238788 writes=183131
+st row=14 actor=14 pid=0 role=0 clocks=325898 instr=42000 runs=1
+st where row=14 fetch=92770 data=65049 long=79 fmiss=2758 dmiss=925 access=12796 split=0 sleep=0 branch=6438 taken=3370 jump=2749 indirect=2477 fwait=14175 dwait=6394 wclk=37957 writes=6411
+st row=15 actor=13 pid=0 role=0 clocks=1230103 instr=180121 runs=2
+st where row=15 fetch=268641 data=240904 long=74 fmiss=4077 dmiss=3128 access=50280 split=0 sleep=0 branch=31439 taken=14215 jump=7309 indirect=12395 fwait=23724 dwait=25241 wclk=124724 writes=19269
+st row=17 actor=16 pid=1 role=0 clocks=18029078 instr=2523753 runs=16
+st where row=17 fetch=4706205 data=3172125 long=55743 fmiss=74755 dmiss=50004 access=643306 split=240964 sleep=0 branch=408605 taken=169906 jump=123255 indirect=140065 fwait=569613 dwait=466373 wclk=1527430 writes=257847
+st row=18 actor=17 pid=2 role=0 clocks=392064 instr=52927 runs=1
+st where row=18 fetch=104363 data=74617 long=1376 fmiss=2088 dmiss=1103 access=15040 split=4104 sleep=0 branch=8372 taken=3867 jump=1850 indirect=3524 fwait=13269 dwait=10381 wclk=37405 writes=6201
+st row=19 actor=18 pid=3 role=0 clocks=1296576 instr=186236 runs=1
+st where row=19 fetch=310114 data=240453 long=1072 fmiss=4411 dmiss=2742 access=50594 split=12151 sleep=0 branch=31471 taken=14063 jump=6682 indirect=13558 fwait=33469 dwait=29922 wclk=127037 writes=19731
+st run=0 row=13 pid=0 clocks=144018 instr=20066
+st run=1 row=17 pid=1 clocks=457569 instr=55418
+st run=2 row=15 pid=0 clocks=61825 instr=8501
+st run=3 row=18 pid=2 clocks=392064 instr=52927
+st run=4 row=15 pid=0 clocks=1168278 instr=171620
+st run=5 row=17 pid=1 clocks=834389 instr=119791
+st run=6 row=14 pid=0 clocks=325898 instr=42000
+st run=7 row=0 pid=0 clocks=8591 instr=950
+st run=8 row=19 pid=3 clocks=1296576 instr=186236
+st run=9 row=0 pid=0 clocks=5947 instr=667
+st run=10 row=17 pid=1 clocks=2477390 instr=359474
+st run=11 row=17 pid=1 clocks=4801 instr=530
+st run=12 row=0 pid=0 clocks=6105 instr=718
+st run=13 row=17 pid=1 clocks=524656 instr=69879
+st run=14 row=17 pid=1 clocks=4578 instr=530
+st run=15 row=0 pid=0 clocks=6364 instr=718
+st run=16 row=17 pid=1 clocks=559010 instr=72405
+st run=17 row=17 pid=1 clocks=4774 instr=530
+st run=18 row=0 pid=0 clocks=6178 instr=718
+st run=19 row=17 pid=1 clocks=390762 instr=53023
+st run=20 row=17 pid=1 clocks=4473 instr=530
+st run=21 row=0 pid=0 clocks=6119 instr=718
+st run=22 row=17 pid=1 clocks=541434 instr=71001
+st run=23 row=17 pid=1 clocks=4523 instr=530
+st run=24 row=0 pid=0 clocks=6061 instr=718
+st run=25 row=17 pid=1 clocks=609660 instr=78998
+st run=26 row=17 pid=1 clocks=4503 instr=530
+st run=27 row=0 pid=0 clocks=6412 instr=718
+st run=28 row=17 pid=1 clocks=628246 instr=81729
+st run=29 row=17 pid=1 clocks=4537 instr=530
+st run=30 row=0 pid=0 clocks=6104 instr=718
+st run=31 row=17 pid=1 clocks=561183 instr=72532
+st run=32 row=17 pid=1 clocks=4538 instr=530
+st run=33 row=0 pid=0 clocks=6416 instr=718
+st run=34 row=17 pid=1 clocks=552450 instr=71552
+st run=35 row=17 pid=1 clocks=4537 instr=530
+st run=36 row=0 pid=0 clocks=6066 instr=718
+st run=37 row=17 pid=1 clocks=557614 instr=71981
+st run=38 row=17 pid=1 clocks=4746 instr=530
+st run=39 row=0 pid=0 clocks=6169 instr=718
+st run=40 row=17 pid=1 clocks=535023 instr=69137
+st run=41 row=17 pid=1 clocks=4030 instr=530
+st run=42 row=0 pid=0 clocks=5414 instr=718
+st run=43 row=17 pid=1 clocks=580641 instr=75690
+st run=44 row=17 pid=1 clocks=4497 instr=530
+st run=45 row=0 pid=0 clocks=6153 instr=718
+st run=46 row=17 pid=1 clocks=537959 instr=68596
+st run=47 row=17 pid=1 clocks=4500 instr=530
+st run=48 row=0 pid=0 clocks=6164 instr=718
+st run=49 row=17 pid=1 clocks=7622055 instr=1125657
+hud presented peak=1806336 misses=0 scan=5741 hi=39363 lo=25380
+cursor tiles=50 paint=4403681 raster=670499 input=4423502 scan=5753 misses=0
+scene tiles=56 paint=5336214 raster=684402 input=21403744 scan=5767 misses=0
+headers 164,93,617 328,144,573
+trial live=1 geometry=63
+rows first
+st where all clocks=23706623 instr=3558423 fetch=4905274 data=4142459 long=425191 fmiss=48222 dmiss=41200 access=909211 split=101138 sleep=0 branch=791191 taken=414002 jump=102088 indirect=122775 fwait=352163 dwait=414378 wclk=2018464 writes=312908
+stages input=2 clocks=23706623 instr=3558423 paintclocks=8302177 paintinstr=1275194 items=1477 entities=175 lost=0
+st layer slot=9 items=661
+st part=0 flatten clocks=660196 instr=104060
+st where part=0 fetch=114966 data=128480 long=618 fmiss=195 dmiss=1085 access=24277 split=0 sleep=0 branch=14108 taken=12263 jump=9522 indirect=1227 fwait=1117 dwait=5441 wclk=87381 writes=11980
+st part=1 bin clocks=617781 instr=67578
+st where part=1 fetch=75708 data=74668 long=197246 fmiss=65 dmiss=968 access=12798 split=0 sleep=0 branch=11109 taken=5560 jump=4084 indirect=5 fwait=279 dwait=8295 wclk=33820 writes=4602
+st part=2 compare clocks=268275 instr=37837
+st where part=2 fetch=48527 data=66759 long=1785 fmiss=119 dmiss=1296 access=19469 split=0 sleep=0 branch=9848 taken=1012 jump=926 indirect=4 fwait=598 dwait=19286 wclk=857 writes=133
+st part=3 emit clocks=3138958 instr=470268
+st where part=3 fetch=526911 data=652215 long=91138 fmiss=1871 dmiss=3330 access=143211 split=0 sleep=0 branch=100030 taken=77028 jump=6163 indirect=954 fwait=10462 dwait=31342 wclk=513543 writes=102125
+st part=4 gpuwait clocks=1429611 instr=251835
+st where part=4 fetch=257732 data=172276 long=0 fmiss=115 dmiss=59 access=51851 split=0 sleep=0 branch=97024 taken=48459 jump=0 indirect=848 fwait=3616 dwait=1216 wclk=72039 writes=2544
+st part=5 flipwait clocks=3617185 instr=645844
+st where part=5 fetch=646332 data=387585 long=2 fmiss=16 dmiss=5 access=129194 split=0 sleep=0 branch=258246 taken=129126 jump=2 indirect=26 fwait=20 dwait=5 wclk=146 writes=54
+st part=6 testprint clocks=2967904 instr=438883
+st where part=6 fetch=525469 data=664216 long=22958 fmiss=1991 dmiss=7315 access=139941 split=0 sleep=0 branch=63328 taken=33319 jump=12569 indirect=45562 fwait=15646 dwait=91216 wclk=303499 writes=35294
+st row=0 actor=0 pid=0 role=0 clocks=37365 instr=4308 runs=0
+st where row=0 fetch=11912 data=8197 long=24 fmiss=378 dmiss=144 access=1842 split=0 sleep=0 branch=324 taken=198 jump=18 indirect=132 fwait=2172 dwait=640 wclk=4814 writes=858
+st row=13 actor=12 pid=0 role=3 clocks=16268928 instr=2526445 runs=1
+st where row=13 fetch=2925812 data=2841613 long=395709 fmiss=14795 dmiss=20139 access=647713 split=0 sleep=0 branch=625685 taken=345015 jump=50615 indirect=68096 fwait=102900 dwait=210666 wclk=1396208 writes=206502
+st row=17 actor=16 pid=1 role=0 clocks=7400330 instr=1027670 runs=7
+st where row=17 fetch=1967550 data=1292649 long=29458 fmiss=33049 dmiss=20917 access=259656 split=101138 sleep=0 branch=165182 taken=68789 jump=51455 indirect=54547 fwait=247091 dwait=203072 wclk=617442 writes=105548
+st run=0 row=13 pid=0 clocks=5221450 instr=839234
+st run=1 row=17 pid=1 clocks=643272 instr=82568
+st run=2 row=17 pid=1 clocks=4528 instr=530
+st run=3 row=0 pid=0 clocks=6390 instr=718
+st run=4 row=17 pid=1 clocks=546496 instr=70305
+st run=5 row=17 pid=1 clocks=4524 instr=530
+st run=6 row=0 pid=0 clocks=6140 instr=718
+st run=7 row=17 pid=1 clocks=580227 instr=75535
+st run=8 row=17 pid=1 clocks=4522 instr=530
+st run=9 row=0 pid=0 clocks=6156 instr=718
+st run=10 row=17 pid=1 clocks=574619 instr=74899
+st run=11 row=17 pid=1 clocks=4467 instr=530
+st run=12 row=0 pid=0 clocks=6120 instr=718
+st run=13 row=17 pid=1 clocks=511218 instr=66890
+st run=14 row=17 pid=1 clocks=4776 instr=530
+st run=15 row=0 pid=0 clocks=6133 instr=718
+st run=16 row=17 pid=1 clocks=701689 instr=87952
+st run=17 row=17 pid=1 clocks=4498 instr=530
+st run=18 row=0 pid=0 clocks=6426 instr=718
+st run=19 row=17 pid=1 clocks=3815494 instr=566341
+hud presented peak=1806336 misses=0 scan=5823 hi=23447 lo=36519
+cursor tiles=56 paint=4399249 raster=684533 input=4418931 scan=5902 misses=0
+scene tiles=42 paint=5304782 raster=582832 input=16547679 scan=5912 misses=0
+headers 164,93,617 328,144,573
+trial live=1 geometry=63
+rows first
+st where all clocks=18848582 instr=2853089 fetch=3785189 data=3285112 long=365918 fmiss=33072 dmiss=30221 access=742076 split=67913 sleep=0 branch=682436 taken=357618 jump=75014 indirect=86640 fwait=239206 dwait=307927 wclk=1517627 writes=231096
+stages input=2 clocks=18848582 instr=2853089 paintclocks=7993245 paintinstr=1228151 items=1477 entities=75 lost=0
+st layer slot=2 items=304
+st part=0 flatten clocks=384921 instr=59390
+st where part=0 fetch=69082 data=78374 long=13 fmiss=130 dmiss=1030 access=14854 split=0 sleep=0 branch=7424 taken=7402 jump=7394 indirect=13 fwait=664 dwait=4628 wclk=48937 writes=7420
+st part=1 bin clocks=617570 instr=67578
+st where part=1 fetch=76221 data=73935 long=197246 fmiss=66 dmiss=971 access=12798 split=0 sleep=0 branch=11109 taken=5560 jump=4084 indirect=5 fwait=686 dwait=7024 wclk=34433 writes=4602
+st part=2 compare clocks=539022 instr=75329
+st where part=2 fetch=100147 data=134323 long=3642 fmiss=403 dmiss=2539 access=39035 split=0 sleep=0 branch=19659 taken=1902 jump=1781 indirect=4 fwait=3765 dwait=38950 wclk=1534 writes=105
+st part=3 emit clocks=2777065 instr=415900
+st where part=3 fetch=468396 data=574769 long=82486 fmiss=1770 dmiss=2862 access=126821 split=0 sleep=0 branch=87912 taken=67361 jump=5567 indirect=882 fwait=10416 dwait=21704 wclk=458368 writes=90335
+st part=4 gpuwait clocks=1335927 instr=235495
+st where part=4 fetch=240304 data=160938 long=0 fmiss=109 dmiss=45 access=48471 split=0 sleep=0 branch=90768 taken=45335 jump=0 indirect=784 fwait=2737 dwait=558 wclk=69148 writes=2352
+st part=5 flipwait clocks=3804765 instr=679359
+st where part=5 fetch=679572 data=407694 long=2 fmiss=16 dmiss=5 access=135897 split=0 sleep=0 branch=271652 taken=135829 jump=2 indirect=26 fwait=16 dwait=5 wclk=140 writes=54
+st part=6 testprint clocks=3022430 instr=447280
+st where part=6 fetch=531727 data=679019 long=23092 fmiss=2023 dmiss=7345 access=143038 split=0 sleep=0 branch=64026 taken=33771 jump=12601 indirect=46836 fwait=12909 dwait=92154 wclk=312318 writes=36191
+st row=0 actor=0 pid=0 role=0 clocks=25071 instr=2872 runs=0
+st where row=0 fetch=7241 data=6326 long=16 fmiss=252 dmiss=96 access=1228 split=0 sleep=0 branch=216 taken=132 jump=12 indirect=88 fwait=1055 dwait=121 wclk=3518 writes=572
+st row=13 actor=12 pid=0 role=3 clocks=14643494 instr=2279499 runs=1
+st where row=13 fetch=2593803 data=2582930 long=348758 fmiss=10590 dmiss=18573 access=600483 split=0 sleep=0 branch=591920 taken=320185 jump=43190 indirect=58667 fwait=72203 dwait=193580 wclk=1193957 writes=174197
+st row=17 actor=16 pid=1 role=0 clocks=4180017 instr=570718 runs=5
+st where row=17 fetch=1184145 data=695856 long=17144 fmiss=22230 dmiss=11552 access=140365 split=67913 sleep=0 branch=90300 taken=37301 jump=31812 indirect=27885 fwait=165948 dwait=114226 wclk=320152 writes=56327
+st run=0 row=13 pid=0 clocks=5274327 instr=845991
+st run=1 row=17 pid=1 clocks=566270 instr=67985
+st run=2 row=17 pid=1 clocks=4553 instr=530
+st run=3 row=0 pid=0 clocks=6414 instr=718
+st run=4 row=17 pid=1 clocks=452347 instr=60011
+st run=5 row=17 pid=1 clocks=4787 instr=530
+st run=6 row=0 pid=0 clocks=6172 instr=718
+st run=7 row=17 pid=1 clocks=493657 instr=64653
+st run=8 row=17 pid=1 clocks=4568 instr=530
+st run=9 row=0 pid=0 clocks=6380 instr=718
+st run=10 row=17 pid=1 clocks=497990 instr=64212
+st run=11 row=17 pid=1 clocks=4533 instr=530
+st run=12 row=0 pid=0 clocks=6105 instr=718
+st run=13 row=17 pid=1 clocks=2151312 instr=311737
+hud presented peak=1806336 misses=0 scan=5958 hi=44999 lo=60640
+cursor tiles=43 paint=3510435 raster=591405 input=3530137 scan=5969 misses=0
+scene tiles=56 paint=6119707 raster=695143 input=24149009 scan=5986 misses=0
+headers 164,93,617 148,108,573
+trial live=1 geometry=63
+rows first
+st where all clocks=26600997 instr=3970993 fetch=5635737 data=4596087 long=485194 fmiss=58551 dmiss=49319 access=1007218 split=127301 sleep=0 branch=858100 taken=444511 jump=124107 indirect=142212 fwait=447203 dwait=457914 wclk=2232777 writes=347454
+stages input=2 clocks=26600997 instr=3970993 paintclocks=9286175 paintinstr=1435578 items=1675 entities=226 lost=0
+st layer slot=9 items=859
+st part=0 flatten clocks=711578 instr=111980
+st where part=0 fetch=123896 data=139252 long=618 fmiss=195 dmiss=1208 access=26257 split=0 sleep=0 branch=15098 taken=13253 jump=10512 indirect=1227 fwait=486 dwait=5849 wclk=94515 writes=12970
+st part=1 bin clocks=687606 instr=74621
+st where part=1 fetch=84541 data=81160 long=223565 fmiss=81 dmiss=1105 access=14139 split=0 sleep=0 branch=12307 taken=6159 jump=4485 indirect=5 fwait=969 dwait=6697 wclk=37759 writes=4968
+st part=2 compare clocks=269322 instr=37837
+st where part=2 fetch=49887 data=66703 long=1785 fmiss=139 dmiss=1301 access=19469 split=0 sleep=0 branch=9848 taken=1012 jump=926 indirect=4 fwait=1734 dwait=19177 wclk=860 writes=133
+st part=3 emit clocks=2943265 instr=440850
+st where part=3 fetch=495463 data=609255 long=86101 fmiss=1734 dmiss=3092 access=134343 split=0 sleep=0 branch=93635 taken=72062 jump=5786 indirect=891 fwait=11320 dwait=26907 wclk=481429 writes=95812
+st part=4 gpuwait clocks=1357804 instr=238950
+st where part=4 fetch=245433 data=162536 long=0 fmiss=127 dmiss=60 access=49176 split=0 sleep=0 branch=92115 taken=46008 jump=0 indirect=792 fwait=4120 dwait=308 wclk=68157 writes=2376
+st part=5 flipwait clocks=3748402 instr=669324
+st where part=5 fetch=669537 data=401677 long=2 fmiss=16 dmiss=5 access=133890 split=0 sleep=0 branch=267638 taken=133822 jump=2 indirect=26 fwait=16 dwait=6 wclk=148 writes=54
+st part=6 testprint clocks=3117170 instr=460364
+st where part=6 fetch=561760 data=682761 long=31460 fmiss=2375 dmiss=8224 access=143700 split=0 sleep=0 branch=68590 taken=37043 jump=14565 indirect=46064 fwait=20920 dwait=95174 wclk=305040 writes=35341
+st row=0 actor=0 pid=0 role=0 clocks=48605 instr=5744 runs=0
+st where row=0 fetch=15026 data=10571 long=32 fmiss=504 dmiss=192 access=2456 split=0 sleep=0 branch=432 taken=264 jump=24 indirect=176 fwait=2333 dwait=950 wclk=5261 writes=1144
+st row=13 actor=12 pid=0 role=3 clocks=17242615 instr=2671111 runs=1
+st where row=13 fetch=3150109 data=2958915 long=449140 fmiss=17180 dmiss=22673 access=676302 split=0 sleep=0 branch=650639 taken=358397 jump=59954 indirect=72937 fwait=137138 dwait=214678 wclk=1440869 writes=212436
+st row=17 actor=16 pid=1 role=0 clocks=9309777 instr=1294138 runs=9
+st where row=17 fetch=2470602 data=1626601 long=36022 fmiss=40867 dmiss=26454 access=328460 split=127301 sleep=0 branch=207029 taken=85850 jump=64129 indirect=69099 fwait=307732 dwait=242286 wclk=786647 writes=133874
+st run=0 row=13 pid=0 clocks=4327733 instr=691705
+st run=1 row=17 pid=1 clocks=645017 instr=83008
+st run=2 row=17 pid=1 clocks=4557 instr=530
+st run=3 row=0 pid=0 clocks=6165 instr=718
+st run=4 row=17 pid=1 clocks=547249 instr=70441
+st run=5 row=17 pid=1 clocks=4524 instr=530
+st run=6 row=0 pid=0 clocks=6140 instr=718
+st run=7 row=17 pid=1 clocks=565603 instr=73703
+st run=8 row=17 pid=1 clocks=4816 instr=530
+st run=9 row=0 pid=0 clocks=6154 instr=718
+st run=10 row=17 pid=1 clocks=544442 instr=69854
+st run=11 row=17 pid=1 clocks=4517 instr=530
+st run=12 row=0 pid=0 clocks=6387 instr=718
+st run=13 row=17 pid=1 clocks=570050 instr=73862
+st run=14 row=17 pid=1 clocks=4485 instr=530
+st run=15 row=0 pid=0 clocks=6119 instr=718
+st run=16 row=17 pid=1 clocks=573880 instr=74922
+st run=17 row=17 pid=1 clocks=4525 instr=530
+st run=18 row=0 pid=0 clocks=6146 instr=718
+st run=19 row=17 pid=1 clocks=533557 instr=68682
+st run=20 row=17 pid=1 clocks=4529 instr=530
+st run=21 row=0 pid=0 clocks=5383 instr=718
+st run=22 row=17 pid=1 clocks=909492 instr=114718
+st run=23 row=17 pid=1 clocks=4532 instr=530
+st run=24 row=0 pid=0 clocks=6111 instr=718
+st run=25 row=17 pid=1 clocks=4384002 instr=660708
+hud presented peak=1806336 misses=0 scan=6045 hi=57955 lo=5488
