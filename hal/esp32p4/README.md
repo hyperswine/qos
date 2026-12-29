@@ -120,7 +120,7 @@ backup too. Keep these files out of the repository.
 
 From the repository root with FPRISC_ROOT and P4_WIFI_ENV set, OUT an
 unused absolute path and BACKUP a private directory, use esptool.py 4.14
-with the following steps. Keep stable power during programming.
+with the following steps. Install pkg-config, OpenSSL development headers and zlib first. Keep stable power during programming.
 
 ```sh
 umask 077
@@ -131,8 +131,7 @@ shasum -a 256 "$BACKUP/original.bin" > "$BACKUP/original.sha256"
 
 SERVER_CFLAGS="-DP4_PERSIST -DP4_SNTP_SERVER=0xa29fc801u" \
   fpr sol tools/build-esp32p4.sol "$OUT" "$PWD/tests/p4-server.fpr" "--port=6700 --address=0.0.0.0"
-bash tools/p4-flash.sh "$OUT"
-python3 tools/p4-layout.py "$BACKUP/original.bin" "$OUT/flash.bin"
+fpr sol tools/p4-flash.sol "$OUT" "$BACKUP/original.bin"
 ```
 
 Stop on any failure. The layout tool requires the original factory table,
@@ -169,7 +168,7 @@ can leave RAM ahead of flash. Treat errors as failures and restart after
 an I/O fault. This is for small infrequent writes. There is no wear
 levelling, file encryption or multi-call transaction isolation.
 
-Host checks are in tests/p4-{store,time,entropy}.c and tests/p4-layout.py.
+Host checks are in tests/p4-{store,time,entropy}.c and tests/p4-layout.c.
 
 ### Hardware check, 30 December 2026
 

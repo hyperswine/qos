@@ -27,7 +27,7 @@ jobs:
       - name: Native build dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends git curl ca-certificates make gcc pkg-config ghc cabal-install libghc-megaparsec-dev libghc-network-dev libghc-utf8-string-dev libgit2-dev libarchive-dev libcurl4-openssl-dev libegl-dev libgl-dev jq
+          apt-get install -y --no-install-recommends git curl ca-certificates make gcc pkg-config libssl-dev zlib1g-dev ghc cabal-install libghc-megaparsec-dev libghc-network-dev libghc-utf8-string-dev libgit2-dev libarchive-dev libcurl4-openssl-dev libegl-dev libgl-dev jq
       - uses: actions/checkout@v4
         with:
           submodules: true
@@ -39,7 +39,8 @@ jobs:
             cc -Ihal/net -Ihal/os "tests/p4-$test.c" -o "/tmp/p4-$test"
             "/tmp/p4-$test"
           done
-          python3 tests/p4-layout.py
+          cc tests/p4-layout.c -lcrypto -lz -o /tmp/p4-layout
+          /tmp/p4-layout
           cc tests/qlink-sockets.c hal/link/qlink_sock.c hal/os/csprng.c -o /tmp/server-sockets
           /tmp/server-sockets
           cc -Ihal/link tests/qhost-sockets.c hal/link/qlink.c -lm -o /tmp/relay-sockets
