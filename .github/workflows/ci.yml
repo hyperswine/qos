@@ -352,6 +352,8 @@ jobs:
           PKG_CONFIG_PATH: /opt/homebrew/opt/libarchive/lib/pkgconfig
         run: |
           rm -f cabal.project.freeze
+          # The pinned lexer uses the single-parameter ErrorItem from Megaparsec 9.
+          echo 'constraints: megaparsec == 9.8.3' >> cabal.project.local
           cabal update
           make fpr
       - name: Install fpr packages
