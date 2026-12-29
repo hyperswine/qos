@@ -50,7 +50,7 @@ server root fpr mpu work entry arguments =
   opts = S.smallMemory + S.words (B.setting "SERVER_CFLAGS" "") + (if baud == "115200" then [] else ["-DSPU_BAUD={baud}u"]) + ["-DFPR_MSG_PACK=0","-DSPECTRE_QLINK","-DSPECTRE_MPU","-DOS_ARGS=\"{arguments}\"","-I.","-I{mpu}","-I{actors}","-I{root}/hal/link","-I{root}/hal/os"];
   inputs = List.concat [S.boardDevices work,["{root}/hal/link/qlink_sruart.c","{root}/hal/link/qlink_sock.c","{root}/hal/os/os.c","{root}/hal/os/ramfs.c","{root}/hal/os/csprng.c","{work}/seed.S",
     "{root}/hal/core/lifecycle.c","{root}/hal/virt/plic.c","{actors}/system/hal.c","system/app.s"],S.units work "system"];
-  S.linkWithClock clockMHz opts work march (S.withMod + ["bits"]) inputs "system/fs".
+  S.linkWithClock clockMHz opts work march S.withMod inputs "system/fs".
 
 >! (hdl,output,entry,arguments,seed) = case args Unit of
       [h,d,e] -> (K.realpath h,d,K.realpath e,"","")

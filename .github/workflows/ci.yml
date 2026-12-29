@@ -31,6 +31,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+      - name: Server port regressions
+        run: |
+          cc -Ihal/net -Ihal/os tests/net.c hal/net/net.c -o /tmp/server-net
+          /tmp/server-net
+          cc tests/qlink-sockets.c hal/link/qlink_sock.c hal/os/csprng.c -o /tmp/server-sockets
+          /tmp/server-sockets
       - name: Read compiler pin
         id: pin
         run: echo "revision=$(jq -r .revision fprisc.lock.json)" >> "$GITHUB_OUTPUT"
