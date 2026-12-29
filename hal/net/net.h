@@ -1,0 +1,57 @@
+/* net.h -- a small IPv4 host for a board with an Ethernet-shaped link.
+ *
+ * Intent: give QOS's hosted primitives (hal/os/osnet.h) a real network on
+ * a board whose driver hands Ethernet frames up and down, such as the
+ * ESP32-P4's Wi-Fi station. It answers ARP and ping, gets its address by
+ * DHCP, and serves TCP connections. It never opens one, because the
+ * programs it carries only listen.
+ *
+ * Owns: the address, the listeners and every connection. It implements
+ * osnet_listen, _unlisten, _accept, _waiting, _read, _readable, _write,
+ * _writable and _close; the board supplies osnet_poll (which feeds
+ * net_input and calls net_tick), osnet_epoch_ms and osnet_random.
+ *
+ * Not here: IPv6, fragments (dropped and counted), IP options beyond
+ * skipping them, TCP options beyond MSS, out-of-order reassembly (the
+ * sender resends), outgoing connections, DNS.
+ *
+ * Bounds: connections and listeners are limited by the host's allocator
+ * alone. Each connection holds NET_RX_WINDOW bytes the program has not
+ * read and NET_TX_BUFFER bytes the peer has not acknowledged; a SYN that
+ * cannot get that memory is not answered, and the peer tries again.
+ */
+#ifndef QOS_NET_H
+#define QOS_NET_H
+#include <stdint.h>
+
+#ifndef NET_RX_WINDOW
+#define NET_RX_WINDOW 4380u /* three full segments */
+#endif
+#ifndef NET_TX_BUFFER
+#define NET_TX_BUFFER 5840u /* four full segments */
+#endif
+
+typedef struct {
+  int (*send)(const uint8_t *frame, uint32_t n); /* 1 sent, 0 busy now, -1 failed */
+  uint32_t (*now_ms)(void);                      /* any steady clock; wraps are handled */
+  void *(*alloc)(uint32_t n);                    /* 0 when there is no memory */
+  void (*free)(void *p);
+  uint32_t (*entropy)(void);                     /* 32 bits a peer cannot guess, as far as the board can */
+} net_host_t;
+
+typedef struct {
+  uint32_t frames_in, frames_out, send_busy, bad_checksum, fragments, not_for_us,
+           arp_in, pings, dhcp_in, dhcp_out, tcp_in, tcp_out, resent, resets_out, refused_memory, accepted;
+} net_stats_t;
+extern net_stats_t net_stats;
+
+void net_init(const net_host_t *host); /* install callbacks before applications open listeners */
+void net_start(const uint8_t mac[6]);
+void net_input(const uint8_t *frame, uint32_t n);
+void net_tick(void);
+/* The address DHCP bound, host byte order; 0 until then. */
+uint32_t net_address(void);
+uint32_t net_gateway(void);
+/* The link went away: forget the address and reset every connection. */
+void net_link_down(void);
+#endif

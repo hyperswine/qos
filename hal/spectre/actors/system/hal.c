@@ -42,6 +42,16 @@ void fpr_builtin_main(void) {
   bound(" scan ", MPU_SCAN_BASE);
   hal_putc('\n');
 #endif
+#ifdef SPU_BAUD
+  /* A server's link carries its connections, so its speed is the board's
+   * network speed: the Spectre-SPU build names a rate above the loader's
+   * 115200 (tools/build-spectre-spu.sol SERVER_BAUD). The lines above went
+   * out at the old rate; the UART applies the new divider once they have
+   * left its queue. */
+  { volatile uint32_t *u = (volatile uint32_t *)MPU_UART;
+    while (!(u[1] & 1)) {}
+    u[4] = (CORE_MHZ * 1000000u + SPU_BAUD / 2u) / SPU_BAUD; }
+#endif
   boot_ticks = spectre_raw_ticks();
   qcon_init(uptime_ms);
   fpr_rt_init();

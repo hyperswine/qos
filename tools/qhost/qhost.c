@@ -1,6 +1,7 @@
 /* Intent: Host-side qlink client for QOS Native boards (hal/link/qlink.h,
  * hal/link/qlink_port.h), providing interactive console attachment (`attach`)
- * and scripted test automation (`script`) over a serial port or unix: socket.
+ * and scripted test automation (`script`) over a serial port or unix: socket;
+ * `serve` carries TCP for the Spectre-SPU and `p4load` loads an ESP32-P4.
  * Invariant: maintains one reliable frame in flight (window 1, <=14 payload
  * bytes) paced at <=24 wire bytes every 3 ms for Tang Nano USB-UART stability,
  * serves clock/audio/sandboxed --root files after HELLO, and sends BYE and
@@ -12,6 +13,24 @@
  *   qhost attach PORT [--mhz N | --spectre-mpu] [--settle S]
  *       An interactive console: keys go to the board in console frames,
  *       its console frames come back to this terminal (Ctrl-] quits).
+ *   qhost serve PORT --spectre-spu [--baud N] [--bind ADDR] [--map BOARD:HOST]... [--until TEXT]
+ *       Carry TCP for a board that has no network (hal/link/qlink_sock.h):
+ *       listen on this machine for every port the board asks for and relay
+ *       each connection over the SOCKETS channel. A board port is served on
+ *       the same port here unless --map names another; ADDR defaults to
+ *       127.0.0.1. The board's random device is seeded from this machine's
+ *       at the start. Console output is shown. Runs until interrupted, or
+ *       until the console has shown TEXT.
+ *   qhost p4load PORT LOADER.bin KERNEL.bin [--until TEXT]... [--seconds S] [--load-baud N] [--esptool CMD]
+ *       Put a QOS kernel on an ESP32-P4 (hal/esp32p4/loader.c has the
+ *       wire): esptool's load_ram puts LOADER.bin in the chip's RAM through
+ *       the ROM downloader, this sends KERNEL.bin to it at N baud (default
+ *       921600, the loader's LOAD_BAUD) and then shows the console, which
+ *       is plain text here, not qlink. Runs until a line holds a TEXT
+ *       (exit 0), S seconds pass (exit 3) or it is interrupted (exit 0
+ *       when no TEXT was asked for). Nothing is written to flash, and on
+ *       every way out the board is reset, so it boots what its flash holds.
+ *       CMD defaults to esptool.py.
  *   qhost script PORT [--mhz N | --spectre-mpu] [--settle S] [--root DIR] [--wait S] OP...
  *       send-line TEXT          a line to the board's console
  *       send TEXT               bytes to the console (\r \n \t \\ escapes)
@@ -53,6 +72,9 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <math.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -78,6 +100,15 @@ static int fd = -1;
 static int is_serial;
 /* Spectre-MPU uses 115200 baud at both 54 and 72 MHz and a 16-byte RX queue. */
 static int spectre_mpu;
+/* Spectre-SPU: 115200 baud and a 2,048-byte receive queue in block RAM, so
+ * the host need not trickle. What bounds a write is the Tang Nano's USB
+ * bridge, which loses board-to-host bytes when one host write is large:
+ * 24 bytes 3 ms apart is the pace measured safe on that bridge
+ * (docs/2026-11-18-SPECTRE-84-SPIKES.md). --burst and --gap change it. */
+static int spectre_spu;
+static unsigned long baud_asked; /* --baud: the rate the board's kernel was built for */
+static size_t spu_burst = 24;
+static double spu_gap = 3.0;
 static double last_write;
 /* ---- what the board sends ---------------------------------------------------- */
 static int echo_out = 1;
@@ -119,6 +150,12 @@ static void bye(void);
 static void on_signal(int sig);
 static void restore_tty(void);
 static int attach(void);
+static int serve(void);
+static int serve_option(const char *name, const char *value);
+static void sock_bytes(const uint8_t *p, size_t n);
+static int p4load(int argc, char **argv);
+static void set_baud(unsigned long baud);
+static void write_all(const uint8_t *b, size_t n);
 
 static int hdmi_action(const char *arg) {
   if (!strcmp(arg, "off")) return QLINK_HDMI_OFF;
@@ -148,16 +185,27 @@ static void hdmi(int action) {
 int main(int argc, char **argv) {
   int shortcut = argc >= 2 && !strcmp(argv[1], "hdmi");
   if (shortcut && argc != 4) die(2, "usage: qhost hdmi PORT on|off|status");
-  if (argc < 3 || (!shortcut && strcmp(argv[1], "attach") && strcmp(argv[1], "script")))
-    die(2, "usage: qhost hdmi PORT on|off|status | qhost attach PORT [--mhz N | --spectre-mpu] [--settle S] [--root DIR] | qhost script PORT [--mhz N | --spectre-mpu] [--settle S] [--root DIR] OP...");
+  if (argc >= 2 && !strcmp(argv[1], "p4load")) return p4load(argc, argv);
+  if (argc < 3 || (!shortcut && strcmp(argv[1], "attach") && strcmp(argv[1], "script") && strcmp(argv[1], "serve")))
+    die(2, "usage: qhost hdmi PORT on|off|status | qhost p4load PORT LOADER.bin KERNEL.bin [--until TEXT]... [--seconds S] | qhost attach PORT [--mhz N | --spectre-mpu] [--settle S] [--root DIR] | qhost script PORT [--mhz N | --spectre-mpu] [--settle S] [--root DIR] OP...");
   const char *mode = argv[1], *port = argv[2];
   double mhz = 84, settle = 0, wait_hello = 3;
+  /* Frames to the board: one of at most 14 bytes in flight for the boards
+   * with small receive queues. The Spectre-SPU's defaults are set below. */
+  int frame_max = 0, window = 0;
   int action = shortcut ? hdmi_action(argv[3]) : -1;
   if (shortcut) { spectre_mpu = 1; wait_hello = 15; echo_out = 0; }
   int i = 3;
   for (; !shortcut && i < argc; ) {
     if (!strcmp(argv[i], "--spectre-mpu")) { spectre_mpu = 1; i++; continue; }
+    if (!strcmp(argv[i], "--spectre-spu")) { spectre_spu = 1; i++; continue; }
     if (i + 1 >= argc) break;
+    if (!strcmp(argv[i], "--baud")) { baud_asked = strtoul(argv[i + 1], 0, 10); if (baud_asked < 300) die(2, "--baud must be at least 300"); i += 2; continue; }
+    if (!strcmp(argv[i], "--burst")) { spu_burst = (size_t)atol(argv[i + 1]); if (!spu_burst) die(2, "--burst must be at least 1"); i += 2; continue; }
+    if (!strcmp(argv[i], "--gap")) { spu_gap = atof(argv[i + 1]); i += 2; continue; }
+    if (!strcmp(argv[i], "--frame")) { frame_max = atoi(argv[i + 1]); if (frame_max < 8 || frame_max > 255) die(2, "--frame must be 8..255"); i += 2; continue; }
+    if (!strcmp(argv[i], "--window")) { window = atoi(argv[i + 1]); if (window < 1 || window > (int)QLINK_WINDOW_MAX) die(2, "--window must be 1..%u", QLINK_WINDOW_MAX); i += 2; continue; }
+    if (!strcmp(mode, "serve") && serve_option(argv[i], argv[i + 1])) { i += 2; continue; }
     if (!strcmp(argv[i], "--mhz")) mhz = atof(argv[i + 1]);
     else if (!strcmp(argv[i], "--settle")) settle = atof(argv[i + 1]);
     else if (!strcmp(argv[i], "--wait")) wait_hello = atof(argv[i + 1]);
@@ -167,10 +215,16 @@ int main(int argc, char **argv) {
     } else break;
     i += 2;
   }
+  if (!strcmp(mode, "serve") && !spectre_spu) die(2, "serve needs --spectre-spu: only that board carries sockets");
+  if (!strcmp(mode, "serve") && i < argc) die(2, "serve: unknown option %s", argv[i]);
+  /* A frame of 128 with two in flight is under 300 wire bytes: a quarter of
+   * what the board's receive side holds before the program has to look. */
+  if (!frame_max) frame_max = spectre_spu ? 128 : 14;
+  if (!window) window = spectre_spu ? 2 : 1;
   open_port(port, mhz, settle);
-  qlink_config_t cfg = {wire, ms, deliver, raw, 0, 1, 14, 300};
+  qlink_config_t cfg = {wire, ms, deliver, raw, 0, (uint8_t)window, (uint8_t)frame_max, 300};
   qlink_init(&ql, &cfg);
-  ql.separate_flags = spectre_mpu;
+  ql.separate_flags = spectre_mpu || spectre_spu;
   /* open a session: the board resets its sequence state and answers HELLO */
   /* every retry repeats the same nonce, so the board resets once */
   nonce = (uint8_t)(1 + (getpid() ^ (unsigned)(now_s() * 1000)) % 255);
@@ -182,7 +236,9 @@ int main(int argc, char **argv) {
     double end = now_s() + 0.3;
     while (!hello_seen && now_s() < end) pump(0.01);
   }
-  qlink_reset(&ql);
+  /* The link was reset where the board's HELLO was seen (deliver): frames
+   * the board sends straight after it, in the same read, already belong
+   * to this session, and a reset here would forget them. */
   /* end the session on every exit: a board left streaming into a closed
    * port wedged the Tang Nano's USB bridge */
   atexit(bye);
@@ -193,6 +249,7 @@ int main(int argc, char **argv) {
   send_clock();
   if (shortcut) { hdmi(action); return 0; }
   if (!strcmp(mode, "attach")) return attach();
+  if (!strcmp(mode, "serve")) return serve();
   echo_out = 1;
   for (; i < argc;) {
     const char *op = argv[i];
@@ -305,19 +362,8 @@ static void sleep_ms(double v) {
   nanosleep(&t, 0);
 }
 
-static void open_port(const char *port, double mhz, double settle) {
-  if (!strncmp(port, "unix:", 5)) {
-    struct sockaddr_un a = {.sun_family = AF_UNIX};
-    snprintf(a.sun_path, sizeof a.sun_path, "%s", port + 5);
-    fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof a)) die(1, "connect %s: %s", port + 5, strerror(errno));
-    fcntl(fd, F_SETFL, O_NONBLOCK);
-    return;
-  }
-  is_serial = 1;
-  fd = open(port, O_RDWR | O_NOCTTY | O_NONBLOCK);
-  if (fd < 0) die(1, "open %s: %s", port, strerror(errno));
-  unsigned long baud = spectre_mpu ? 115200 : (unsigned long)llround(mhz * 1e6 / 868);
+/* The serial port raw, 8 data bits, at any rate the adapter takes. */
+static void set_baud(unsigned long baud) {
 #ifdef __APPLE__
   struct termios t;
   if (tcgetattr(fd, &t)) die(1, "tcgetattr: %s", strerror(errno));
@@ -336,6 +382,22 @@ static void open_port(const char *port, double mhz, double settle) {
   t.c_ispeed = t.c_ospeed = (speed_t)baud;
   if (ioctl(fd, TCSETS2, &t)) die(1, "TCSETS2: %s", strerror(errno));
 #endif
+}
+
+static void open_port(const char *port, double mhz, double settle) {
+  if (!strncmp(port, "unix:", 5)) {
+    struct sockaddr_un a = {.sun_family = AF_UNIX};
+    snprintf(a.sun_path, sizeof a.sun_path, "%s", port + 5);
+    fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof a)) die(1, "connect %s: %s", port + 5, strerror(errno));
+    fcntl(fd, F_SETFL, O_NONBLOCK);
+    return;
+  }
+  is_serial = 1;
+  fd = open(port, O_RDWR | O_NOCTTY | O_NONBLOCK);
+  if (fd < 0) die(1, "open %s: %s", port, strerror(errno));
+  unsigned long baud = baud_asked ? baud_asked : spectre_mpu || spectre_spu ? 115200 : (unsigned long)llround(mhz * 1e6 / 868);
+  set_baud(baud);
   tcflush(fd, TCIOFLUSH);
   if (settle > 0) { sleep_ms(settle * 1000); tcflush(fd, TCIFLUSH); }
 }
@@ -359,9 +421,9 @@ static void write_all(const uint8_t *b, size_t n) {
 static void wire(void *ctx, const uint8_t *b, size_t n) {
   (void)ctx;
   while (n) {
-    size_t burst = spectre_mpu ? 8 : 24;
+    size_t burst = spectre_spu ? spu_burst : spectre_mpu ? 8 : 24;
     size_t k = n > burst ? burst : n;
-    double gap = (spectre_mpu ? 25.0 : 3.0) - (now_s() - last_write) * 1000;
+    double gap = (spectre_spu ? spu_gap : spectre_mpu ? 25.0 : 3.0) - (now_s() - last_write) * 1000;
     if (gap > 0) sleep_ms(gap);
     write_all(b, k);
     last_write = now_s();
@@ -405,7 +467,7 @@ static void req_bytes(const uint8_t *p, size_t n) {
 
 static int deliver(void *ctx, uint8_t ch, const uint8_t *p, size_t n) {
   (void)ctx;
-  if (ch == QLINK_CH_CONTROL && n == 6 && !memcmp(p, "HELLO", 5)) { if (p[5] == nonce) hello_seen = 1; return 0; }
+  if (ch == QLINK_CH_CONTROL && n == 6 && !memcmp(p, "HELLO", 5)) { if (p[5] == nonce && !hello_seen) { hello_seen = 1; qlink_reset(&ql); } return 0; }
   if (!hello_seen) return 0; /* the board's previous session, before it answered */
   if (ch == QLINK_CH_DISPLAY && n == 4 && p[0] == QLINK_HDMI &&
       p[2] == nonce && p[3] == hdmi_serial) {
@@ -413,6 +475,7 @@ static int deliver(void *ctx, uint8_t ch, const uint8_t *p, size_t n) {
     return 0;
   }
   if (ch == QLINK_CH_FILES) { req_bytes(p, n); return 0; }
+  if (ch == QLINK_CH_SOCKETS) { sock_bytes(p, n); return 0; }
   if (ch == QLINK_CH_AUDIO) {
     if (n == 5 && p[0] == 1) {
       unsigned f = p[1] | p[2] << 8, d = p[3] | p[4] << 8;
@@ -714,4 +777,421 @@ static int attach(void) {
     qlink_poll(&ql);
     service();
   }
+}
+
+/* ---- sockets for a board without a network (hal/link/qlink_sock.h) -------- */
+enum { QSOCK_LISTEN = 1, QSOCK_DATA = 2, QSOCK_CLOSE = 3, QSOCK_CREDIT = 4, QSOCK_UNLISTEN = 5, QSOCK_OPEN = 1, QSOCK_ENTROPY = 4, QSOCK_DRAIN = 6, QSOCK_ABORT = 7 };
+#define QSOCK_WINDOW 4096u
+
+typedef struct {
+  int fd;            /* -1: the number is free */
+  int announced;     /* OPEN has gone to the board */
+  int peer_done;     /* the peer closed its side; CLOSE is owed or sent */
+  int close_sent;
+  int board_done;    /* the board sent CLOSE: flush, close, free the number */
+  uint16_t port;     /* the board's */
+  uint32_t uncredited;
+  uint8_t *out;      /* from the board, not yet taken by the peer */
+  size_t out_n;
+  uint16_t drained;
+  int aborted, abort_sent;
+  char peer[46];
+} sconn;
+typedef struct { int fd; uint16_t board, host; } slisten;
+typedef struct { uint16_t board, host; } smap;
+
+static sconn sc[256];
+static slisten *sl;
+static size_t sl_n;
+static smap *maps;
+static size_t map_n;
+static const char *bind_addr = "127.0.0.1";
+static const char *serve_until;
+static uint8_t sm_head[4], sm_body[8];
+static size_t sm_head_n, sm_body_n, sm_len;
+static uint64_t relayed_in, relayed_out;
+static unsigned served, refused_full;
+
+static int serve_option(const char *name, const char *value) {
+  if (!strcmp(name, "--bind")) { bind_addr = value; return 1; }
+  if (!strcmp(name, "--until")) { serve_until = value; return 1; }
+  if (!strcmp(name, "--map")) {
+    unsigned b, h;
+    if (sscanf(value, "%u:%u", &b, &h) != 2 || !b || b > 65535 || !h || h > 65535) die(2, "--map wants BOARDPORT:HOSTPORT");
+    maps = realloc(maps, (map_n + 1) * sizeof *maps);
+    if (!maps) die(1, "out of memory");
+    maps[map_n++] = (smap){(uint16_t)b, (uint16_t)h};
+    return 1;
+  }
+  return 0;
+}
+
+static void sock_listen(uint16_t board) {
+  uint16_t host = board;
+  for (size_t i = 0; i < map_n; i++) if (maps[i].board == board) host = maps[i].host;
+  for (size_t i = 0; i < sl_n; i++) if (sl[i].board == board) return; /* announced again after a reconnect */
+  struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(host)};
+  if (inet_pton(AF_INET, bind_addr, &a.sin_addr) != 1) die(2, "--bind %s is not an IPv4 address", bind_addr);
+  int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+  if (s < 0) die(1, "socket: %s", strerror(errno));
+  setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+  if (bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, 64)) die(1, "cannot serve the board's port %u on %s:%u: %s", board, bind_addr, host, strerror(errno));
+  fcntl(s, F_SETFL, O_NONBLOCK);
+  sl = realloc(sl, (sl_n + 1) * sizeof *sl);
+  if (!sl) die(1, "out of memory");
+  sl[sl_n++] = (slisten){s, board, host};
+  fprintf(stderr, "qhost: the board's port %u is served on %s:%u\n", board, bind_addr, host);
+}
+
+static void sock_unlisten(uint16_t board) {
+  for (size_t i = 0; i < sl_n; i++)
+    if (sl[i].board == board) { close(sl[i].fd); sl[i] = sl[--sl_n]; return; }
+}
+
+static void sock_free(sconn *c) {
+  if (c->fd >= 0) close(c->fd);
+  free(c->out);
+  *c = (sconn){.fd = -1};
+}
+
+/* the board's messages, reassembled from the channel's stream */
+static void sock_bytes(const uint8_t *p, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    if (sm_head_n < 4) {
+      sm_head[sm_head_n++] = p[i];
+      if (sm_head_n < 4) continue;
+      sm_len = sm_head[2] | (size_t)sm_head[3] << 8;
+      sm_body_n = 0;
+      if (sm_len) continue;
+    } else if (sm_head[0] == QSOCK_DATA) {
+      sconn *c = &sc[sm_head[1]];
+      if (c->fd >= 0 && !c->board_done && !c->aborted) {
+        if (!c->out) c->out = malloc(QSOCK_WINDOW);
+        if (!c->out || c->out_n == QSOCK_WINDOW) {
+          c->aborted = c->peer_done = 1;
+          c->out_n = 0;
+        } else c->out[c->out_n++] = p[i];
+      }
+      sm_body_n++;
+    } else {
+      if (sm_body_n < sizeof sm_body) sm_body[sm_body_n] = p[i];
+      sm_body_n++;
+    }
+    if (sm_body_n != sm_len) continue;
+    sconn *c = &sc[sm_head[1]];
+    unsigned word = sm_body[0] | (unsigned)sm_body[1] << 8;
+    if (sm_head[0] == QSOCK_LISTEN && sm_len == 2) sock_listen((uint16_t)word);
+    else if (sm_head[0] == QSOCK_UNLISTEN && sm_len == 2) sock_unlisten((uint16_t)word);
+    else if (sm_head[0] == QSOCK_CREDIT && sm_len == 2) { if (c->fd >= 0) c->uncredited = word > c->uncredited ? 0 : c->uncredited - word; }
+    else if (sm_head[0] == QSOCK_CLOSE) { if (c->fd >= 0) c->board_done = 1; }
+    else if (sm_head[0] != QSOCK_DATA) fprintf(stderr, "qhost: unknown socket message %u from the board\n", sm_head[0]);
+    sm_head_n = 0;
+  }
+}
+
+static int sock_send(uint8_t op, uint8_t id, const uint8_t *body, size_t n) {
+  uint8_t frame[QLINK_PAYLOAD_MAX] = {op, id, (uint8_t)n, (uint8_t)(n >> 8)};
+  if (n) memcpy(frame + 4, body, n);
+  return qlink_send(&ql, QLINK_CH_SOCKETS, frame, 4 + n) == 0;
+}
+
+static int serve(void) {
+  for (int i = 0; i < 256; i++) sc[i].fd = -1;
+  unsigned turn = 1;
+  double told = now_s();
+  /* The board has no noise source: its random device is seeded with 32
+   * bytes of this machine's, once a session. */
+  uint8_t seed[32];
+  int rnd = open("/dev/urandom", O_RDONLY);
+  if (rnd < 0 || read(rnd, seed, sizeof seed) != (ssize_t)sizeof seed) die(1, "cannot read /dev/urandom for the board's seed: %s", strerror(errno));
+  close(rnd);
+  while (!qlink_can_send(&ql)) pump(0.01);
+  if (!sock_send(QSOCK_ENTROPY, 0, seed, sizeof seed)) die(1, "the board did not take its random seed");
+  memset(seed, 0, sizeof seed);
+  fprintf(stderr, "qhost: serving (Ctrl-C ends)\n");
+  for (;;) {
+    fd_set r, w;
+    FD_ZERO(&r);
+    FD_ZERO(&w);
+    FD_SET(fd, &r);
+    int top = fd, room = qlink_can_send(&ql);
+    for (size_t i = 0; i < sl_n; i++) { FD_SET(sl[i].fd, &r); if (sl[i].fd > top) top = sl[i].fd; }
+    for (int i = 1; i < 256; i++) {
+      sconn *c = &sc[i];
+      if (c->fd < 0) continue;
+      /* a peer is read only when its bytes can go straight to the board */
+      if (room && c->announced && !c->peer_done && !c->board_done && c->uncredited < QSOCK_WINDOW) FD_SET(c->fd, &r);
+      if (c->out_n) FD_SET(c->fd, &w);
+      if (c->fd > top) top = c->fd;
+    }
+    struct timeval tv = {0, 2000};
+    int ready = select(top + 1, &r, &w, 0, &tv);
+    if (ready < 0 && errno != EINTR) die(1, "select: %s", strerror(errno));
+    if (ready < 0) { FD_ZERO(&r); FD_ZERO(&w); }
+    if (FD_ISSET(fd, &r)) {
+      uint8_t buf[4096];
+      ssize_t k = read(fd, buf, sizeof buf);
+      if (k > 0) qlink_input(&ql, buf, (size_t)k);
+      else if (k == 0) { port_closed = 1; die(1, "the port closed"); }
+    }
+    qlink_poll(&ql);
+    service();
+    if (serve_until && seen && strstr(seen, serve_until)) return 0;
+    for (size_t i = 0; i < sl_n; i++) {
+      if (!FD_ISSET(sl[i].fd, &r)) continue;
+      struct sockaddr_in a;
+      socklen_t len = sizeof a;
+      int s = accept(sl[i].fd, (struct sockaddr *)&a, &len), one = 1;
+      if (s < 0) continue;
+      int id = 0;
+      for (int k = 1; k < 256 && !id; k++) if (sc[k].fd < 0) id = k;
+      /* 255 connections is what a byte numbers: the 256th is turned away */
+      if (!id) { close(s); refused_full++; continue; }
+      fcntl(s, F_SETFL, O_NONBLOCK);
+      setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+#ifdef SO_NOSIGPIPE
+      setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+      sc[id] = (sconn){.fd = s, .port = sl[i].board};
+      inet_ntop(AF_INET, &a.sin_addr, sc[id].peer, sizeof sc[id].peer);
+      served++;
+    }
+    /* What each connection owes the board, in turn, while the link takes
+     * frames: its OPEN, then bytes, then its CLOSE. */
+    for (int n = 0; n < 255 && qlink_can_send(&ql); n++) {
+      int id = (int)((turn + (unsigned)n - 1) % 255) + 1;
+      sconn *c = &sc[id];
+      if (c->fd < 0) continue;
+      if (!c->announced) {
+        uint8_t body[2 + sizeof c->peer] = {(uint8_t)c->port, (uint8_t)(c->port >> 8)};
+        size_t pl = strlen(c->peer);
+        memcpy(body + 2, c->peer, pl);
+        c->announced = sock_send(QSOCK_OPEN, (uint8_t)id, body, 2 + pl);
+      } else if (c->aborted && !c->abort_sent && !c->board_done) {
+        c->abort_sent = sock_send(QSOCK_ABORT, (uint8_t)id, 0, 0);
+      } else if (c->drained && !c->aborted && !c->board_done) {
+        uint8_t bytes[2] = {(uint8_t)c->drained, (uint8_t)(c->drained >> 8)};
+        if (sock_send(QSOCK_DRAIN, (uint8_t)id, bytes, 2)) c->drained = 0;
+      } else if (!c->peer_done && !c->board_done && c->uncredited < QSOCK_WINDOW && FD_ISSET(c->fd, &r)) {
+        uint8_t body[QLINK_PAYLOAD_MAX];
+        size_t most = (size_t)ql.cfg.payload_max - 4, left = QSOCK_WINDOW - c->uncredited;
+        ssize_t k = read(c->fd, body, most < left ? most : left);
+        if (k > 0) { if (sock_send(QSOCK_DATA, (uint8_t)id, body, (size_t)k)) { c->uncredited += (uint32_t)k; relayed_in += (uint64_t)k; } }
+        else if (k == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) c->peer_done = 1;
+        FD_CLR(c->fd, &r);
+        turn = (unsigned)id + 1;
+      } else if (c->peer_done && !c->close_sent && !c->board_done) {
+        c->close_sent = sock_send(QSOCK_CLOSE, (uint8_t)id, 0, 0);
+      }
+    }
+    for (int i = 1; i < 256; i++) {
+      sconn *c = &sc[i];
+      if (c->fd < 0) continue;
+      if (c->out_n) {
+        ssize_t k = write(c->fd, c->out, c->out_n);
+        if (k > 0) { memmove(c->out, c->out + k, c->out_n - (size_t)k); c->out_n -= (size_t)k; c->drained += (uint16_t)k; relayed_out += (uint64_t)k; }
+        else if (k < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) { c->out_n = 0; c->aborted = c->peer_done = 1; } /* the peer has gone: drop what was for it */
+      }
+      if (c->board_done && !c->out_n) sock_free(c);
+    }
+    if (now_s() - told > 10) {
+      told = now_s();
+      fprintf(stderr, "qhost: %u connections, %llu bytes to the board, %llu from it; link frames in %u out %u, resent %u, crc errors %u, repeats %u, overlong %u, refused %u%s\n", served,
+              (unsigned long long)relayed_in, (unsigned long long)relayed_out, ql.stats.frames_in, ql.stats.frames_out, ql.stats.resent,
+              ql.stats.crc_errors, ql.stats.dup_frames, ql.stats.overlong, ql.stats.refused,
+              refused_full ? "; some peers were turned away with all 255 numbers in use" : "");
+    }
+  }
+}
+
+/* ---- p4load: a QOS kernel onto an ESP32-P4 (hal/esp32p4/loader.c) ----
+ *
+ * The port is opened once and kept: on the boards' USB bridges opening it
+ * can reset the chip. esptool runs as a child on the same port while this
+ * process holds it without reading. */
+
+static volatile sig_atomic_t p4_stop;
+static void p4_signal(int sig) { (void)sig; p4_stop = 1; }
+
+/* CRC-32 as zlib computes it, the one the loader checks */
+static uint32_t p4_crc(const uint8_t *p, size_t n) {
+  uint32_t c = 0xffffffffu;
+  for (size_t i = 0; i < n; i++) {
+    c ^= p[i];
+    for (int k = 0; k < 8; k++) c = c >> 1 ^ (0xedb88320u & (0u - (c & 1)));
+  }
+  return ~c;
+}
+
+static void p4_modem(unsigned long request, int lines) {
+  if (ioctl(fd, request, &lines)) die(1, "modem lines: %s", strerror(errno));
+}
+
+/* EN is on RTS through the bridge's reset circuit: a pulse restarts the
+ * chip, which then boots from flash. */
+static void p4_reset(void) {
+  if (fd < 0) return;
+  p4_modem(TIOCMBIC, TIOCM_DTR);
+  p4_modem(TIOCMBIS, TIOCM_RTS);
+  sleep_ms(100);
+  p4_modem(TIOCMBIC, TIOCM_RTS);
+  sleep_ms(200);
+}
+static void p4_reset_at_exit(void) { p4_reset(); }
+
+static uint8_t *p4_file(const char *path, size_t *n) {
+  FILE *f = fopen(path, "rb");
+  if (!f) die(1, "open %s: %s", path, strerror(errno));
+  if (fseek(f, 0, SEEK_END)) die(1, "%s: %s", path, strerror(errno));
+  long size = ftell(f);
+  rewind(f);
+  if (size <= 0) die(1, "%s is empty", path);
+  uint8_t *b = malloc((size_t)size);
+  if (!b || fread(b, 1, (size_t)size, f) != (size_t)size) die(1, "read %s failed", path);
+  fclose(f);
+  *n = (size_t)size;
+  return b;
+}
+
+/* Console lines until one holds a word of `until` or `seconds` pass.
+ * Returns 1 + the word's place in `until`, 0 for the time, -1 when
+ * interrupted. The loader's
+ * per-block CRC lines (sent after a failed check) are compared with the
+ * image here and only the blocks that differ are named. */
+static int p4_lines(char **until, int until_n, double seconds, const uint8_t *image, size_t image_n, int forever) {
+  static char line[4096];
+  static size_t line_n;
+  double end = now_s() + seconds;
+  while (!p4_stop && (forever || now_s() < end)) {
+    fd_set r;
+    FD_ZERO(&r);
+    FD_SET(fd, &r);
+    struct timeval tv = {0, 100000};
+    if (select(fd + 1, &r, 0, 0, &tv) <= 0) continue;
+    uint8_t b[512];
+    ssize_t k = read(fd, b, sizeof b);
+    if (k < 0 && (errno == EAGAIN || errno == EINTR)) continue;
+    if (k <= 0) die(1, "the port closed");
+    for (ssize_t i = 0; i < k; i++) {
+      if (b[i] != '\n') {
+        /* a line longer than the buffer is shown in pieces */
+        if (line_n == sizeof line - 1) { line[line_n] = 0; fputs(line, stdout); line_n = 0; }
+        if (b[i] != '\r') line[line_n++] = (char)b[i];
+        continue;
+      }
+      line[line_n] = 0;
+      line_n = 0;
+      unsigned block, crc;
+      if (sscanf(line, "P4 LOADER block %u %x", &block, &crc) == 2) {
+        size_t at = (size_t)block << 16;
+        if (at >= image_n) printf("[p4load] the board names block %u, past the image\n", block);
+        else if (p4_crc(image + at, image_n - at < 65536 ? image_n - at : 65536) != crc) printf("[p4load] block %u differs\n", block);
+      } else if (line[0]) puts(line);
+      fflush(stdout);
+      for (int u = 0; u < until_n; u++) if (strstr(line, until[u])) return 1 + u;
+    }
+  }
+  return p4_stop ? -1 : 0;
+}
+
+static int p4load(int argc, char **argv) {
+  const char *usage = "usage: qhost p4load PORT LOADER.bin KERNEL.bin [--until TEXT]... [--seconds S] [--load-baud N] [--esptool CMD]";
+  if (argc < 5) die(2, "%s", usage);
+  const char *port = argv[2], *loader = argv[3], *esptool = "esptool.py";
+  char **until = calloc((size_t)argc, sizeof *until);
+  int until_n = 0;
+  double seconds = 0;
+  unsigned long load_baud = 921600;
+  for (int i = 5; i < argc; i += 2) {
+    if (i + 1 >= argc) die(2, "%s", usage);
+    if (!strcmp(argv[i], "--until")) until[until_n++] = argv[i + 1];
+    else if (!strcmp(argv[i], "--seconds")) { seconds = atof(argv[i + 1]); if (seconds <= 0) die(2, "--seconds must be above 0"); }
+    else if (!strcmp(argv[i], "--load-baud")) { load_baud = strtoul(argv[i + 1], 0, 10); if (load_baud < 300) die(2, "--load-baud must be at least 300"); }
+    else if (!strcmp(argv[i], "--esptool")) esptool = argv[i + 1];
+    else die(2, "%s", usage);
+  }
+  size_t image_n, loader_n;
+  uint8_t *image = p4_file(argv[4], &image_n);
+  free(p4_file(loader, &loader_n)); /* a missing loader is reported before the board is touched */
+  if (image_n > 0xffffffffu) die(1, "%s: the loader counts the image in 32 bits", argv[4]);
+
+  is_serial = 1;
+  fd = open(port, O_RDWR | O_NOCTTY | O_NONBLOCK);
+  if (fd < 0) die(1, "open %s: %s", port, strerror(errno));
+  set_baud(115200);
+  p4_modem(TIOCMBIC, TIOCM_DTR | TIOCM_RTS);
+  atexit(p4_reset_at_exit);
+  struct sigaction sa = {.sa_handler = p4_signal};
+  sigaction(SIGINT, &sa, 0);
+  sigaction(SIGTERM, &sa, 0);
+  sigaction(SIGHUP, &sa, 0);
+
+  /* first stage through the ROM downloader; esptool's words are shown only
+   * when it fails */
+  int out[2];
+  if (pipe(out)) die(1, "pipe: %s", strerror(errno));
+  pid_t child = fork();
+  if (child < 0) die(1, "fork: %s", strerror(errno));
+  if (!child) {
+    dup2(out[1], 1);
+    dup2(out[1], 2);
+    close(out[0]);
+    close(out[1]);
+    close(fd);
+    execlp(esptool, esptool, "--chip", "esp32p4", "--port", port, "--baud", "115200", "--before", "default_reset",
+           "--after", "no_reset", "--no-stub", "load_ram", loader, (char *)0);
+    fprintf(stderr, "%s: %s\n", esptool, strerror(errno));
+    _exit(127);
+  }
+  close(out[1]);
+  char *said = 0;
+  size_t said_n = 0;
+  for (;;) {
+    char b[1024];
+    ssize_t k = read(out[0], b, sizeof b);
+    if (k < 0 && errno == EINTR) continue;
+    if (k <= 0) break;
+    said = realloc(said, said_n + (size_t)k + 1);
+    if (!said) die(1, "out of memory");
+    memcpy(said + said_n, b, (size_t)k);
+    said_n += (size_t)k;
+  }
+  close(out[0]);
+  int status = 0;
+  while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+  if (!WIFEXITED(status) || WEXITSTATUS(status)) {
+    if (said) fwrite(said, 1, said_n, stderr);
+    die(1, "%s could not put %s in the board's RAM", esptool, loader);
+  }
+  free(said);
+  if (p4_stop) return 130;
+
+  char *ready[] = {"P4 LOADER ready"}, *taking[] = {"P4 LOADER taking", "P4 LOADER FAIL"};
+  if (p4_lines(ready, 1, 15, image, image_n, 0) != 1) die(1, "the loader did not start (no \"P4 LOADER ready\" in 15 s)");
+  uint32_t crc = p4_crc(image, image_n), n = (uint32_t)image_n;
+  uint8_t head[12] = {'Q', 'L', 'D', '1', (uint8_t)n, (uint8_t)(n >> 8), (uint8_t)(n >> 16), (uint8_t)(n >> 24),
+                      (uint8_t)crc, (uint8_t)(crc >> 8), (uint8_t)(crc >> 16), (uint8_t)(crc >> 24)};
+  write_all(head, sizeof head);
+  if (p4_lines(taking, 2, 5, image, image_n, 0) != 1) die(1, "the loader did not take the image's size (its reason, if it gave one, is above)");
+  sleep_ms(50); /* the loader changes speed once its line has left */
+  set_baud(load_baud);
+  double t0 = now_s();
+  write_all((const uint8_t *)"QGO!", 4);
+  write_all(image, image_n);
+  /* tcdrain returns when the driver has handed the bytes over; the USB
+   * adapter still holds the last of them for a moment, and they must go
+   * out at the load speed */
+  sleep_ms(150);
+  printf("[p4load] sent %zu bytes in %.1f s\n", image_n, now_s() - t0);
+  fflush(stdout);
+  set_baud(115200);
+  tcflush(fd, TCIFLUSH);
+  write_all((const uint8_t *)"G", 1);
+
+  char *jump[] = {"P4 LOADER jump", "P4 LOADER FAIL"};
+  if (p4_lines(jump, 2, 30, image, image_n, 0) != 1) die(1, "the loader did not start the kernel (its reason, if it gave one, is above)");
+  int r = p4_lines(until, until_n, seconds, image, image_n, seconds == 0);
+  if (r > 0) return 0;
+  if (r == 0) { fprintf(stderr, "qhost: %g s passed%s\n", seconds, until_n ? " without the text" : ""); return until_n ? 3 : 0; }
+  return until_n ? 130 : 0;
 }

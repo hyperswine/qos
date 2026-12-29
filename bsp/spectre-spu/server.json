@@ -1,0 +1,4 @@
+{"board":"spectre_spu_server","about":"Spectre-SPU with a server program as the kernel's program: the console on qlink, connections on its SOCKETS channel (hal/link/qlink_sock.c), files in memory (hal/os/ramfs.c). No disk and no QOS network device: the program's Os.* primitives are hal/os/os.c.",
+ "devices":[
+   {"name":"con0","driver":"qlink_con","params":{"port":"&qlink_board_port","init":"0"},"when":"SPECTRE_QLINK"}
+ ]}
