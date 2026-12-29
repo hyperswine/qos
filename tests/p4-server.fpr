@@ -1,0 +1,29 @@
+# Standalone smoke test. One x per boot, never per HTTP request.
+unsafe extbase.
+Os = use "std/os".
+decimalDigits n =
+  digit = String.fromCode (48 + n - (n / 10) * 10);
+  if n < 10 then digit else decimalDigits (n / 10) + digit.
+answerPeers body fd =
+  if List.len (Os.poll [fd]) == 0 then answerPeers body fd else case Os.accept fd of
+    Err _ -> answerPeers body fd
+  | Ok (client, _) ->
+      _ = Os.write client ("HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\nQOS P4 boots=" + decimalDigits (String.len body) + " seconds=" + decimalDigits (Os.wallClock Unit) + "\n");
+      _ = Os.close client;
+      answerPeers body fd.
+startHttp body = case Os.listen "0.0.0.0" 6700 of
+    Ok fd -> answerPeers body fd
+  | Err msg -> print msg.
+recordBoot u = case fileAppend "boot.log" "x" of
+    Err msg -> print msg
+  | Ok _ -> case Os.readFile "boot.log" of
+      Ok body -> startHttp body
+    | Err msg -> print msg.
+main = case Os.open "/dev/urandom" "r" of
+    Err msg -> print msg
+  | Ok fd ->
+      sample = Os.read fd 32;
+      _ = Os.close fd;
+      case sample of
+        Err msg -> print msg
+      | Ok bytes -> if String.len bytes == 32 then recordBoot Unit else print "short random read".

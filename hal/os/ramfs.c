@@ -35,6 +35,9 @@ static node **nodes;
 static uint32_t node_n, node_cap;
 static handle *handles;
 static uint32_t handle_cap;
+#ifdef P4_PERSIST
+static int pending;
+#endif
 static uint32_t (*clock_s)(void);
 
 static uint32_t stamp(void) { return clock_s ? clock_s() : 0; }
@@ -120,6 +123,8 @@ static int has_children(const node *d) {
 
 const char *rf_error(int code) {
   switch (code) {
+    case RF_EIO: return "Input/output error";
+    case RF_ENOSPC: return "No space left on device";
     case RF_ENOENT: return "No such file or directory";
     case RF_EEXIST: return "File exists";
     case RF_ENOTDIR: return "Not a directory";
@@ -284,6 +289,9 @@ int rf_open(const char *path, const char *mode) {
     handles = grown;
     handle_cap = cap;
   }
+#ifdef P4_PERSIST
+  int changed = w || !n;
+#endif
   if (!n) {
     if (r) { rf_give(p); return RF_ENOENT; }
     why = parent_ok(p, len);
@@ -292,6 +300,9 @@ int rf_open(const char *path, const char *mode) {
     rf_give(p);
     if (w) { n->len = 0; n->mtime = stamp(); }
   }
+#ifdef P4_PERSIST
+  if (changed) pending = 1;
+#endif
   n->opens++;
   handles[slot] = (handle){n, 0, (uint8_t)(r || both), (uint8_t)!r, (uint8_t)a};
   return (int)slot;
@@ -324,6 +335,9 @@ int rf_write(int h, const void *from, uint32_t count) {
   for (uint32_t i = n->len; i < at; i++) n->data[i] = 0; /* a write past the end leaves zeros between */
   copy(n->data + at, from, count);
   if (end > n->len) n->len = end;
+#ifdef P4_PERSIST
+  pending = 1;
+#endif
   f->at = end;
   n->mtime = stamp();
   return (int)count;
@@ -353,3 +367,11 @@ int rf_close(int h) {
   release(n);
   return 0;
 }
+
+#ifdef P4_PERSIST
+#include "../esp32p4/store.inc"
+int rf_checkpoint(int h) {
+  handle *f = held(h);
+  return !f ? RF_EBADF : f->writes && pending ? p4_save() : 0;
+}
+#endif

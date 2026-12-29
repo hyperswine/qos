@@ -23,6 +23,8 @@
 #ifndef QOS_NET_H
 #define QOS_NET_H
 #include <stdint.h>
+void net_time_server(uint32_t peer); /* host-order IPv4, zero disables */
+uint64_t net_epoch_ms(void); /* zero until first accepted SNTP reply */
 
 #ifndef NET_RX_WINDOW
 #define NET_RX_WINDOW 4380u /* three full segments */

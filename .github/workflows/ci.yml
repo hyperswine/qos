@@ -35,6 +35,11 @@ jobs:
         run: |
           cc -Ihal/net -Ihal/os tests/net.c hal/net/net.c -o /tmp/server-net
           /tmp/server-net
+          for test in store time entropy; do
+            cc -Ihal/net -Ihal/os "tests/p4-$test.c" -o "/tmp/p4-$test"
+            "/tmp/p4-$test"
+          done
+          python3 tests/p4-layout.py
           cc tests/qlink-sockets.c hal/link/qlink_sock.c hal/os/csprng.c -o /tmp/server-sockets
           /tmp/server-sockets
           cc -Ihal/link tests/qhost-sockets.c hal/link/qlink.c -lm -o /tmp/relay-sockets
