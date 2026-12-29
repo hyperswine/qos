@@ -93,7 +93,11 @@
 #ifdef __APPLE__
 #include <IOKit/serial/ioss.h>
 #else
+/* The kernel header supplies struct termios2 for arbitrary baud rates.
+ * Its legacy struct termios shares a tag with libc's different tty ABI. */
+#define termios kernel_termios
 #include <asm/termbits.h>
+#undef termios
 #endif
 
 static int fd = -1;
