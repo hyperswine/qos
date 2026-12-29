@@ -10,14 +10,14 @@ same line want = rows = U.command 18 line; U.ensure "{line}: expected {want}, go
   image = String.trim (readPath "{here}/hello.sxa");
   _ = U.wake 18;
   created = U.command 60 "create {name} {image}";
-  _ = U.ensure "create: {created}" (created == ["created {name}"] or created == ["already exists"]);
-  _ = same "cat {name}" [image];
-  _ = U.ensure "ls lacks {name}" (U.has name (U.command 18 "ls"));
-  _ = same "run {name}" ran;
-  _ = same "run {name}" ran;
-  _ = same "run notes/spectre.txt" ["run: invalid app or exit status"];
-  _ = same "cat notes/spectre.txt" ["hello from Spectre"];
-  _ = print (U.reset 18);
-  _ = same "run {name}" ran;
-  _ = same "cat notes/spectre.txt" ["hello from Spectre"];
+  U.ensure "create: {created}" (created == ["created {name}"] or created == ["already exists"]) >>
+  same "cat {name}" [image] >>
+  U.ensure "ls lacks {name}" (U.has name (U.command 18 "ls")) >>
+  same "run {name}" ran >>
+  same "run {name}" ran >>
+  same "run notes/spectre.txt" ["run: invalid app or exit status"] >>
+  same "cat notes/spectre.txt" ["hello from Spectre"] >>
+  print (U.reset 18) >>
+  same "run {name}" ran >>
+  same "cat notes/spectre.txt" ["hello from Spectre"] >>
   print "PASS".

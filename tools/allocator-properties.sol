@@ -14,8 +14,8 @@ execute label seed steps expected cmd =
     then result
     else
       dest = "build/properties/allocator-{label}-{seed}-{steps}.log";
-      _ = K.mkdirs "build/properties";
-      _ = K.writeText dest "{label} --seed {seed} --steps {steps}\nExpected {expected}\n{result}\n";
+      K.mkdirs "build/properties" >>
+      K.writeText dest "{label} --seed {seed} --steps {steps}\nExpected {expected}\n{result}\n" >>
       error "Allocator result failed or diverged, saved {dest}".
 checkTarget work flags seed steps expected target =
   bin = "{work}/allocator-{target}";
@@ -48,5 +48,5 @@ checkTarget work flags seed steps expected target =
   _ = print "Allocator seed {seed}, {steps} steps";
   golden = if seed == 1984 and steps == 2048 then "PASS 101c46ab" else "";
   reference = checkTarget work flags seed steps golden "host";
-  _ = List.map (checkTarget work flags seed steps reference) targets;
+  List.map (checkTarget work flags seed steps reference) targets >>
   print "Allocator properties passed".

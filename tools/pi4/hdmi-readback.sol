@@ -18,8 +18,8 @@ capture parsed =
   _ = R.ssh host 30 "{R.q tool} {R.q card} {R.q remote}";
   header = R.ssh host 10 "head -c 15 {R.q remote} | head -2 | tr '\\n' ' '";
   colours = parseInt (String.trim (R.ssh host 60 "tail -c +16 {R.q remote} | od -An -tx1 -v -w3 | sort -u | head -3 | wc -l"));
-  _ = R.copyFrom host remote output;
-  _ = R.ssh host 10 "rm -f {R.q remote}";
+  _ = R.copyFrom host remote output >>
+      R.ssh host 10 "rm -f {R.q remote}";
   expected = CLI.valueOr "" "size" parsed;
   _ = (if String.startsWith "P6 " header then Unit else error "not a binary PPM: {header}");
   _ = (if expected == "" or String.contains expected header then Unit else error "capture is {header}, expected {expected}");

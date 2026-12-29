@@ -17,8 +17,7 @@ registry out argv = case argv of
 readArchive path =
   reader = unwrap (Stream.openRead path 65536);
   (result,next) = Stream.foldChunks (fn chunks bytes -> bytes :: chunks) [] reader;
-  _ = unwrap (Stream.closeRead next);
-  Bytes.concat (List.rev (unwrap result)).
+  Bytes.concat (List.rev (unwrap (Stream.closeRead next |>? (fn _ -> result)))).
 headerEnd : Bytes -> Int -> (rem : Int | measure rem) -> Int .
 headerEnd archive index rem =
   if rem <= 1 then error "unterminated QAR2 header"
@@ -27,14 +26,14 @@ headerEnd archive index rem =
 manifestText : Bytes -> String .
 manifestText archive =
   end = headerEnd archive 0 (Bytes.len archive);
-  header = unwrap (Utf8.decode (unwrap (Bytes.slice 0 end archive)));
+  header = unwrap (Bytes.slice 0 end archive |>? Utf8.decode);
   case String.lines header of
     magic :: rows -> if magic != "QAR2" then error "expected QAR2 archive" else
       (case List.filter (fn words -> case words of "MANIFEST" :: _ -> True | _ -> False) (List.map String.words rows) of
         [["MANIFEST",offset,size]] ->
           start = parseInt offset; count = parseInt size;
           if or (start < 0) (count < 0) then error "negative manifest extent"
-          else unwrap (Utf8.decode (unwrap (Bytes.slice (end + 2 + start) count archive)))
+          else unwrap (Bytes.slice (end + 2 + start) count archive |>? Utf8.decode)
       | _ -> error "expected one QAR2 MANIFEST")
   | [] -> error "expected QAR2 archive".
 appId manifest =
@@ -44,7 +43,7 @@ appId manifest =
         prefix :: id :: _ -> if and (String.trim prefix == "") (id != "") then id else error "invalid manifest id"
       | _ -> error "expected quoted manifest id")
   | [] -> error "missing manifest id".
-openBrace = unwrap (Utf8.decode (unwrap (Bytes.fromList [123]))).
+openBrace = unwrap (Bytes.fromList [123] |>? Utf8.decode).
 stringObject name bytes =
   size = Bytes.len bytes;
   values = String.join "," (List.map (fn byte -> "{byte}") (Bytes.toList bytes));
@@ -65,7 +64,7 @@ hexDigits n rem = if rem <= 0 then hexDigit n else if n < 16 then hexDigit n els
 encoded : Int -> String .
 encoded c =
   if or (and (c >= 48) (c <= 57)) (or (and (c >= 65) (c <= 90)) (and (c >= 97) (c <= 122)))
-  then unwrap (Utf8.decode (unwrap (Bytes.fromList [c])))
+  then unwrap (Bytes.fromList [c] |>? Utf8.decode)
   else "_x" + (if c < 16 then "0" else "") + hexDigits c 16.
 symbol : String -> String .
 symbol name = "fpr_obj_" + String.join "" (List.map encoded (String.codes name)).

@@ -46,8 +46,7 @@ indices count = if count <= 0 then [] else List.range 0 (count - 1).
 readFile path =
   r = unwrap (Stream.openRead path 65536);
   (chunks,next) = Stream.foldChunks (fn xs b -> b :: xs) [] r;
-  _ = unwrap (Stream.closeRead next);
-  Bytes.concat (List.rev (unwrap chunks)).
+  Bytes.concat (List.rev (unwrap (Stream.closeRead next |>? (fn _ -> chunks)))).
 
 # STL vertices are little-endian IEEE binary32. Decode exactly into a double.
 coordinate : Bytes -> Int -> F64 .

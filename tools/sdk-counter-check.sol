@@ -22,17 +22,17 @@ twice work target argv =
   log = "{work}/first-{target}.log";
   stage = ProcessSpec argv work [] "" 0;
   job = K.need (Proc.start (PipelineSpec [stage] (PipeBytes (Bytes.empty Unit)) (PipeFileNew log) PipeOutputInherit 120000 PipeFail));
-  _ = await log "counter: recovered=0 saved=1 denied=yes" 900;
-  _ = K.need (Proc.cancel job);
+  await log "counter: recovered=0 saved=1 denied=yes" 900;
+  K.need (Proc.cancel job);
   ProcessResult rc out err = K.need (Proc.runNow (ProcessSpec argv work [] "" 120000));
-  _ = K.check "{target} second run ({rc}): {out} {err}" (rc == 0 and String.contains "counter: recovered=1 saved=2 denied=yes" out and not (String.contains "PANIC" out));
+  K.check "{target} second run ({rc}): {out} {err}" (rc == 0 and String.contains "counter: recovered=1 saved=2 denied=yes" out and not (String.contains "PANIC" out)) >>
   print "PASS {target}: built, killed after a save, recovered, denied a write".
 
 one : unsafe String -> String -> String -> Unit .
 one qos work target =
   native = target != "qos-portable";
   chosen = if native then ["--target",target] else [];
-  _ = print (K.commandIn work ([qos,"build"] + chosen));
+  print (K.commandIn work ([qos,"build"] + chosen)) >>
   twice work target ([qos,"run"] + chosen + ["--disk","{work}/{target}.disk"]).
 
 >! root = K.qosRoot;
@@ -41,7 +41,7 @@ one qos work target =
     | _ -> error "usage: sol tools/sdk-counter-check.sol SDK_PREFIX [TARGET...]";
   _ = List.map (fn t -> K.check "unknown target {t}" (List.has t all)) targets;
   work = K.trimEnd (K.command ["/usr/bin/mktemp","-d","/tmp/qos-sdk-counter.XXXXXX"]);
-  _ = List.map (fn n -> K.copy "{root}/tests/sdk-counter/{n}" "{work}/{n}") ["qos.toml","main.fpr"];
-  _ = List.map (one "{prefix}/bin/qos" work) targets;
-  _ = K.command ["/bin/rm","-rf",work];
+  List.map (fn n -> K.copy "{root}/tests/sdk-counter/{n}" "{work}/{n}") ["qos.toml","main.fpr"] >>
+  List.map (one "{prefix}/bin/qos" work) targets >>
+  K.command ["/bin/rm","-rf",work] >>
   print "SDK counter: {List.len targets} targets passed".

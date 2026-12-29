@@ -31,7 +31,7 @@ configure target =
   board = H.required "BR2_EXTERNAL_QOSP_PATH" + "/board/qosp/star64";
   _ = H.command ["{host}/bin/spl_tool","-c","-f","{images}/u-boot-spl.bin"];
   its = "star64-uboot-fit-image.its";
-  _ = H.command ["cp","{board}/{its}",images];
+  H.command ["cp","{board}/{its}",images] >>
   H.runIn images ["{host}/bin/mkimage","-f",its,"-A","riscv","-O","u-boot","-T","firmware","opensbi_uboot_payload.img"].
 
 >! case args Unit of target :: _ -> configure target | [] -> configure (H.required "TARGET_DIR").

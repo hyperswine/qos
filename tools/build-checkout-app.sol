@@ -35,8 +35,8 @@ buildApp source archive buildDir harts manifestArgs =
   runner = solCmd fprisc;
   env = [("FPRISC_ROOT", fprisc), ("FPR_HOME", root), ("FPR_PATH", "{root}/programs:{fprisc}"),
          ("FPR_FOREIGN", "{root}/core/foreign.fpr"), ("FPRC", fprc), ("LC_ALL", "C.UTF-8")];
-  _ = K.mkdirs buildDir;
-  _ = K.mkdirs (K.parent archive);
+  _ = K.mkdirs buildDir >>
+      K.mkdirs (K.parent archive);
   spec = archSpec detectArch root fprisc;
   nharts = if harts != "" then harts else setting "QOSHARTS" "8";
   slab = setting "QOSSLAB" "32768";
@@ -57,15 +57,15 @@ buildApp source archive buildDir harts manifestArgs =
   expS = "{buildDir}/qosapp-{spec.name}-exports.s";
   baseElf = "{buildDir}/qosapp-{spec.name}.elf";
   movedElf = "{buildDir}/qosapp-{spec.name}.moved.elf";
-  _ = invoke env (linkCmd + ["-Wl,--defsym=QOS_SLOT_BASE=0", "-Wl,--unresolved-symbols=ignore-all", "-o", preElf]);
-  _ = invoke env (runner + ["{root}/tools/mkexports.sol", preElf, expS]);
-  _ = invoke env (linkCmd + ["-Wl,--defsym=QOS_SLOT_BASE=0", expS, "-o", baseElf]);
-  _ = invoke env (linkCmd + ["-Wl,--defsym=QOS_SLOT_BASE=0x10000000", expS, "-o", movedElf]);
+  _ = invoke env (linkCmd + ["-Wl,--defsym=QOS_SLOT_BASE=0", "-Wl,--unresolved-symbols=ignore-all", "-o", preElf]) >>
+      invoke env (runner + ["{root}/tools/mkexports.sol", preElf, expS]) >>
+      invoke env (linkCmd + ["-Wl,--defsym=QOS_SLOT_BASE=0", expS, "-o", baseElf]) >>
+      invoke env (linkCmd + ["-Wl,--defsym=QOS_SLOT_BASE=0x10000000", expS, "-o", movedElf]);
   mf = parseManifest manifestArgs (stem source);
   genToml = "{buildDir}/qosapp-{spec.name}-gen.toml";
   _ = invoke env (runner + ["{root}/tools/app-manifest.sol", "{root}/qos/appside/qos_abi.h",
                             "{asm}.abirev", spec.abiCheck, genToml, mf.id, mf.name, mf.version]);
-  _ = invoke env (runner + ["{root}/tools/qa-pack.sol", "process", genToml, baseElf, movedElf, "268435456", archive]);
+  invoke env (runner + ["{root}/tools/qa-pack.sol", "process", genToml, baseElf, movedElf, "268435456", archive]) >>
   Unit.
 
 buildPlugin source archive buildDir = buildNamedPlugin source archive buildDir "".
@@ -76,8 +76,8 @@ buildNamedPlugin source archive buildDir name =
   runner = solCmd fprisc;
   env = [("FPRISC_ROOT", fprisc), ("FPR_HOME", root), ("FPR_PATH", "{root}/programs:{fprisc}"),
          ("FPR_FOREIGN", "{root}/core/foreign.fpr"), ("FPRC", fprc), ("LC_ALL", "C.UTF-8")];
-  _ = K.mkdirs buildDir;
-  _ = K.mkdirs (K.parent archive);
+  _ = K.mkdirs buildDir >>
+      K.mkdirs (K.parent archive);
   spec = archSpec detectArch root fprisc;
   pid = stem source;
   prefix = "{buildDir}/plug-{pid}-{spec.name}";
@@ -89,16 +89,16 @@ buildNamedPlugin source archive buildDir name =
   impS = "{prefix}.imp.s";
   baseElf = "{prefix}.elf";
   movedElf = "{prefix}.moved.elf";
-  _ = invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0", "-Wl,--unresolved-symbols=ignore-all", asm] + units + ["-o", uElf]);
-  _ = invoke env (runner + ["{root}/tools/mkimports.sol", spec.mkimp, uElf, impS]);
-  _ = invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0", asm] + units + [impS, "-o", baseElf]);
-  _ = invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0x10000000", asm] + units + [impS, "-o", movedElf]);
+  _ = invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0", "-Wl,--unresolved-symbols=ignore-all", asm] + units + ["-o", uElf]) >>
+      invoke env (runner + ["{root}/tools/mkimports.sol", spec.mkimp, uElf, impS]) >>
+      invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0", asm] + units + [impS, "-o", baseElf]) >>
+      invoke env (linkBase + ["-Wl,--defsym=PLUG_BASE=0x10000000", asm] + units + [impS, "-o", movedElf]);
   genToml = "{prefix}-gen.toml";
   # a desktop app (a name given) declares the Main contract it was built against
   _ = invoke env (runner + (if name == "" then ["{root}/tools/app-manifest.sol", "plugin", "{root}/qos/appside/qos_abi.h", "{asm}.abirev", genToml, pid]
     else ["{root}/tools/app-manifest.sol", "desktop", "{root}/qos/appside/qos_abi.h", "{asm}.abirev", genToml, pid, name,
           contractOf root "session", contractOf root "api"]));
-  _ = invoke env (runner + ["{root}/tools/qa-pack.sol", "plugin", genToml, baseElf, movedElf, "268435456", archive]);
+  invoke env (runner + ["{root}/tools/qa-pack.sol", "plugin", genToml, baseElf, movedElf, "268435456", archive]) >>
   Unit.
 
 plugins : String -> (pairs : List String | measure pairs) -> List String .

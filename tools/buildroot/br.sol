@@ -17,8 +17,8 @@ image external board goals =
   _ = unwrap (Unix.mkdirParents out);
   makeArgs = ["make","-C",tree,"O={out}","BR2_EXTERNAL={external}"];
   _ = (if regular "{out}/.config" then Unit else checked (makeArgs + [config]));
-  _ = checked (makeArgs + goals);
-  _ = print "br.sol: {board} images in {out}/images";
+  checked (makeArgs + goals);
+  print "br.sol: {board} images in {out}/images";
   if unwrap (Unix.isDirNow "{out}/images") then _ = toolStatus ["ls","-la","{out}/images"]; Unit else Unit.
 
 # ---- Helpers ----

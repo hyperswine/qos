@@ -13,10 +13,10 @@ invoke env argv =
   tool = "{fp}/fpr";
   manifest = "{fp}/tests/wcet/manifests/rv32imac-54mhz.json";
   env = [("FPR_HOME",fp)];
-  _ = K.writeText "{work}/counter.fpr" (K.readText "{sample}/counter.fpr" + "\nmain = turn 10 23.\n");
-  _ = invoke env [tool,"wcet","--target-manifest={manifest}","--function=turn","--json={work}/report.json","{work}/counter.fpr"];
-  _ = print (invoke env [tool,"sol","{sample}/check.sol","{work}/report.json"]);
-  _ = K.writeText "{work}/dispatch.fpr" (K.readText "{sample}/counter.fpr" + "\n" + K.readText "{sample}/dispatch.fpr");
+  _ = K.writeText "{work}/counter.fpr" (K.readText "{sample}/counter.fpr" + "\nmain = turn 10 23.\n") >>
+      invoke env [tool,"wcet","--target-manifest={manifest}","--function=turn","--json={work}/report.json","{work}/counter.fpr"] >>
+      print (invoke env [tool,"sol","{sample}/check.sol","{work}/report.json"]) >>
+      K.writeText "{work}/dispatch.fpr" (K.readText "{sample}/counter.fpr" + "\n" + K.readText "{sample}/dispatch.fpr");
   _ = K.writeText "{work}/stall.c" ("#define UNBOUNDED_SERVICE 1\n" + K.readText "{sample}/slots.c");
   wcet = fn src json flags -> [tool,"wcet"] + flags + ["--target-manifest={manifest}","--function=dispatch,roundBoth","--with={src}","--json={json}","{work}/dispatch.fpr"];
   _ = invoke env (wcet "{sample}/slots.c" "{work}/slots.json" ["--image={work}/slots.elf"]);
@@ -33,10 +33,10 @@ invoke env argv =
   ProcessResult bad stdout stderr = unwrap (Proc.runNow (ProcessSpec (wcet "{work}/stall.c" "{work}/stall.json" []) "" env "" 30000));
   _ = K.check "unbounded C control: {stdout}{stderr}" (bad == 4);
   stalled = unwrap (J.parse (K.readText "{work}/stall.json"));
-  _ = K.check "stalled service admitted" (A.closedRound stalled (A.text "image_blake3" stalled) model 54000000 2700 == A.Refuse "unproved application path");
-  _ = print "QEMU overlap and unbounded service checks passed";
+  _ = K.check "stalled service admitted" (A.closedRound stalled (A.text "image_blake3" stalled) model 54000000 2700 == A.Refuse "unproved application path") >>
+      print "QEMU overlap and unbounded service checks passed";
   buildEnv = [("FPR_HOME",root),("FPRISC_ROOT",fp),("FPR_PATH","{root}/programs:{fp}")];
   _ = invoke buildEnv [tool,"sol","tools/build-checkout-app.sol","app","{sample}/portable.fpr","{work}/turn.qa","{work}/build","8","QA_ID=counter","QA_NAME=counter","QA_VERSION=1"];
   output = invoke [("FPR_HARTS","1")] ["./qos/qosp","--yes","{work}/turn.qa"];
-  _ = K.check output (String.contains "counter: 10 -1 33 255" output);
+  K.check output (String.contains "counter: 10 -1 33 255" output) >>
   print "QOS Portable counter passed".

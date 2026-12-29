@@ -29,9 +29,9 @@ qualify parsed =
   tag = R.stamp Unit;
   remote = "/tmp/qosp-check-{tag}"; persistent = "/var/lib/qosp/check-{tag}";
   archive = "{output}/bundle.tar";
-  _ = R.local ["sh","-c","cd \"$0\" && find . -maxdepth 1 -type f -print | sort | tar cf \"$1\" -T -",bundle,archive];
-  _ = R.copyTo host archive "/tmp/qosp-check-{tag}.tar";
-  _ = R.ssh host 120 "mkdir -p {R.q remote} {R.q persistent} && tar xf {R.q remote}.tar -C {R.q remote} && rm {R.q remote}.tar";
+  _ = R.local ["sh","-c","cd \"$0\" && find . -maxdepth 1 -type f -print | sort | tar cf \"$1\" -T -",bundle,archive] >>
+      R.copyTo host archive "/tmp/qosp-check-{tag}.tar" >>
+      R.ssh host 120 "mkdir -p {R.q remote} {R.q persistent} && tar xf {R.q remote}.tar -C {R.q remote} && rm {R.q remote}.tar";
   present = String.lines (R.local ["sh","-c","cd \"$0\" && find . -maxdepth 1 -type f | sed 's|^./||'",bundle]);
   ctx = {host = host, remote = remote, persistent = persistent, output = output, bundle = bundle, present = present};
   skipRuntime = CLI.flag "skip-runtime" parsed;
@@ -50,8 +50,8 @@ plain = {expected = "", exact = False, contains = [], forbidden = [], exit = 0, 
 # one case: answers True when every check holds
 runCase ctx c name exe harts =
   if not (List.has exe ctx.present) then
-    _ = print "SKIP {name}: {exe} is not in the bundle";
-    _ = R.write "{ctx.output}/{name}.json" (J.render (J.JObj [("name",J.JStr name),("skipped",J.JBool True)]));
+    _ = print "SKIP {name}: {exe} is not in the bundle" >>
+        R.write "{ctx.output}/{name}.json" (J.render (J.JObj [("name",J.JStr name),("skipped",J.JBool True)]));
     True
   else runPresent ctx c name exe harts.
 runPresent ctx c name exe harts =
@@ -76,7 +76,7 @@ runPresent ctx c name exe harts =
   passed = List.all (fn x -> x) checks;
   _ = print "{if passed then "PASS" else "FAIL"} {name}: {seconds}s RSS={R.number "max_rss_kib" meta}KiB exit={R.number "exit" meta} signal={R.number "signal" meta}";
   _ = (if passed then Unit else print (String.slice log (if String.len log > 5000 then String.len log - 5000 else 0) (String.len log)));
-  _ = R.write "{ctx.output}/{name}.json" (J.render (J.JObj [("name",J.JStr name),("executable",J.JStr exe),("harts",J.JNum harts),("passed",J.JBool passed),("runner",meta)]));
+  R.write "{ctx.output}/{name}.json" (J.render (J.JObj [("name",J.JStr name),("executable",J.JStr exe),("harts",J.JNum harts),("passed",J.JBool passed),("runner",meta)])) >>
   passed.
 exactCase ctx name exe harts text = runCase ctx {plain | exact = True, expected = text} name exe harts.
 containsCase ctx name exe harts required = runCase ctx {plain | contains = required} name exe harts.

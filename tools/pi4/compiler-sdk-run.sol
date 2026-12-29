@@ -31,6 +31,6 @@ realpath path = command ["realpath",path].
 parent path = command ["dirname",path].
 baseName path = command ["basename",path].
 isFile path = ProcessResult status _ _ = need (Proc.runNow (ProcessSpec ["test","-f",path] "" [] "" 0)); status == 0.
-mkdirs path = _ = command ["mkdir","-p",path]; Unit.
+mkdirs path = command ["mkdir","-p",path] >> Unit.
 
 >! cliMain (args Unit).

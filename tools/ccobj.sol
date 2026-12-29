@@ -13,7 +13,7 @@ build worker cache argv =
   _ = K.mkdirs cache; scratch = tempDir "ccobj-version"; version = "{scratch}/version";
   spec = ProcessSpec [driver,"--version"] "" [] "" 0;
   job = K.need (Proc.start (PipelineSpec [spec] (PipeBytes (Bytes.empty Unit)) (PipeFileNew version) PipeOutputInherit 0 PipeFail));
-  _ = finish job;
+  finish job >>
   print (String.join " " (compile (runner + [worker,cache,version]) cc sources (List.len sources))).
 
 # ---- Helpers ----

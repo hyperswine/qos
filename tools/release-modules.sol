@@ -23,8 +23,8 @@ run argv =
       scratch = B.query ["mktemp","-d"];
       # only what module resolution reads: never build outputs or a nested
       # fprisc checkout (CI clones the compiler inside the workspace)
-      _ = B.command ["mkdir","{scratch}/tree"];
-      _ = List.map (fn p -> B.command ["cp","-a","{root}/{p}","{scratch}/tree/{p}"]) [".fpr","core","programs","std","release.toml"];
+      _ = B.command ["mkdir","{scratch}/tree"] >>
+          List.map (fn p -> B.command ["cp","-a","{root}/{p}","{scratch}/tree/{p}"]) [".fpr","core","programs","std","release.toml"];
       bad = commitAll mods "{scratch}/tree" fpr;
       _ = B.command ["rm","-rf",scratch];
       if bad == 0 then Unit else Script.exit 1
@@ -60,7 +60,7 @@ commitAll mods root fpr =
   results = List.map (fn m -> (m, commitOne root fpr m)) mods;
   _ = List.map reportOne results;
   bad = List.filter refused results;
-  _ = print "release modules: {List.len mods} listed, {List.len bad} refused";
+  print "release modules: {List.len mods} listed, {List.len bad} refused" >>
   List.len bad.
 
 >! run (args Unit).

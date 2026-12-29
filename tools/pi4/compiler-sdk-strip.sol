@@ -12,8 +12,8 @@ step what argv = case Proc.streamNow (ProcessSpec argv "" [] "" 0) of
     Ok 0 -> Unit | result -> error "{what} failed: {result}".
 replace path =
   copy = "{path}.stripped";
-  _ = step "stripping {path}" ["strip","--strip-unneeded","-o",copy,path];
-  _ = step "keeping the mode of {path}" ["chmod","--reference={path}",copy];
+  step "stripping {path}" ["strip","--strip-unneeded","-o",copy,path] >>
+  step "keeping the mode of {path}" ["chmod","--reference={path}",copy] >>
   step "replacing {path}" ["mv","-f",copy,path].
 # Inspect the four ELF magic bytes without loading toolchain binaries into memory.
 stripFile path =

@@ -22,7 +22,7 @@ main = parsed = K.need (CLI.parse options (args Unit));
   _ = K.check "--sdk, --version, --compiler-licenses and --output are required"
         (opt parsed "sdk" != "" and opt parsed "version" != "" and opt parsed "compiler-licenses" != "" and opt parsed "output" != "");
   root = K.trimEnd (K.command ["/usr/bin/git", "rev-parse", "--show-toplevel"]);
-  _ = K.check "run from inside the QOS checkout" (K.isFile "{root}/tools/package-portable-sdk.sol");
+  K.check "run from inside the QOS checkout" (K.isFile "{root}/tools/package-portable-sdk.sol") >>
   package root (K.realpath (opt parsed "sdk")) (opt parsed "version") (opt parsed "output") (K.realpath (opt parsed "compiler-licenses")).
 
 # ---- Helpers ----
@@ -67,7 +67,7 @@ machO path = case Bytes.toList (K.need (Bytes.slice 0 4 (readFileBytes path))) o
 readFileBytes path =
   r = K.need (Stream.openRead path 65536);
   (result, r2) = Stream.foldChunks (fn acc b -> b :: acc) [] r;
-  _ = K.need (Stream.closeRead r2);
+  K.need (Stream.closeRead r2) >>
   Bytes.concat (List.rev (K.need result)).
 
 # the minimum macOS a binary declares (vtool's minos)
@@ -99,19 +99,19 @@ package root prefix version output licenses =
   sdk = "{prefix}/libexec/qos-portable";
   meta = K.need (J.parse (K.readText "{sdk}/sdk.json"));
   revision = K.revision root;
-  _ = K.check "commit QOS packaging changes before making a release" (K.dirty root == False);
-  _ = K.check "stage and packager must use the same QOS revision" (K.text "qosRevision" meta == revision);
-  _ = K.check "compiler license inventory is required" (K.isFile "{licenses}/manifest.json");
+  _ = K.check "commit QOS packaging changes before making a release" (K.dirty root == False) >>
+      K.check "stage and packager must use the same QOS revision" (K.text "qosRevision" meta == revision) >>
+      K.check "compiler license inventory is required" (K.isFile "{licenses}/manifest.json");
   notices = textPairs (K.field "notices" (K.need (J.parse (K.readText "{licenses}/manifest.json"))));
-  _ = K.check "compiler license inventory mismatch" (List.all (fn p -> noticeOk licenses p) notices);
-  _ = K.check "release SDK must be staged from clean committed repositories" (K.truthy "qosDirty" meta == False and K.truthy "fpriscDirty" meta == False);
+  _ = K.check "compiler license inventory mismatch" (List.all (fn p -> noticeOk licenses p) notices) >>
+      K.check "release SDK must be staged from clean committed repositories" (K.truthy "qosDirty" meta == False and K.truthy "fpriscDirty" meta == False);
   os = K.text "os" meta;
   linux = os == "linux";
   arch = K.text "architecture" meta;
   _ = K.check "unsupported SDK host" ((arch == "aarch64" and (linux or os == "darwin")) or (linux and arch == "x86_64"));
   machine = if arch == "x86_64" then "Advanced Micro Devices X86-64" else "AArch64";
-  _ = K.check "staged SDK inventory mismatch" (inventoryMatches sdk (K.need (J.parse (K.readText "{sdk}/files.sha256.json"))));
-  _ = K.check "release must include Main profile and both hosts" (K.truthy "profileFiles" meta and K.truthy "runtimeFiles" meta);
+  _ = K.check "staged SDK inventory mismatch" (inventoryMatches sdk (K.need (J.parse (K.readText "{sdk}/files.sha256.json")))) >>
+      K.check "release must include Main profile and both hosts" (K.truthy "profileFiles" meta and K.truthy "runtimeFiles" meta);
   # 0.2.0+: the package exports only `qos`; `fpr` belongs to the FP-RISC formula
   _ = K.check "stage exports bin/fpr; restage with this tree (only bin/qos is exported)" (K.pathExists "{prefix}/bin/fpr" == False and K.pathIsLink "{prefix}/bin/fpr" == False);
   bad = List.filter unexpected (K.files sdk);
@@ -127,11 +127,11 @@ package root prefix version output licenses =
   binaries = ["compiler/fpr", "runtime/qosp", "runtime/qosp-gl", "tools/qos"] + daemon + (if shipsLld then ["toolchain/ld.lld"] else []);
   # do not advertise older systems than the binaries actually target
   minimum = List.fold (fn best b -> m = if linux then linuxFloor machine "{sdk}/{b}" else minos "{sdk}/{b}"; if newer m best then m else best) "0" binaries;
-  _ = K.check "review formula minimum macOS before packaging binaries for another OS version" (linux or List.take 1 (String.split 46 minimum) == ["27"]);
-  _ = K.check "missing imported glibc versions" (linux == False or minimum != "0");
+  _ = K.check "review formula minimum macOS before packaging binaries for another OS version" (linux or List.take 1 (String.split 46 minimum) == ["27"]) >>
+      K.check "missing imported glibc versions" (linux == False or minimum != "0");
   libraries = J.JObj (List.map (fn b -> (b, J.JArr (List.map J.JStr (if linux then linuxLibraries "{sdk}/{b}" else linked "{sdk}/{b}")))) binaries);
-  _ = K.check "output must be a fresh directory" (K.pathExists output == False);
-  _ = K.mkdirs output;
+  _ = K.check "output must be a fresh directory" (K.pathExists output == False) >>
+      K.mkdirs output;
   platform = if linux then (if arch == "x86_64" then "linux-x86_64" else "linux-arm64") else "macos-arm64";
   name = "qos-portable-{version}-{platform}";
   scratch = tempDir "qos-release";
@@ -141,12 +141,12 @@ package root prefix version output licenses =
   _ = K.writable bundle;
   copied = "{bundle}/libexec/qos-portable";
   released = J.set "nativeLibraries" libraries (J.set (if linux then "minimumGlibc" else "minimumMacOS") (J.JStr minimum) (J.set "release" (J.JStr version) meta));
-  _ = K.writeJson "{copied}/sdk.json" released;
-  _ = K.copyTree licenses "{copied}/licenses";
-  _ = K.copy "{root}/LICENSE" "{copied}/licenses/QOS-LICENSE";
+  _ = K.writeJson "{copied}/sdk.json" released >>
+      K.copyTree licenses "{copied}/licenses" >>
+      K.copy "{root}/LICENSE" "{copied}/licenses/QOS-LICENSE";
   # the compiler's license is passed through with the staged inputs
-  _ = K.check "stage must include the FP-RISC license" (K.isFile "{copied}/compiler/LICENSE");
-  _ = K.writeJson "{copied}/files.sha256.json" (K.inventory copied);
+  _ = K.check "stage must include the FP-RISC license" (K.isFile "{copied}/compiler/LICENSE") >>
+      K.writeJson "{copied}/files.sha256.json" (K.inventory copied);
   archive = "{output}/{name}.tar.gz";
   _ = K.command ["/usr/bin/tar", "-czf", archive, "-C", scratch, name];
   sha = K.sha256 archive;
@@ -159,7 +159,7 @@ package root prefix version output licenses =
   formula = String.replace "__LLD_DEPENDENCY__\n" lldDependency
     (String.replace "__SHA256__" sha (String.replace "__ARCHIVE__" "{name}.tar.gz" (String.replace "__VERSION__" version template)));
   _ = if linux then Unit else K.writeText "{output}/qos-portable.rb" formula;
-  _ = print archive;
+  print archive >>
   print "SHA256 {sha}".
 
 >! main.

@@ -23,13 +23,13 @@ sha path = K.sha256 path.
 
 # build one project in each folder; -> PASS/FAIL and whether they match
 pair qos name first second qa =
-  _ = B.command ["cp", "-R", first, second];
-  _ = B.inDirectory first [] [qos, "build"];
-  _ = B.inDirectory second [] [qos, "build"];
+  _ = B.command ["cp", "-R", first, second] >>
+      B.inDirectory first [] [qos, "build"] >>
+      B.inDirectory second [] [qos, "build"];
   a = sha "{first}/build/{qa}";
   b = sha "{second}/build/{qa}";
   ok = a == b;
-  _ = print (if ok then "PASS {name}: {a}" else "FAIL {name}: {first} gives {a}, {second} gives {b}");
+  print (if ok then "PASS {name}: {a}" else "FAIL {name}: {first} gives {a}, {second} gives {b}") >>
   ok.
 
 process = "manifest = 2\n\n[app]\nid = \"repro.process\"\nname = \"Process\"\nversion = \"0.1.0\"\nkind = \"app\"\n\n[build]\nentry = \"main.fpr\"\ntarget = \"qos-portable\"\n".
@@ -44,13 +44,13 @@ process = "manifest = 2\n\n[app]\nid = \"repro.process\"\nname = \"Process\"\nve
   # different names AND lengths, so neither the path nor its length can leak unnoticed
   one = "{work}/a";
   two = "{work}/second-folder/deeper";
-  _ = B.command ["mkdir", "-p", one, two];
-  _ = B.command [qos, "new", "{one}/counter"];
+  _ = B.command ["mkdir", "-p", one, two] >>
+      B.command [qos, "new", "{one}/counter"];
   desktop = pair qos "desktop app" "{one}/counter" "{two}/counter" "counter.qa";
   proc = if desktopOnly then True else
-    _ = B.command ["mkdir", "-p", "{one}/process"];
-    _ = writeNow "{one}/process/main.fpr" "main = print \"process app\".\n";
-    _ = writeNow "{one}/process/qos.toml" process;
+    _ = B.command ["mkdir", "-p", "{one}/process"] >>
+        writeNow "{one}/process/main.fpr" "main = print \"process app\".\n" >>
+        writeNow "{one}/process/qos.toml" process;
     pair qos "process app" "{one}/process" "{two}/process" "repro.process.qa";
   _ = B.command ["rm", "-rf", work];
   if desktop and proc then print "reproducible builds: {if desktopOnly then 1 else 2} passed" else error "reproducible builds: a project built to different bytes in different folders".

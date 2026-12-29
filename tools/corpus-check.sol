@@ -22,7 +22,7 @@ Outcome = Type (Compiled | Library | Failed String).
 # stderr are captured (a compile error is far below the 16 MiB limit)
 start fpr root work file =
   dir = "{work}/{String.replace "/" "_" file}";
-  _ = B.command ["mkdir", "-p", dir];
+  B.command ["mkdir", "-p", dir];
   # sdk and sdk/portable hold the qos/ modules that an installed SDK supplies
   env = [("FPRISC_ROOT", fpr), ("FPR_HOME", root), ("FPR_PATH", "{root}/programs:{root}/sdk:{root}/sdk/portable:{fpr}"),
          ("FPR_FOREIGN", "{root}/core/foreign.fpr"), ("LC_ALL", "C.UTF-8")];
@@ -76,7 +76,7 @@ jobsOf argv = case argv of
   results = compileAll fpr root work jobs files (List.len files);
   bad = List.filter failed results;
   _ = List.map report bad;
-  _ = B.command ["rm", "-rf", work];
+  B.command ["rm", "-rf", work];
   compiled = List.len results - List.len bad - List.len (List.filter library results);
   summary = "qa64 corpus: {compiled} compiled, {List.len (List.filter library results)} library units, {List.len bad} failed";
   if bad == [] then print summary else error summary.

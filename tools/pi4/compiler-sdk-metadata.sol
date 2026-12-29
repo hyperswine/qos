@@ -37,7 +37,7 @@ source sdk hash path =
   prefix = unwrap (Utf8.encode (path + String.fromCode 0));
   reader = unwrap (Stream.openRead "{sdk}/{path}" 65536);
   (result,next) = Stream.foldChunks (fn h bytes -> add bytes h) (add prefix hash) reader;
-  _ = unwrap (Stream.closeRead next);
+  unwrap (Stream.closeRead next) >>
   add (unwrap (Bytes.fromList [0])) (unwrap result).
 
 >! case args Unit of [sdk,compiler,arch,py,kind,glibc,qr,fr,qd,fd] -> metadata sdk compiler arch py kind glibc qr fr qd fd

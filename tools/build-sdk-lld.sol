@@ -18,11 +18,11 @@ build directory driver =
     runTool ["git","-C",source,"sparse-checkout","set","lld","cmake","libunwind/include"]);
   cfg = "{work}/llvm-cmake"; out = "{work}/build";
   _ = runTool ["rm","-rf",cfg]; _ = K.mkdirs cfg;
-  _ = runTool ["cp","-R","{llvm}/lib/cmake/llvm/.",cfg];
-  _ = Config.configure llvm cfg out;
+  _ = runTool ["cp","-R","{llvm}/lib/cmake/llvm/.",cfg] >>
+      Config.configure llvm cfg out;
   deployment = Link.deploymentTarget Unit;
-  _ = runTool ["cmake","-S","{source}/lld","-B",out,"-G","Ninja","-DLLVM_DIR={cfg}","-DCMAKE_BUILD_TYPE=Release","-DLLVM_INCLUDE_TESTS=OFF","-DCMAKE_C_COMPILER=/usr/bin/clang","-DCMAKE_CXX_COMPILER=/usr/bin/clang++","-DCMAKE_OSX_DEPLOYMENT_TARGET={deployment}","-DLLVM_USE_STATIC_ZSTD=ON","-Dzstd_LIBRARY={zstd}/lib/libzstd.a","-Dzstd_STATIC_LIBRARY={zstd}/lib/libzstd.a"];
-  _ = runTool ["ninja","-C",out,"lldELF","lldCommon","lld"];
+  runTool ["cmake","-S","{source}/lld","-B",out,"-G","Ninja","-DLLVM_DIR={cfg}","-DCMAKE_BUILD_TYPE=Release","-DLLVM_INCLUDE_TESTS=OFF","-DCMAKE_C_COMPILER=/usr/bin/clang","-DCMAKE_CXX_COMPILER=/usr/bin/clang++","-DCMAKE_OSX_DEPLOYMENT_TARGET={deployment}","-DLLVM_USE_STATIC_ZSTD=ON","-Dzstd_LIBRARY={zstd}/lib/libzstd.a","-Dzstd_STATIC_LIBRARY={zstd}/lib/libzstd.a"] >>
+  runTool ["ninja","-C",out,"lldELF","lldCommon","lld"] >>
   Link.link work llvm driver deployment.
 
 >! case args Unit of [directory] -> build directory "tools/sdk/ld-elf.cpp"

@@ -16,7 +16,7 @@ stage bsp work name origin limit march =
 registry root work env =
   names = ["TUIAppLauncher","HelloProc"];
   dir = "{work}/sysbuild";
-  _ = K.mkdirs dir;
+  K.mkdirs dir;
   _ = List.map (fn name -> B.inDirectory root env (K.solCommand root +
     ["tools/qa-placeholder.sol","apps/{name}.toml","{dir}/{name}.qa"])) names;
   B.inDirectory root env (K.solCommand root + ["tools/qa-registry.sol","{dir}/apps_data.c"] + List.map (fn name -> "{dir}/{name}.qa") names).
@@ -31,7 +31,7 @@ system root fpr bsp work mode =
   pin = K.envText "DESKTOP_CRC32";
   # Which installed app pack the pin names. Unset is the first.
   slot = K.envText "HANDOFF_SLOT";
-  _ = K.check "HANDOFF_SLOT must be one digit from 0 to 5" (slot == "" or (String.len slot == 1 and String.at slot 0 >= 48 and String.at slot 0 <= 53));
+  K.check "HANDOFF_SLOT must be one digit from 0 to 5" (slot == "" or (String.len slot == 1 and String.at slot 0 >= 48 and String.at slot 0 <= 53));
   _ = if installed then K.check "DESKTOP_CRC32 must be eight lowercase hex digits" (String.len pin == 8 and List.all (fn c -> (c >= 48 and c <= 57) or (c >= 97 and c <= 102)) (String.codes pin)) else Unit;
   windows = installed or mode == "windows" or mode == "windows-test";
   desktop = game or windows or mode == "hud" or mode == "desktop" or mode == "desktop-test";
@@ -44,15 +44,15 @@ system root fpr bsp work mode =
   disk = if counter then "volume" else "sd";
   actors = "{root}/hal/spectre/actors";
   env = [("FPR_HOME",root),("FPR_PATH",fpr),("FPR_FOREIGN","{root}/core/foreign.fpr"),("LC_ALL","C.UTF-8")];
-  _ = K.mkdirs "{work}/system";
-  _ = K.mkdirs "{work}/src/machine/tangnano20k";
-  _ = K.copyTree "{fpr}/runtime" "{work}/src/runtime";
-  _ = K.copyTree "{fpr}/machine/virt" "{work}/src/machine/virt";
-  _ = K.copy "{fpr}/machine/tangnano20k/crt0.S" "{work}/src/machine/tangnano20k/crt0.S";
-  _ = B.inDirectory work [] [S.cc,"-E","-P","-I.",(if handoff then "-DMPU_HANDOFF" else if installed then "-DMPU_DESKTOP_SD" else if game then "-DMPU_GAME" else if desktop then "-DMPU_DESKTOP" else if app then "-DMPU_DISPLAY_APP" else if soak then "-DMPU_SOAK" else "-UMPU_SOAK"),"{bsp}/system.ld.S","-o","src/machine/tangnano20k/link.ld"];
-  _ = K.copy "{actors}/atomic.c" "{work}/atomic.c";
-  _ = B.inDirectory root env (K.solCommand root + ["tools/board.sol","{bsp}/{config}.json","{work}/board-devices"]);
-  _ = registry root work env;
+  K.mkdirs "{work}/system";
+  K.mkdirs "{work}/src/machine/tangnano20k";
+  K.copyTree "{fpr}/runtime" "{work}/src/runtime";
+  K.copyTree "{fpr}/machine/virt" "{work}/src/machine/virt";
+  K.copy "{fpr}/machine/tangnano20k/crt0.S" "{work}/src/machine/tangnano20k/crt0.S";
+  B.inDirectory work [] [S.cc,"-E","-P","-I.",(if handoff then "-DMPU_HANDOFF" else if installed then "-DMPU_DESKTOP_SD" else if game then "-DMPU_GAME" else if desktop then "-DMPU_DESKTOP" else if app then "-DMPU_DISPLAY_APP" else if soak then "-DMPU_SOAK" else "-UMPU_SOAK"),"{bsp}/system.ld.S","-o","src/machine/tangnano20k/link.ld"];
+  K.copy "{actors}/atomic.c" "{work}/atomic.c";
+  B.inDirectory root env (K.solCommand root + ["tools/board.sol","{bsp}/{config}.json","{work}/board-devices"]);
+  registry root work env;
   _ = B.inDirectory "{work}/system" env ["{fpr}/fpr","compile","--system=qos-native","--target=rv32",
     "--prelude={fpr}/core/prelude.fpr","{root}/{entry}.fpr","app.s"];
   telemetry = if soak or app then [(if game then "-DMPU_GAME" else if desktop then "-DMPU_DESKTOP" else if app then "-DMPU_DISPLAY_APP" else "-DMPU_SOAK"),"-Wl,--wrap=buddy_alloc,--wrap=buddy_alloc_try,--wrap=buddy_realloc","{bsp}/metrics.c"] else [];
@@ -94,22 +94,22 @@ system root fpr bsp work mode =
   root = K.qosRoot;
   fpr = K.fpriscRoot root;
   bsp = "{root}/bsp/spectre-mpu";
-  _ = K.check "expected a new build directory" (not (K.pathExists output));
+  K.check "expected a new build directory" (not (K.pathExists output));
   # 81 is a clock under qualification: see the HDL clock ceiling record.
-  _ = K.check "Spectre-MPU requires SPECTRE_MHZ=54, 72 or 81" (clockMHz == "54" or clockMHz == "72" or clockMHz == "81");
-  _ = print "Spectre-MPU {clockMHz} MHz";
-  _ = K.mkdirs output;
+  K.check "Spectre-MPU requires SPECTRE_MHZ=54, 72 or 81" (clockMHz == "54" or clockMHz == "72" or clockMHz == "81");
+  print "Spectre-MPU {clockMHz} MHz";
+  K.mkdirs output;
   work = K.realpath output;
   map = "{hdl}/boards/tangnano20k/spectre-mpu/firmware/registers.fpr";
-  _ = B.inDirectory hdl [] ["/usr/bin/env","-u","FPR_HOME","-u","FPR_PATH","-u","FPR_FOREIGN","-u","FPRISC_ROOT","fpr","--version"];
+  B.inDirectory hdl [] ["/usr/bin/env","-u","FPR_HOME","-u","FPR_PATH","-u","FPR_FOREIGN","-u","FPRISC_ROOT","fpr","--version"];
   header = K.commandIn hdl ["/usr/bin/env","-u","FPR_HOME","-u","FPR_PATH","-u","FPR_FOREIGN","-u","FPRISC_ROOT","fpr","run",map];
-  _ = K.check "missing HDL memory map" (String.contains "#define MPU_SCAN_BASE " header);
-  _ = K.writeText "{work}/mpu.h" header;
+  K.check "missing HDL memory map" (String.contains "#define MPU_SCAN_BASE " header);
+  K.writeText "{work}/mpu.h" header;
   _ = stage bsp work "rom" "0" "4096" "rv32im_zicsr_zifencei";
   fast = K.defineOf "MPU_FAST" header;
   _ = stage bsp work "ram" fast "12288" "rv32im_zicsr_zifencei";
   _ = stage bsp work "probe" fast "12288" "rv32imac_zicsr_zifencei";
-  _ = print "ROM SHA256 {K.sha256 "{work}/rom.bin"}";
-  _ = system root fpr bsp work mode;
-  _ = B.command ["riscv64-unknown-elf-size","{work}/system/fs.elf"];
+  print "ROM SHA256 {K.sha256 "{work}/rom.bin"}" >>
+  system root fpr bsp work mode >>
+  B.command ["riscv64-unknown-elf-size","{work}/system/fs.elf"] >>
   print "System SHA256 {K.sha256 "{work}/system/fs.bin"}".

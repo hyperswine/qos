@@ -7,22 +7,22 @@ check line row = U.expectRow 12 line row.
 yields u = U.yieldsIn (U.loose 12 "status").
 >! here = B.query ["/bin/pwd","-P"];
   name = "apps/spin.sxa";
-  _ = U.wake 12;
-  _ = U.install 60 name (String.trim (readPath "{here}/spin.sxa"));
-  _ = check "run {name}" "started";
+  _ = U.wake 12 >>
+      U.install 60 name (String.trim (readPath "{here}/spin.sxa")) >>
+      check "run {name}" "started";
   a = yields Unit;
-  _ = check "cat notes/spectre.txt" "hello from Spectre";
-  _ = check "run apps/hello.sxa" "run: busy";
+  _ = check "cat notes/spectre.txt" "hello from Spectre" >>
+      check "run apps/hello.sxa" "run: busy";
   b = yields Unit;
-  _ = U.ensure "the job did not progress: {a} then {b}" (b > a);
-  _ = check "stop" "stopped";
-  _ = check "status" "stopped";
-  _ = check "stop" "no running app";
-  _ = check "run apps/hello.sxa" "started";
-  _ = U.sleepFor 100;
-  _ = check "status" "exit 42";
-  _ = check "cat notes/spectre.txt" "hello from Spectre";
-  _ = check "run {name}" "started";
-  _ = U.ensure "the restarted job did not progress" (yields Unit > 0);
-  _ = check "stop" "stopped";
+  U.ensure "the job did not progress: {a} then {b}" (b > a) >>
+  check "stop" "stopped" >>
+  check "status" "stopped" >>
+  check "stop" "no running app" >>
+  check "run apps/hello.sxa" "started" >>
+  U.sleepFor 100 >>
+  check "status" "exit 42" >>
+  check "cat notes/spectre.txt" "hello from Spectre" >>
+  check "run {name}" "started" >>
+  U.ensure "the restarted job did not progress" (yields Unit > 0) >>
+  check "stop" "stopped" >>
   print "PASS {a} {b}".

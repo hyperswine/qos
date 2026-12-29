@@ -13,10 +13,10 @@ build output fprisc =
   source = "{here}/tools/fprd/QosFprd.hs";
   _ = (if B.testPath "-f" source then Unit else error "run from the qos checkout (no {source})");
   dir = B.query ["dirname",output];
-  _ = B.command ["mkdir","-p",dir];
+  B.command ["mkdir","-p",dir];
   target = "{B.query ["realpath",dir]}/{B.query ["basename",output]}";
   objects = "{target}.objects";
-  _ = B.command ["mkdir","-p",objects];
+  B.command ["mkdir","-p",objects];
   # On Linux the SDK starts bin/qos-fprd directly (no wrapper sets
   # LD_LIBRARY_PATH): find the libraries the packager copies beside it.
   rpath = (if B.query ["uname","-s"] == "Linux" then ["-optl-Wl,-rpath,$ORIGIN/../lib"] else []);

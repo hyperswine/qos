@@ -25,7 +25,7 @@ boot spec name want =
       Ok (PipelineResult rc _ o _) -> (rc,case Utf8.decode o of Ok s -> s | Err _ -> "")
     | Err why -> (0 - 1,"{why}");
   ok = code == 0 and want != "" and String.contains want out and not (String.contains "PANIC" out) and not (String.contains "FAILED" out);
-  _ = print (if ok then "PASS {name}" else "FAIL {name}: exit {code}, expected \"{want}\"\n{String.slice out (Numeric.max 0 (String.len out - 600)) (String.len out)}");
+  print (if ok then "PASS {name}" else "FAIL {name}: exit {code}, expected \"{want}\"\n{String.slice out (Numeric.max 0 (String.len out - 600)) (String.len out)}") >>
   ok.
 runOne root work env name =
   src = "{root}/tests/{name}.fpr";
@@ -47,8 +47,8 @@ runOne root work env name =
       if boot spec name want then
         if reopen == "" then True else boot spec "{name} (reopen)" reopen
       else False
-  | Ok (ProcessResult code o e) -> _ = print "FAIL {name}: kernel build exit {code}\n{String.slice (o + e) (Numeric.max 0 (String.len (o + e) - 800)) (String.len (o + e))}"; False
-  | Err why -> _ = print "FAIL {name}: {why}"; False.
+  | Ok (ProcessResult code o e) -> print "FAIL {name}: kernel build exit {code}\n{String.slice (o + e) (Numeric.max 0 (String.len (o + e) - 800)) (String.len (o + e))}" >> False
+  | Err why -> print "FAIL {name}: {why}" >> False.
 
 >! root = B.query ["/bin/pwd","-P"];
   _ = (if B.testPath "-f" "{root}/tools/native-fixtures.sol" then Unit else error "run from the QOS root");

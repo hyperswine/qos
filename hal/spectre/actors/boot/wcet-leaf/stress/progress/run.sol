@@ -32,20 +32,20 @@ simulate out stack mode cold = case mode of (seed, pattern) ->
       compiler = "{K.realpath (B.setting "FPRISC" "")}/fpr";
       _ = B.command ["/bin/mkdir",target];
       out = K.realpath target;
-      _ = B.command ["/bin/cp","{leaf}/leaf.fpr","{here}/../entry.S",out];
-      _ = B.inDirectory out [] (K.solCommand K.qosRoot + ["{leaf}/build.sol",compiler,"{leaf}/../apps"]);
+      _ = B.command ["/bin/cp","{leaf}/leaf.fpr","{here}/../entry.S",out] >>
+          B.inDirectory out [] (K.solCommand K.qosRoot + ["{leaf}/build.sol",compiler,"{leaf}/../apps"]);
       archive = "{board}/docs/evidence/2026-10-30-structural";
-      _ = B.inDirectory out [] ["/bin/sh","-c","gzip -dc \"$0\" > observed.v","{archive}/generated/observed-cpu.v.gz"];
-      _ = B.inDirectory out [] ["/usr/bin/tar","-xzf","{archive}/baseline-sources.tar.gz","sdram/pipeline_cache.v","sdram/burst_memory.v","sdram/sdram.v"];
-      _ = B.inDirectory out [] ["/bin/cp","sdram/pipeline_cache.v","cache.sv"];
-      _ = B.inDirectory out [] ["riscv64-unknown-elf-gcc","-march=rv32im","-mabi=ilp32","-nostdlib","-mno-relax","-Ttext=0","{here}/rom.S","-o","rom.elf"];
-      _ = B.inDirectory out [] ["riscv64-unknown-elf-objcopy","-j",".text","-O","binary","rom.elf","rom.bin"];
+      _ = B.inDirectory out [] ["/bin/sh","-c","gzip -dc \"$0\" > observed.v","{archive}/generated/observed-cpu.v.gz"] >>
+          B.inDirectory out [] ["/usr/bin/tar","-xzf","{archive}/baseline-sources.tar.gz","sdram/pipeline_cache.v","sdram/burst_memory.v","sdram/sdram.v"] >>
+          B.inDirectory out [] ["/bin/cp","sdram/pipeline_cache.v","cache.sv"] >>
+          B.inDirectory out [] ["riscv64-unknown-elf-gcc","-march=rv32im","-mabi=ilp32","-nostdlib","-mno-relax","-Ttext=0","{here}/rom.S","-o","rom.elf"] >>
+          B.inDirectory out [] ["riscv64-unknown-elf-objcopy","-j",".text","-O","binary","rom.elf","rom.bin"];
       _ = List.map (fn p -> (name, expected) = p; K.check "{name} is not the pinned source" (K.sha256 "{out}/{name}" == expected)) pinned;
-      _ = hexWords out "rom.bin" "rom.hex";
-      _ = hexWords out "leaf.bin" "image.hex";
-      _ = B.inDirectory out [] ["verilator","--binary","--timing","-j","4","-Wno-fatal","--top","tb","+1364-2005ext+v","observed.v","cache.sv","sdram/sdram.v","sdram/burst_memory.v","{here}/trace.sv"];
-      _ = K.mkdirs "{out}/runs";
-      _ = List.map (fn stack -> List.map (fn mode -> List.map (simulate out stack mode) ["0","1"]) modes) stacks;
+      _ = hexWords out "rom.bin" "rom.hex" >>
+          hexWords out "leaf.bin" "image.hex" >>
+          B.inDirectory out [] ["verilator","--binary","--timing","-j","4","-Wno-fatal","--top","tb","+1364-2005ext+v","observed.v","cache.sv","sdram/sdram.v","sdram/burst_memory.v","{here}/trace.sv"] >>
+          K.mkdirs "{out}/runs" >>
+          List.map (fn stack -> List.map (fn mode -> List.map (simulate out stack mode) ["0","1"]) modes) stacks;
       result = K.commandIn out (K.solCommand K.qosRoot + ["{here}/analyse.sol"]);
       _ = K.writeText "{out}/result.json" result;
       print result

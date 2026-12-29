@@ -55,8 +55,8 @@ handoff = [
 replay host port steps =
   List.fold (fn u step ->
     (name,wait,ops) = step;
-    _ = print name;
-    _ = B.command ([host,"script",port,"--spectre-mpu","--wait","{wait}"] + ops);
+    print name >>
+    B.command ([host,"script",port,"--spectre-mpu","--wait","{wait}"] + ops) >>
     sleepMs 1000) Unit steps.
 
 >! case args Unit of

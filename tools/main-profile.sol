@@ -11,35 +11,35 @@ CLI = use "sol/lib/cli".
 
 profileBuild argv =
   parsed = K.need (CLI.parse options argv);
-  _ = K.check "unexpected profile operands" (CLI.operands parsed == []);
+  K.check "unexpected profile operands" (CLI.operands parsed == []);
   root = K.realpath (CLI.valueOr "." "root" parsed);
   fpr = K.realpath (CLI.valueOr (setting "FPRISC_ROOT" (if K.isFile "{root}/fprisc.path" then String.trim (K.readText "{root}/fprisc.path") else "{root}/../fprisc")) "fprisc" parsed);
   output = CLI.valueOr "{root}/build/profiles/Main" "output" parsed;
-  _ = K.mkdirs output;
+  K.mkdirs output;
   out = K.realpath output;
   arch = CLI.valueOr "" "arch" parsed; cc = CLI.valueOr "" "cc" parsed;
-  _ = K.check "expected a64, x64 or rv64" (List.has arch ["","a64","x64","rv64"]);
-  _ = K.check "--cc requires --arch=rv64" (cc == "" or arch == "rv64");
+  K.check "expected a64, x64 or rv64" (List.has arch ["","a64","x64","rv64"]);
+  K.check "--cc requires --arch=rv64" (cc == "" or arch == "rv64");
   env = [("FPRISC_ROOT",fpr),("FPR_HOME",root),("FPR_PATH","{root}/programs:{fpr}"),("FPR_FOREIGN","{root}/core/foreign.fpr"),("XDG_CACHE_HOME","{out}/cache")];
   lines = List.filter (fn line -> line != "" and not (String.startsWith "#" line)) (List.map String.trim (String.lines (K.readText "{root}/profiles/Main.toml")));
   source = K.need (J.parse (field lines "entry") |>? J.text);
   _ = K.check "Main source is missing; run git submodule update --init" (K.isFile "{root}/{source}");
   runner = K.solCommand root;
   buildEnv = (if arch == "" then [] else [("APP_HOST",arch)]) + (if cc == "" then [] else [("QOS_RV64_CC",cc)]) + env;
-  _ = execute root env ["make","-s","fpr"];
-  _ = execute root buildEnv (runner + ["{root}/tools/build-checkout-app.sol","app",source,"{out}/main.qa","{out}/shell-build",""]);
+  execute root env ["make","-s","fpr"];
+  execute root buildEnv (runner + ["{root}/tools/build-checkout-app.sol","app",source,"{out}/main.qa","{out}/shell-build",""]);
   # an empty Main disk: desktop apps are projects of their own, each built
   # with `qos build` and added with `qos disk add` or tools/desktop-disk.sol
   # add (docs/2026-12-18-REAL-APPS.md)
   disk = "{out}/Main.disk";
   _ = (if K.pathExists disk then Unit else execute root env (runner + ["{root}/tools/desktop-disk.sol","create",disk,"32"]));
-  _ = K.writeText "{out}/.target" "{if arch == "" then "host" else arch}:{cc}\n";
-  _ = print "Main Profile: {out}/main.qa";
+  K.writeText "{out}/.target" "{if arch == "" then "host" else arch}:{cc}\n";
+  print "Main Profile: {out}/main.qa";
   if CLI.flag "run" parsed then
-    _ = K.check "cross-built profiles cannot run on this host" (arch == "" or arch == (if K.command ["uname","-m"] == "riscv64" then "rv64" else "a64"));
-    _ = execute root env (runner + ["{root}/tools/build-host.sol","gl"]);
+    K.check "cross-built profiles cannot run on this host" (arch == "" or arch == (if K.command ["uname","-m"] == "riscv64" then "rv64" else "a64"));
+    execute root env (runner + ["{root}/tools/build-host.sol","gl"]);
     compiler = if CLI.flag "compiler" parsed and not (CLI.flag "no-compiler" parsed) then [startCompiler root fpr out env runner] else [];
-    _ = execute out (("FPR_DISK",disk)::env) ["{root}/qos/qosp-gl","--yes","{out}/main.qa"];
+    execute out (("FPR_DISK",disk)::env) ["{root}/qos/qosp-gl","--yes","{out}/main.qa"];
     _ = List.map (fn job -> Proc.cancel job) compiler;
     Unit
   else Unit.

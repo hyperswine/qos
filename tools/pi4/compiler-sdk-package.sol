@@ -8,9 +8,9 @@ package tools sdk compiler arch served kind glibc qr fr qd fd output scratch lim
   run name argv = case Proc.streamNow (ProcessSpec (tool name argv) "" [] "" 0) of
       Ok 0 -> Unit | failed -> error "SDK {name} failed: {failed}";
   # served is "native" when the SDK carries bin/qos-fprd
-  _ = run "libs" (List.append ["{sdk}/lib"] roots);
-  _ = run "strip" [sdk];
-  _ = run "metadata" [sdk,compiler,arch,served,kind,glibc,qr,fr,qd,fd];
+  run "libs" (List.append ["{sdk}/lib"] roots) >>
+  run "strip" [sdk] >>
+  run "metadata" [sdk,compiler,arch,served,kind,glibc,qr,fr,qd,fd] >>
   run "archive" [sdk,output,scratch,limit].
 
 >! case args Unit of tools :: sdk :: compiler :: arch :: served :: kind :: glibc :: qr :: fr :: qd :: fd :: output :: scratch :: limit :: roots ->

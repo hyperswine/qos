@@ -19,7 +19,7 @@ run argv =
     ["write"] -> _ = writePath "{root}/fpr.lock" text; print "fpr.lock: {List.len (String.lines text) - 5} pins"
   | ["check"] -> if bad != [] then Script.exit 1
       else if readPath "{root}/fpr.lock" == text then print "fpr.lock: up to date"
-      else _ = print "fpr.lock is stale: run sol tools/fpr-lock.sol write"; Script.exit 1
+      else print "fpr.lock is stale: run sol tools/fpr-lock.sol write" >> Script.exit 1
   | _ -> error "usage: sol tools/fpr-lock.sol write|check".
 
 # ---- Helpers ----

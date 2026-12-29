@@ -43,15 +43,15 @@ soak parsed =
   high = List.fold (fn m x -> if x > m then x else m) 0 steady;
   _ = (if List.len steady < 2 then error "fewer than two samples after warmup ({List.len samples} cycles)" else Unit);
   _ = (if high - low > growth * 1024 then error "RSS grew {high - low} KiB after warmup (limit {growth} MiB)" else Unit);
-  _ = bootStart ctx 2 30 20;
-  _ = bootFinish ctx 2 120;
+  _ = bootStart ctx 2 30 20 >>
+      bootFinish ctx 2 120;
   after = R.ssh host 20 "cat /var/run/qosp/state";
   _ = (if after == before then Unit else error "the installed session changed: {before} -> {after}");
   result = J.JObj [("passed",J.JBool True),("seconds",J.JNum seconds),("harts",J.JNum harts),("cycles",J.JNum (List.len samples)),
     ("rss_kib",J.JArr (List.map (fn x -> J.JNum x) samples)),("steady_growth_kib",J.JNum (high - low)),("bundle_hashes",J.JStr hashes),
     ("installed_session",J.JStr (String.trim before)),("work",J.JStr work),("store",J.JStr store),
     ("scope",J.JStr "isolated Main with key input, two boots and clean shutdowns; sampled residency, not reachability")];
-  _ = R.write "{output}/result.json" (J.pretty result + "\n");
+  R.write "{output}/result.json" (J.pretty result + "\n") >>
   print "main soak: {List.len samples} cycles over {seconds} s, steady RSS {low}..{high} KiB, both boots shut down cleanly".
 
 # ---- Helpers ----
@@ -68,7 +68,7 @@ awaitLog ctx boot text n tries =
     _ = sleepMs 300; awaitLog ctx boot text n (tries - 1).
 sendKeys ctx boot codes = List.map (fn code ->
     # opened read-write so a dead candidate cannot hang the writer
-    _ = R.ssh ctx.host 20 "printf '{R.keyPress code}' 1<> {R.q ctx.work}/keys{boot}";
+    R.ssh ctx.host 20 "printf '{R.keyPress code}' 1<> {R.q ctx.work}/keys{boot}" >>
     sleepMs 200) codes.
 bootStart ctx boot seconds stop =
   w = ctx.work;
@@ -84,8 +84,8 @@ bootFinish ctx boot tries =
   raw = String.trim (R.ssh ctx.host 20 "cat {R.q ctx.work}/boot{boot}.json");
   if raw == "" then (_ = sleepMs 500; bootFinish ctx boot (tries - 1)) else
     log = R.ssh ctx.host 30 "cat {R.q ctx.work}/boot{boot}.log";
-    _ = R.write "{ctx.output}/boot{boot}.log" log;
-    _ = R.write "{ctx.output}/boot{boot}.json" raw;
+    _ = R.write "{ctx.output}/boot{boot}.log" log >>
+        R.write "{ctx.output}/boot{boot}.json" raw;
     meta = R.need (J.parse raw);
     _ = (if R.number "exit" meta == 0 and R.number "signal" meta == 0 and not (R.flag "timeout" meta) and not (R.flag "killed" meta) then Unit
       else error "boot {boot}: {raw}");
@@ -96,15 +96,15 @@ sampleRss ctx = parseInt (String.trim (R.ssh ctx.host 20 "p=$(cat {R.q ctx.work}
 soakCycle : unsafe Ctx -> Int -> Int -> List Int -> List Int .
 soakCycle ctx until n samples =
   if clockNow Unit >= until then List.rev samples else
-    _ = sendKeys ctx 1 [1,102,106,28];
-    _ = awaitLog ctx 1 "shell: open files" (n + 1) 60;
-    _ = sendKeys ctx 1 [109,102,1,102,106,106,28];
-    _ = awaitLog ctx 1 "shell: open logs" (n + 1) 60;
-    _ = sendKeys ctx 1 [107,102,1,102,106,106,106,106,106,106,28];
-    _ = awaitLog ctx 1 "shell: open browser" (n + 1) 60;
-    _ = sendKeys ctx 1 [108,28,1,102];
+    _ = sendKeys ctx 1 [1,102,106,28] >>
+        awaitLog ctx 1 "shell: open files" (n + 1) 60 >>
+        sendKeys ctx 1 [109,102,1,102,106,106,28] >>
+        awaitLog ctx 1 "shell: open logs" (n + 1) 60 >>
+        sendKeys ctx 1 [107,102,1,102,106,106,106,106,106,106,28] >>
+        awaitLog ctx 1 "shell: open browser" (n + 1) 60 >>
+        sendKeys ctx 1 [108,28,1,102];
     kib = sampleRss ctx;
-    _ = print "cycle {n + 1}: RSS {kib} KiB";
+    print "cycle {n + 1}: RSS {kib} KiB" >>
     soakCycle ctx until (n + 1) (kib :: samples).
 main : Unit -> Unit .
 

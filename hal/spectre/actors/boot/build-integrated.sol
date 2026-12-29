@@ -38,16 +38,16 @@ export repo rev paths dest = B.command (List.append ["/bin/sh","-c","rev=$1; des
 # ---- the boot media: ROM, packed kernel, SD slot, patched bitstream, installer ----
 media out board tool =
   boot = "{out}/boot"; b = "{board}/boards/tangnano20k";
-  _ = inDir boot (List.concat [[S.cc],bare,["-DROM_SDRAM","-DSLOT_LBA={slot}u","-T","{b}/bootrom/link.ld","{b}/bootrom/crt0.S","rom.c","-o","rom.elf"]]);
-  _ = inDir boot [S.objcopy,"-O","binary","rom.elf","rom.bin"];
-  _ = inDir boot [tool,"lz4","fs.bin","packed.lz4"];
-  _ = inDir boot (List.concat [[S.cc],bare,["-Ttext=0x80000000","unpack.S","-o","packed.elf"]]);
-  _ = inDir boot [S.objcopy,"-j",".text","-O","binary","packed.elf","packed.bin"];
-  _ = inDir boot [tool,"media","packed.bin","media.bin"];
   fs = "{board}/{preset}/impl/pnr/sdram_test.fs";
-  _ = K.check "the bitstream is not the one this patch was qualified against" (K.sha256 fs == bitstreamSha);
-  _ = inDir boot [tool,"patchrom",fs,"{board}/{preset}/bootrom-sdram.hex","rom.bin","patched-pre.fs"];
-  _ = inDir out (List.concat [[S.cc],bare,["-DSLOT_LBA={slot}u","-T","src/machine/tangnano20k/link.ld","src/machine/tangnano20k/crt0.S","-I{b}/c","{b}/c/sd.c","boot/install.c","boot/media.S","-o","boot/install.elf"]]);
+  inDir boot (List.concat [[S.cc],bare,["-DROM_SDRAM","-DSLOT_LBA={slot}u","-T","{b}/bootrom/link.ld","{b}/bootrom/crt0.S","rom.c","-o","rom.elf"]]) >>
+  inDir boot [S.objcopy,"-O","binary","rom.elf","rom.bin"] >>
+  inDir boot [tool,"lz4","fs.bin","packed.lz4"] >>
+  inDir boot (List.concat [[S.cc],bare,["-Ttext=0x80000000","unpack.S","-o","packed.elf"]]) >>
+  inDir boot [S.objcopy,"-j",".text","-O","binary","packed.elf","packed.bin"] >>
+  inDir boot [tool,"media","packed.bin","media.bin"] >>
+  K.check "the bitstream is not the one this patch was qualified against" (K.sha256 fs == bitstreamSha) >>
+  inDir boot [tool,"patchrom",fs,"{board}/{preset}/bootrom-sdram.hex","rom.bin","patched-pre.fs"] >>
+  inDir out (List.concat [[S.cc],bare,["-DSLOT_LBA={slot}u","-T","src/machine/tangnano20k/link.ld","src/machine/tangnano20k/crt0.S","-I{b}/c","{b}/c/sd.c","boot/install.c","boot/media.S","-o","boot/install.elf"]]) >>
   inDir out [S.objcopy,"-O","binary","boot/install.elf","boot/install.bin"].
 
 # ---- one returning app: PC-relative text and read-only literals ----
@@ -79,24 +79,24 @@ sections lines count acc = case lines of
 app apps fpr env tool mailbox name =
   _ = B.inDirectory apps env [fpr,"compile","--profile=builtin","--target=rv32","--prelude=empty.fpr","{name}.fpr","{name}.s"];
   (lines, count) = sections (String.split 10 (readPath "{apps}/{name}.s")) 0 [];
-  _ = K.check "{name}: no instrumentable typed blocks" (count > 0);
-  _ = K.writeText "{apps}/{name}.sections.s" (String.join "\n" lines);
+  _ = K.check "{name}: no instrumentable typed blocks" (count > 0) >>
+      K.writeText "{apps}/{name}.sections.s" (String.join "\n" lines);
   _ = inDir apps (List.concat [[S.cc,"-march=rv32im","-mabi=ilp32","-mno-relax","-nostdlib","-Wl,--gc-sections,--emit-relocs","-T","link.ld"],
         (if mailbox then ["-DSPECTRE_MAILBOX"] else []),["entry.S","{name}.sections.s","-o","{name}.elf"]]);
   relocs = K.commandIn apps ["riscv64-unknown-elf-readelf","-rW","{name}.elf"];
   kinds = List.filter (fn w -> String.startsWith "R_RISCV_" w) (List.concat (List.map S.words (String.lines relocs)));
-  _ = List.map (fn kind -> K.check "{name}: relocation {kind} is not position independent" (List.has kind allowed)) kinds;
-  _ = inDir apps [S.objcopy,"-O","binary","{name}.elf","{name}.bin"];
+  List.map (fn kind -> K.check "{name}: relocation {kind} is not position independent" (List.has kind allowed)) kinds >>
+  inDir apps [S.objcopy,"-O","binary","{name}.elf","{name}.bin"] >>
   inDir apps (List.append [tool,"sxa","{name}.bin","{name}.sxa"] (if mailbox then ["--mailbox"] else [])).
 
 # System.qa as the SD image: compiled for qos-native RV32, linked by
 # spectre-build's `system` target, and copied over boot/fs.bin for `media`
 systemImage qos fprisc out board env =
-  _ = K.mkdirs "{out}/system";
-  _ = B.command ["/bin/cp","{qos}/hal/spectre/actors/system/hal.c","{qos}/hal/spectre/actors/servo.h","{out}/system/"];
-  _ = B.inDirectory "{out}/system" env ["{fprisc}/fpr","compile","--system=qos-native","--target=rv32","--prelude={out}/fprisc/core/prelude.fpr","{out}/qos/programs/system.fpr","app.s"];
-  _ = B.command ["make","-s","-C","{qos}/qos","BUILD={out}/sysbuild","{out}/sysbuild/apps_data.c"];
-  _ = S.target out board "system";
+  K.mkdirs "{out}/system" >>
+  B.command ["/bin/cp","{qos}/hal/spectre/actors/system/hal.c","{qos}/hal/spectre/actors/servo.h","{out}/system/"] >>
+  B.inDirectory "{out}/system" env ["{fprisc}/fpr","compile","--system=qos-native","--target=rv32","--prelude={out}/fprisc/core/prelude.fpr","{out}/qos/programs/system.fpr","app.s"] >>
+  B.command ["make","-s","-C","{qos}/qos","BUILD={out}/sysbuild","{out}/sysbuild/apps_data.c"] >>
+  S.target out board "system" >>
   B.command ["/bin/cp","{out}/system/fs.bin","{out}/boot/fs.bin"].
 sums out names = String.join "" (List.map (fn name -> path = "{out}/{name}"; sha = K.sha256 path; "{sha}  {name}\n") names).
 >! case args Unit of
@@ -109,38 +109,37 @@ sums out names = String.join "" (List.map (fn name -> path = "{out}/{name}"; sha
       _ = B.command ["/bin/mkdir", target];
       out = K.realpath target;
       (_,_,clock,_) = boardConf spectreBoard;
-      _ = unwrap (Env.set "SPECTRE_MHZ" clock);
-      _ = unwrap (Env.set "QOS" qos);
-      _ = List.map (fn d -> K.mkdirs "{out}/{d}") ["src","boot/apps","board/{preset}/impl/pnr","fprisc","qos"];
+      _ = unwrap (Env.set "SPECTRE_MHZ" clock |>? (fn _ -> Env.set "QOS" qos)) >>
+          List.map (fn d -> K.mkdirs "{out}/{d}") ["src","boot/apps","board/{preset}/impl/pnr","fprisc","qos"];
       # the runtime is fprisc.lock.json's revision unless SPECTRE_RUNTIME_REV names
       # another (the lock predates the RV32 raw-mask fix fprisc 886696e8)
-      locked = K.need (J.text (K.field "revision" (K.need (J.parse (readPath "{qos}/fprisc.lock.json")))));
+      locked = K.need (J.parse (readPath "{qos}/fprisc.lock.json") |>? (fn lock -> J.text (K.field "revision" lock)));
       pin = B.setting "SPECTRE_RUNTIME_REV" locked;
-      _ = export fprisc pin ["runtime","machine/virt","machine/tangnano20k"] "{out}/src";
-      _ = export checkout boardPin ["boards/tangnano20k/c","boards/tangnano20k/bootrom"] "{out}/board";
-      _ = B.command ["/bin/cp","{checkout}/{preset}/impl/pnr/sdram_test.fs","{out}/board/{preset}/impl/pnr/"];
-      _ = B.command ["/bin/cp","{checkout}/{preset}/bootrom-sdram.hex","{out}/board/{preset}/"];
+      _ = export fprisc pin ["runtime","machine/virt","machine/tangnano20k"] "{out}/src" >>
+          export checkout boardPin ["boards/tangnano20k/c","boards/tangnano20k/bootrom"] "{out}/board" >>
+          B.command ["/bin/cp","{checkout}/{preset}/impl/pnr/sdram_test.fs","{out}/board/{preset}/impl/pnr/"] >>
+          B.command ["/bin/cp","{checkout}/{preset}/bootrom-sdram.hex","{out}/board/{preset}/"];
       board = "{out}/board";
-      _ = B.command ["/bin/cp","{boot}/../atomic.c",out];
-      _ = copyInto "{out}/boot" ["{boot}/../servo.h"];
-      _ = copyInto "{out}/boot" (List.map (fn n -> "{boot}/{n}") ["app.fpr","hal.c","rom.c","install.c","media.S"]);
-      _ = B.command ["/bin/cp","{boot}/../vfs/unpack.S","{out}/boot/"];
-      _ = B.command ["/bin/sh","-c","cp \"$0\"/apps/*.fpr \"$0\"/apps/entry.S \"$0\"/apps/link.ld \"$1\"/boot/apps/",boot,out];
+      _ = B.command ["/bin/cp","{boot}/../atomic.c",out] >>
+          copyInto "{out}/boot" ["{boot}/../servo.h"] >>
+          copyInto "{out}/boot" (List.map (fn n -> "{boot}/{n}") ["app.fpr","hal.c","rom.c","install.c","media.S"]) >>
+          B.command ["/bin/cp","{boot}/../vfs/unpack.S","{out}/boot/"] >>
+          B.command ["/bin/sh","-c","cp \"$0\"/apps/*.fpr \"$0\"/apps/entry.S \"$0\"/apps/link.ld \"$1\"/boot/apps/",boot,out];
       # FP-RISC orders module-table entries by resolved source path. Give both
       # source roots stable relative names, independent of checkout locations.
-      _ = B.command ["/bin/cp","-R","{fprisc}/core","{fprisc}/std","{out}/fprisc/"];
-      _ = B.command ["/bin/cp","-R","{qos}/core","{qos}/std","{qos}/programs","{qos}/.fpr","{out}/qos/"];
+      _ = B.command ["/bin/cp","-R","{fprisc}/core","{fprisc}/std","{out}/fprisc/"] >>
+          B.command ["/bin/cp","-R","{qos}/core","{qos}/std","{qos}/programs","{qos}/.fpr","{out}/qos/"];
       env = [("LC_ALL","C"),("FPR_HOME","{out}/qos"),("FPR_PATH","{out}/fprisc"),("FPR_FOREIGN","{out}/qos/core/foreign.fpr"),("EXTRA","")];
       tool = "{out}/spectre-image";
-      _ = B.command ["/bin/sh","-c","cc -O2 $(pkg-config --cflags liblz4) \"$0\" $(pkg-config --libs liblz4) -o \"$1\"","{qos}/hal/spectre/tools/spectre-image.c",tool];
-      _ = B.inDirectory "{out}/boot" env ["{fprisc}/fpr","compile","--target=rv32","--prelude={out}/fprisc/core/prelude.fpr","app.fpr","app.s"];
+      _ = B.command ["/bin/sh","-c","cc -O2 $(pkg-config --cflags liblz4) \"$0\" $(pkg-config --libs liblz4) -o \"$1\"","{qos}/hal/spectre/tools/spectre-image.c",tool] >>
+          B.inDirectory "{out}/boot" env ["{fprisc}/fpr","compile","--target=rv32","--prelude={out}/fprisc/core/prelude.fpr","app.fpr","app.s"];
       bsp = if spectreBoard == "spectre-84" then "spectre84" else "spectre54";
-      _ = B.inDirectory qos [] (K.solCommand qos + ["tools/board.sol","bsp/{bsp}/board.json","{out}/board-devices"]);
-      _ = S.target out board "boot";
+      _ = B.inDirectory qos [] (K.solCommand qos + ["tools/board.sol","bsp/{bsp}/board.json","{out}/board-devices"]) >>
+          S.target out board "boot";
       _ = (if B.setting "SPECTRE_IMAGE" "boot" == "system" then systemImage qos fprisc out board env else Unit);
-      _ = media out board tool;
-      _ = List.map (app "{out}/boot/apps" "{fprisc}/fpr" env tool False) ["spin","pendulum","hello"];
-      _ = List.map (app "{out}/boot/apps" "{fprisc}/fpr" env tool True) ["ping","pong"];
+      _ = media out board tool >>
+          List.map (app "{out}/boot/apps" "{fprisc}/fpr" env tool False) ["spin","pendulum","hello"] >>
+          List.map (app "{out}/boot/apps" "{fprisc}/fpr" env tool True) ["ping","pong"];
       listed = List.append ["boot/fs.bin","boot/media.bin","boot/install.bin","boot/patched-pre.fs"]
         (List.map (fn n -> "boot/apps/{n}.sxa") ["hello","pendulum","ping","pong","spin"]);
       manifest = sums out listed;

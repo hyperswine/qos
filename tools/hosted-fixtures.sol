@@ -37,13 +37,13 @@ withCompiler root work env argv =
   socket = "{home}/sock";
   ready = "{home}/ready";
   daemon = "{work}/qos-fprd";
-  _ = B.command (K.solCommand root + ["{root}/tools/fprd/build.sol",daemon,B.setting "FPRISC_ROOT" "{root}/../fprisc"]);
+  B.command (K.solCommand root + ["{root}/tools/fprd/build.sol",daemon,B.setting "FPRISC_ROOT" "{root}/../fprisc"]);
   server = ProcessSpec [daemon,"daemon","--socket",socket,"--work","{work}/compiler"] root (("QOSP_READY_FILE",ready)::env) "" 0;
   job = K.need (Proc.start (PipelineSpec [server] (PipeBytes (Bytes.empty Unit)) PipeDiscard PipeOutputInherit 360000 PipeFail));
   result = if awaitCompiler ready 200 then Proc.runNow (ProcessSpec argv root (("FPRD_SOCK",socket)::env) "" 300000)
            else Ok (ProcessResult 1 "" "private compiler did not become ready");
-  _ = Proc.cancel job;
-  _ = B.command ["rm","-rf",home];
+  Proc.cancel job >>
+  B.command ["rm","-rf",home] >>
   result.
 
 runOne root work env row =
@@ -57,13 +57,13 @@ runOne root work env row =
   result = if compiler then withCompiler root work private argv else Proc.runNow (ProcessSpec argv root private "" 60000);
   (code, out) = case result of Ok (ProcessResult c o e) -> (c, o + e) | Err why -> (0 - 1, "{why}");
   ok = code == 0 and want != "" and String.contains want out and not (String.contains "PANIC" out);
-  _ = print (if ok then "PASS {name}" else "FAIL {name}: exit {code}, expected \"{want}\"\n{ending 1200 out}");
+  print (if ok then "PASS {name}" else "FAIL {name}: exit {code}, expected \"{want}\"\n{ending 1200 out}") >>
   ok.
 
 >! root = B.query ["/bin/pwd","-P"];
   names = args Unit;
-  _ = K.check "usage: sol tools/hosted-fixtures.sol NAME..." (names != []);
-  _ = K.check "run from the QOS root, with qos/qosp built (sol tools/build-host.sol plain)" (K.isFile "{root}/tools/hosted-fixtures.sol" and K.isFile "{root}/qos/qosp");
+  K.check "usage: sol tools/hosted-fixtures.sol NAME..." (names != []);
+  K.check "run from the QOS root, with qos/qosp built (sol tools/build-host.sol plain)" (K.isFile "{root}/tools/hosted-fixtures.sol" and K.isFile "{root}/qos/qosp");
   fprisc = B.setting "FPRISC_ROOT" "{root}/../fprisc";
   env = [("FPRISC_ROOT",fprisc),("FPR_HOME",root),("FPR_PATH","{root}/programs:{fprisc}")];
   work = tempDir "qos-hosted-fixtures";

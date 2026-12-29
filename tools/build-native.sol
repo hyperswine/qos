@@ -23,17 +23,17 @@ buildNative kernelOverride xlen =
   testSrc = String.words (setting "NATIVE_TEST_SRC" "");
   env = [("FPRISC_ROOT", fpr), ("FPR_HOME", root), ("FPR_PATH", fpr),
          ("FPR_FOREIGN", "{root}/core/foreign.fpr"), ("LC_ALL", "C.UTF-8")];
-  _ = RT.prepare env (solCmd fpr) fpr root "{root}/hal" buildDir xlen;
+  RT.prepare env (solCmd fpr) fpr root "{root}/hal" buildDir xlen;
   qa0Dir = "{buildDir}/qa0";
-  _ = RT.command env ["mkdir", "-p", qa0Dir];
+  RT.command env ["mkdir", "-p", qa0Dir];
   qapps = ["TUIAppLauncher", "HelloProc"];
   qas = List.map (fn name -> "{qa0Dir}/{name}.qa") qapps;
   _ = List.map (fn name -> runSol fpr env ["{root}/tools/qa-placeholder.sol", "{root}/apps/{name}.toml", "{qa0Dir}/{name}.qa"]) qapps;
   appsData = "{buildDir}/apps_data.c";
-  _ = runSol fpr env (["{root}/tools/qa-registry.sol", appsData] + qas);
+  runSol fpr env (["{root}/tools/qa-registry.sol", appsData] + qas);
   sysAsm = "{buildDir}/system.s";
   targetFlags = if xlen == 32 then ["--target=rv32"] else [];
-  _ = RT.command env (["{fpr}/fpr", "--system=qos-native"] + targetFlags + ["--prelude={fpr}/core/prelude.fpr", systemSrc, sysAsm]);
+  RT.command env (["{fpr}/fpr", "--system=qos-native"] + targetFlags + ["--prelude={fpr}/core/prelude.fpr", systemSrc, sysAsm]);
   units = RT.linesOf "{sysAsm}.units";
   cflags = [ABI.cellLayoutFlag] + ABI.processFlags + ABI.archFlags xlen +
     ["-mcmodel=medany", "-ffixed-x27", "-DFPR_NHARTS={harts}",

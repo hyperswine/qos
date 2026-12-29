@@ -43,9 +43,9 @@ create image mib =
   scratch = tempDir "desktop-disk"; disk = "{scratch}/disk";
   _ = K.command ["dd","if=/dev/zero","of={disk}","bs=4096","count=0","seek={pages}"];
   header = "{scratch}/header";
-  _ = K.writeText header "QLOG 1 v2 w0 c1 d{limit} s{limit} m0\n";
-  _ = Seed.writeAt disk 0 header;
-  _ = K.need (Fs.copyPublishNow disk image 65536 True);
+  K.writeText header "QLOG 1 v2 w0 c1 d{limit} s{limit} m0\n" >>
+  Seed.writeAt disk 0 header >>
+  K.need (Fs.copyPublishNow disk image 65536 True) >>
   print "desktop-disk: created {image} ({mib} MiB, no apps)".
 
 # QLOG's checksum: the 31-polynomial mod 1e9+7 from seed 7, never 0
@@ -101,9 +101,9 @@ defaultUrl file = "/apps/{K.baseName file}".
 
 add : String -> String -> String -> Unit .
 add image file url =
-  _ = K.check "{file}: no such file" (K.isFile file);
-  _ = K.check "invalid file URL: {url}" (validUrl url);
-  _ = K.check "{url}: an app file is /apps/<Name>.qa" (String.startsWith "/apps/" url == False or K.suffix url == ".qa");
+  _ = K.check "{file}: no such file" (K.isFile file) >>
+      K.check "invalid file URL: {url}" (validUrl url) >>
+      K.check "{url}: an app file is /apps/<Name>.qa" (String.startsWith "/apps/" url == False or K.suffix url == ".qa");
   (head, limit, seal) = superblock image;
   _ = K.check "{image}: bad superblock" (head >= 1 and limit >= head);
   live = liveKeys image 1 head [] (head - 1);
@@ -112,9 +112,9 @@ add image file url =
   scratch = tempDir "desktop-disk";
   tomb = "{scratch}/tombstone";
   pos1 = (if replacing then
-      _ = K.check "{image}: DATA partition full" (head + 1 <= limit);
-      _ = K.writeText tomb "QDEL 0 0 {url} h7\n";
-      _ = Seed.writeAt image head tomb;
+      _ = K.check "{image}: DATA partition full" (head + 1 <= limit) >>
+          K.writeText tomb "QDEL 0 0 {url} h7\n" >>
+          Seed.writeAt image head tomb;
       head + 1
     else head);
   pos2 = Seed.appendRecord scratch image limit pos1 (url, file);
@@ -124,8 +124,8 @@ add image file url =
   # the commit point: until this page is written the disk ends at the old head
   sb = "{scratch}/superblock";
   (at, text) = seal pos3;
-  _ = K.writeText sb text;
-  _ = Seed.writeAt image at sb;
+  K.writeText sb text >>
+  Seed.writeAt image at sb >>
   print "desktop-disk: {if replacing then "replaced" else "added"} {url} in {image} ({K.baseName file}, head={pos3})".
 
 usage = "usage: desktop-disk.sol create IMAGE SIZE_MIB | add IMAGE APP.qa [URL]".

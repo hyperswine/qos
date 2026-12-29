@@ -3,7 +3,7 @@
 R = use "../rom-lib".
 pass image port mode =
   out = R.uart port ["upload",image,"300","0","expect","MODE?\n","8","send-hex",(if mode == "W" then "57" else "52"),"expect","DONE","25"];
-  _ = print "{mode}\n{out}";
+  print "{mode}\n{out}";
   rows = String.lines out;
   want = if mode == "W" then "SAVED " else "READ hello from Spectre";
   R.ensure "VFS acceptance failed ({mode})" (List.any (fn row -> row == want) rows and String.endsWith "DONE" out).

@@ -22,7 +22,7 @@ build root fprisc source out =
   arch = K.trimEnd (K.command ["uname", "-m"]);
   glfwC = words ["pkg-config", "--cflags", "glfw3"];
   glfwL = words ["pkg-config", "--libs", "glfw3"];
-  _ = K.check "GLFW is needed (pkg-config glfw3 found nothing)" (glfwL != []);
+  K.check "GLFW is needed (pkg-config glfw3 found nothing)" (glfwL != []);
   alsa = if os == "Darwin" then [] else words ["pkg-config", "--libs", "alsa"];
   snd = if os == "Darwin" then ["-DQOSP_SND_AQ"] else if alsa == [] then [] else ["-DQOSP_SND_ALSA"];
   archC = if arch == "arm64" or arch == "aarch64" then ["-ffixed-x27", "-ffixed-x28", "-DFPR_HART_X28"] else [];

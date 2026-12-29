@@ -23,7 +23,7 @@ build cache version source cc =
 
 digest path = unwrap (Hex.decode (K.sha256 path)).
 objectKey version cc seen =
-  nul = unwrap (Utf8.decode (unwrap (Bytes.fromList [0])));
+  nul = unwrap (Bytes.fromList [0] |>? Utf8.decode);
   flags = Sha256.bytes (unwrap (Utf8.encode (String.join nul cc)));
   key = Sha256.bytes (Bytes.concat [digest version,flags,digest seen]);
   String.sub (Hex.encode key) 0 32.

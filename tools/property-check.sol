@@ -23,8 +23,8 @@ sdkSpec sdk source seed cases =
         _ = List.map (fn name -> K.copy "tests/sdk-system/{name}" "{work}/project/{name}") files;
         Unit
       else
-        _ = K.copy "{source}/qos.toml" "{work}/project/qos.toml";
-        _ = K.copyTree "{source}/src" "{work}/project/src";
+        _ = K.copy "{source}/qos.toml" "{work}/project/qos.toml" >>
+            K.copyTree "{source}/src" "{work}/project/src";
         K.copy "tests/sdk-apps/terminal.fpr" "{work}/project/tests/main.fpr";
   ProcessSpec ["{sdk}/bin/qos","test","{work}/project","--seed","{seed}","--cases","{cases}"] "" [] "" 300000.
 
@@ -44,7 +44,7 @@ sdkSpec sdk source seed cases =
   _ = print report;
   if rc == 0 then Unit else
     dest = "build/properties/{label}-{seed}-{cases}.log";
-    _ = K.mkdirs "build/properties";
-    _ = K.writeText dest "{header}\n{report}\n";
-    _ = print "Failure saved in {dest}";
+    K.mkdirs "build/properties" >>
+    K.writeText dest "{header}\n{report}\n" >>
+    print "Failure saved in {dest}" >>
     Script.exit 1.

@@ -7,13 +7,13 @@ ids = ["clock","files","editor","terminal","logs","disk"].
 buildOne qos repos out id =
   project = "{out}/projects/{id}";
   source = "{repos}/qos-{id}";
-  _ = K.mkdirs project;
-  _ = K.copy "{source}/qos.toml" "{project}/qos.toml";
-  _ = K.copyTree "{source}/src" "{project}/src";
-  _ = print (K.commandIn project [qos,"build"]);
+  _ = K.mkdirs project >>
+      K.copy "{source}/qos.toml" "{project}/qos.toml" >>
+      K.copyTree "{source}/src" "{project}/src" >>
+      print (K.commandIn project [qos,"build"]);
   qa = "{project}/build/{id}.qa";
   meta = K.commandIn project [qos,"inspect",qa,"--json"];
-  _ = K.check "incompatible {id}: {meta}" (String.contains "\"compatible\":true" meta);
+  K.check "incompatible {id}: {meta}" (String.contains "\"compatible\":true" meta) >>
   K.copy qa "{out}/{id}.qa".
 
 buildDriver root dest name file =
@@ -26,9 +26,9 @@ buildAll prefix repos out =
   root = K.qosRoot;
   _ = K.mkdirs out;
   dest = K.realpath out;
-  _ = List.map (buildOne "{prefix}/bin/qos" repos dest) ids;
-  _ = buildDriver root dest "desktopqualification" "desktop";
-  _ = buildDriver root dest "storageprotocol" "storage";
+  List.map (buildOne "{prefix}/bin/qos" repos dest) ids >>
+  buildDriver root dest "desktopqualification" "desktop" >>
+  buildDriver root dest "storageprotocol" "storage" >>
   print "Desktop fixtures ready in {dest}".
 
 # 64-bit evdev replay, one key transition per poll. F2 leaves the HUD,
@@ -39,8 +39,8 @@ boot sdk work image source keys expected =
   result = Proc.runNow (ProcessSpec ["{sdk}/runtime/qosp-gl","--yes",source] work env "" 120000);
   ProcessResult rc out err = K.need result;
   log = out + err;
-  _ = print log;
-  _ = K.check "desktop host exit {rc}" (rc == 0 and not (String.contains "PANIC" log));
+  _ = print log >>
+      K.check "desktop host exit {rc}" (rc == 0 and not (String.contains "PANIC" log));
   List.map (fn marker -> K.check "desktop missing {marker}" (String.contains marker log))
     (["shell: Main Profile ready"] + expected).
 
@@ -49,8 +49,8 @@ runAll prefix out =
   sdk = "{prefix}/libexec/qos-portable";
   work = tempDir "qos-desktop-ci";
   disk = "{work}/main.disk";
-  _ = print (K.command [qos,"disk","create",disk]);
-  _ = List.map (fn id -> print (K.command [qos,"disk","add",disk,"{out}/{id}.qa"])) ids;
+  _ = print (K.command [qos,"disk","create",disk]) >>
+      List.map (fn id -> print (K.command [qos,"disk","add",disk,"{out}/{id}.qa"])) ids;
   # Run the wire-compatibility fixture on a fresh disk before the UI.
   image = "{work}/storage.disk";
   _ = K.command [qos,"disk","create",image];
@@ -59,11 +59,11 @@ runAll prefix out =
   ProcessResult code stdout stderr = K.need (Proc.runNow checkWire);
   _ = K.check "storage protocol failed: {stdout}{stderr}" (code == 0 and String.contains "storageprotocol: HOLDS" stdout);
   keys = "{work}/quit.keys";
-  _ = K.writeText keys (key 60 1 + key 60 0 + key 16 1 + key 16 0);
-  _ = boot sdk work disk "{sdk}/profile/main.qa" keys ["shell ended"];
+  _ = K.writeText keys (key 60 1 + key 60 0 + key 16 1 + key 16 0) >>
+      boot sdk work disk "{sdk}/profile/main.qa" keys ["shell ended"];
   empty = "{work}/empty.keys";
   _ = K.writeText empty "";
-  _ = boot sdk work disk "{out}/desktop.qa" empty (["desktop qualification: HOLDS"] + List.map (fn id -> "desktop: {id} frame received") ids);
+  boot sdk work disk "{out}/desktop.qa" empty (["desktop qualification: HOLDS"] + List.map (fn id -> "desktop: {id} frame received") ids) >>
   print "PASS Main boot, six desktop sessions and shutdown".
 
 >! case args Unit of

@@ -23,8 +23,8 @@ body lines inside acc = case lines of
       tool = B.setting "SPECTRE_IMAGE" "spectre-image";
       _ = B.inDirectory here [] [fpr,"compile","--profile=builtin","--target=rv32","--prelude={apps}/empty.fpr","leaf.fpr","leaf.s"];
       text = String.join "\n" (body (String.split 10 (readPath "{here}/leaf.s")) False []);
-      _ = K.writeText "{here}/body.s" ".text\n{text}\n";
-      _ = B.inDirectory here [] ["riscv64-unknown-elf-gcc","-march=rv32im_zicsr","-mabi=ilp32","-mno-relax","-nostdlib","-T","{apps}/link.ld","entry.S","body.s","-o","leaf.elf"];
-      _ = B.inDirectory here [] ["riscv64-unknown-elf-objcopy","-O","binary","leaf.elf","leaf.bin"];
+      _ = K.writeText "{here}/body.s" ".text\n{text}\n" >>
+          B.inDirectory here [] ["riscv64-unknown-elf-gcc","-march=rv32im_zicsr","-mabi=ilp32","-mno-relax","-nostdlib","-T","{apps}/link.ld","entry.S","body.s","-o","leaf.elf"] >>
+          B.inDirectory here [] ["riscv64-unknown-elf-objcopy","-O","binary","leaf.elf","leaf.bin"];
       B.inDirectory here [] [tool,"sxa","leaf.bin","leaf.sxa"]
   | _ -> error "usage: sol build.sol FPR APPS".

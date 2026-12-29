@@ -105,6 +105,6 @@ entry path =
 
 >! case args Unit of
     [path] -> check path
-  | [path,manifest] -> _ = check path; assembly manifest
+  | [path,manifest] -> check path >> assembly manifest
   | [path,manifest,root] -> _ = check path; _ = entry root; assembly manifest
   | _ -> error "usage: sol tests/mvu-dispatch.sol REMARKS [QA64.s.units [QA64.s]]".

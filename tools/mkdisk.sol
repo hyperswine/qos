@@ -8,7 +8,7 @@ buildArgs : Bool -> List (String,String) -> (argv : List String | measure argv) 
 buildArgs preserve extra argv = case argv of
     "--record" :: url :: file :: rest -> buildArgs preserve ((url,file) :: extra) rest
   | "--record" :: _ -> error "--record requires URL FILE"
-  | image :: size :: apps -> Seed.freshDisk image (unwrap (J.num (unwrap (J.parse size)))) apps (List.rev extra) preserve
+  | image :: size :: apps -> Seed.freshDisk image (unwrap (J.parse size |>? J.num)) apps (List.rev extra) preserve
   | _ -> error "usage: mkdisk.sol [--record URL FILE ...] IMAGE SIZE_MIB [APP...]".
 
 >! case args Unit of "--preserve" :: rest -> buildArgs True [] rest | argv -> buildArgs False [] argv.

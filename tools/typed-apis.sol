@@ -85,19 +85,19 @@ probe root fpr work imports (name,good,bad) =
   spec = ProcessSpec argv root env "" 120000;
   prefix = "unsafe extbase.\n{imports}" + (if name == "bindStore" then "bind : Actor Mail -> Unit.\nbind owner = " else "main = ");
   suffix = if name == "bindStore" then ".\nmain = Unit.\n" else ".\n";
-  _ = K.writeText file "{prefix}{good}{suffix}";
-  _ = checkResult name True spec;
-  _ = K.writeText file "{prefix}{bad}{suffix}";
-  _ = checkResult name False spec;
+  K.writeText file "{prefix}{good}{suffix}" >>
+  checkResult name True spec >>
+  K.writeText file "{prefix}{bad}{suffix}" >>
+  checkResult name False spec >>
   print "PASS {name}".
 
 sdkProbe qos project original (name,good,bad) =
   path = "{project}/main.fpr";
   spec = ProcessSpec [qos,"check"] project [] "" 120000;
-  _ = K.writeText path (String.replace "count = 0" "count = ({good})" original);
-  _ = checkResult name True spec;
-  _ = K.writeText path (String.replace "count = 0" "count = ({bad})" original);
-  _ = checkResult name False spec;
+  _ = K.writeText path (String.replace "count = 0" "count = ({good})" original) >>
+      checkResult name True spec;
+  K.writeText path (String.replace "count = 0" "count = ({bad})" original) >>
+  checkResult name False spec >>
   print "PASS SDK {name}".
 sdk prefix work =
   qos = "{prefix}/bin/qos";
@@ -116,10 +116,10 @@ checkout root work =
   run = probe root fpr work;
   _ = List.map (run headers) foreignCases;
   logImport = "Q = use \"mods/qlog\".\n";
-  _ = List.map (run logImport) logCases;
-  _ = List.map (run (logImport + "src = Q.Direct (device \"blk\").\nrec = Q.Rec \"QREC\" 1 2 \"u\".\n")) scanCases;
-  _ = List.map (run "M = use \"mods/manifest\".\nI = use \"mods/qaimg\".\n") manifestCases;
-  _ = List.map (run "D = use \"mods/dungeonrules\".\n") gameCases;
+  _ = List.map (run logImport) logCases >>
+      List.map (run (logImport + "src = Q.Direct (device \"blk\").\nrec = Q.Rec \"QREC\" 1 2 \"u\".\n")) scanCases >>
+      List.map (run "M = use \"mods/manifest\".\nI = use \"mods/qaimg\".\n") manifestCases;
+  List.map (run "D = use \"mods/dungeonrules\".\n") gameCases >>
   print "Checkout type checks passed".
 
 >! work = tempDir "qos-types";

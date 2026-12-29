@@ -6,9 +6,9 @@
 Unix = use "sol/lib/unix".
 H = use "../post-build".
 configure root =
-  _ = fstab root;
-  _ = List.map (privateMode root "-f" "0600") ["etc/wpa_supplicant.conf","etc/ssh/sshd_config","root/.ssh/authorized_keys"];
-  _ = List.map (privateMode root "-d" "0700") ["root","root/.ssh"];
+  _ = fstab root >>
+      List.map (privateMode root "-f" "0600") ["etc/wpa_supplicant.conf","etc/ssh/sshd_config","root/.ssh/authorized_keys"] >>
+      List.map (privateMode root "-d" "0700") ["root","root/.ssh"];
   path = H.setting "BR2_CONFIG";
   config = if path == "" or not (H.testPath "-f" path) then [] else H.rows (H.readText path);
   table = "{root}/etc/inittab";
@@ -36,8 +36,8 @@ splash root =
     cmdline = H.required "BINARIES_DIR" + "/rpi-firmware/cmdline.txt";
     words = String.words (String.replace "\n" " " (String.replace "\t" " " (H.readText cmdline)));
     flags = ["quiet","loglevel=3","logo.nologo","vt.global_cursor_default=0","consoleblank=0"];
-    _ = H.rewrite cmdline (String.join " " (List.append (List.filter keepArg words) flags) + "\n");
-    _ = unwrap (Unix.mkdirParents "{root}/etc/default");
+    _ = H.rewrite cmdline (String.join " " (List.append (List.filter keepArg words) flags) + "\n") >>
+        unwrap (Unix.mkdirParents "{root}/etc/default");
     defaults = "{root}/etc/default/qosp";
     _ = H.command ["touch",defaults];
     old = List.filter (fn line -> not (String.endsWith "# QOSP_BOOT_SPLASH" line)) (H.rows (H.readText defaults));
@@ -51,7 +51,7 @@ dataMounts = ["# QOSP_DATA: the data partition and the QOS state on it (S05qosp-
 fstab root =
   table = "{root}/etc/fstab";
   kept = List.filter (fn line -> not (List.has line dataMounts)) (H.rows (H.readText table));
-  _ = unwrap (Unix.mkdirParents "{root}/data");
+  unwrap (Unix.mkdirParents "{root}/data") >>
   H.rewrite table (H.linesText (List.append kept dataMounts)).
 
 >! case args Unit of target :: _ -> configure target | _ -> error "expected Buildroot target directory".

@@ -17,19 +17,19 @@ test report =
   cost = A.number "cycles" f;
   turn = cost + 72;
   bytes = 100 + 2 * (64 + 512 + 1 + 8 + 18);
-  _ = expect (run limits 2 bytes (turn * 2) evidence) (A.Fits turn (turn * 2) bytes);
-  _ = expect (run limits 1 bytes turn evidence) (A.Fits (turn - 5) (turn - 5) 703);
-  _ = expect (run limits 2 bytes (turn * 2 - 1) evidence) (A.Refuse "deadline exceeded");
-  _ = expect (run limits 2 (bytes - 1) (turn * 2) evidence) (A.Refuse "storage exceeded");
-  _ = expect (run (A.Limits 1 2 1 8) 2 bytes 10000 evidence) (A.Refuse "outside runtime envelope");
-  _ = expect (run (A.Limits 0 1 1 8) 2 bytes 10000 evidence) (A.Refuse "invalid population or capacity");
-  _ = expect (run limits 2 bytes 10000 None) (A.Refuse "missing runtime bounds");
-  _ = expect (run limits 3 bytes 10000 evidence) (A.Refuse "unqualified population");
-  _ = expect (run limits 2 bytes 10000 (Some (A.Envelope key "turn" 2 limits storage (A.Service 12 2 20 5 0 4)))) (A.Refuse "missing or invalid cost");
-  _ = expect (A.admit report "wrong" key limits 2 bytes 10000 evidence) (A.Refuse "missing or ambiguous entry");
+  expect (run limits 2 bytes (turn * 2) evidence) (A.Fits turn (turn * 2) bytes);
+  expect (run limits 1 bytes turn evidence) (A.Fits (turn - 5) (turn - 5) 703);
+  expect (run limits 2 bytes (turn * 2 - 1) evidence) (A.Refuse "deadline exceeded");
+  expect (run limits 2 (bytes - 1) (turn * 2) evidence) (A.Refuse "storage exceeded");
+  expect (run (A.Limits 1 2 1 8) 2 bytes 10000 evidence) (A.Refuse "outside runtime envelope");
+  expect (run (A.Limits 0 1 1 8) 2 bytes 10000 evidence) (A.Refuse "invalid population or capacity");
+  expect (run limits 2 bytes 10000 None) (A.Refuse "missing runtime bounds");
+  expect (run limits 3 bytes 10000 evidence) (A.Refuse "unqualified population");
+  expect (run limits 2 bytes 10000 (Some (A.Envelope key "turn" 2 limits storage (A.Service 12 2 20 5 0 4)))) (A.Refuse "missing or invalid cost");
+  expect (A.admit report "wrong" key limits 2 bytes 10000 evidence) (A.Refuse "missing or ambiguous entry");
   stale = A.Target image manifest (A.number "clock_hz" report) (K.sha256Text "other-fuel-policy");
-  _ = expect (run limits 2 bytes 10000 (Some (A.Envelope stale "turn" 2 limits storage service))) (A.Refuse "stale service evidence");
-  _ = print "application {cost} cycles, synthetic service tests passed";
+  expect (run limits 2 bytes 10000 (Some (A.Envelope stale "turn" 2 limits storage service))) (A.Refuse "stale service evidence") >>
+  print "application {cost} cycles, synthetic service tests passed" >>
   print "deployment refused: missing runtime bounds".
 >! case args Unit of
     [path] -> test (unwrap (J.parse (K.readText path)))
