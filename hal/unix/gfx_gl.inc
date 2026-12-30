@@ -520,7 +520,34 @@ static void mesh_upload(mesh_t *m, const float *v, int nv, const uint32_t *ix, i
   m->nstage = 0;
 }
 
-static mesh_t *mesh_slot(const char *name, uw len) {
+/* Registration and lazy built-ins share a name index. Draw and transparency
+ * passes still traverse the original insertion-ordered mesh array. */
+static uint32_t mesh_name_hash(const char *name, uw len) {
+  uint32_t hash = 2166136261u;
+  for (uw i = 0; i < len; i++)
+    hash = (hash ^ (unsigned char)name[i]) * 16777619u;
+  return hash;
+}
+
+static mesh_t *mesh_named(const char *name, uw len, uint32_t hash) {
+  if (!G.mesh_cap) return NULL;
+  for (int slot = G.mesh_buckets[hash % G.mesh_cap]; slot; ) {
+    mesh_t *m = &G.meshes[slot - 1];
+    if (m->name_hash == hash && m->name_len == len && !memcmp(m->name, name, len))
+      return m;
+    slot = m->next_named;
+  }
+  return NULL;
+}
+
+static void mesh_index_slot(int i) {
+  mesh_t *m = &G.meshes[i];
+  int *head = &G.mesh_buckets[m->name_hash % G.mesh_cap];
+  m->next_named = *head;
+  *head = i + 1;
+}
+
+static mesh_t *mesh_slot(const char *name, uw len, uint32_t hash) {
   if (G.nmeshes == G.mesh_cap) {
     /* grow: callers hold no mesh_t* across a call that can add a mesh */
     int cap = G.mesh_cap ? G.mesh_cap * 2 : MESHES_FIRST;
@@ -528,11 +555,20 @@ static mesh_t *mesh_slot(const char *name, uw len) {
     if (!grown) fpr_cpanic("gfx: out of memory growing the mesh table");
     memset(grown + G.mesh_cap, 0, (size_t)(cap - G.mesh_cap) * sizeof(mesh_t));
     G.meshes = grown; G.mesh_cap = cap;
+    free(G.mesh_buckets);
+    G.mesh_buckets = calloc((size_t)cap, sizeof *G.mesh_buckets);
+    if (!G.mesh_buckets) fpr_cpanic("gfx: out of memory indexing meshes");
+    for (int i = 0; i < G.nmeshes; i++) mesh_index_slot(i);
   }
   mesh_t *m = &G.meshes[G.nmeshes++];
   memset(m, 0, sizeof *m);
-  if (len >= sizeof m->name) len = sizeof m->name - 1;
+  m->name = malloc(len + 1);
+  if (!m->name) fpr_cpanic("gfx: out of memory storing mesh name");
   memcpy(m->name, name, len);
+  m->name[len] = 0;
+  m->name_len = len;
+  m->name_hash = hash;
+  mesh_index_slot(G.nmeshes - 1);
   return m;
 }
 
@@ -586,16 +622,15 @@ int64_t gfx_mesh_load(const char *name, const char *text, uint64_t len) {
     }
   }
   uw nlen = strlen(name);
-  mesh_t *m = 0;
-  for (int k = 0; k < G.nmeshes; k++)
-    if (strlen(G.meshes[k].name) == nlen && !memcmp(G.meshes[k].name, name, nlen)) m = &G.meshes[k];
+  uint32_t hash = mesh_name_hash(name, nlen);
+  mesh_t *m = mesh_named(name, nlen, hash);
   if (m) { /* replace: drop the old buffers */
     glDeleteBuffers(1, &m->vbo); glDeleteBuffers(1, &m->ebo); glDeleteVertexArrays(1, &m->vao);
     if (m->staticVBO) { glDeleteBuffers(1, &m->staticVBO); m->staticVBO = 0; m->staticCount = 0; G.staticCompiled = 0; }
     if (m->dynVBO) { glDeleteBuffers(1, &m->dynVBO); m->dynVBO = 0; }
     free(m->stage);
   } else
-    m = mesh_slot(name, nlen);
+    m = mesh_slot(name, nlen, hash);
   mesh_upload(m, v, ntri * 3 * 6, ix, ntri * 3);
   free(v); free(ix);
   qos_hostlog("[gfx] mesh %s: %d triangles", m->name, ntri);
@@ -603,10 +638,10 @@ int64_t gfx_mesh_load(const char *name, const char *text, uint64_t len) {
 }
 
 static mesh_t *gfx_mesh(const char *name, uw len) {
-  for (int i = 0; i < G.nmeshes; i++)
-    if (strlen(G.meshes[i].name) == len && !memcmp(G.meshes[i].name, name, len))
-      return &G.meshes[i];
-  mesh_t *m = mesh_slot(name, len);
+  uint32_t hash = mesh_name_hash(name, len);
+  mesh_t *m = mesh_named(name, len, hash);
+  if (m) return m;
+  m = mesh_slot(name, len, hash);
 
   static rawmesh_t raw; /* big; static scratch — single-threaded by the service actor */
   if (!strcmp(m->name, "cube")) mesh_cube(&raw);

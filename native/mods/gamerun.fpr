@@ -154,6 +154,9 @@ draw config app w = case G.view app w.game of G.Layers world overlay ->
 # to do (programs/mods/gamerun.fpr does the same). A storage task is answered
 # at once and its effects go in front of the rest, so the order is the same as
 # performing them first; a quit drops whatever was left.
+# Most ticks have no effects. Returning here avoids transferring the entire
+# game state through an empty Sys.loop.
+perform config app dir Nil w = w.
 perform config app dir es0 w0 =
   (_, wf) = Sys.loop (es0, w0) (fn st ->
     (es, w) = st;

@@ -113,7 +113,10 @@ typedef struct titem titem_t;
 #define MAX_INST 16384
 
 typedef struct {
-  char name[32];
+  char *name;
+  uw name_len;
+  uint32_t name_hash;
+  int next_named; /* one-based slot in the same bucket, zero ends the chain */
   GLuint vao, vbo, ebo;
   GLsizei indexCount;
   GLuint staticVBO; GLsizei staticCount;
@@ -144,6 +147,7 @@ static struct {
   int w, h, initW, initH; /* logical window size */
   int pixelW, pixelH;     /* actual colour and depth attachments */
   mesh_t *meshes; int nmeshes, mesh_cap;
+  int *mesh_buckets; /* mesh_cap buckets; entries survive meshes reallocating */
   int staticCompiled;
   uint64_t lastStatics; /* value identity of the compiled statics list */
   pthread_t boundTid; int haveTid; /* thread the context is current on */
