@@ -94,3 +94,7 @@ are the [`elfqar`](https://github.com/hyperswine/elfqar) package, pinned in
 which is not committed) before building or packaging apps. elfqar 0.2.0
 uses the pre-1.0 String API, so it needs FP-RISC 0.24.0-dev or newer. Use the
 same FP-RISC checkout for the compiler and Sol.
+
+## Scripting
+
+Scripts around this project (build, test, release and other tooling) are written in [Sol](https://github.com/hyperswine/fprisc), the scripting language of the FP-RISC toolchain, and run with `sol script.sol`. Write new scripts in Sol only: no new Bash or Python scripts.
