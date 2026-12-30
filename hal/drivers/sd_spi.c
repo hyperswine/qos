@@ -38,8 +38,14 @@ static uint64_t sd_pages(void *st) {
 static void sd_read_pages(void *st, uint64_t page, uint32_t count, uint8_t *dst) {
   sd_spi_t *s = st;
   uint32_t lba = s->lba0 + 8u * (uint32_t)page;
+#ifdef SD_HAS_PAGE_READ
+  _Static_assert(BLOCK_PAGE == 4096, "SD page size");
+  for (uint32_t i = 0; i < count; i++)
+    if (sd_read_page(&s->card, lba + 8u * i, dst + BLOCK_PAGE * i)) fpr_actor_fail("blk: sd read failed");
+#else
   for (uint32_t i = 0; i < 8u * count; i++)
     if (sd_read(&s->card, lba + i, dst + 512u * i)) fpr_actor_fail("blk: sd read failed");
+#endif
 }
 
 static void sd_write_record(void *st, uint64_t page, const uint8_t *hdr, uint32_t hlen,

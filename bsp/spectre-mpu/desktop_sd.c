@@ -2,6 +2,7 @@
 #include "sd.h"
 #include "card_size.h"
 #include "desktop_store.h"
+#include "desktop_crc.h"
 #ifndef DESKTOP_IMAGE_CRC
 #error Require a pin for the installed app volume
 #endif
@@ -40,7 +41,7 @@ int sd_init(sd_card_t *card,uint32_t divider) {
 #ifdef MPU_HANDOFF
     if (i<HANDOFF_INDEX) __builtin_memcpy(packed.index+128*i,data,512);
 #endif
-    for (int j=0;j<128;j++) crc=crc_word(crc,data[j]);
+    for (int j=0;j<128;j++) crc=desktop_crc_word(crc,data[j]);
   }
   if (~crc!=DESKTOP_IMAGE_CRC) return -1;
 #ifdef MPU_HANDOFF
@@ -49,21 +50,32 @@ int sd_init(sd_card_t *card,uint32_t divider) {
   card->blocks=VIRTUAL_BLOCKS;
   return 0;
 }
-int sd_read(const sd_card_t *card,uint32_t index,uint8_t *dest) {
+static int read_unpacked(const sd_card_t *card,uint32_t index,uint8_t *dest) {
   uint32_t lba,data[128];
   if (index>=card->blocks) return -1;
-#ifdef MPU_HANDOFF
-  if (index<HANDOFF_PAGES*8) return handoff_read(&packed,read_block,index,dest) ? 0 : -1;
-#else
+#ifndef MPU_HANDOFF
   if (index<DESKTOP_APP_BLOCKS) lba=APP_START+index;
+  else
 #endif
+  {
 #ifdef MPU_PAGE_DISK
-  else if (index>=PAGE_INDEX && desktop_sector(index,&lba) && page_log_sector(lba)) {}
+    if (index<PAGE_INDEX || !desktop_sector(index,&lba) || !page_log_sector(lba)) return -1;
+#else
+    return -1;
 #endif
-  else return -1;
+  }
   if (!read_block(lba,data)) return -1;
   __builtin_memcpy(dest,data,512);
   return 0;
+}
+int sd_read(const sd_card_t *card,uint32_t index,uint8_t *dest) {
+#ifdef MPU_HANDOFF
+  static uint8_t cache[4096];
+  if (index>=card->blocks) return -1;
+  if (index<HANDOFF_PAGES*8)
+    return handoff_read(&packed,cache,read_block,index,dest) ? 0 : -1;
+#endif
+  return read_unpacked(card,index,dest);
 }
 int sd_write(const sd_card_t *card,uint32_t index,const uint8_t *src) {
 #ifdef MPU_PAGE_DISK
@@ -76,3 +88,16 @@ int sd_write(const sd_card_t *card,uint32_t index,const uint8_t *src) {
   return -1;
 #endif
 }
+
+#ifdef MPU_HANDOFF
+/* A BLOCK request already owns a full destination page. Keep journal
+ * sectors on the ordinary mapped SD path. */
+int sd_read_page(const sd_card_t *card, uint32_t sector, uint8_t *dest) {
+  if ((sector & 7u) || sector >= card->blocks || card->blocks-sector < 8) return -1;
+  if (sector < HANDOFF_PAGES*8)
+    return handoff_page(&packed,read_block,sector/8,dest) ? 0 : -1;
+  for (unsigned i=0; i<8; i++)
+    if (read_unpacked(card,sector+i,dest+512*i)) return -1;
+  return 0;
+}
+#endif

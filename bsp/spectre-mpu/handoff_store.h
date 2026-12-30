@@ -73,37 +73,56 @@ static int unpack_page(uint8_t *out,const uint8_t *p,unsigned n) {
   while (p<end) {
     unsigned token=*p++,lit=token>>4,match=token&15;
     if (!run_length(&p,end,&lit) || lit>(unsigned)(end-p) || lit>4096-used) return 0;
-    __builtin_memcpy(out+used,p,lit);
+    if (lit) __builtin_memcpy(out+used,p,lit);
     p+=lit; used+=lit;
     if (p==end) return used==4096;
     if (end-p<2) return 0;
     unsigned back=p[0]+256u*p[1];
     p+=2;
     if (!back || back>used || !run_length(&p,end,&match) || match+4>4096-used) return 0;
-    for (unsigned i=0;i<match+4;i++,used++) out[used]=out[used-back];
+    uint8_t *dst=out+used;
+    used+=match+4;
+    uint8_t *stop=out+used;
+    /* Forward overlap is deliberate. Each aligned word is fully
+     * available before its store, even for a repeating four-byte run. */
+    if (match>=8 && !(back&3)) {
+      typedef uint32_t __attribute__((may_alias)) word;
+      while ((uintptr_t)dst&3) { *dst=*(dst-back); dst++; }
+      do {
+        *(word *)dst=*(const word *)(dst-back);
+        dst+=4;
+      } while (stop-dst>=4);
+    }
+    while (dst!=stop) { *dst=*(dst-back); dst++; }
   }
   return 0;
 }
 typedef struct {
   uint32_t index[HANDOFF_PAGES],raw[1024];
-  uint8_t page[4096];
   unsigned sectors,cached;
 } handoff_disk;
-static inline int handoff_read(handoff_disk *d,card_read get,unsigned sector,uint8_t *out) {
+/* Direct reads share only the compressed scratch area with the sector
+ * path. Never retain a pointer into the caller's page. */
+static inline int handoff_page(handoff_disk *d,card_read get,unsigned i,uint8_t *out) {
+  if (i>=HANDOFF_PAGES || d->sectors<=HANDOFF_INDEX || d->sectors>HANDOFF_LIMIT) return 0;
+  unsigned v=d->index[i],off=v&65535,n=v>>16,blocks=(n+511)/512;
+  if (!v) { __builtin_memset(out,0,4096); return 1; }
+  if (!n || n>4096 || off<HANDOFF_INDEX || off>d->sectors-blocks) return 0;
+  for (unsigned j=0;j<blocks;j++)
+    if (!get(HANDOFF_START+off+j,d->raw+j*128)) return 0;
+  return unpack_page(out,(uint8_t *)d->raw,n);
+}
+/* One dedicated cache per disk for callers that need individual sectors.
+ * Page-only builds can discard both the function and its 4 KiB cache. */
+static inline int handoff_read(handoff_disk *d,uint8_t cache[4096],card_read get,
+                               unsigned sector,uint8_t *out) {
   unsigned i=sector/8;
   if (i>=HANDOFF_PAGES || d->sectors<=HANDOFF_INDEX || d->sectors>HANDOFF_LIMIT) return 0;
   if (d->cached!=i+1) {
     d->cached=0;
-    unsigned v=d->index[i],off=v&65535,n=v>>16,blocks=(n+511)/512;
-    if (!v) __builtin_memset(d->page,0,4096);
-    else {
-      if (!n || n>4096 || off<HANDOFF_INDEX || off>d->sectors-blocks) return 0;
-      for (unsigned j=0;j<blocks;j++)
-        if (!get(HANDOFF_START+off+j,d->raw+j*128)) return 0;
-      if (!unpack_page(d->page,(uint8_t *)d->raw,n)) return 0;
-    }
+    if (!handoff_page(d,get,i,cache)) return 0;
     d->cached=i+1;
   }
-  __builtin_memcpy(out,d->page+512*(sector%8),512);
+  __builtin_memcpy(out,cache+512*(sector%8),512);
   return 1;
 }
