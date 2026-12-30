@@ -10,11 +10,11 @@
 # shape and the revision: a write must be the next revision of the record it
 # replaces, so two sessions saving at once cannot lose an update silently.
 # A missing record reads as missing; the app then uses its own defaults.
-EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
-Endpoint = use "leaseslots#b3:6668178f2ab78e5929607828d99bae6a".
+EP = use "ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
+Endpoint = use "leaseslots#b3:002fc8ab136ae10ff2f0fafb6a5e8f42".
 Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
-Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
+Wire = use "std/storage#b3:ddc01d075fa63b4f097030cecbc69c3d".
 M = use "manifest".
 Text = use "policytext".
 url app = "/services/preferences/{app}".

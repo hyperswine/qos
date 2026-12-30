@@ -43,7 +43,7 @@ buildApp source archive buildDir harts manifestArgs =
   stack = setting "QOSSTACK" "262144";
   objCache = setting "QOS_OBJ_CACHE" "{buildDir}/rtobj";
   asm = "{buildDir}/qosapp-{spec.name}.s";
-  _ = invoke env ([fprc] + spec.appFlags + ["--prelude={fprisc}/core/prelude.fpr", source, asm]);
+  _ = invoke env ([fprc, "compile"] + spec.appFlags + ["--prelude={fprisc}/core/prelude.fpr", source, asm]);
   units = linesOf "{asm}.units";
   ccFlags = spec.cc + [
     "-DFPR_POSIX", "-DFPR_QOSAPP", "-DFPR_NHARTS={nharts}",
@@ -82,7 +82,7 @@ buildNamedPlugin source archive buildDir name =
   pid = stem source;
   prefix = "{buildDir}/plug-{pid}-{spec.name}";
   asm = "{prefix}.s";
-  _ = invoke env ([fprc] + spec.plugFlags + ["--prelude={fprisc}/core/prelude.fpr", source, asm]);
+  _ = invoke env ([fprc, "compile"] + spec.plugFlags + ["--prelude={fprisc}/core/prelude.fpr", source, asm]);
   units = linesOf "{asm}.units";
   linkBase = spec.cc + ["-T", spec.plugLd] + spec.plugLink;
   uElf = "{prefix}.u.elf";

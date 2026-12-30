@@ -14,8 +14,8 @@ Sys.alive : Actor q -> Bool .
 
 defaults = { maxTimers = 32, checkMs = 50 }.
 
-Chain 1 msg = Type (Empty | Armed Int Int msg Bool (Actor Unit) (Chain msg)).
-Pool 1 msg = Type (Pool Int Int (Chain msg)).
+Chain msg = Type 1 (Empty | Armed Int Int msg Bool (Actor Unit) (Chain msg)).
+Pool msg = Type 1 (Pool Int Int (Chain msg)).
 
 open : (limit : Int | limit >= 1 and limit <= 1024) -> Pool msg .
 open limit = Pool limit 0 Empty.

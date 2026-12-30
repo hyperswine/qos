@@ -9,8 +9,9 @@
 # FP-RISC protocol arena; Portable/RV32 serialize their compatibility transport.
 # The installed owner is never replaced automatically after failure.
 
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Casts = use "std/casts#b3:19a2dc78365e3b90eaffe7d3fa64c1ff".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
 
 Request = Type (Poll | Read Int | Write Int String | Close Int | Status | Stop).
 Reply = Type (Peer Int | Bytes String | Wrote Int | Closed | Info Int Bool | Stopped).
@@ -64,7 +65,7 @@ close id = case checked (Close id) of Closed -> Unit | other -> fail "invalid cl
 # Only `install` gives netBindOwner an actor, and only this module's: the word it
 # answers is that actor's address.
 installed : Int -> Option (Actor (Actor (Int, Result Reply String), Int, Request)) .
-installed word = if word == 0 then None else Some (Handle.toActor word).
+installed word = if word == 0 then None else Some (Casts.ofWord word).
 
 orInstall : Me -> Option (Actor (Actor (Int, Result Reply String), Int, Request)) -> Option (Actor (Actor (Int, Result Reply String), Int, Request)) .
 orInstall me prior = case prior of

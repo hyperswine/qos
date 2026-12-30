@@ -6,8 +6,9 @@
 # ring of 64, and the same program meant something else as a process.  The
 # result line must be the one tests/mailbox.fpr prints on the plane itself.
 unsafe program.
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+Result = use "std/result".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
 Static = AC.Static.
 Dynamic = AC.Dynamic.
 Task = use "std/task".
@@ -19,14 +20,14 @@ Gate = Type (To (Actor Int) | Count Int).
 gate me =
   s = case receive me of To a -> a | Count n -> error "gate: no address";
   k = case receive me of Count n -> n | To a -> error "gate: no count";
-  _ = AC.sendOrDie s k;
+  _ = Result.unwrap (send s k);
   0.
 # a sink hears two senders, each at its own type, and reads by sender
 sink main gate self =
   me = T.me self;
   k = receiveFrom (AC.answers me) gate;
   (last, ordered) = drainN (AC.answers me) main k 0 True;
-  _ = AC.sendOrDie (T.untyped main) (k, ordered);
+  _ = Result.unwrap (send (T.untyped main) (k, ordered));
   0.
 drainN me main 0 last ordered = (last, ordered).
 drainN me main k last ordered =
@@ -36,7 +37,7 @@ sink2 main gate self =
   me = T.me self;
   k = receiveFrom (AC.answers me) gate;
   (last, ordered) = drainT (AC.answers me) main k 0 True;
-  _ = AC.sendOrDie (T.untyped main) (k, ordered);
+  _ = Result.unwrap (send (T.untyped main) (k, ordered));
   0.
 drainT me main 0 last ordered = (last, ordered).
 drainT me main k last ordered =
@@ -53,17 +54,17 @@ burstT who i n ok = case send who (i, i * 3) of
 trial me cap n =
   g = spawn gate;
   s = AC.spawnWith cap (sink (T.anyMe me) g);
-  _ = AC.sendOrDie g (To (T.untyped (T.any s)));
+  _ = Result.unwrap (send g (To (T.untyped (T.any s))));
   ok = burst s 1 n 0;
-  _ = AC.sendOrDie g (Count ok);
+  _ = Result.unwrap (send g (Count ok));
   (k, ordered) = receiveFrom (AC.answers me) s;
   (ok, k, ordered).
 trialT me cap n =
   g = spawn gate;
   s = AC.spawnWith cap (sink2 (T.anyMe me) g);
-  _ = AC.sendOrDie g (To (T.untyped (T.any s)));
+  _ = Result.unwrap (send g (To (T.untyped (T.any s))));
   ok = burstT s 1 n 0;
-  _ = AC.sendOrDie g (Count ok);
+  _ = Result.unwrap (send g (Count ok));
   (k, ordered) = receiveFrom (AC.answers me) s;
   (ok, k, ordered).
 orderWord True = "in order".

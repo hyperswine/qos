@@ -38,14 +38,15 @@
 # url and its client, and each request is one function.
 # ============================================================================
 
-EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
-SP = use "std/storageprotocol#b3:f9a10c6fdc49c83e98ff8a298c9d7eff".
-Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
-UM = use "uart#b3:e8baba69a78e860d3bc22ea712d7610d".
+Casts = use "std/casts#b3:19a2dc78365e3b90eaffe7d3fa64c1ff".
+EP = use "ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
+SP = use "std/storageprotocol#b3:380fa9c7949101e44d53b5d5f4769184".
+Wire = use "std/storage#b3:ddc01d075fa63b4f097030cecbc69c3d".
+UM = use "uart#b3:44271c9375dee39e17378c1fa4a8e3c7".
 TM = use "timer".
-Endpoint = use "epservice#b3:2fc3b8129a8c50f25ee05db72a6effa5".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Endpoint = use "epservice#b3:46d13aac9474dacdff7ec85c01ce51be".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
 
 IStr = EP.IStr. IInt = EP.IInt. IUnit = EP.IUnit. IFn = EP.IFn. IErr = EP.IErr.
 Open = EP.Open. Read = EP.Read. Write = EP.Write. Close = EP.Close.
@@ -223,7 +224,7 @@ timerW tsvc me client url v = case v of
 timerArm : Option (Actor (Actor TM.TRep, TM.TMsg)) -> AnyActor -> Int -> Result EP.IoV String .
 timerArm tsvc client ms = case tsvc of
     None -> Err "no timer service"
-  | Some timer -> (case send timer (T.untyped client, TM.TAfter ms) of
+  | Some timer -> (case send timer (Casts.ofAny client, TM.TAfter ms) of
       Ok u -> Ok IUnit
     | Err e -> Err "the timer service refused the request ({e})").
 pnBad : Int -> String -> Result Int String .
@@ -281,7 +282,7 @@ kbdSub : Actor EP.Ep -> Self UM.URx -> Unit .
 kbdSub kbd self = _ = Sys.loop Unit (kbdSubTurn kbd self); Unit.
 kbdSubTurn : Actor EP.Ep -> Self UM.URx -> Unit -> (Bool, Unit) .
 kbdSubTurn kbd self u =
-  _ = case T.take self of UM.URx s -> T.tell kbd (EP.Write 0 (EP.IStr (String.cat s "")) (T.now (T.Later 0 0 0)));
+  _ = case T.take self of UM.URx s -> T.tell kbd (EP.Write 0 (EP.IStr (String.cat s "")) (EP.noteReply 0 0));
   (True, Unit).
 # One turn of Sys.loop per request, push or poll: the runtime rewinds the
 # turn's arena. As a hand-written recursion every poll's small allocations
@@ -331,11 +332,10 @@ kTake usvc me st q =
           then kPoll usvc me st to
           else kHold st h to)
   | Write h v to0 ->
-      to = T.later to0;
-      T.Later from id holder = to;
-      if from == 0
-        then (case v of IStr s -> Keys hs next pend (String.cat rxq s) | other -> st)
-        else _ = T.reply (T.now to) (Err "/services/keyboard is read-only"); st
+      (from, to) = EP.caller to0;
+      if Handle.ofAny from == 0
+        then _ = T.unanswered to; (case v of IStr s -> Keys hs next pend (String.cat rxq s) | other -> st)
+        else _ = T.reply to (Err "/services/keyboard is read-only"); st
   | Close h to -> kClose st h to.
 # the nonblocking read: a queued byte, a freshly polled one, or 0
 kPoll : Option (Actor (Actor UM.URep, UM.UMsg)) -> Me -> Keys -> Reply (Result EP.IoV String) -> Keys .

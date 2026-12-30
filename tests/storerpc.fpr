@@ -1,7 +1,8 @@
 # Mixed traffic stays queued; storage send refusal and death are results.
+Casts = use "std/casts".
 T = use "std/typedactor".
 AC = use "std/actor".
-S = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
+S = use "std/storage#b3:ddc01d075fa63b4f097030cecbc69c3d".
 Rpc = S.Rpc.
 store me = (ret, _) = S.requestFields (receive me); S.reply ret (Ok "storage reply").
 event target me = send target (Err "unrelated event").
@@ -23,7 +24,7 @@ main =
   no = S.storeRpcAt me {act = Some dead} 3 "test" "";
   full = spawnCap 0 1 stuck;
   _ = fill full 8;
-  refused = S.storeRpcAt me {act = Some (T.untyped (T.any full))} 3 "test" "";
+  refused = S.storeRpcAt me {act = Some (Casts.retyped (full))} 3 "test" "";
   missing = S.storeRpcAt me {act = None} 3 "test" "";
   case good and isErr queued "unrelated event" and isErr no "storage service: dead actor" and isErr refused "storage service: mailbox full" and isErr missing "no disk" of
     True -> "storerpc: HOLDS"

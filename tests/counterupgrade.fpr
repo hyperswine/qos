@@ -6,11 +6,11 @@ C = use "nativecounter".
 QL = use "../programs/mods/qlog".
 NI = use "nativeimage".
 AC = use "std/actor".
-EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+EP = use "../programs/mods/ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
 Endpoint = use "../programs/mods/epservice".
 Files = use "../programs/mods/files".
-FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
-Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
+FS = use "std/fs#b3:e829fca278e4cc4863060001779831e7".
+Wire = use "std/storage#b3:ddc01d075fa63b4f097030cecbc69c3d".
 Sys.bindNs : Actor EP.Ns -> Unit .
 Sys.arenaFree : Int -> Int .
 Sys.counterMetric : Int -> Int .

@@ -5,9 +5,10 @@
 # the record, and the entry's epilogue is image code).  A freed record is
 # poisoned in test builds, so a read after the free returns garbage.
 # (retired) tools/placement-uaf-check.py builds and boots it.
+Casts = use "std/casts".
 T = use "std/typedactor".
 AC = use "std/actor".
-FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
+FS = use "std/fs#b3:e829fca278e4cc4863060001779831e7".
 QAR = use "../programs/mods/qar".
 QI = use "../programs/mods/qaimg".
 Sys.placeImageAt : String -> List Int -> List Int -> String -> Int -> (String,String) -> (Int,String,AnyActor).
@@ -26,7 +27,7 @@ prepare qa =
   import = must "import" (QAR.optionalExtent qa "IMPORT");
   (i,n) = image; (r,rn) = reloc; (b,bn) = import;
   (i :: n :: r :: rn :: b :: bn :: Nil, QI.nativeNums m load, QI.sha m, QI.relsha m).
-result me root = case receiveFromRes (AC.answers me) (T.untyped root) of Ok m -> kept m | Err e -> "failed: {e}".
+result me root = case receiveFromRes (AC.answers me) (Casts.ofAny root) of Ok m -> kept m | Err e -> "failed: {e}".
 kept : _ -> String .
 kept m = r = keep (case m of Ok s -> s | Err e -> "failed: {e}"); _ = drop m; r.
 settle : unsafe Int -> Bool.

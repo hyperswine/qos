@@ -46,8 +46,8 @@
 Plug = use "plug".
 PG = use "std/hosted".
 S = use "std/string".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
 Step = Type (Step String (List PG.ToHost) Bool String).
 Cmd = Type (Poll (Reply Step) | Tell (PG.ToProgram Int) | Stop (Reply Step)).
 
@@ -57,7 +57,7 @@ Cmd = Type (Poll (Reply Step) | Tell (PG.ToProgram Int) | Stop (Reply Step)).
 Serving = Type (Live Proc | Done).
 
 # a running program: its root actor and its pid
-Proc 1 = Type (Proc (Actor (PG.ToProgram Int)) Int).
+Proc = Type 1 (Proc (Actor (PG.ToProgram Int)) Int).
 
 # The entry goes in after the header line (`unsafe program.`, `profile
 # base.`), or first when there is none -- never after the program, where an
@@ -189,7 +189,7 @@ Sys.pidOf : AnyActor -> Int .
 # never a program -- the refinement makes a caller show it
 Sys.confine : (pid : Int | pid > 0) -> (budget : Int | budget > 0) -> Result String String .
 Sys.killPid : (pid : Int | pid > 0) -> String -> Int .
-Run 1 = Type (Running Proc | Ended String).
+Run = Type 1 (Running Proc | Ended String).
 # an app's: std/hosted's loop over its four functions, under a name of its
 # own (the program's alias for the module may be anything)
 appEntry = "QedP = use \"std/hosted\". qedRun me = b = receive me; go = keep b; _ = drop b; QedP.host me go app.".

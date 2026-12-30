@@ -3,8 +3,18 @@
 #
 # Trust is by canonical path. After migrating QOS modules to explicit
 # `profile base, effects.` / `profile extbase.` signatures and removing
-# legacy compatibility surfaces, only two entries remain necessary across the
+# legacy compatibility surfaces, only these entries remain necessary across the
 # entire QOS tree, release-modules check, and typed-apis check:
+
+# The casts of actor addresses and replies. Since the compiler asks an `unsafe`
+# signature of every function that names a raw handle cast or calls one (fprisc
+# 1ccf3f41), QOS makes its few casts in this one small module. Trusted so that
+# the services, the SDK modules above them and the apps above those are not all
+# marked for what those lines assert. Added with the pin to fprisc 05678455; to
+# review.
+../std/casts.fpr
+# the same source as the store serves it to a pinned use
+../.fpr/store/b3-19a2dc78365e3b90eaffe7d3fa64c1ff.fpr
 
 # The Portable composition root. Its unsafe graphics setup functions say
 # so in their signatures (the graphics service is an unproved receive loop);

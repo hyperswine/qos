@@ -1,10 +1,11 @@
 # A persistent graphics owner must reclaim render/poll temporaries while
 # keeping its session state and a backend closure with heap-owned captures.
 unsafe extbase.
+Result = use "std/result".
 EP = use "../programs/mods/ep".
 GX = use "../programs/mods/graphics".
 MV = use "std/gameframe".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
 init label w h = (w, h).
 mesh label name text = 0.
@@ -17,7 +18,7 @@ backend label = {init = init label, mesh = mesh label, render = render label,
                  poll = poll label, snap = snap label}.
 frames : unsafe Me -> Actor EP.Ep -> Int -> Int .
 frames me g n = if n == 0 then 0 else
-  r = MV.svcCall me (GX.frames g) (MV.Render 0 (0, (Nil, 0), 0) 0 n);
+  r = Result.unwrap (MV.svcCallRes me (GX.frames g) (MV.Render 0 (0, (Nil, 0), 0) 0 n));
   (draws, bytes) = r;
   _ = if draws == 16 then Unit else error "wrong graphics reply";
   _ = drop r;
@@ -27,7 +28,7 @@ main =
   me = myself Unit;
   label = String.cat "retained" "-backend";
   g = AC.spawnWith (AC.Dynamic 64) (GX.service 960 600 (backend label) Nil);
-  dims = MV.svcCall me (GX.frames g) MV.Dims;
+  dims = Result.unwrap (MV.svcCallRes me (GX.frames g) MV.Dims);
   _ = drop dims;
   _ = Sys.arena (fn u -> frames me g 4000);
   before = freeKiB Unit;

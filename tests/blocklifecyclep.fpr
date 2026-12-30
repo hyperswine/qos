@@ -2,7 +2,7 @@
 # cancellation leaves the HAL worker to drain, and service drain stays closed.
 T = use "std/typedactor".
 AC = use "std/actor".
-B = use "../std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
+B = use "../std/blockio#b3:e6977e8b8bc0c574b362a7fead3636df".
 err why (Err text) = why == text.
 err why other = False.
 # boss hears the token and the answer, each on its own address

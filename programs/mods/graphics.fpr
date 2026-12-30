@@ -52,10 +52,11 @@
 # ============================================================================
 profile extbase.
 
-EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
-EC = use "epclient#b3:df1dadff7d4b1d25ceccbcabccebae13".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Casts = use "std/casts#b3:19a2dc78365e3b90eaffe7d3fa64c1ff".
+EP = use "ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
+EC = use "epclient#b3:c13396e35ae18663b9d1e5442bb1ad9b".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
 MV = use "std/gameframe".
 
 Open = EP.Open. Read = EP.Read. Write = EP.Write. Close = EP.Close.
@@ -99,7 +100,7 @@ meshes me ep ms = case ms of
 # The render and input address of a display service, for std.MVU's cfg: the same
 # mailbox takes both protocols, and `dispatch` tells them apart.
 frames : Actor EP.Ep -> Actor (MV.Rv st vs) .
-frames display = T.untyped (T.any display).
+frames display = Casts.retyped display.
 
 # ---- Helpers ----
 

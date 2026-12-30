@@ -14,7 +14,7 @@ build app manifest archive extra xlen =
   layout = ABI.cellLayoutFlag;
   name = output ["basename",app,".fpr"]; prefix = "build/{name}"; assembly = "{prefix}.s";
   _ = RT.prepare env (solCommand fpr) fpr root "hal" "build" xlen;
-  _ = RT.command (("LC_ALL","C.UTF-8") :: env) ["{fpr}/fpr","--target=rv{xlen}","--prelude={fpr}/core/prelude.fpr",app,assembly];
+  _ = RT.command (("LC_ALL","C.UTF-8") :: env) ["{fpr}/fpr","compile","--target=rv{xlen}","--prelude={fpr}/core/prelude.fpr",app,assembly];
   units = String.lines (readPath "{assembly}.units");
   _ = link extra env fpr root layout assembly units "0" "{prefix}.elf" xlen;
   _ = link extra env fpr root layout assembly units "0x10000000" "{prefix}.moved.elf" xlen;

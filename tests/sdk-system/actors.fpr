@@ -1,8 +1,9 @@
 # Intent: Check session isolation and message delivery without assuming
 # a particular interleaving between independent senders.
 profile extbase.
-A = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Result = use "std/result".
+A = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
 RS = use "programs/mods/resourcesession".
 L = use "std/list".
 Q = use "qos/test".
@@ -63,12 +64,14 @@ produce : Actor Int -> Int -> Int -> Self Unit -> Unit .
 produce target base count self =
   _ = Sys.loop 0 (fn i ->
     if i >= count then (False,i) else
-      _ = T.tellOrDie target (base + i);
+      _ = Result.unwrap (T.tell target (base + i));
       (True,i + 1));
   _ = receive self;
   Unit.
 dead a = case T.tell a Unit of Err _ -> True | Ok _ -> False.
-order n = T.withMailbox (fn self ->
+# Each trial runs in an actor of its own: an actor may claim its mailbox once
+# (T.withMailbox), and the property calls this once per case.
+order n = case T.aside (myself Unit) (fn self ->
   left = 1 + n % 16;
   right = 1 + Q.next n % 16;
   a = spawn (produce (T.address self) 100 left);
@@ -84,4 +87,6 @@ order n = T.withMailbox (fn self ->
   normal = ended a;
   killed = stop b;
   if ok and i == left and j == right and normal and killed and dead a and dead b then Ok Unit
-  else Err "expected {(left,right)}, consumed {(i,j)}, FIFO {ok}, stopped {(normal,killed)}").
+  else Err "expected {(left,right)}, consumed {(i,j)}, FIFO {ok}, stopped {(normal,killed)}") of
+    Ok outcome -> outcome
+  | Err why -> Err "the trial's actor: {why}".

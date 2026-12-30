@@ -36,7 +36,7 @@ qos-app-a64-run: qos-app-a64
 
 qos-app-mac-object: fprc $(SOURCE) $(FPRISC_ROOT)/core/prelude.fpr
 	@mkdir -p $(BUILD)
-	LC_ALL=C.UTF-8 "$(FPRC)" --target=qa64mac --prelude=$(FPRISC_ROOT)/core/prelude.fpr $(SOURCE) $(BUILD)/qosapp-mac.s
+	LC_ALL=C.UTF-8 "$(FPRC)" compile --target=qa64mac --prelude=$(FPRISC_ROOT)/core/prelude.fpr $(SOURCE) $(BUILD)/qosapp-mac.s
 	clang --target=arm64-apple-macos11 -c $(BUILD)/qosapp-mac.s -o $(BUILD)/qosapp-mac.o
 	@echo "emitted $(BUILD)/qosapp-mac.s (Mach-O syntax, QOS-app cells)"
 

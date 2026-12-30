@@ -14,11 +14,11 @@
 # Only System (pid 0) may compact the whole log. Apps receive grants to
 # their record prefix; opening a record does not give them a raw disk.
 
-Endpoint = use "./leaseslots#b3:6668178f2ab78e5929607828d99bae6a".
-EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
-Storage = use "std/storageclient#b3:4e4de7e95dca4be1b1d3bdadc4641271".
-SP = use "std/storageprotocol#b3:7ae775769b09a0e5617f7a31fcde42cf".
-Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
+Endpoint = use "./leaseslots#b3:002fc8ab136ae10ff2f0fafb6a5e8f42".
+EP = use "ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
+Storage = use "std/storageclient#b3:addcc5865f5e2337c8e3ce19e27d0404".
+SP = use "std/storageprotocol#b3:172ead0b6a36448867c47861e4eb9bf2".
+Wire = use "std/storage#b3:ddc01d075fa63b4f097030cecbc69c3d".
 
 Sys.pidOf : AnyActor -> Int .
 

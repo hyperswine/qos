@@ -1,12 +1,12 @@
 # Service-owned limits: page bytes, pending count, handles and finite helpers.
 unsafe program.
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
-B = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
-FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-W = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
-EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
-Endpoint = use "../programs/mods/epservice#b3:2fc3b8129a8c50f25ee05db72a6effa5".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
+B = use "std/blockio#b3:e6977e8b8bc0c574b362a7fead3636df".
+FS = use "std/fs#b3:e829fca278e4cc4863060001779831e7".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+W = use "std/storage#b3:ddc01d075fa63b4f097030cecbc69c3d".
+EP = use "../programs/mods/ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
+Endpoint = use "../programs/mods/epservice#b3:46d13aac9474dacdff7ec85c01ce51be".
 S = use "std/string".
 ok (Ok value) = value.
 ok (Err why) = error why.

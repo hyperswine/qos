@@ -13,7 +13,7 @@ cliMain argv =
     status = need (Proc.streamNow (ProcessSpec argv "{root}/qos" env "" 0));
     if status == 0 then Unit else Script.abort status;
   case argv of
-    ["check",source] -> execute ["{root}/fprisc/fpr","--target=qa64","--plugin","--check-only","--prelude={root}/fprisc/core/prelude.fpr",realpath source,"/dev/null"]
+    ["check",source] -> execute ["{root}/fprisc/fpr","compile","--target=qa64","--plugin","--check-only","--prelude={root}/fprisc/core/prelude.fpr",realpath source,"/dev/null"]
   | ["plugin",source,out,work] ->
     _ = mkdirs work;
     destination = realpath (parent out)+"/"+baseName out;

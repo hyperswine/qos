@@ -8,7 +8,7 @@
 # One budget covers admission, queued time, recovery and all page operations.
 # A timed-out mutation is never replayed: its commit outcome may be unknown.
 
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
 
 # Payload admission and opt-in aggregate inbox reservations. Charges include
 # a conservative message-slab floor/rounding; these do not cap OS arenas.

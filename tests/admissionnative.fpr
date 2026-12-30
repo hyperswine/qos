@@ -1,7 +1,8 @@
 # Test kernel: a loaded process uses the plane's fixed heap admission.
+Casts = use "std/casts".
 T = use "std/typedactor".
 AC = use "std/actor".
-FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
+FS = use "std/fs#b3:e829fca278e4cc4863060001779831e7".
 QAR = use "../programs/mods/qar".
 QaImg = use "../programs/mods/qaimg".
 
@@ -42,7 +43,7 @@ main =
     Err e -> "admissionnative: no image {e}"
   | Ok qa -> run me qa.
 # the message root is dropped once its text is kept (the drop law)
-result me root = case receiveFromRes (AC.answers me) (T.untyped root) of Ok m -> kept m | Err e -> "failed: {e}".
+result me root = case receiveFromRes (AC.answers me) (Casts.ofAny root) of Ok m -> kept m | Err e -> "failed: {e}".
 kept : _ -> String .
 kept m = r = keep (resultOf m); _ = drop m; r.
 resultOf m = case m of Ok s -> s | Err e -> "failed: {e}".
@@ -51,9 +52,9 @@ run me qa =
   images0 = Sys.images 0;
   free0 = Sys.arenaFree 0;
   (old, oldWhy, oldRoot) = placeAbi qa (0 - 2);
-  missing = old == 0 and T.toInt (T.untyped oldRoot) == 0 and oldWhy == "native runtime ABI missing: rebuild the process with sol tools/build-process-app.sol" and Sys.images 0 == images0;
+  missing = old == 0 and T.toInt (Casts.ofAny oldRoot) == 0 and oldWhy == "native runtime ABI missing: rebuild the process with sol tools/build-process-app.sol" and Sys.images 0 == images0;
   (bad, why, rootBad) = placeAbi qa 999;
-  rejected = missing and bad == 0 and T.toInt (T.untyped rootBad) == 0 and why == "native runtime ABI mismatch: rebuild the process with sol tools/build-process-app.sol" and Sys.images 0 == images0;
+  rejected = missing and bad == 0 and T.toInt (Casts.ofAny rootBad) == 0 and why == "native runtime ABI mismatch: rebuild the process with sol tools/build-process-app.sol" and Sys.images 0 == images0;
   (ok, msg, root) = place qa;
   reply = case ok == 2 of True -> result me root | False -> msg;
   _ = settle images0 400;

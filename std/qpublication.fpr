@@ -8,11 +8,12 @@
 # no other actor may append its catalog or change its immutable archive keys.
 profile extbase.
 
-FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
+FS = use "std/fs#b3:e829fca278e4cc4863060001779831e7".
 Storage = use "std/storageclient".
 SP = use "std/storageprotocol".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Result = use "std/result".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
 Wire = use "std/storage".
 C = use "std/reloadcatalog".
 S = use "std/string".
@@ -155,7 +156,7 @@ deliver me port pair =
 forward : Me -> Actor (MV.PortQ MV.Ev) -> (candidates : List C.Candidate | measure candidates) -> Unit .
 forward me port candidates = case candidates of
     Nil -> Unit
-  | c :: rest -> info = C.identity c; _ = AC.sendOrDie port (MV.Put (MV.EReload (MV.copyReload info))); forward me port rest.
+  | c :: rest -> info = C.identity c; _ = Result.unwrap (send port (MV.Put (MV.EReload (MV.copyReload info)))); forward me port rest.
 
 findImage : String -> (candidates : List C.Candidate | measure candidates) -> Result String String .
 findImage hash candidates = case candidates of

@@ -7,16 +7,17 @@
 # app the Files, Clock and Timer services at the URLs its manifest asks for and
 # nothing more. Ends with "[qos] ID => ANSWER" and exit 0, or a panic and exit 1.
 profile extbase.
+Casts = use "std/casts#b3:19a2dc78365e3b90eaffe7d3fa64c1ff".
 P = use "mods/placement".
 M = use "mods/manifest".
 AC = use "std/actor".
 T = use "std/typedactor".
-EP = use "mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+EP = use "mods/ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
 Endpoint = use "mods/epservice".
 Files = use "mods/files".
 TM = use "mods/timer".
 FS = use "std/fs".
-Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
+Wire = use "std/storage#b3:ddc01d075fa63b4f097030cecbc69c3d".
 L = use "std/list".
 
 Sys.bindNs : Actor EP.Ns -> Unit .
@@ -33,7 +34,7 @@ wantsTimer grants = L.any (fn g -> (url, _) = g; under timer url) grants.
 
 clockR me client url = Ok (EP.IInt (Sys.uptimeMs Unit)).
 timerW tsvc me client url v = case v of
-    EP.IInt ms -> (case send tsvc (T.untyped client, TM.TAfter ms) of
+    EP.IInt ms -> (case send tsvc (Casts.ofAny client, TM.TAfter ms) of
         Ok _ -> Ok EP.IUnit
       | Err e -> Err "the timer service refused the request ({e})")
   | _ -> Err "/services/timer wants IInt".

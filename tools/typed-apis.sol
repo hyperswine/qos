@@ -76,7 +76,9 @@ checkResult name valid spec =
   # the compiler that says which side was promised, and "Type mismatch in
   # application of f" from the ones before it; an operator keeps "Type
   # mismatch in (+)" in both. Either sentence under the banner is the refusal.
-  mismatch = String.contains "TYPE ERRORS" log and (String.contains "Type mismatch" log or String.contains "I expected `" log);
+  # A wrong argument that fixes a declared parameter's type reads "The
+  # signature of `f` says ..., but its definition has type ..." (bindStore).
+  mismatch = String.contains "TYPE ERRORS" log and (String.contains "Type mismatch" log or String.contains "I expected `" log or String.contains "The signature of `" log);
   ok = if valid then code == 0 else code == 1 and mismatch;
   K.check "{name} valid={valid} exited {code}\n{String.slice log 0 (Numeric.min 1800 (String.len log))}" ok.
 
@@ -85,7 +87,7 @@ checkResult name valid spec =
 probe root fpr work imports (name,good,bad) =
   file = "{work}/{name}.fpr";
   env = [("FPR_HOME",root),("FPR_PATH","{root}/programs:{fpr}"),("FPR_FOREIGN","{root}/core/foreign.fpr")];
-  argv = ["{fpr}/fpr","--target=qa64","--editor-json","--prelude={fpr}/core/prelude.fpr",file,"/dev/null"];
+  argv = ["{fpr}/fpr","compile","--target=qa64","--editor-json","--prelude={fpr}/core/prelude.fpr",file,"/dev/null"];
   spec = ProcessSpec argv root env "" 120000;
   prefix = "unsafe extbase.\n{imports}" + (if name == "bindStore" then "bind : Actor Mail -> Unit.\nbind owner = " else "main = ");
   suffix = if name == "bindStore" then ".\nmain = Unit.\n" else ".\n";

@@ -1,0 +1,461 @@
+# ============================================================================
+# Intent: typedactor.fpr, std.typedactor: actors whose messages are typed.
+#
+# The type belongs to the mailbox, and a message or a reply of the wrong type does
+# not compile:
+#
+#   Self q     the mailbox the running actor owns: `take` from it
+#   Actor q    an address that accepts `q`: `tell` it, `call` it, `stop` it
+#   Reply r    where the answer to one request goes, carried in the request
+#   Me         the running actor, able to wait for an answer (`call`)
+#   AnyActor   an address whose message type is not known: compare and stop it
+#
+#   T = use "std/typedactor".
+#   Query = Type (Put String Int (Reply Unit) | Count (Reply Int)).
+#   step st q = case q of
+#       Put k v r -> _ = T.reply r Unit; Map.insert k v st
+#     | Count r   -> _ = T.reply r (Map.size st); st.
+#   main = db = T.start (fn self -> T.serveEach self step Map.empty);
+#     me = T.current Unit;
+#     _ = T.call me db (Put "a" 1);       # the constructor, without its Reply
+#     print "{T.call me db Count}".       # Ok 1
+#
+# At run time a handle is the very word `spawn` returns and a Reply the (caller,
+# id, holder) triple. The builtins and std/actor take the same types. A module may
+# not name a function after a builtin, so the verbs differ:
+#
+#   builtin     here         builtin              here
+#   spawn       start        receive              take
+#   spawnOn     startOn      receiveNow           takeNow
+#   send        tell         receiveUntil         takeUntil
+#   sendFrozen  tellFrozen   receiveFromRes       takeFrom
+#   myself      current      receiveFromUntil     takeFromUntil
+#   kill        stop         yield                pause
+#   ask         callSure     serve                serveEach
+#
+# `ask` ends the program when no answer comes; `callSure` answers a Result.
+# A caller that must have the answer writes `Result.unwrap (T.callSure ...)`
+# (std/result): the twins that stopped instead, `callOrDie` and `tellOrDie`,
+# were removed on 25 December 2026 (docs/2026-12-25-STD-ERROR-POLICY.md).
+#
+# Design: docs/2026-12-02-TYPED-ACTORS-PROPOSAL.md; how to move a program:
+# docs/2026-12-13-TYPED-ACTORS-T3.md. WHAT THE TYPES DO NOT CATCH: a Self
+# captured by a function that another actor runs (receiving on it ends the program),
+# and a Reply answered by an actor it was sent to without `passOn` (the same).
+# ============================================================================
+
+A = use "actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+L = use "list#b3:acad6fa8408f0ae21fc5f9567dac5c3f".
+
+# ---- starting an actor -----------------------------------------------------------------
+# One message type per mailbox: `q` is what the body takes. An actor that hears
+# several kinds of thing declares a sum.
+start : (Self q -> a) -> Actor q .
+start f = spawn f.
+startOn : Int -> (Self q -> a) -> Actor q .
+startOn hart f = spawnOn hart f.
+# with std/actor's mailbox policy (A.Static n | A.Dynamic n)
+startWith : A.Cap -> (Self q -> a) -> Actor q .
+startWith cap f = A.spawnWith cap f.
+# with a fixed heap grant; Err when it is refused
+startHeap : Int -> (Self q -> a) -> Result (Actor q) String .
+startHeap bytes f = spawnHeap bytes f.
+
+# the mailbox of an actor that was not started here, above all the main one.
+# Once per actor: a second call could give the same mailbox another type.
+withMailbox : (Self q -> a) -> a .
+withMailbox f = if Handle.claimMailbox Unit then f (A.answers (myself Unit))
+  else error "withMailbox: this actor already has a typed mailbox".
+
+# ---- handles -----------------------------------------------------------------------------
+address : Self q -> Actor q .
+address self = Handle.toActor (Handle.ofSelf self).
+me : Self q -> Me .
+me self = Handle.toMe (Handle.ofSelf self).
+current : Unit -> Me .
+current u = myself u.
+any : Actor q -> AnyActor .
+any a = Handle.toAny (Handle.ofActor a).
+anyMe : Me -> AnyActor .
+anyMe self = Handle.toAny (Handle.ofMe self).
+same : AnyActor -> AnyActor -> Bool .
+same a b = Handle.ofAny a == Handle.ofAny b.
+# The caller asserts the address accepts p. Prefer check, stopAny or takeFromAny.
+untyped : unsafe AnyActor -> Actor p .
+untyped a = Handle.toActor (Handle.ofAny a).
+stop : Actor q -> Unit .
+stop a = kill a.
+stopAny : AnyActor -> Unit .
+stopAny a = kill (Handle.toActor (Handle.ofAny a)).
+
+# The bare word, for logging, tables and C. `unsafeFromInt` is your word that the
+# actor takes `q`; nothing checks it.
+toInt : Actor q -> Int .
+toInt a = Handle.ofActor a.
+unsafeFromInt : unsafe Int -> Actor q .
+unsafeFromInt n = Handle.toActor n.
+
+# ---- handles whose type was lost ---------------------------------------------------------
+# A table, a lookup by name or a message may hold actors that take different
+# things: `AnyActor`. `register` records what an actor takes, and `check` gives the
+# type back, or says why not, at run time:
+#
+#   who = T.register @Query.mailbox db;       # an AnyActor to hand out
+#   case T.check @Query.mailbox who of Ok a -> T.call me a Count | Err why -> ...
+#
+# `@Query.mailbox` is the compiler's witness for the declared type `Query`, which
+# has no parameters: its name and a hash of its constructors, their fields and the
+# types those name. Two programs that declare the same `Query` agree. An actor
+# nobody registered is Err "unknown".
+register : Mailbox q -> Actor q -> AnyActor .
+register box a = if Sys.actorAccept (toInt a) (Handle.ofMailbox box) then any a
+  else error "typedactor register: the actor is registered as {_mailboxName (Sys.actorAccepts (toInt a))}, not {_mailboxName (Handle.ofMailbox box)}".
+check : Mailbox q -> AnyActor -> Result (Actor q) String .
+check box who =
+  have = Sys.actorAccepts (Handle.ofAny who);
+  want = Handle.ofMailbox box;
+  if have == want then Ok (Handle.toActor (Handle.ofAny who)) else
+  if have == "" then Err "unknown" else
+  if _mailboxName have == _mailboxName want then Err "actor accepts another {_mailboxName have}: its constructors differ" else
+  Err "actor accepts {_mailboxName have}, not {_mailboxName want}".
+# the text is the hash, a space and the name
+_mailboxName : String -> String .
+_mailboxName text = String.sub text 33 (String.len text - 33).
+
+# ---- messages -----------------------------------------------------------------------------
+tell : Actor q -> q -> Result Unit String .
+tell a m = send a m.
+# a deeply immutable message, shared instead of copied
+tellFrozen : Actor q -> q -> Result Unit String .
+tellFrozen a m = sendFrozen a m.
+# waits for room in a full mailbox (std/actor sendSure)
+tellSure : Me -> Actor q -> q -> Result Unit String .
+tellSure self a m = A.sendSureResult self a m.
+
+tellSureUntil : Int -> Me -> Actor q -> q -> Result Unit String .
+tellSureUntil deadline self a m = A.sendSureUntil deadline self a m.
+
+take : Self q -> q .
+take self = receive self.
+# the message queued now, if there is one
+takeNow : Self q -> Option q .
+takeNow self = receiveUntil self 0.
+# wait until a deadline (A.deadlineAfter, A.nowMs: milliseconds since boot)
+takeUntil : Self q -> Int -> Option q .
+takeUntil self deadline = receiveUntil self deadline.
+# only from one sender, whose own message type does not matter. Err "dead
+# actor" once it has ended with nothing queued.
+takeFrom : Self q -> Actor p -> Result q String .
+takeFrom self a = receiveFromRes self a.
+# what that sender has queued now; Err "empty" when nothing is
+takeFromNow : Self q -> Actor p -> Result q String .
+takeFromNow self a = receiveFromNow self a.
+takeFromUntil : Self q -> Actor p -> Int -> Result q String .
+takeFromUntil self a deadline = receiveFromUntil self a deadline.
+pause : Self q -> Unit .
+pause self = _ = yield self; Unit.
+# the same from code that has no mailbox at hand
+pauseHere : Unit -> Unit .
+pauseHere u = _ = yield (A.answers (myself Unit)); Unit.
+# Only the sender's identity is needed. The message type belongs to self.
+takeFromAny : Self p -> AnyActor -> Result p String .
+takeFromAny self who = receiveFromRes self (Handle.toActor (Handle.ofAny who)).
+# Is it still running? Only for an actor that sends this one nothing: a message
+# from it would be dropped.
+alive : Self q -> AnyActor -> Bool .
+alive self who = case receiveFromNow self (Handle.toActor (Handle.ofAny who)) of
+    Err why -> strIndexOf "dead actor" why != 0
+  | Ok m -> _ = drop m; True.
+
+# Wait until an actor that sends this one nothing has ended, or the deadline:
+# True when it ended. A message from it would be dropped.
+awaitEnd : Int -> AnyActor -> Bool .
+awaitEnd deadline who = Sys.loop False (fn _ -> case receiveFromUntil (A.answers (myself Unit)) (Handle.toActor (Handle.ofAny who)) deadline of
+    Err why -> (False, why != "deadline")
+  | Ok m -> _ = drop m; (True, False)).
+
+# std/actor's frame boundary for a long-lived loop (see `tidy` there)
+tidy : Self q -> (a, A.Tidy) -> (a, A.Tidy) .
+tidy self pair = A.tidy (me self) pair.
+tidyHere : (a, A.Tidy) -> (a, A.Tidy) .
+tidyHere pair = A.tidy (myself Unit) pair.
+
+# ---- request and reply ----------------------------------------------------------------------
+# `call me a Count` and `call me a (Put "k" 1)`: the request is a constructor
+# whose last field is its Reply, so each request fixes the type of its own
+# answer. The results: Ok r, Err "mailbox full" or Err "dead actor".
+#
+# A Reply is (caller, request id, the actor that holds the request). It is
+# LINEAR, and so is a type with a Reply in it: the compiler refuses a request
+# that some path does not answer, or answers twice. Ways to use one up:
+# `reply`, `replySure`, `passOn` / `answerAside` (another actor answers) and
+# `unanswered`. `later` keeps one for another turn, uncounted.
+#
+# An answer is a message of its own kind, which carries the request's id
+# (`Handle.answer`), and so is the note that another actor has the request now
+# (`Handle.moved`). A call takes only those, and an ordinary receive never does:
+#   - what the service `tell`s its caller first stays queued, in order;
+#   - an answer that comes after its caller stopped waiting is dropped, by the
+#     next call or by the receive that meets it.
+call : Me -> Actor q -> (Reply r -> q) -> Result r String .
+call self a request =
+  id = _nextRequest Unit;
+  case send a (request (Handle.toReply (Handle.ofMe self, id, toInt a))) of
+      Err why -> Err why
+    | Ok u -> awaitAnswer None self a id.
+# waits for room instead of Err "mailbox full"
+callSure : Me -> Actor q -> (Reply r -> q) -> Result r String .
+callSure self a request =
+  id = _nextRequest Unit;
+  case A.sendSureResult self a (request (Handle.toReply (Handle.ofMe self, id, toInt a))) of
+      Err why -> Err why
+    | Ok u -> awaitAnswer None self a id.
+
+# Every call starts here: a number for the request, and room for its answer. The
+# answers to earlier requests are late, and would fill the mailbox of a caller
+# that takes no other messages.
+_nextRequest : Unit -> Int .
+_nextRequest u =
+  id = Sys.nextId Unit;
+  _ = Handle.dropLate id;
+  id.
+
+# THE cast: that the answer to request `id` is an `r`. It is, because only these
+# functions make a Reply r, from the same `request`, and only the actor it names
+# may answer it. `a` is that actor; one that passed the request on says to whom,
+# and the wait goes on there. An answer to another request is dropped on the way.
+awaitAnswer : Option Int -> Me -> Actor q -> Int -> Result r String .
+awaitAnswer deadline self a id = case _answerFrom deadline self a id of
+    Err why -> Err why
+  | Ok m -> (_, r) = m; A.replyKept m r.
+# the message itself, which can be sent on as the answer it is
+_answerFrom : Option Int -> Me -> Actor q -> Int -> Result (Int, r) String .
+_answerFrom deadline self a id =
+  if _expired deadline then Err (A.untilWhy "deadline") else
+  case Handle.await self a id deadline of
+      Err why -> Err (A.untilWhy why)
+    | Ok m -> Ok m.
+_expired : Option Int -> Bool .
+_expired deadline = case deadline of
+    None -> False
+  | Some at -> A.nowMs Unit >= at.
+
+# An answer, or an Err, within `ms` milliseconds. The caller sends the request,
+# so it stays in order with what the caller told `a` before. A helper actor waits
+# for the answer, passes it on and ends: its mailbox always has room for the
+# answer, however full the caller's is. A caller whose own mailbox has none left
+# then hears Err "mailbox full (outcome unknown)".
+# Two costs of the helper: the program keeps a record of every actor it ever
+# started, about 1 KiB each, so a loop that runs for long uses `callUntil` or a
+# Session; and the service sees the helper as the caller, not this actor.
+callWithin : Int -> Me -> Actor q -> (Reply r -> q) -> Result r String .
+callWithin ms self a request = case A.deadlineAfter ms of
+    Err why -> Err why
+  | Ok deadline ->
+      id = _nextRequest Unit;
+      helper = _relayFor deadline self a id;
+      case A.sendSureUntil deadline self a (request (Handle.toReply (toInt helper, id, toInt a))) of
+          Err why -> _ = kill helper; Err why
+        | Ok u -> (case send helper Unit of
+              Ok _ -> _relayed self helper
+            | Err why -> _ = kill helper; Err "relay unavailable (outcome unknown)").
+
+# The same with an absolute deadline (A.deadlineAfter) and no helper: for a caller
+# whose mailbox has room for the answer.
+callUntil : Int -> Me -> Actor q -> (Reply r -> q) -> Result r String .
+callUntil deadline self a request =
+  id = _nextRequest Unit;
+  if A.nowMs Unit >= deadline then Err "deadline exceeded before admission" else
+  case send a (request (Handle.toReply (Handle.ofMe self, id, toInt a))) of
+      Err why -> Err why
+    | Ok u -> awaitAnswer (Some deadline) self a id.
+
+# The same request to several actors: every answer, in their order, or the
+# first Err. One deadline covers them all. They work at the same time, 32 of
+# them at once, each with a helper of its own.
+callEachWithin : Int -> Me -> List (Actor q) -> (Reply r -> q) -> Result (List r) String .
+callEachWithin ms self actors request = case A.deadlineAfter ms of
+    Err why -> Err why
+  | Ok deadline ->
+      batches = (L.length actors + 31) / 32;
+      _allOk (L.concatMap (fn i -> callSome deadline self request (L.take 32 (L.drop (i * 32) actors))) (L.range 0 (batches - 1))).
+callSome : Int -> Me -> (Reply r -> q) -> List (Actor q) -> List (Result r String) .
+callSome deadline self request actors =
+  helpers = L.map (fn a ->
+    id = _nextRequest Unit;
+    helper = _relayFor deadline self a id;
+    # A refused request has no answer. Keep the actual admission error
+    # in its input position and retire its helper before waiting.
+    case A.sendSureUntil deadline self a (request (Handle.toReply (toInt helper, id, toInt a))) of
+        Err why -> _ = kill helper; Err why
+      | Ok u -> Ok helper) actors;
+  # Release every admitted relay before collecting any result.
+  ready = L.map (fn result -> case result of
+      Err why -> Err why
+    | Ok helper -> (case send helper Unit of
+          Ok _ -> Ok helper
+        | Err why -> _ = kill helper; Err "relay unavailable (outcome unknown)")) helpers;
+  L.map (fn result -> case result of
+      Err why -> Err why
+    | Ok helper -> _relayed self helper) ready.
+_allOk : List (Result r String) -> Result (List r) String .
+_allOk answers = case L.fold (fn acc x -> case acc of
+        Err why -> Err why
+      | Ok rs -> (case x of Ok r -> Ok (r :: rs) | Err why -> Err why)) (Ok Nil) answers of
+    Ok rs -> Ok (L.reverse rs)
+  | Err why -> Err why.
+
+# A helper that waits for the answer to request `id` in the caller's place and moves
+# it on, unchanged; or says why there is none: an answer to no request (id 0),
+# and then the reason. It runs no code but this, so whatever answer comes from it
+# is one of those (`_relayed` asks for any).
+# It posts nothing before the caller says so, with every request sent. A kill marks
+# even a running helper dead before its last send, and a `request` function that
+# makes a call of its own would sweep the answer away (_nextRequest).
+_relayFor : Int -> Me -> Actor q -> Int -> Actor Unit .
+_relayFor deadline self a id = spawn (fn mine ->
+  caller = A.answersTo self;
+  case receiveFromRes mine caller of
+      Err _ -> Unit
+    | Ok go ->
+        _ = drop go;
+        case _answerFrom (Some deadline) (me mine) a id of
+            Ok m -> _ = sendLinear caller m; Unit
+          | Err why -> _ = Handle.answer caller 0 Unit; _ = Handle.answer caller 0 why; Unit).
+# the caller's half. A helper that ended without a word had no room to say it.
+_relayed : Me -> Actor p -> Result r String .
+_relayed self helper = case Handle.await self helper 0 None of
+    Err _ -> Err "mailbox full (outcome unknown)"
+  | Ok m ->
+      (id, r) = m;
+      if id != 0 then A.replyKept m r else
+      _ = drop m;
+      case Handle.await self helper 0 None of
+          Err _ -> Err "mailbox full (outcome unknown)"
+        | Ok m -> (_, why) = m; text = keep why; _ = drop m; Err text.
+
+# One helper for many calls, for a loop that makes them all the time (a frame
+# loop: std/gameframe): `callWithin` starts an actor for each. The helper ends with the
+# actor that opened it, or at `closeSession`.
+Session = Type (Session (Actor (Int, Int, Int))).
+openSession : Me -> Session .
+openSession self = Session (spawn (fn mine -> _ = Sys.loop Unit (fn _ -> case receiveFromRes mine (A.answersTo self) of
+    Err _ -> (False, Unit)
+  | Ok job ->
+      (deadline, a, id) = job;
+      _ = drop job;
+      _ = _sessionTurn self deadline (Handle.toActor a) id (me mine);
+      (True, Unit)); Unit)).
+# The answer to one call, or why there is none, in one message: a helper that lives
+# on cannot say by ending that the caller had no room for a second. The caller stops
+# at the deadline by itself.
+_sessionTurn : Me -> Int -> Actor q -> Int -> Me -> Unit .
+_sessionTurn owner deadline a id self =
+  _ = Handle.dropLate id;
+  case _answerFrom (Some deadline) self a id of
+      Err why -> _sessionAnswer owner deadline id (Err why)
+    | Ok m -> (_, r) = m; _ = _sessionAnswer owner deadline id (Ok r); _ = drop m; Unit.
+_sessionAnswer : Me -> Int -> Int -> Result r String -> Unit .
+_sessionAnswer owner deadline id result =
+  if A.nowMs Unit >= deadline then Unit else
+  _ = Handle.answer (A.answersTo owner) id result; Unit.
+closeSession : Session -> Unit .
+closeSession session = case session of Session helper -> kill helper.
+# the deadline is absolute (A.deadlineAfter). One call at a time.
+callVia : Session -> Int -> Me -> Actor q -> (Reply r -> q) -> Result r String .
+callVia session deadline self a request = case session of Session helper ->
+  id = _nextRequest Unit;
+  case A.sendSureUntil deadline self a (request (Handle.toReply (toInt helper, id, toInt a))) of
+      Err why -> Err why
+    | Ok u -> (case A.sendSureUntil deadline self helper (deadline, toInt a, id) of
+        Err why -> if why == "deadline exceeded before admission" then Err (A.untilWhy "deadline")
+                   else Err "session unavailable (outcome unknown)"
+      | Ok u -> case awaitAnswer (Some deadline) self helper id of
+          Err why -> Err why
+        | Ok result -> result).
+
+# Run `f` in an actor of its own and wait for what it returns: Err "dead actor:
+# why" if it ended first, or a bare "dead actor" when the caller's mailbox had no
+# room for it. What `f` is sent goes to its mailbox, not the caller's.
+aside : Me -> (Self q -> r) -> Result r String .
+aside self f =
+  id = _nextRequest Unit;
+  helper = spawn (fn mine -> _ = Handle.answer (A.answersTo self) id (f mine); Unit);
+  awaitAnswer None self helper id.
+
+# Answer a request. The Result says whether the answer was queued: the caller
+# may have ended. Only the actor the request was sent to, or passed on to, may
+# answer: another ends with an error that says so.
+reply : Reply r -> r -> Result Unit String .
+reply to r =
+  (from, id) = _held to;
+  Handle.answer (Handle.toActor from) id r.
+
+# waits for room in the caller's mailbox: for a service whose callers also hear
+# other traffic. A `callWithin` always has room.
+replySure : Me -> Reply r -> r -> Result Unit String .
+replySure self to r =
+  (from, id) = _held to;
+  A.untilRoom self (fn _ -> Handle.answer (Handle.toActor from) id r).
+
+# Inspect the sender without exposing an untyped way to rebuild the Reply.
+caller : Reply r -> (AnyActor, Reply r) .
+caller to =
+  (from, id, holder) = Handle.ofReply to;
+  (Handle.toAny from, Handle.toReply (from, id, holder)).
+
+_held : Reply r -> (Int, Int) .
+_held to =
+  (from, id, holder) = Handle.ofReply to;
+  if holder == Handle.ofMe (myself Unit) then (from, id)
+  else error "typedactor reply: the request is another actor's to answer (T.passOn hands one over)".
+
+# Let another actor answer: `b` is sent `request to`, and the caller waits for
+# `b` from now on. The caller hears Err "dead actor" if `b` has ended or ends
+# first. `b` has the request before the caller is told so: when this actor is
+# stopped in between, the caller hears of its end, and `b` answers nobody. The
+# other way round, the caller could wait for good for an actor that knows of nothing.
+passOn : Me -> Reply r -> Actor p -> (Reply r -> p) -> Unit .
+passOn self to b request =
+  (from, id) = _held to;
+  _ = A.sendSureResult self b (request (Handle.toReply (from, id, toInt b)));
+  _ = A.untilRoom self (fn _ -> Handle.moved (Handle.toActor from) id b);
+  Unit.
+
+# Let a new actor work the answer out, while this one goes on. The new one ends
+# too when this one is stopped before it has handed the request over.
+answerAside : Me -> Reply r -> (Unit -> r) -> Unit .
+answerAside self to work =
+  worker = start (fn mine -> case takeFrom mine (A.answersTo self) of
+      Err why -> Unit
+    | Ok r -> _ = replySure (me mine) r (work Unit); Unit);
+  passOn self to worker (fn r -> r).
+
+# Keep a Reply past the turn its request came in: in a service's state, or in a
+# collection. From here on the compiler does not count it, so answering it, once,
+# is the program's to get right: a forgotten one leaves its caller waiting, a
+# second answer is dropped by the caller.
+# The constructor is public. Its field must carry r even when a caller
+# pattern matches and rebuilds Later. Only the captured wire data is raw.
+Later r = Type (Later (Unit -> Reply r)).
+later : Reply r -> Later r .
+later to =
+  (from, id, holder) = Handle.ofReply to;
+  Later (fn _ -> Handle.toReply (from, id, holder)).
+# the Reply back, to answer or pass on
+now : Later r -> Reply r .
+now kept = case kept of Later restore -> restore Unit.
+
+# Give up a request, or just its Reply, without an answer, on purpose: the caller
+# waits until its deadline, or until this actor ends.
+unanswered : q -> Unit .
+unanswered request = _ = Handle.message request; Unit.
+
+# One turn per message: the handler replies inside its arms and returns the
+# next state. A Reply kept in the state can be answered in a later turn. The state may
+# own something: the loop has no end where it would be lost, which `last` says to the
+# linearity check (on the way to an `error` nothing is owed) and `_` would deny.
+serveEach : Self q -> (st -> q -> st) -> st -> a .
+serveEach self step st =
+  last = Sys.loop st (fn now -> (True, step now (take self)));
+  error "typedactor serveEach: the loop ended".

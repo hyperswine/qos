@@ -6,11 +6,11 @@
 # Worker-owned endpoint state. Inspection returns data plus the successor
 # owner; it never copies ownership. Raw IPC actor/handle ids remain cooperative.
 CP = use "apppolicy".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
 ED = use "epclient".
 EP = use "ep".
 OpenFailure = Type (Refused String | Unconfirmed String).
-State 1 = Type (Vacant | Held (Actor EP.Ep) Int | Uncertain String).
+State = Type 1 (Vacant | Held (Actor EP.Ep) Int | Uncertain String).
 
 # Refusal proves no lease was acquired; an unconfirmed open cannot be cleared
 # by another ordinary read/write. There is no silent reset transition.

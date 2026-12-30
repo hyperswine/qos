@@ -240,7 +240,7 @@ Type-check only, in a subshell so the variables do not leak:
 ```sh
 ( S=~/.qos/0.6.5/libexec/qos-portable
   export FPR_HOME=$S/modules FPR_PATH=$S/compiler FPR_FOREIGN=$S/modules/core/foreign.fpr
-  $S/compiler/fpr --target=qa64 --plugin --editor-json \
+  $S/compiler/fpr compile --target=qa64 --plugin --editor-json \
     --prelude=$S/compiler/core/prelude.fpr main.fpr /dev/null )   # JSON: "ok":true or false
 ```
 

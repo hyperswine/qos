@@ -344,7 +344,7 @@ dirtyV v at nrow c cw =
   else case nrow of
     Nil -> (Nil, v)
   | x :: rest ->
-      (o, v2) = Vector.Lin.at (at + c) v;
+      (o, v2) = Vector.Lin.get (at + c) v;
       (ds, v3) = dirtyV v2 at rest (c + 1) cw;
       (dirtyCons (o == x) c ds, v3).
 
@@ -356,7 +356,7 @@ putRow v at nrow n =
   if n <= 0 then v
   else case nrow of
     Nil -> v
-  | x :: rest -> putRow (Vector.Lin.put at x v) (at + 1) rest (n - 1).
+  | x :: rest -> putRow (Vector.Lin.set at x v) (at + 1) rest (n - 1).
 
 fillV : (Vector 1 Int) -> Int -> (rem : Int | measure rem) -> (Vector 1 Int) .
-fillV v i rem = if rem <= 0 then v else fillV (Vector.Lin.put i 1 v) (i + 1) (rem - 1).
+fillV v i rem = if rem <= 0 then v else fillV (Vector.Lin.set i 1 v) (i + 1) (rem - 1).

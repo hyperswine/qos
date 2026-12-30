@@ -15,8 +15,9 @@ CP = use "apppolicy".
 AW = use "appwire".
 AJ = use "appjobs".
 L = use "shelllayout".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
+Casts = use "std/casts#b3:19a2dc78365e3b90eaffe7d3fa64c1ff".
 Inbox = Type (Message (Actor (Int, AW.Reply), Int) AW.Request | JobResult Int (Result AW.Snapshot String) | Idle | Gone).
 # The app's actor reads its mailbox by sender: the parent's requests, and the
 # answers of its worker. `me` is the same actor, as the one that asks.
@@ -68,7 +69,7 @@ closeWithin until stopMs me ctx ret session = if session == ctx.session
       False
     else _ = AC.reply ret (AW.Refused "stale session"); True.
 
-selfResult me = case receiveFromNow (AC.answers me) (T.untyped (T.anyMe me)) of
+selfResult me = case receiveFromNow (AC.answers me) (AC.answersTo me) of
     Ok borrowed ->
       owned = keep borrowed;
       _ = drop borrowed;
@@ -109,7 +110,7 @@ inbox me = T.toInt (AC.answersTo me).
 begin me request =
   (parent, id, (magic, schema, payload)) = request;
   if magic != AW.magic or schema != AW then
-    _ = AC.reply (T.untyped (T.any parent), id) ("refused", AW, 0); Err "startup refused"
+    _ = AC.reply (Casts.retyped parent, id) ("refused", AW, 0); Err "startup refused"
   else beginPayload me parent id payload.
 beginPayload me parent id payload =
   (session, (w, h), (ns, storage, policies, appId)) = payload;
@@ -117,10 +118,10 @@ beginPayload me parent id payload =
     then
       worker = spawn (AJ.runSession session policies appId me ns storage);
       ctx = {appId = appId, parent = parent, session = session, worker = worker, policies = policies, ns = ns, storage = storage, w = w, h = h, revision = 1, sequence = 0};
-      case AC.reply (T.untyped (T.any parent), id) (AW.magic, AW, session) of
+      case AC.reply (Casts.retyped parent, id) (AW.magic, AW, session) of
         Err why -> _ = finish me ctx; Err "startup refused"
       | Ok u -> Ok ctx
-    else _ = AC.reply (T.untyped (T.any parent), id) ("refused", AW, 0); Err "startup refused".
+    else _ = AC.reply (Casts.retyped parent, id) ("refused", AW, 0); Err "startup refused".
 # Nothing to do this turn: park until a message reaches the app's mailbox
 # or 16 ms pass (Sys.waitInbox, hal/timed_receive.c), so a request, input
 # or job result is handled the moment it arrives instead of up to 16 ms

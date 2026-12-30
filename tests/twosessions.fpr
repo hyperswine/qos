@@ -10,12 +10,12 @@
 # Neighbors: tests/recoverycopies.fpr (every save makes and deletes a copy), tests/epbench.fpr (what an
 # open costs), tools/hosted-fixtures.sol (runs this in CI), docs/2026-12-24-RELIABILITY.md.
 unsafe extbase.
-S = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
+S = use "std/storage#b3:ddc01d075fa63b4f097030cecbc69c3d".
 SP = use "std/storageprotocol".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
-EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
-Endpoint = use "../programs/mods/epservice#b3:2fc3b8129a8c50f25ee05db72a6effa5".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
+EP = use "../programs/mods/ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
+Endpoint = use "../programs/mods/epservice#b3:46d13aac9474dacdff7ec85c01ce51be".
 Q = use "../programs/mods/qsys".
 L = use "std/list".
 String = use "std/string".

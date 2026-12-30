@@ -9,12 +9,12 @@
 # follows draining and, when Files exists, its final requested flush. Native
 # explicitly reports unsupported durability; an absent disk is drained only.
 
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-Net = use "std/net#b3:137947fdd11c154b129607dcf40cdd33".
-FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
-Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
-IO = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+Net = use "std/net#b3:79aeda5c4a280aba071ab96d41977290".
+FS = use "std/fs#b3:e829fca278e4cc4863060001779831e7".
+Wire = use "std/storage#b3:ddc01d075fa63b4f097030cecbc69c3d".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
+IO = use "std/blockio#b3:e6977e8b8bc0c574b362a7fead3636df".
 
 # the administrator, the network owner (None: offline), the block owner, and
 # Files (None: no disk)

@@ -57,8 +57,9 @@
 # directly.  This is a cooperative system without hardware isolation
 # (docs/2026-10-02-QOS-AUDIT.md), and the contract says so.
 
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Casts = use "std/casts#b3:19a2dc78365e3b90eaffe7d3fa64c1ff".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
 Core = use "coreutil#b3:af0bd54e7488fa08a7ba64f2aa7dbbbe".
 
 Sys.pidOf : AnyActor -> Int .
@@ -176,14 +177,33 @@ noWrite me client url v = Err "{url} is read-only".
 # Who sent the request this Reply belongs to, to compare or look up
 # (Sys.pidOf), and the Reply to answer.
 caller : Reply r -> (AnyActor, Reply r) .
-caller to =
-  fields = Handle.ofReply to;
-  (from, id, holder) = fields;
-  (Handle.toAny from, Handle.toReply fields).
+caller to = T.caller to.
 
 # has this client ended? (the runtime's Sys.alive, for an address of any type)
+# The casts below are std/casts' (the one module the trust list vouches for
+# them); each line says why its type holds.
+# A client's liveness: nothing is sent to it, so its message type is not used.
 live : AnyActor -> Bool .
-live client = Sys.alive (T.untyped client).
+live client = Sys.alive (Casts.ofAny client).
+# The Reply of the same request as `to`, twice: the caller's own again, and one
+# to be answered under `id` by `holder`, which is what an owner is handed when a
+# namespace or a manager passes an open on. The owner's answer may be of another
+# type than the client's (`s`): the two sides of a forwarded open differ, and
+# the code that forwards says what the owner answers.
+handOver : Reply r -> Int -> Actor q -> (Reply r, Reply s) .
+handOver to id holder =
+  (from, mineId, mineHolder) = Handle.ofReply to;
+  (Casts.replyOf (from, mineId, mineHolder), Casts.replyOf (from, id, T.toInt holder)).
+# the id a Reply is answered under
+requestId : Reply r -> (Int, Reply r) .
+requestId to = (from, id, holder) = Handle.ofReply to; (id, Casts.replyOf (from, id, holder)).
+
+# The Reply of a request sent as a note: nobody waits for its answer (id 0).
+# `from` is the address the note is sent in the name of (0: no actor) and
+# `holder` the address that holds it. Nobody reads the answer, so its type is
+# never used.
+noteReply : Int -> Int -> Reply r .
+noteReply from holder = Casts.replyOf (from, 0, holder).
 
 # answer any request with the reason it was not carried out
 refuse : String -> (q : Ep | measure q) -> Unit .
@@ -198,12 +218,14 @@ late = "endpoint: deadline exceeded before execution".
 
 # Another actor serves this url: hand it the open, and tell the client to wait
 # for that actor. It never waits for room there: a full or ended `a` is the
-# client's refusal.
+# client's refusal. The owner's Reply is the client's own, held by `a`
+# (handOver).
 redirect : Actor Ep -> String -> String -> Reply OpenRep -> Unit .
 redirect a url mode to =
-  mine = T.later to;
-  T.Later from id holder = mine;
-  _ = case T.tell a (Open url mode (T.now (T.Later from id (T.toInt a)))) of
+  (id, to1) = requestId to;
+  (kept, theirs) = handOver to1 id a;
+  mine = T.later kept;
+  _ = case T.tell a (Open url mode theirs) of
       Ok u -> T.reply (T.now mine) (Redirect a)
     | Err why -> T.reply (T.now mine) (Refused "{url}: its owner {why}");
   Unit.
@@ -400,13 +422,14 @@ nsOpen st url mode to0 =
 
 # The owner's copy of the open carries a Reply in the client's name under an id
 # of its own, which the client is told: it waits for the owner from here on. The
-# send is tried once: the namespace waits for nobody.
+# send is tried once: the namespace waits for nobody. The owner's Reply is made by
+# handOver: the owner answers an OpenRep, the client a Result.
 forward : Actor Ep -> String -> String -> Reply (Result (Actor Ep, Int) String) -> Result Unit String .
 forward owner url mode to =
-  mine = T.later to;
-  T.Later from id holder = mine;
   id2 = Sys.nextId Unit;
-  case T.tell owner (Open url mode (T.now (T.Later from id2 (T.toInt owner)))) of
+  (kept, theirs) = handOver to id2 owner;
+  mine = T.later kept;
+  case T.tell owner (Open url mode theirs) of
     Err e -> T.reply (T.now mine) (Err "{url}: its owner {e}")
   | Ok u -> T.reply (T.now mine) (Ok (owner, id2)).
 

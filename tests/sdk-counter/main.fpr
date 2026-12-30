@@ -2,7 +2,7 @@ profile extbase.
 Process = use "qos/process".
 T = use "std/typedactor".
 L = use "std/list".
-EP = use "programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+EP = use "programs/mods/ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
 
 Request = Type (Increment Int (Reply Int)).
 worker self = case receive self of

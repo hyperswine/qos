@@ -29,7 +29,7 @@ place caps qa = placeAs caps (Sys.reservePid Unit) qa.
 # processes ending in either order are told apart. The reply is a received
 # root and would pin its message slab: keep the text and drop it.
 finish : Me -> AnyActor -> Result String String .
-finish me root = case receiveFromRes (AC.answers me) (T.untyped root) of
+finish me root = case T.takeFromAny (AC.answers me) root of
     Err why -> Err why
   | Ok answer -> kept = keep (case answer of Ok text -> (True, text) | Err why -> (False, why));
                  _ = drop answer;
