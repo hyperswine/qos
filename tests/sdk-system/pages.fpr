@@ -1,8 +1,8 @@
 # Intent: A private 64-page block service. Only the driver sends Configure
 # to arm a flush snapshot or restore it. There is no physical device.
 profile extbase.
-A = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-B = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
+A = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+B = use "std/blockio#b3:e6977e8b8bc0c574b362a7fead3636df".
 L = use "std/list".
 S = use "std/string".
 empty = L.fold (fn s i -> String.cat s s) (String.fromCode 0) (L.range 1 12).

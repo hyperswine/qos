@@ -4,8 +4,8 @@ profile extbase.
 S = use "qos/surface".
 Display = use "qos/display".
 SI = use "programs/mods/shellinput".
-EP = use "programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
-Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
+EP = use "programs/mods/ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
+Wire = use "std/storage#b3:ddc01d075fa63b4f097030cecbc69c3d".
 
 Event = Type (Idle | Key Int | Down Int Int | Up Int Int | Focus Bool | Cancel | Close).
 now u = Wire.now Unit.

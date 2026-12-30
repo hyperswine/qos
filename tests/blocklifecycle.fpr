@@ -3,8 +3,8 @@
 # Queued cancellation, active cancellation, global queue bound and drain.
 T = use "std/typedactor".
 AC = use "std/actor".
-B = use "../std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
-Native = use "../std/block#b3:77e0095a8018df38517b62458c7da618".
+B = use "../std/blockio#b3:e6977e8b8bc0c574b362a7fead3636df".
+Native = use "../std/block#b3:875766b122c0f9fd7d3ee559b29ce10a".
 blkTestStall : Unit -> Int .
 blkTestBusy : Unit -> Int .
 err why (Err text) = why == text.

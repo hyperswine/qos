@@ -26,7 +26,7 @@ start fpr root work file =
   # sdk and sdk/portable hold the qos/ modules that an installed SDK supplies
   env = [("FPRISC_ROOT", fpr), ("FPR_HOME", root), ("FPR_PATH", "{root}/programs:{root}/sdk:{root}/sdk/portable:{fpr}"),
          ("FPR_FOREIGN", "{root}/core/foreign.fpr"), ("LC_ALL", "C.UTF-8")];
-  argv = ["/usr/bin/env", "-u", "GHCRTS", "{fpr}/fpr", "--target=qa64", "--prelude={fpr}/core/prelude.fpr", file, "{dir}/out.s"];
+  argv = ["/usr/bin/env", "-u", "GHCRTS", "{fpr}/fpr", "compile", "--target=qa64", "--prelude={fpr}/core/prelude.fpr", file, "{dir}/out.s"];
   spec = ProcessSpec argv root env "" 0;
   (file, K.need (Proc.start (PipelineSpec [spec] (PipeBytes (Bytes.empty Unit)) (PipeCapture 16777216) (PipeCapture 16777216) 0 PipeFail))).
 

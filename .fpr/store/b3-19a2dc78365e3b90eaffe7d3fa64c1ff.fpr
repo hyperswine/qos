@@ -1,0 +1,37 @@
+# Intent: The casts of actor addresses and replies that QOS makes, in one place.
+# Contract: exports ofWord, ofAny, retyped, selfAs and replyOf. Each takes the
+# caller's word for the type it answers; nothing checks it.
+# Trust: this file is on the platform's trust list (core/trusted-modules.txt).
+# The compiler asks an `unsafe` signature of every function that names a raw
+# handle cast (Handle.toActor, Handle.toSelf, Handle.toReply), and of every
+# function that calls one. QOS has a few such casts in its service plumbing
+# (a client's liveness, an open handed on to its owner, one mailbox that takes
+# two protocols). They are made here so that the services, the SDK modules above
+# them and the apps above those are not all marked for what these lines assert.
+# A new cast belongs here, with a comment at its call site saying why the type
+# holds. Each exported function goes through a private one that names the
+# primitive: the trust list vouches for a module's functions except those that
+# name a raw cast themselves.
+
+_actor : unsafe Int -> Actor q .
+_actor word = Handle.toActor word.
+_self : unsafe Int -> Self q .
+_self word = Handle.toSelf word.
+_reply : unsafe (Int, Int, Int) -> Reply r .
+_reply words = Handle.toReply words.
+
+# the actor a bare word names (a word a C primitive handed back)
+ofWord : unsafe Int -> Actor q .
+ofWord word = _actor word.
+# an address of any type, as an Actor of the type the caller names
+ofAny : unsafe AnyActor -> Actor q .
+ofAny a = _actor (Handle.ofAny a).
+# one mailbox under a second message type: its owner tells the two apart
+retyped : unsafe Actor p -> Actor q .
+retyped a = _actor (Handle.ofActor a).
+# this actor's own mailbox under another message type (an interrupt's notes)
+selfAs : unsafe Self p -> Self q .
+selfAs me = _self (Handle.ofSelf me).
+# a Reply from its three wire words: caller, request id, holder
+replyOf : unsafe (Int, Int, Int) -> Reply r .
+replyOf words = _reply words.

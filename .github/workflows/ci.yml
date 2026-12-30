@@ -106,8 +106,8 @@ jobs:
           export FPR_FOREIGN="$GITHUB_WORKSPACE/core/foreign.fpr"
           check_file() {
             echo "checking $1"
-            if ! "$FPRISC_ROOT/fpr" --target=qx64 --plugin --editor-json --prelude="$FPRISC_ROOT/core/prelude.fpr" "$1" /dev/null > /dev/null 2>&1; then
-              "$FPRISC_ROOT/fpr" --target=qx64 --plugin --editor-json --prelude="$FPRISC_ROOT/core/prelude.fpr" "$1" /dev/null 2>/dev/null || true
+            if ! "$FPRISC_ROOT/fpr" compile --target=qx64 --plugin --editor-json --prelude="$FPRISC_ROOT/core/prelude.fpr" "$1" /dev/null > /dev/null 2>&1; then
+              "$FPRISC_ROOT/fpr" compile --target=qx64 --plugin --editor-json --prelude="$FPRISC_ROOT/core/prelude.fpr" "$1" /dev/null 2>/dev/null || true
               exit 1
             fi
           }

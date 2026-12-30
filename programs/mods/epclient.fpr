@@ -8,8 +8,8 @@
 # writePairUntil, closePairUntil, readOnceUntil, writeOnceUntil), and plain-data
 # Route (routeOf, readRoute, writeRoute).
 # Invariants: Endpoint is linear (`1`), preventing leaks, double-close, and
-# use-after-close at compile time; read/write/close use askFlat to avoid
-# intermediate Result wrappers on the fast path; wire errors match EP.flat.
+# use-after-close at compile time; read/write/close use askFlat, which is
+# EP.flat over T.call; wire errors match EP.flat.
 #
 # epclient.fpr -- the client side of ep.fpr with OWNED endpoints.
 #
@@ -20,9 +20,9 @@
 # hand it back; close consumes it.  The messages are ep.fpr's own (the same
 # pinned version), so this speaks to every namespace and owner unchanged.
 
-EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+EP = use "ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
 
 IoV = EP.IoV.
 NsOpen = EP.NsOpen.
@@ -30,7 +30,7 @@ Read = EP.Read. Write = EP.Write. Close = EP.Close.
 
 # The Endpoint constructor is visible, as every QOS type's is: the same
 # cooperative trust as ep.fpr's namespace (docs/2026-10-02-QOS-AUDIT.md).
-Endpoint 1 = Type (Endpoint (Actor EP.Ep) Int).
+Endpoint = Type 1 (Endpoint (Actor EP.Ep) Int).
 
 # A ROUTE is for a holder that keeps an endpoint open for a long time and
 # hands copies around: System's builtin launch keeps five for the launcher's
@@ -152,42 +152,13 @@ openRes me r = case EP.openRes me r of
     Err e -> Err e
   | Ok p -> openedPair p.
 
-# The held-endpoint fast path: EP.flat (T.call me o q) without the two
-# Results between them. T.call answers Ok (keep r) and EP.flat unwraps it
-# again; here the owner's own `Result r String` is kept and returned as is,
-# so a successful operation allocates no wrapper. Same wire, same
-# correlation id, same stale-reply drop and the same errors as
-# EP.flat (T.call ..): a refused send or a dead owner is
-# Err "the owner {why}". No deadline, so no clock read.
+# The held-endpoint call. It is EP.flat (T.call ..): a refused send or a dead
+# owner is Err "the owner {why}". No deadline, so no clock read. It used to wait
+# for the answer itself to save T.call's Ok wrapper; an answer is now a message
+# of its own kind that only std/typedactor may take (Handle.await), so the wait
+# is T.call's and a successful operation allocates that one wrapper.
 askFlat : Me -> Actor EP.Ep -> (Reply (Result r String) -> EP.Ep) -> Result r String .
-askFlat me o request =
-  id = Sys.nextId Unit;
-  case T.tell o (request (T.now (T.Later (Handle.ofMe me) id (T.toInt o)))) of
-    Err why -> Err "the owner {why}"
-  | Ok u -> awaitFlat me o id.
-
-awaitFlat : Me -> Actor EP.Ep -> Int -> Result r String .
-awaitFlat me o id =
-  Sys.loop (Err "the owner did not reply") (fn _ ->
-    case receiveFromRes (AC.answers me) o of
-        Err why -> (False, Err "the owner {why}")
-      | Ok m ->
-          (rid, r) = m;
-          if rid == id then (False, flatKept m r) else
-          _ = drop m;
-          # passed on to another actor: its address follows (std/typedactor)
-          if rid == 0 - id then (False, movedFlat me o id) else
-          (True, Err "the owner did not reply")).
-
-movedFlat : Me -> Actor EP.Ep -> Int -> Result r String .
-movedFlat me o id = case receiveFromRes (AC.answers me) o of
-    Err why -> Err "the owner {why}"
-  | Ok next -> EP.flat (T.awaitAnswer None me (Handle.toActor next) id).
-
-flatKept m r =
-  v = keep r;
-  _ = drop m;
-  v.
+askFlat me o request = EP.flat (T.call me o request).
 
 withClose until me ep primary = case closePairUntil until me ep of
     Ok value -> primary

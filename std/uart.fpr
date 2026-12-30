@@ -37,7 +37,7 @@
 # DEVICE's interrupts (tx-empty, rx-ready) interrupt that actor only.
 
 UM = use "../programs/mods/uart".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
 
 UOpen = UM.UOpen.
 UBuf = UM.UBuf.
@@ -52,8 +52,8 @@ UOkI = UM.UOkI.
 UOkS = UM.UOkS.
 UErr = UM.UErr.
 
-UartCfg 1 = Type (UartCfg (Actor (Actor UM.URep, UM.UMsg))).
-Uart 1 = Type (Uart (Actor (Actor UM.URep, UM.UMsg))).
+UartCfg = Type 1 (UartCfg (Actor (Actor UM.URep, UM.UMsg))).
+Uart = Type 1 (Uart (Actor (Actor UM.URep, UM.UMsg))).
 
 # ---- phase 1: configuration -------------------------------------------------
 

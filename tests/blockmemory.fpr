@@ -1,6 +1,6 @@
 #: expect HOLDS
 # Successful I/O must not allocate an immortal worker/relay identity per page.
-B = use "../std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
+B = use "../std/blockio#b3:e6977e8b8bc0c574b362a7fead3636df".
 freeKiB u = case Sys.memInfo 0 of _ :: f :: _ -> f | _ -> 0.
 check yes why = if yes then Unit else error "blockmemory: {why}".
 readPage me svc = case B.call me svc (B.Read 3) of

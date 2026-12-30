@@ -8,9 +8,10 @@
 # has a separate global bound of 64. Administrator identity is cooperative
 # inside a trusted image; process authorization belongs to the namespace.
 
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
-Wire = use "std/storage#b3:8f3041edb9c469e5f5eed2a6b7387640".
+Casts = use "std/casts#b3:19a2dc78365e3b90eaffe7d3fa64c1ff".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
+Wire = use "std/storage#b3:ddc01d075fa63b4f097030cecbc69c3d".
 
 Sys.alive : Actor q -> Bool .
 
@@ -196,7 +197,7 @@ startAdmitted (Context admin dev query update) oldWorker oldRelay remaining me f
 
 # The relay is sent its command by the owner and the (id, result) by the worker,
 # and takes each by sender: one address, under two types.
-byAnotherType a = T.untyped (T.any a).
+byAnotherType a = Casts.retyped a.
 
 workerFor : Option Worker -> Actor (Actor (Int, Result Reply String), Int, Request) -> Device -> Result Worker String .
 workerFor prior owner dev = if workerAlive prior then kept prior else

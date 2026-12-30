@@ -58,7 +58,8 @@
 # this actor still answers UErr honestly if spoken to out of order
 # (a raw-message caller is not type-checked).
 
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Casts = use "std/casts#b3:19a2dc78365e3b90eaffe7d3fa64c1ff".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
 
 UMsg = Type (UOpen | UParams Int | UBuf Int | UArm | UWrite String | UFlush
              | UGet | USub (Actor URx) | UClose | UShare).
@@ -181,7 +182,7 @@ doArm me st from =
 doArm2 : Self (Actor URep, UMsg) -> St -> Actor URep -> (Bool, St) .
 doArm2 me st from =
   St dev owner cap txq rxs sub fl armed irq = st;
-  _ = Sys.irqBind irq (Handle.toSelf (Handle.ofSelf me));
+  _ = Sys.irqBind irq (Casts.selfAs me);
   st2 = St dev owner cap txq rxs sub fl 1 irq;
   _ = irqSet st2;
   reply me from UOk st2.

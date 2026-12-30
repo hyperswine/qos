@@ -6,10 +6,10 @@
 profile base, effects.
 # One live owner for app I/O and recovery policy. Jobs take immutable
 # snapshots; updates cannot reset endpoint ownership or recovery counters.
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
-EP = use "ep#b3:a1cfd5a58d8678312695235cbfda58b8".
-Endpoint = use "leaseslots#b3:6668178f2ab78e5929607828d99bae6a".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
+EP = use "ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
+Endpoint = use "leaseslots#b3:002fc8ab136ae10ff2f0fafb6a5e8f42".
 Text = use "policytext".
 IoPolicy = Type (IoPolicy Int Int Int Int).
 RecoveryPolicy = Type (RecoveryPolicy Int Int Int Int Int).

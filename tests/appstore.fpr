@@ -1,13 +1,13 @@
 #: expect appstore: HOLDS
 unsafe program.
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
 AW = use "../programs/mods/appwire".
 AJ = use "../programs/mods/appjobs".
 ES = use "../programs/mods/endpointstate".
 CP = use "../programs/mods/apppolicy".
-FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
-B = use "std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+FS = use "std/fs#b3:e829fca278e4cc4863060001779831e7".
+B = use "std/blockio#b3:e6977e8b8bc0c574b362a7fead3636df".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
 get (Ok value) = value.
 get (Err why) = error "appstore: {why}".
 check label True = Unit.

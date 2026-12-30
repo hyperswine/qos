@@ -1,13 +1,14 @@
 #: expect apppolicy: HOLDS
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+Casts = use "std/casts".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
 CP = use "../programs/mods/apppolicy".
 AP = use "../programs/mods/appclient".
 AJ = use "../programs/mods/appjobs".
 AS = use "../programs/mods/appsession".
 AW = use "../programs/mods/appwire".
-EP = use "../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
-Endpoint = use "../programs/mods/epservice#b3:2fc3b8129a8c50f25ee05db72a6effa5".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+EP = use "../programs/mods/ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
+Endpoint = use "../programs/mods/epservice#b3:46d13aac9474dacdff7ec85c01ce51be".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
 S2 = use "../programs/mods/scene2d".
 check tag True = Unit.
 check tag False = error "apppolicy: {tag}".
@@ -149,7 +150,7 @@ main =
   caller = spawn (callPinned (AC.answersTo me) pinned);
   _ = receiveFromRes (AC.answers me) pinned;
   _ = set me ns 6 (CP.Policy (CP.IoPolicy 30 30 30 20) (CP.RecoveryPolicy 0 30 30 200 100));
-  _ = send (T.untyped (T.any pinned)) Unit;
+  _ = send (Casts.retyped (pinned)) Unit;
   pinnedResult = receiveFromRes (AC.answers me) caller;
   _ = check "outer wait follows admitted policy beyond old 2500 ms" (case pinnedResult of Ok (Ok (AW.Refused value)) -> value == "pinned" | other -> False);
   deadWorker = spawn (AJ.runWithPolicies (Some policies) me (Some ns) None);

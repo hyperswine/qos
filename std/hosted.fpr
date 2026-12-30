@@ -174,7 +174,7 @@ hostWith config me go app = if not (Time.validLimits config.maxTimers config.che
 # asks waiting for answers (token -> what the answer becomes), the next
 # token, quit/failure, and the timer owner. Only this service state is linear;
 # the model given to update/view/subs remains an ordinary immutable value.
-PSt 1 model msg = Type (PSt (Actor ToHost) model (List String) Int Int (List (Int, Reply -> msg)) Int Bool String (Timers.Pool msg)).
+PSt model msg = Type 1 (PSt (Actor ToHost) model (List String) Int Int (List (Int, Reply -> msg)) Int Bool String (Timers.Pool msg)).
 
 named : Int -> String -> List Key .
 named how s = if String.len s == 0 then Nil

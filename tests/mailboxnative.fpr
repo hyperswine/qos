@@ -1,8 +1,9 @@
 # Test kernel: the Base mailbox contract holds for a loaded process exactly
 # as it holds for the plane's own actors (tests/mailboxproc.fpr).
+Casts = use "std/casts".
 T = use "std/typedactor".
 AC = use "std/actor".
-FS = use "std/fs#b3:356be075d98168a7729e313304a8c6bf".
+FS = use "std/fs#b3:e829fca278e4cc4863060001779831e7".
 QAR = use "../programs/mods/qar".
 QaImg = use "../programs/mods/qaimg".
 
@@ -37,7 +38,7 @@ main =
     Err e -> "mailboxnative: no image {e}"
   | Ok qa -> run me qa.
 # the message root is dropped once its text is kept (the drop law)
-result me root = case receiveFromRes (AC.answers me) (T.untyped root) of Ok m -> kept m | Err e -> "failed: {e}".
+result me root = case receiveFromRes (AC.answers me) (Casts.ofAny root) of Ok m -> kept m | Err e -> "failed: {e}".
 kept : _ -> String .
 kept m = r = keep (resultOf m); _ = drop m; r.
 resultOf m = case m of Ok s -> s | Err e -> "failed: {e}".

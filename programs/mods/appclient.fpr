@@ -7,8 +7,9 @@
 # subsequent input, views and lifecycle are versioned data conversations.
 CP = use "apppolicy".
 AW = use "appwire".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
+Casts = use "std/casts#b3:19a2dc78365e3b90eaffe7d3fa64c1ff".
 S2 = use "scene2d".
 Manifest = use "manifest".
 Cmd = Type (Open Int | OpenNamed String Int | Deliver AW.Event | Resize Int Int | Home | Stop | Inspect | PolicyNow | Using CP.Snapshot Cmd).
@@ -86,7 +87,7 @@ retain previous why = if previous == "" or previous == why then why else "{previ
 
 next owner self = if not (Sys.alive (AC.answersTo owner)) then Err "dead actor" else case receiveNow self of
     Ok message -> Ok message
-  | Err why -> receiveFromRes self (T.untyped (T.anyMe owner)).
+  | Err why -> T.takeFromAny self (T.anyMe owner).
 dispatch policies ns storage w h me state received = case received of
     (from, id, command) -> (case command of
         Inspect -> dispatchWith (CP.Snapshot state.policyRevision state.policy) policies ns storage me state (from, id) Inspect
@@ -135,7 +136,7 @@ startAsWith p policies appId ns storage w h me start idle =
   actor = spawn start;
   session = Sys.nextId Unit;
   state = {idle | actor = Some actor, session = session, sequence = 0, revision = 0, policy = p};
-  boot = AC.callWithin (CP.startupMs (CP.recovery p)) me (T.untyped (T.any actor)) (AW.magic, AW, (session, (w, h), (ns, storage, policies, appId)));
+  boot = AC.callWithin (CP.startupMs (CP.recovery p)) me (Casts.retyped actor) (AW.magic, AW, (session, (w, h), (ns, storage, policies, appId)));
   case boot of
     Ok (magic, schema, sid) -> if magic == AW.magic and schema == AW and sid == session then exchangeWith p me AW.Tick state
       else abortStartup state "app-session version/schema refused"

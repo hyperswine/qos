@@ -1,7 +1,7 @@
 # Correlated callers, creator stop and permanent dead-owner refusal.
-T = use "std/typedactor#b3:b8e351f5ef2258e73c33d6f0dd6c242c".
-N = use "../std/net#b3:137947fdd11c154b129607dcf40cdd33".
-AC = use "std/actor#b3:1588dbe73147c053430de5e049a7e715".
+T = use "std/typedactor#b3:2bb0341fa22412a71cc6bf419b4c3c80".
+N = use "../std/net#b3:79aeda5c4a280aba071ab96d41977290".
+AC = use "std/actor#b3:235340e4fdc6ecd3793a51a4b9a22584".
 netRxFrame : Unit -> String .
 client boss self = me = T.me self; owner = case N.start me of Ok a -> a | Err why -> error why;
   denied = case N.call me owner N.Stop of Err why -> why == "net: stop requires administrator" | other -> False;

@@ -7,7 +7,7 @@ NI = use "../../tests/nativeimage".
 C = use "../../tests/nativecounter".
 M = use "../../programs/mods/manifest".
 T = use "std/typedactor".
-EP = use "../../programs/mods/ep#b3:a1cfd5a58d8678312695235cbfda58b8".
+EP = use "../../programs/mods/ep#b3:c4d6f3224847d4fcddd7e8ed678fb70f".
 Sys.confine : (pid : Int | pid > 0) -> (budget : Int | budget > 0) -> Result String String .
 Sys.mpuDiscardRecord : Int -> Int .
 Sys.arenaFree : Int -> Int .

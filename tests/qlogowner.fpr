@@ -1,8 +1,8 @@
 # Stable Files owner: interrupted mutations are never replayed, recovery
 # rescans committed state; unconfirmed device reset latches storage offline.
-FS = use "../std/fs#b3:356be075d98168a7729e313304a8c6bf".
-B = use "../std/blockio#b3:e441c453a8c31b19a409cea65215a3fd".
-Native = use "../std/block#b3:77e0095a8018df38517b62458c7da618".
+FS = use "../std/fs#b3:e829fca278e4cc4863060001779831e7".
+B = use "../std/blockio#b3:e6977e8b8bc0c574b362a7fead3636df".
+Native = use "../std/block#b3:875766b122c0f9fd7d3ee559b29ce10a".
 blkTestStallNth : Int -> Int .
 blkTestResetFails : Unit -> Int .
 blkTestReserved : Unit -> Int .

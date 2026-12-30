@@ -7,7 +7,7 @@ R = use "qos/resource".
 Result = use "std/result".
 
 Codec a = Type (Codec String (RS.Val -> Result a R.Error) (a -> RS.Val)).
-Channel 1 a = Type (Channel RS.Session (Codec a)).
+Channel a = Type 1 (Channel RS.Session (Codec a)).
 Access = Type (ReadOnly | WriteOnly | ReadWrite).
 rights ReadOnly = RS.RRead.
 rights WriteOnly = RS.RWrite.

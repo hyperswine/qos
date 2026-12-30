@@ -1,7 +1,7 @@
 # The loaded image discovers the kernel owner; no private NIC/actor is created.
 T = use "std/typedactor".
 AC = use "std/actor".
-N = use "../std/net#b3:137947fdd11c154b129607dcf40cdd33".
+N = use "../std/net#b3:79aeda5c4a280aba071ab96d41977290".
 Sys.pidOf : AnyActor -> Int .
 netOwner : Unit -> Int .
 netRxFrame : Unit -> String .

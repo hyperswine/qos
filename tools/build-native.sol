@@ -33,7 +33,7 @@ buildNative kernelOverride xlen =
   _ = runSol fpr env (["{root}/tools/qa-registry.sol", appsData] + qas);
   sysAsm = "{buildDir}/system.s";
   targetFlags = if xlen == 32 then ["--target=rv32"] else [];
-  _ = RT.command env (["{fpr}/fpr", "--system=qos-native"] + targetFlags + ["--prelude={fpr}/core/prelude.fpr", systemSrc, sysAsm]);
+  _ = RT.command env (["{fpr}/fpr", "compile", "--system=qos-native"] + targetFlags + ["--prelude={fpr}/core/prelude.fpr", systemSrc, sysAsm]);
   units = RT.linesOf "{sysAsm}.units";
   cflags = [ABI.cellLayoutFlag] + ABI.processFlags + ABI.archFlags xlen +
     ["-mcmodel=medany", "-ffixed-x27", "-DFPR_NHARTS={harts}",
