@@ -25,28 +25,29 @@ static void pb_bytes(pb_t *b, uint32_t field, const uint8_t *p, uint32_t n) {
 }
 
 /* The first field numbered `field` in a message: a varint's value, or a
- * length-delimited field's bytes. 0 when it is absent or the message is
- * malformed. */
+ * length-delimited field's bytes. 1 found, 0 absent from a well-formed
+ * message, -1 the message is malformed (the two are different answers: an
+ * absent result code means success, a broken message means nothing). */
 static int pb_find(const uint8_t *m, uint32_t n, uint32_t field, uint64_t *value, const uint8_t **bytes, uint32_t *len) {
   uint32_t i = 0;
   while (i < n) {
     uint64_t key = 0, v = 0;
     unsigned shift = 0;
-    for (;;) { if (i >= n || shift > 63) return 0; uint8_t c = m[i++]; key |= (uint64_t)(c & 127) << shift; shift += 7; if (!(c & 128)) break; }
+    for (;;) { if (i >= n || shift > 63) return -1; uint8_t c = m[i++]; key |= (uint64_t)(c & 127) << shift; shift += 7; if (!(c & 128)) break; }
     uint32_t type = (uint32_t)key & 7, number = (uint32_t)(key >> 3);
     if (type == 0) {
       shift = 0;
-      for (;;) { if (i >= n || shift > 63) return 0; uint8_t c = m[i++]; v |= (uint64_t)(c & 127) << shift; shift += 7; if (!(c & 128)) break; }
+      for (;;) { if (i >= n || shift > 63) return -1; uint8_t c = m[i++]; v |= (uint64_t)(c & 127) << shift; shift += 7; if (!(c & 128)) break; }
       if (number == field) { if (value) *value = v; return 1; }
     } else if (type == 2) {
       shift = 0;
-      for (;;) { if (i >= n || shift > 31) return 0; uint8_t c = m[i++]; v |= (uint64_t)(c & 127) << shift; shift += 7; if (!(c & 128)) break; }
-      if (v > n - i) return 0;
+      for (;;) { if (i >= n || shift > 31) return -1; uint8_t c = m[i++]; v |= (uint64_t)(c & 127) << shift; shift += 7; if (!(c & 128)) break; }
+      if (v > n - i) return -1;
       if (number == field) { if (bytes) *bytes = m + i; if (len) *len = (uint32_t)v; return 1; }
       i += (uint32_t)v;
-    } else if (type == 5) { if (n - i < 4) return 0; i += 4; }
-    else if (type == 1) { if (n - i < 8) return 0; i += 8; }
-    else return 0;
+    } else if (type == 5) { if (n - i < 4) return -1; i += 4; }
+    else if (type == 1) { if (n - i < 8) return -1; i += 8; }
+    else return -1;
   }
   return 0;
 }
@@ -66,7 +67,7 @@ static uint32_t reason, uid;
 static uint8_t mac[6];
 /* the answer being waited for */
 static uint32_t want_id;
-static int got;
+static int got, answer_cut;
 static uint8_t answer[256];
 static uint32_t answer_n;
 /* a message the C6 split over several frames */
@@ -81,7 +82,7 @@ static void event(uint32_t id, const uint8_t *body, uint32_t n) {
     const uint8_t *d;
     uint32_t dn;
     uint64_t r = 0;
-    if (pb_find(body, n, 2, 0, &d, &dn)) pb_find(d, dn, 4, &r, 0, 0);
+    if (pb_find(body, n, 2, 0, &d, &dn) > 0) pb_find(d, dn, 4, &r, 0, 0);
     reason = (uint32_t)r;
     if (state == WIFI_UP || state == WIFI_JOINING) state = WIFI_DOWN;
   }
@@ -97,13 +98,19 @@ static void message(const uint8_t *m, uint32_t n) {
   const uint8_t *p = m + 6 + name;
   if (len > n - 6 - name) return;
   uint64_t type = 0, id = 0;
-  if (!pb_find(p, len, 1, &type, 0, 0) || !pb_find(p, len, 2, &id, 0, 0)) return;
+  if (pb_find(p, len, 1, &type, 0, 0) <= 0 || pb_find(p, len, 2, &id, 0, 0) <= 0) return;
   const uint8_t *body = 0;
   uint32_t body_n = 0;
-  pb_find(p, len, (uint32_t)id, 0, &body, &body_n); /* an empty body is absent: that is fine */
+  if (pb_find(p, len, (uint32_t)id, 0, &body, &body_n) < 0) return; /* an empty body is absent, and that is fine; a broken message is no message */
   if (type == EVENT) event((uint32_t)id, body, body_n);
   else if (type == RESP && id == want_id) {
-    answer_n = body_n > sizeof answer ? (uint32_t)sizeof answer : body_n;
+    /* The answer to this request, not a late one to an earlier request of
+     * the same kind: firmware that echoes the request's number (field 3)
+     * must echo this one's. Firmware that leaves it out is taken on the id. */
+    uint64_t echoed = 0;
+    if (pb_find(p, len, 3, &echoed, 0, 0) > 0 && echoed && (uint32_t)echoed != uid) return;
+    answer_cut = body_n > sizeof answer;
+    answer_n = answer_cut ? (uint32_t)sizeof answer : body_n;
     for (uint32_t i = 0; i < answer_n; i++) answer[i] = body[i];
     got = 1;
   }
@@ -151,14 +158,23 @@ static int request(uint32_t id, const uint8_t *body, uint32_t body_n, uint32_t r
   while (!got) {
     if (!sent) {
       sent = hosted_send(HOSTED_SERIAL, 0, out, n);
-      if (sent < 0) { p4_puts("wifi: the link failed sending "); p4_puts(what); p4_puts("\n"); return -1; }
+      if (sent < 0) { p4_puts("wifi: the link failed sending "); p4_puts(what); p4_puts("\n"); break; }
     }
-    if (wifi_poll(0) < 0) { p4_puts("wifi: the link failed waiting for "); p4_puts(what); p4_puts("\n"); return -1; }
-    if (p4_now_us() > end) { p4_puts("wifi: no answer to "); p4_puts(what); p4_puts("\n"); return -1; }
+    if (wifi_poll(0) < 0) { p4_puts("wifi: the link failed waiting for "); p4_puts(what); p4_puts("\n"); break; }
+    if (p4_now_us() > end) { p4_puts("wifi: no answer to "); p4_puts(what); p4_puts("\n"); break; }
   }
+  int answered = got;
   want_id = 0;
+  /* the request may have carried the passphrase: no copy stays here */
+  for (unsigned i = 0; i < sizeof out; i++) out[i] = 0;
+  for (unsigned i = 0; i < sizeof inner; i++) inner[i] = 0;
+  if (!answered) return -1;
   uint64_t resp = 0;
-  pb_find(answer, answer_n, resp_field, &resp, 0, 0); /* absent means 0: success */
+  /* absent from a whole, well-formed answer means 0, success; a cut or broken answer says nothing */
+  if (answer_cut || pb_find(answer, answer_n, resp_field, &resp, 0, 0) < 0) {
+    p4_puts("wifi: the answer to "); p4_puts(what); p4_puts(answer_cut ? " is longer than the 256 bytes kept for one\n" : " is not a well-formed message\n");
+    return -1;
+  }
   if ((uint32_t)resp) { p4_puts("wifi: "); p4_puts(what); p4_puts(" was refused, code "); p4_hex((uint32_t)resp); p4_puts("\n"); return -1; }
   return 0;
 }
@@ -237,10 +253,13 @@ int wifi_start(const uint8_t *ssid, uint32_t ssid_len, const uint8_t *passphrase
   pb_int(&b, 1, 0);          /* WIFI_IF_STA */
   pb_bytes(&b, 2, wrap, w.n);
   int r = request(REQ_WIFI_SET_CONFIG, body, b.n, 1, "set config");
-  /* the passphrase has gone to the C6: no copy stays in these buffers */
+  /* The passphrase has gone to the C6: the working copies made on the way
+   * are cleared (here, in request, and the link's frame buffers). The
+   * caller's own copy is the caller's: a kernel keeps it to join again. */
   for (unsigned i = 0; i < sizeof sta; i++) sta[i] = 0;
   for (unsigned i = 0; i < sizeof wrap; i++) wrap[i] = 0;
   for (unsigned i = 0; i < sizeof body; i++) body[i] = 0;
+  hosted_forget();
   if (r) return -6;
 
   if (request(REQ_WIFI_START, body, 0, 1, "wifi start")) return -7;
@@ -250,7 +269,7 @@ int wifi_start(const uint8_t *ssid, uint32_t ssid_len, const uint8_t *passphrase
   if (request(REQ_GET_MAC, body, b.n, 2, "get mac")) return -8;
   const uint8_t *m;
   uint32_t mn;
-  if (!pb_find(answer, answer_n, 1, 0, &m, &mn)) { p4_puts("wifi: the C6 gave no MAC address\n"); return -8; }
+  if (pb_find(answer, answer_n, 1, 0, &m, &mn) <= 0) { p4_puts("wifi: the C6 gave no MAC address\n"); return -8; }
   if (mn == 6) for (int i = 0; i < 6; i++) mac[i] = m[i];
   else if (mn >= 17) {
     /* older firmware answers in text, aa:bb:cc:dd:ee:ff */

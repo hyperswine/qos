@@ -60,6 +60,20 @@ int p4_getc(void) {
   return p4_read(&b, 1) ? b : -1;
 }
 
+/* EFUSE block 1 word 2 (ESP-IDF efuse_ll.h): minor in bits 3:0, major in
+ * bits 5:4 with its top bit at 23. */
+uint32_t p4_revision(void) {
+  uint32_t word = REG(0x5012d04c);
+  return ((word >> 23 & 1) << 2 | (word >> 4 & 3)) * 100 + (word & 15);
+}
+int p4_revision_known(void) {
+  uint32_t r = p4_revision();
+  if (r >= 1 && r < 300) return 1;
+  p4_puts("P4 STOP: chip revision "); p4_dec(r / 100); p4_putc('.'); p4_dec(r % 100);
+  p4_puts(" is not one this code knows the ROM and clock settings of (0.1 to 2.x)\n");
+  return 0;
+}
+
 /* SYSTIMER unit 0 on the 40 MHz crystal, divided by 2.5: 16 ticks a microsecond. */
 #define TIMER(offset) REG(0x500e2000u + (offset))
 enum {

@@ -57,7 +57,9 @@ static int ip_send(const uint8_t *to_mac, uint32_t from, uint32_t to, uint8_t pr
 #include "sntp.inc"
 
 /* ---- DHCP ------------------------------------------------------------------ */
-enum { D_INIT, D_SELECTING, D_REQUESTING, D_BOUND, D_RENEWING };
+/* RENEWING asks the server that gave the lease, from half its life;
+ * REBINDING asks anyone, by broadcast, from seven eighths (RFC 2131 4.4.5). */
+enum { D_INIT, D_SELECTING, D_REQUESTING, D_BOUND, D_RENEWING, D_REBINDING };
 static struct {
   int state, tries;
   uint32_t xid, at, wait, offered, server, lease_s, age_s, age_ms, last;
@@ -67,7 +69,7 @@ static const uint8_t everyone[6] = {255, 255, 255, 255, 255, 255};
 
 static void dhcp_send(int type) {
   uint8_t *u = out + ETH + IPH, *b = u + UDPH;
-  int renewing = dhcp.state == D_RENEWING;
+  int renewing = dhcp.state == D_RENEWING || dhcp.state == D_REBINDING;
   zero(b, 300);
   b[0] = 1; b[1] = 1; b[2] = 6;
   wr32(b + 4, dhcp.xid);
@@ -85,7 +87,8 @@ static void dhcp_send(int type) {
   *o++ = 255;
   uint32_t n = (uint32_t)(o - b) < 300 ? 300 : (uint32_t)(o - b);
   wr16(u, 68); wr16(u + 2, 67); wr16(u + 4, UDPH + n); wr16(u + 6, 0);
-  if (renewing) ip_send(dhcp.server_mac, ip, dhcp.server, 17, UDPH + n);
+  if (dhcp.state == D_REBINDING) ip_send(everyone, ip, 0xffffffffu, 17, UDPH + n);
+  else if (renewing) ip_send(dhcp.server_mac, ip, dhcp.server, 17, UDPH + n);
   else ip_send(everyone, 0, 0xffffffffu, 17, UDPH + n);
   net_stats.dhcp_out++;
   dhcp.at = host.now_ms();
@@ -116,7 +119,7 @@ static void dhcp_input(const uint8_t *frame, const uint8_t *b, uint32_t n) {
     dhcp.tries = 0;
     dhcp.wait = 2000;
     dhcp_send(3);
-  } else if ((dhcp.state == D_REQUESTING || dhcp.state == D_RENEWING) && type == 5 && lease) {
+  } else if ((dhcp.state == D_REQUESTING || dhcp.state == D_RENEWING || dhcp.state == D_REBINDING) && type == 5 && lease) {
     ip = rd32(b + 16);
     mask = m;
     gateway = router;
@@ -125,7 +128,7 @@ static void dhcp_input(const uint8_t *frame, const uint8_t *b, uint32_t n) {
     dhcp.last = host.now_ms();
     copy(dhcp.server_mac, frame + 6, 6);
     dhcp.state = D_BOUND;
-  } else if ((dhcp.state == D_REQUESTING || dhcp.state == D_RENEWING) && type == 6) {
+  } else if ((dhcp.state == D_REQUESTING || dhcp.state == D_RENEWING || dhcp.state == D_REBINDING) && type == 6) {
     net_link_down();
   }
 }
@@ -154,7 +157,11 @@ static void dhcp_tick(void) {
       dhcp.xid = host.entropy();
       dhcp.wait = 10000;
       dhcp_send(3);
-    } else if (dhcp.state == D_RENEWING && since(dhcp.at, dhcp.wait)) {
+    } else if (dhcp.state == D_RENEWING && dhcp.age_s >= dhcp.lease_s - dhcp.lease_s / 8) {
+      dhcp.state = D_REBINDING;
+      dhcp.wait = 10000;
+      dhcp_send(3);
+    } else if ((dhcp.state == D_RENEWING || dhcp.state == D_REBINDING) && since(dhcp.at, dhcp.wait)) {
       dhcp_send(3);
       if (dhcp.wait < 60000) dhcp.wait *= 2;
     }
@@ -188,7 +195,9 @@ static int seq_le(uint32_t a, uint32_t b) { return (int32_t)(a - b) <= 0; }
 static uint32_t rx_free(const conn_t *c) { return NET_RX_WINDOW - (c->rx_head - c->rx_tail); }
 
 /* a segment with no connection behind it: flags and numbers given outright */
-static void tcp_raw(const uint8_t *to_mac, uint32_t to, uint16_t from_port, uint16_t to_port, uint32_t seq, uint32_t ack,
+/* 1 when the frame left; 0 when the link was busy, and then nothing of it
+ * may be counted as sent. */
+static int tcp_raw(const uint8_t *to_mac, uint32_t to, uint16_t from_port, uint16_t to_port, uint32_t seq, uint32_t ack,
                     uint8_t flags, uint32_t window, const uint8_t *data, uint32_t n, uint16_t mss_option) {
   uint8_t *t = out + ETH + IPH;
   uint32_t header = mss_option ? TCPH + 4 : TCPH;
@@ -203,22 +212,30 @@ static void tcp_raw(const uint8_t *to_mac, uint32_t to, uint16_t from_port, uint
   wr32(pseudo, ip); wr32(pseudo + 4, to);
   pseudo[8] = 0; pseudo[9] = 6; wr16(pseudo + 10, header + n);
   wr16(t + 16, fold(sum(t, header + n, sum(pseudo, 12, 0))));
+  if (!ip_send(to_mac, ip, to, 6, header + n)) return 0;
+  net_stats.tcp_out++;
   if (flags & F_RST) net_stats.resets_out++;
-  if (ip_send(to_mac, ip, to, 6, header + n)) net_stats.tcp_out++;
+  return 1;
 }
 
-static void tcp_segment(conn_t *c, uint32_t seq, uint8_t flags, const uint8_t *data, uint32_t n) {
-  tcp_raw(c->peer_mac, c->peer, c->local, c->remote, seq, c->rcv_nxt, flags, rx_free(c), data, n,
-          (flags & F_SYN) ? MSS : 0);
+/* Every segment carries the acknowledgement, so one that leaves settles a
+ * pending one; one the link refused settles nothing. */
+static int tcp_segment(conn_t *c, uint32_t seq, uint8_t flags, const uint8_t *data, uint32_t n) {
+  if (!tcp_raw(c->peer_mac, c->peer, c->local, c->remote, seq, c->rcv_nxt, flags, rx_free(c), data, n,
+               (flags & F_SYN) ? MSS : 0)) return 0;
   c->want_ack = 0;
+  return 1;
 }
 
 static void arm(conn_t *c) { c->timer_on = 1; c->timer_at = host.now_ms(); }
 
+/* Send what may be sent now. Nothing is counted as sent unless the link
+ * took it: a refused segment is offered again at the next tick (tcp_tick
+ * calls this for every connection), not left to the resend timer. */
 static void tcp_output(conn_t *c) {
   if (c->reset) return;
   if (c->state == SYN_RCVD) {
-    if (!c->timer_on) { tcp_segment(c, c->iss, F_SYN | F_ACK, 0, 0); arm(c); }
+    if (!c->timer_on && tcp_segment(c, c->iss, F_SYN | F_ACK, 0, 0)) arm(c);
     return;
   }
   for (;;) {
@@ -236,14 +253,13 @@ static void tcp_output(conn_t *c) {
     static uint8_t piece[MSS];
     uint32_t start = (c->tx_start + offset) % NET_TX_BUFFER;
     for (uint32_t i = 0; i < k; i++) piece[i] = c->tx[(start + i) % NET_TX_BUFFER];
+    if (!tcp_segment(c, c->snd_nxt, (uint8_t)(F_ACK | (k == pending ? F_PSH : 0)), piece, k)) break;
     if (!c->timing) { c->timing = 1; c->timed_seq = c->snd_nxt + k; c->timed_at = host.now_ms(); }
-    tcp_segment(c, c->snd_nxt, (uint8_t)(F_ACK | (k == pending ? F_PSH : 0)), piece, k);
     c->snd_nxt += k;
     if (seq_lt(c->snd_max, c->snd_nxt)) c->snd_max = c->snd_nxt;
     if (!c->timer_on) arm(c);
   }
-  if (c->app_closed && !c->fin_sent && c->snd_nxt - c->snd_una == c->tx_len) {
-    tcp_segment(c, c->snd_nxt, F_FIN | F_ACK, 0, 0);
+  if (c->app_closed && !c->fin_sent && c->snd_nxt - c->snd_una == c->tx_len && tcp_segment(c, c->snd_nxt, F_FIN | F_ACK, 0, 0)) {
     c->fin_sent = 1;
     c->snd_nxt++;
     if (seq_lt(c->snd_max, c->snd_nxt)) c->snd_max = c->snd_nxt;
@@ -262,7 +278,8 @@ static void conn_free(uint32_t i) {
 static void settle(uint32_t i) {
   conn_t *c = conns[i];
   if (!c) return;
-  int wire_done = c->reset || (c->fin_acked && c->peer_fin);
+  /* the peer's FIN is still to be acknowledged while want_ack stands */
+  int wire_done = c->reset || (c->fin_acked && c->peer_fin && !c->want_ack);
   if ((c->app_closed && wire_done) || (!c->accepted && c->reset)) conn_free(i);
 }
 
@@ -281,6 +298,9 @@ static int listening(uint16_t port) {
   return 0;
 }
 
+/* A connection's place and its header. The buffers come when the peer
+ * finishes the handshake (conn_open), so a SYN nobody follows up holds
+ * about a hundred bytes while its answer is retried, not the buffers. */
 static conn_t *conn_new(void) {
   uint32_t i = 0;
   while (i < conn_cap && conns[i]) i++;
@@ -293,11 +313,22 @@ static conn_t *conn_new(void) {
     conns = grown;
     conn_cap = cap;
   }
-  conn_t *c = host.alloc((uint32_t)sizeof *c);
+  conn_t *c = host.alloc((uint32_t)offsetof(conn_t, rx));
   if (!c) return 0;
   zero((uint8_t *)c, offsetof(conn_t, rx));
   conns[i] = c;
   return c;
+}
+
+/* The handshake is done: the connection gets its buffers. 0 when there is
+ * no memory for them. */
+static conn_t *conn_open(uint32_t i) {
+  conn_t *full = host.alloc((uint32_t)sizeof *full);
+  if (!full) return 0;
+  copy((uint8_t *)full, (const uint8_t *)conns[i], offsetof(conn_t, rx));
+  host.free(conns[i]);
+  conns[i] = full;
+  return full;
 }
 
 static void tcp_input(const uint8_t *frame, uint32_t from, const uint8_t *t, uint32_t n) {
@@ -342,7 +373,7 @@ static void tcp_input(const uint8_t *frame, uint32_t from, const uint8_t *t, uin
       c->snd_una = c->iss; c->snd_nxt = c->snd_max = c->iss + 1;
       c->rcv_nxt = seq + 1;
       c->peer_wnd = window;
-      c->cwnd = 2u * c->mss;
+      c->cwnd = 10u * c->mss; /* the initial window of RFC 6928 */
       c->rto = 1000;
       tcp_output(c);
       return;
@@ -354,7 +385,6 @@ static void tcp_input(const uint8_t *frame, uint32_t from, const uint8_t *t, uin
   }
 
   conn_t *c = conns[at];
-  copy(c->peer_mac, frame + 6, 6);
   if (flags & F_RST) {
     /* only one that lands in the window is believed */
     if (seq_le(c->rcv_nxt, seq) && seq_lt(seq, c->rcv_nxt + NET_RX_WINDOW + 1)) { conn_reset(c, 0); settle(at); }
@@ -363,6 +393,15 @@ static void tcp_input(const uint8_t *frame, uint32_t from, const uint8_t *t, uin
   if (c->state == SYN_RCVD) {
     if ((flags & F_SYN) && !(flags & F_ACK)) { c->timer_on = 0; tcp_output(c); return; } /* its SYN again: ours again */
     if (!(flags & F_ACK) || ack != c->iss + 1) return;
+    conn_t *full = conn_open(at);
+    if (!full) {
+      /* said outright, so the peer does not wait on a connection that cannot be served */
+      net_stats.refused_memory++;
+      conn_reset(c, 1);
+      settle(at);
+      return;
+    }
+    c = full;
     c->state = OPEN;
     c->snd_una = c->iss + 1;
     c->timer_on = 0;
@@ -371,6 +410,10 @@ static void tcp_input(const uint8_t *frame, uint32_t from, const uint8_t *t, uin
   } else if (flags & F_SYN) {
     return; /* a stray SYN on a live connection changes nothing */
   }
+
+  /* where the peer is reached follows its frames, but only ones that
+   * acknowledge what was really sent: a forged one does not move it */
+  if ((flags & F_ACK) && seq_le(c->snd_una, ack) && seq_le(ack, c->snd_max)) copy(c->peer_mac, frame + 6, 6);
 
   if (flags & F_ACK) {
     if (seq_lt(c->snd_una, ack) && seq_le(ack, c->snd_max)) {

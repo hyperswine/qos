@@ -46,7 +46,8 @@ between the two is in `loader.c`'s header.
 
 | | Logbook page (91,857 bytes) | Inventory page (148,349 bytes) |
 |---|---|---|
-| P4, 360 MHz, Wi-Fi | first byte 0.44-0.45 s, whole 0.59-0.60 s | first byte 0.85-0.86 s, whole 1.17-1.23 s |
+| P4, 360 MHz, PSRAM at 200 MHz, Wi-Fi | first byte 0.26-0.27 s, whole 0.32-0.34 s | first byte 0.47-0.49 s, whole 0.58-0.59 s |
+| the same, PSRAM at 20 MHz, 5,840-byte send buffer, no watcher | first byte 0.44-0.45 s, whole 0.59-0.60 s | first byte 0.85-0.86 s, whole 1.17-1.23 s |
 | P4, 40 MHz (the ROM's clock), Wi-Fi | first byte 2.1-2.2 s, whole 2.4-2.6 s | not measured |
 | Spectre-SPU, 54 MHz, UART at 1 Mbaud | first byte 2.4 s, whole 4.0 s | runs out of its 8 MiB |
 
@@ -54,7 +55,16 @@ Each row is three or four fetches of the first page from a Mac on the same
 network; the pages were the same bytes each time, and Inventory's is the
 size the host build serves. Heap after start: 30.6 MiB (Logbook), 30.1 MiB
 (Inventory). PSRAM check (`psram_test.c`, all 32 MiB written and read back
-at 360 MHz): 1.8 s to write, 1.1 s to read, no wrong word.
+at 360 MHz): 1.8 s to write, 1.1 s to read at 20 MHz; 0.40 s and 0.45 s
+at 200 MHz; no wrong word at either.
+
+The first row is this tree (both pages measured again after the changes
+were brought onto main: Inventory first byte 0.47-0.48 s, whole 0.57-0.58 s,
+the same bytes). What made the
+difference, in the order of its size: the PSRAM bus speed (the page is
+built in PSRAM), the send buffer (below), and the descriptor watcher, which
+took about 5 ms off the first byte. 48 fetches, 8 at a time, all returned
+the whole page.
 
 ## Settings and limits
 
@@ -87,8 +97,33 @@ at 360 MHz): 1.8 s to write, 1.1 s to read, no wrong word.
 - After code is written into PSRAM: write the data cache back and
   invalidate the instruction caches through the ROM (`psram_code_written`).
   `fence.i` alone left stale instructions.
-- The PSRAM bus runs at 20 MHz (ESP-IDF's slowest setting; its 200 MHz
-  needs the timing tuning, not ported). The caches hide most of it.
+- The PSRAM bus runs at 200 MHz (`-DPSRAM_BUS_DIVIDER=2`, the default;
+  4 is 100 MHz, 8 is 50 MHz, 20 is 20 MHz). Below divider 6 `psram.c` does
+  what ESP-IDF's `mspi_timing_by_dqs.c` does at every start: writes a
+  pattern at 20 MHz, reads it at speed with each of the four strobe phases
+  and each of the 31 pad-delay settings, and takes the middle of the
+  longest run that reads right. It prints what it found ("strobe phases
+  that read right ++++", "pad delays ... taking 17 of a run of 22") and
+  stops when no phase works or fewer than two delays in a row do. On this
+  board the result was the same at every start. Only the RAM-loaded path
+  was run with it; the flash-boot path calls the same `psram_start` but
+  was not run.
+- Each connection keeps `P4_NET_TX_BUFFER` bytes (default 128 KiB) of
+  what its peer has not acknowledged. A page larger than the buffer goes
+  out a bufferful a round trip, and a round trip over this Wi-Fi is 4 ms
+  or more: with the stack's own 5,840 bytes the Logbook page took
+  0.39-0.42 s, with 32 KiB or more 0.32-0.33 s.
+- The descriptor watcher (`-DOS_WATCHER`, hal/os/os.c): `Os.watchOpen`
+  and its family work here, in both the plain and the directional
+  (`watchArmEvents`) forms. Nothing interrupts; the scheduler asks
+  `hal_irq_claim` on every pass and a watcher with a ready descriptor
+  answers as a device would. A watcher's time limit was not exercised on
+  the board.
+- A chip whose revision is outside 0.1 to 2.x is refused before any ROM
+  address is called (`p4_revision_known`).
+- A frame stream from the C6 that loses its place fails the link, which
+  is then started again, instead of reading on. A join the C6 says
+  nothing about for a minute restarts the link too.
 - The console UART's receive count is in the UART's own 40 MHz clock
   domain: at 360 MHz, read the count once and take that many bytes
   (`p4_read`), or bytes are read that were never there.
@@ -101,7 +136,7 @@ at 360 MHz): 1.8 s to write, 1.1 s to read, no wrong word.
 
 ## Not done
 
-- Removable SD storage, PSRAM at 200 MHz and four-line SDIO writes.
+- Removable SD storage and four-line SDIO writes.
 - IPv6, outgoing connections, DNS, out-of-order reassembly.
 
 ## Standalone server on the Function EV, P4 revision 1.3
@@ -190,3 +225,11 @@ sample on each run agreed with the host to the displayed second. Resets
 used the serial adapter's reset line with power connected. Write
 interruptions were simulated on the host at 44 I/O boundaries. No
 physical power-cut, endurance or removable-card tests were performed.
+
+With the PSRAM at 200 MHz (later the same day, same board): the image built
+from this tree was written to the same slot and verified, and three hardware
+resets each ran the strobe tuning from flash (22 delay settings read right,
+the middle one taken, as when loaded over the UART), passed the ADC check,
+joined and served; the persisted boot count went 4, 5, 6 and the clock
+agreed with the host to the second. The table and selector already in flash
+were the same bytes and were not rewritten.

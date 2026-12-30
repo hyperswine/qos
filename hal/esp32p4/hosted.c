@@ -266,9 +266,15 @@ int hosted_receive(uint8_t *if_type, uint8_t *flags, const uint8_t **payload, ui
       const uint8_t *h = rx + rx_at;
       uint32_t len = h[2] | (uint32_t)h[3] << 8, offset = h[4] | (uint32_t)h[5] << 8;
       if (offset < HEADER || offset + len > sizeof rx - 4) {
-        /* not a header: nothing after it can be trusted either */
+        /* Not a header. Frames follow one another with nothing between
+         * them to find the next by, so the rest of the stream cannot be
+         * read either: the link has failed, and the caller starts it again
+         * (which resets the C6 and both counts). */
         hosted_stats.resyncs++;
+        say("hosted: the frame stream lost its place, header word ", h[0] | (uint32_t)h[1] << 8 | (uint32_t)h[2] << 16 | (uint32_t)h[3] << 24);
         rx_have = rx_at = 0;
+        linked = 0;
+        return -1;
       } else if (offset + len <= have) {
         *if_type = h[0] & 15;
         *flags = h[1];
@@ -289,8 +295,13 @@ int hosted_receive(uint8_t *if_type, uint8_t *flags, const uint8_t **payload, ui
   return 0;
 }
 
+static uint8_t frame[HEADER + HOSTED_PAYLOAD_MAX + 3];
+void hosted_forget(void) {
+  for (unsigned i = 0; i < sizeof frame; i++) frame[i] = 0;
+  for (unsigned i = 0; i < sizeof dma_data; i++) dma_data[i] = 0;
+}
+
 int hosted_send(uint8_t if_type, int more, const uint8_t *payload, uint32_t n) {
-  static uint8_t frame[HEADER + HOSTED_PAYLOAD_MAX + 3];
   if (!linked || n > HOSTED_PAYLOAD_MAX) return -1;
   uint32_t size = HEADER + n, need = (size + C6_BUFFER - 1) / C6_BUFFER;
   if (credit < need) {
@@ -335,6 +346,7 @@ int hosted_speed(unsigned divider, int four_lines) {
 
 int hosted_start(void) {
   linked = 0;
+  if (!p4_revision_known()) return 9; /* the ROM's cache calls above are at this revision's addresses */
   read_count = write_count = credit = rx_have = rx_at = 0;
   pulse_companion();
   int step = init_host();

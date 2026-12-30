@@ -17,10 +17,11 @@ static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
 
 /* ---- the host under the stack ---------------------------------------------- */
-static uint32_t now, drop_next, allocs_left = 1000000, live;
+static uint32_t now, drop_next, busy_next, allocs_left = 1000000, live;
 static uint8_t sent[64][1514];
 static uint32_t sent_n[64], sent_count;
 static int send_frame(const uint8_t *f, uint32_t n) {
+  if (busy_next) { busy_next--; return 0; } /* the link has no room now */
   if (drop_next) { drop_next--; return 1; } /* lost on the wire */
   if (sent_count < 64) { memcpy(sent[sent_count], f, n); sent_n[sent_count++] = n; }
   return 1;
@@ -273,6 +274,43 @@ int main(void) {
   tcp_in(40003, 80, 100, 0, 2, 65535, 0, 0, 1);
   CHECK(sent_count == 0 && net_stats.refused_memory == 1 && live == 2);
   allocs_left = 1000;
+
+  /* no memory for the buffers when the handshake completes: a reset, and nothing kept */
+  tcp_in(40005, 80, 100, 0, 2, 65535, 0, 0, 1);
+  uint32_t iss5 = last_seg().seq;
+  CHECK(live == 3);
+  allocs_left = 0;
+  clear();
+  tcp_in(40005, 80, 101, iss5 + 1, 0x10, 65535, 0, 0, 0);
+  CHECK(sent_count == 1 && (last_seg().flags & 4) && net_stats.refused_memory == 2 && live == 2);
+  CHECK(osnet_accept(80, who, sizeof who) == -1);
+  allocs_left = 1000;
+
+  /* a busy link: what it refused is not counted as sent, and goes at the
+   * next tick with no wait for the resend timer */
+  tcp_in(40006, 80, 100, 0, 2, 65535, 0, 0, 1);
+  uint32_t iss6 = last_seg().seq;
+  tcp_in(40006, 80, 101, iss6 + 1, 0x10, 65535, 0, 0, 0);
+  int id6 = osnet_accept(80, who, sizeof who);
+  clear();
+  busy_next = 1;
+  CHECK(osnet_write(id6, big, 100) == 100 && sent_count == 0);
+  net_tick(); /* no time has passed */
+  CHECK(sent_count == 1 && last_seg().seq == iss6 + 1 && last_seg().len == 100);
+  /* the same for the closing FIN and for an acknowledgement owed */
+  tcp_in(40006, 80, 101, iss6 + 101, 0x10, 65535, 0, 0, 0);
+  clear();
+  busy_next = 1;
+  osnet_close(id6);
+  CHECK(sent_count == 0);
+  net_tick();
+  CHECK(sent_count == 1 && (last_seg().flags & 1));
+  clear();
+  busy_next = 1;
+  tcp_in(40006, 80, 101, iss6 + 102, 0x11, 65535, 0, 0, 0);
+  CHECK(sent_count == 0 && live == 3);
+  net_tick();
+  CHECK(sent_count == 1 && last_seg().ack == 102 && live == 2);
 
   /* a peer that stops answering is given up on */
   tcp_in(40004, 80, 100, 0, 2, 65535, 0, 0, 1);

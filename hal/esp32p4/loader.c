@@ -51,6 +51,7 @@ static int byte_within(uint32_t us) {
 void p4_main(void) {
   p4_clock_init();
   p4_delay_us(1500000); /* a host that has just loaded this is not listening yet */
+  if (!p4_revision_known()) { p4_puts("P4 LOADER FAIL: unknown chip revision\n"); return; }
   if (!p4_cpu_fast()) p4_puts("P4 LOADER: the CPU PLL did not calibrate; staying on the 40 MHz crystal\n");
   uint32_t bytes = psram_start();
   if (!bytes) { p4_puts("P4 LOADER FAIL: no PSRAM\n"); return; }

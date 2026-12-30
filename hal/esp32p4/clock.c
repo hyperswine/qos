@@ -101,6 +101,7 @@ static void core_supply_fast(void) {
 }
 
 int p4_cpu_fast(void) {
+  if (!p4_revision_known()) return 0;
   core_supply_fast();
   REG(CK_POWER) |= XPD_CPLL | XPD_CPLL_I2C;
   REG(CK_POWER) |= CPLL_ICG;

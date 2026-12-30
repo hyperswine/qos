@@ -1,15 +1,39 @@
 /* psram.c -- see psram.h.
  *
  * The sequence and every register address and bit position are ESP-IDF
- * v5.4's for chip revisions below 3 (esp_psram_impl_ap_hex.c at its 20 MHz
- * setting, psram_ctrlr_ll.h, clk_tree_ll.h, ldo_ll.h, mmu_ll.h, cache_hal.c;
- * the numbers were printed from soc/esp32p4/register/hw_ver1 by the host
- * compiler, not copied by hand). 20 MHz is the one speed ESP-IDF runs
- * without measuring the data-strobe timing on each board; the 200 MHz
- * setting needs that tuning and is not done here.
+ * v5.4's for chip revisions below 3 (esp_psram_impl_ap_hex.c,
+ * psram_ctrlr_ll.h, clk_tree_ll.h, ldo_ll.h, mmu_ll.h, cache_hal.c, and for
+ * the strobe timing mspi_timing_by_dqs.c, mspi_timing_tuning.c and
+ * mspi_timing_tuning_ll.h; the numbers were printed from
+ * soc/esp32p4/register/hw_ver1 by the host compiler, not copied by hand).
+ *
+ * Two ways to run the bus, chosen by PSRAM_BUS_DIVIDER (the 400 MHz memory
+ * PLL over it):
+ *
+ *   6 or more (66.7 MHz and slower): the memory's latency code 2, which its
+ *   maker gives for clocks up to 66 MHz, and no measuring. ESP-IDF offers
+ *   20 MHz this way; on the board the whole-memory test also passed at 40,
+ *   50 and 66.7 MHz (30 December 2026, one board, room temperature).
+ *
+ *   2 or 4 (200 or 100 MHz): ESP-IDF's 200 MHz setting, latency code 4, and
+ *   its measurement of the data strobe on this board at every start
+ *   (tune(), below). At these speeds the window in which a read samples
+ *   right is a fraction of a nanosecond wide and sits in a different place
+ *   on each board, so a fixed setting is not enough.
+ *
+ * Whatever the final speed, the mode registers, the first word and the
+ * tuning pattern are written at 20 MHz, where no timing is in doubt.
  */
 #include "psram.h"
 #include "p4.h"
+
+/* The wire runs at the 400 MHz memory PLL over this, which must be even
+ * (the clock's two halves are equal). */
+#ifndef PSRAM_BUS_DIVIDER
+#define PSRAM_BUS_DIVIDER 2
+#endif
+_Static_assert(PSRAM_BUS_DIVIDER >= 2 && PSRAM_BUS_DIVIDER % 2 == 0 && PSRAM_BUS_DIVIDER <= 256, "PSRAM_BUS_DIVIDER must be even, 2 to 256");
+#define TUNED (PSRAM_BUS_DIVIDER < 6)
 
 enum {
   /* regulator channel 2 (PMU ext_ldo[3]): supplies the PSRAM and the memory PLL */
@@ -49,12 +73,22 @@ enum {
   M3_CLOCK = 0x5008f014, M3_DDR = 0x5008f0d4,
   /* the memory's commands: each opcode byte goes out twice, once per clock edge */
   CMD_READ = 0x0000, CMD_WRITE = 0x8080, CMD_REG_READ = 0x4040, CMD_REG_WRITE = 0xc0c0,
-  /* latency for clocks up to 66 MHz, as cycles less one, two edges each */
+  /* latency, as cycles less one, two edges each: the memory's codes for
+   * clocks up to 200 MHz when the strobe is tuned, up to 66 MHz otherwise */
+#if TUNED
+  RD_DUMMY = 2 * (14 - 1), RD_REG_DUMMY = 2 * (7 - 1), WR_DUMMY = 2 * (7 - 1), RD_LATENCY = 4, WR_LATENCY = 1,
+#else
   RD_DUMMY = 2 * (10 - 1), RD_REG_DUMMY = 2 * (5 - 1), WR_DUMMY = 2 * (5 - 1), RD_LATENCY = 2, WR_LATENCY = 2,
-  MPLL_MHZ = 400, BUS_DIVIDER = 20, /* 20 MHz on the wire */
+#endif
+  MPLL_MHZ = 400, BUS_DIVIDER = PSRAM_BUS_DIVIDER, SLOW_DIVIDER = 20,
+  /* pad fields: the strobes' phase and their two delay lines, the other pads' delay line */
+  DQS_PHASE_S = 1, DQS_PHASE_M = 3u << 1, DQS_DELAY_90_S = 7, DQS_DELAY_90_M = 15u << 7,
+  DQS_DELAY_270_S = 17, DQS_DELAY_270_M = 15u << 17, PIN_DELAY_S = 4, PIN_DELAY_M = 15u << 4,
+  FIFO_BYTES = 64, /* the most one command carries */
   PAGE = 0x10000,
 };
 #define SOC_CLK_PSRAM_SYS_EN BIT(31)
+
 
 /* ROM entry points, chip revision 1 */
 typedef struct {
@@ -102,8 +136,8 @@ static int mpll_start(void) {
 /* ---- single commands, through the ROM's driver on controller 3 ------------- */
 static void command(uint16_t cmd, uint32_t addr, uint32_t dummy, uint8_t *tx, uint32_t tx_bits, uint8_t *rx, uint32_t rx_bits) {
   /* the ROM reads and writes whole words */
-  static uint32_t out[2], in[2];
-  out[0] = out[1] = in[0] = in[1] = 0;
+  static uint32_t out[FIFO_BYTES / 4], in[FIFO_BYTES / 4];
+  for (uint32_t i = 0; i < FIFO_BYTES / 4; i++) out[i] = in[i] = 0;
   for (uint32_t i = 0; i < tx_bits / 8; i++) out[i / 4] |= (uint32_t)tx[i] << (8 * (i % 4));
   rom_spi_set_op_mode(3, OPI_DTR_MODE);
   rom_spi_cmd_t c = {cmd, 16, &addr, 32, tx_bits ? out : 0, tx_bits, rx_bits ? in : 0, rx_bits, dummy};
@@ -117,7 +151,110 @@ static void reg_write(uint32_t number, uint8_t value, uint8_t next) {
   command(CMD_REG_WRITE, number, 0, two, 16, 0, 0);
 }
 
+/* both controllers' bus clocks: the PLL over the divider, even duty */
+static void bus_clock(uint32_t divider) {
+  uint32_t clock = (divider - 1) << 16 | (divider / 2 - 1) << 8 | (divider - 1);
+  REG(M2_SRAM_CLK) = clock;
+  REG(M3_CLOCK) = clock;
+}
+
+/* ---- strobe timing ----------------------------------------------------------
+ * The memory sends a strobe beside its data; the pads can shift that strobe
+ * by one of four phases and delay it, or the data, by one of sixteen steps.
+ * tune() finds the settings at which reads come back right, as ESP-IDF
+ * does: a known pattern is written at 20 MHz, then read at full speed under
+ * each phase, and then, with the phase chosen, under each of 31 delay
+ * settings a hundred times each. The phase taken is the first of the
+ * longest run that read right; the delay taken is the middle of the longest
+ * run of settings that read right every time.
+ *
+ * Nothing here falls back: if no setting reads right, or only one delay
+ * step does (no margin either side), the memory is not started and the line
+ * says what was found. The choice is made once, at this temperature. */
+#if TUNED
+enum { TUNE_ADDR = 0x80, TUNE_BYTES = 128, PHASES = 4, DELAYS = 31, DELAY_READS = 100 };
+static const uint32_t tune_pattern[TUNE_BYTES / 4] = {
+  0x7f786655, 0xa5ff005a, 0x3f3c33aa, 0xa5ff5a00, 0x1f1e9955, 0xa5005aff, 0x0f0fccaa, 0xa55a00ff,
+  0x07876655, 0xffa55a00, 0x03c333aa, 0xff00a55a, 0x01e19955, 0xff005aa5, 0x00f0ccaa, 0xff5a00a5,
+  0x80786655, 0x00a5ff5a, 0xc03c33aa, 0x00a55aff, 0xe01e9355, 0x00ff5aa5, 0xf00fccaa, 0x005affa5,
+  0xf8876655, 0x5aa5ff00, 0xfcc333aa, 0x5affa500, 0xfee19955, 0x5a00a5ff, 0x11f0ccaa, 0x5a00ffa5};
+
+static void strobe_phase(unsigned phase) {
+  field(PAD_DQS_0, DQS_PHASE_M, DQS_PHASE_S, phase);
+  field(PAD_DQS_1, DQS_PHASE_M, DQS_PHASE_S, phase);
+}
+/* setting 0..14 delays the strobes by 15..1 steps, 15 delays nothing,
+ * 16..30 delay every other pad by 1..15 steps */
+static void pad_delays(unsigned setting) {
+  unsigned strobe = setting < 15 ? 15 - setting : 0, others = setting > 15 ? setting - 15 : 0;
+  for (uint32_t pad = PAD_FIRST; pad <= PAD_DQS_1; pad += 4) {
+    if (pad == PAD_DQS_0 || pad == PAD_DQS_1) {
+      field(pad, DQS_DELAY_90_M, DQS_DELAY_90_S, strobe);
+      field(pad, DQS_DELAY_270_M, DQS_DELAY_270_S, strobe);
+    } else field(pad, PIN_DELAY_M, PIN_DELAY_S, others);
+  }
+}
+static int pattern_reads_right(void) {
+  uint8_t back[FIFO_BYTES];
+  const uint8_t *want = (const uint8_t *)tune_pattern;
+  int right = 1;
+  for (uint32_t at = 0; at < TUNE_BYTES; at += FIFO_BYTES) {
+    command(CMD_READ, TUNE_ADDR + at, RD_DUMMY, 0, 0, back, FIFO_BYTES * 8);
+    for (uint32_t i = 0; i < FIFO_BYTES; i++) if (back[i] != want[at + i]) right = 0;
+  }
+  return right;
+}
+/* the longest run of nonzero entries: its length, and through *end its last index */
+static unsigned longest_run(const uint8_t *good, unsigned n, unsigned *end) {
+  unsigned best = 0, run = 0;
+  for (unsigned i = 0; i < n; i++) {
+    run = good[i] ? run + 1 : 0;
+    if (run > best) { best = run; *end = i; }
+  }
+  return best;
+}
+static void say_marks(const uint8_t *good, unsigned n) {
+  for (unsigned i = 0; i < n; i++) p4_putc(good[i] ? '+' : '.');
+}
+
+/* Called with the bus at 20 MHz, the strobes at phase 0 and no pad delayed;
+ * leaves the bus at full speed with the chosen settings, or answers 0. */
+static int tune(void) {
+  uint8_t good[DELAYS];
+  unsigned end = 0, run;
+  for (uint32_t at = 0; at < TUNE_BYTES; at += FIFO_BYTES)
+    command(CMD_WRITE, TUNE_ADDR + at, WR_DUMMY, (uint8_t *)tune_pattern + at, FIFO_BYTES * 8, 0, 0);
+  if (!pattern_reads_right()) { p4_puts("psram: the tuning pattern did not read back at 20 MHz\n"); return 0; }
+  bus_clock(BUS_DIVIDER);
+
+  for (unsigned phase = 0; phase < PHASES; phase++) {
+    strobe_phase(phase);
+    good[phase] = (uint8_t)pattern_reads_right();
+  }
+  run = longest_run(good, PHASES, &end);
+  p4_puts("psram: strobe phases that read right "); say_marks(good, PHASES);
+  if (!run) { p4_puts(": none, so the memory cannot run at this speed\n"); return 0; }
+  unsigned phase = end - run + 1;
+  p4_puts(", taking "); p4_dec(phase); p4_puts("\n");
+  strobe_phase(phase);
+
+  for (unsigned setting = 0; setting < DELAYS; setting++) {
+    pad_delays(setting);
+    good[setting] = 1;
+    for (unsigned i = 0; i < DELAY_READS && good[setting]; i++) good[setting] = (uint8_t)pattern_reads_right();
+  }
+  run = longest_run(good, DELAYS, &end);
+  p4_puts("psram: pad delays that read right "); say_marks(good, DELAYS);
+  if (run < 2) { p4_puts(": no two together, so there is no margin at this speed\n"); pad_delays(15); return 0; }
+  unsigned setting = end - run / 2;
+  p4_puts(", taking "); p4_dec(setting); p4_puts(" of a run of "); p4_dec(run); p4_puts("\n");
+  pad_delays(setting);
+  return 1;
+}
+#endif
+
 uint32_t psram_start(void) {
+  if (!p4_revision_known()) return 0;
   /* supply: 1.9 V nominal (dref 7, mul 5 is the nearest step to it), owned
    * by software, with ripple suppression, as ESP-IDF sets channel 2 */
   REG(LDO_CTL) &= ~(uint32_t)LDO_TIEH;
@@ -138,10 +275,13 @@ uint32_t psram_start(void) {
   field(PERI_CLK_CTRL00, PSRAM_CLK_SRC_M, PSRAM_CLK_SRC_S, 1); /* the memory PLL */
   field(PERI_CLK_CTRL00, PSRAM_CORE_DIV_M, 16, 0);             /* undivided into the controller */
 
-  /* pads: drive strength 2 on the data, clock and select pads, and the two strobes powered */
+  /* pads: drive strength 2 on the data, clock and select pads, the two
+   * strobes powered, and no strobe shifted or pad delayed */
   for (uint32_t pad = PAD_FIRST; pad <= PAD_DQS_1; pad += 4) {
-    if (pad == PAD_DQS_0 || pad == PAD_DQS_1) { field(pad, 3u << 15, 15, 2); REG(pad) |= 1; }
-    else field(pad, 3u << 12, 12, 2);
+    if (pad == PAD_DQS_0 || pad == PAD_DQS_1) {
+      field(pad, 3u << 15, 15, 2);
+      REG(pad) = (REG(pad) | 1) & ~(uint32_t)(DQS_PHASE_M | DQS_DELAY_90_M | DQS_DELAY_270_M);
+    } else { field(pad, 3u << 12, 12, 2); field(pad, PIN_DELAY_M, PIN_DELAY_S, 0); }
   }
   /* chip select timing; no error-correcting layout */
   REG(M2_SMEM_AC) |= CS_SETUP | CS_HOLD;
@@ -151,24 +291,35 @@ uint32_t psram_start(void) {
   REG(M2_SMEM_AC) &= ~(uint32_t)ECC_16TO18;
   REG(M2_ECC_CTRL) &= ~(uint32_t)ECC_ADDR_EN;
   REG(M2_PMS0_ATTR) &= ~(uint32_t)PMS_ECC;
-  /* both controllers' bus clocks: the PLL over BUS_DIVIDER, even duty */
-  uint32_t clock = (BUS_DIVIDER - 1) << 16 | (BUS_DIVIDER / 2 - 1) << 8 | (BUS_DIVIDER - 1);
-  REG(M2_SRAM_CLK) = clock;
-  REG(M3_CLOCK) = clock;
+  /* both controllers' bus clocks, slow while the memory is set up */
+  bus_clock(SLOW_DIVIDER);
   REG(M2_SMEM_TIMING_CALI) |= DLL_TIMING_CALI;
   REG(M2_TIMING_CALI) |= DLL_TIMING_CALI;
 
-  /* the memory's mode registers: fixed latency, 16 data lines, 2 KiB wrap with row crossing */
+  /* the memory's mode registers: fixed latency, 16 data lines, 2 KiB wrap
+   * with row crossing. Register 0 is written before anything is read: a
+   * register read waits by the latency code the memory holds, and after a
+   * restart without a power cut that is whatever the last program set, so
+   * only once it is written is a read's timing known. Its other bits are
+   * the drive strength (0, full) and two the data sheet reserves as 0;
+   * register 1, sent with it, cannot be written. */
   uint8_t mr[2];
-  reg_read(0, mr);
-  uint8_t mr0 = (uint8_t)((mr[0] & 0xc0) | 1 << 5 | RD_LATENCY << 2 | 0), mr1 = mr[1];
+  uint8_t mr0 = (uint8_t)(1 << 5 | RD_LATENCY << 2 | 0);
+  reg_write(0, mr0, 0);
   reg_read(4, mr);
   uint8_t mr4 = (uint8_t)((mr[0] & 0x1f) | WR_LATENCY << 5);
-  reg_write(0, mr0, mr1);
   reg_write(4, mr4, 0);
   reg_read(8, mr);
   uint8_t mr8 = (uint8_t)((mr[0] & 0xb0) | 1 << 6 | 1 << 3 | 3);
   reg_write(8, mr8, 0);
+  /* and they must read back as set, or nothing after this means anything */
+  uint8_t now0[2], now4[2], now8[2];
+  reg_read(0, now0); reg_read(4, now4); reg_read(8, now8);
+  if ((now0[0] & 0x3f) != mr0 || now4[0] != mr4 || (now8[0] & 0x4f) != (mr8 & 0x4f)) {
+    p4_puts("psram: mode registers 0, 4, 8 wrote "); p4_hex8(mr0); p4_putc(' '); p4_hex8(mr4); p4_putc(' '); p4_hex8(mr8);
+    p4_puts(" and read "); p4_hex8(now0[0]); p4_putc(' '); p4_hex8(now4[0]); p4_putc(' '); p4_hex8(now8[0]); p4_puts("\n");
+    return 0;
+  }
 
   /* is anything there: one word written and read back through the command path */
   uint8_t ref[4] = {0x8d, 0x7c, 0x6b, 0x5a}, back[4] = {0};
@@ -184,6 +335,12 @@ uint32_t psram_start(void) {
   unsigned density = mr[0] & 7;
   uint32_t bytes = density == 1 ? 4u << 20 : density == 3 ? 8u << 20 : density == 5 ? 16u << 20 : density == 7 ? 32u << 20 : density == 6 ? 64u << 20 : 0;
   if (!bytes) { p4_puts("psram: unknown density code "); p4_dec(density); p4_puts("\n"); return 0; }
+
+#if TUNED
+  if (!tune()) return 0;
+#else
+  bus_clock(BUS_DIVIDER);
+#endif
 
   /* how the cache reads and writes it */
   REG(M2_CACHE_SCTRL) |= USR_WCMD | USR_RCMD | SADDR_4BYTE | USR_WR_DUMMY | USR_RD_DUMMY;
@@ -203,8 +360,8 @@ uint32_t psram_start(void) {
   REG(M3_DDR) |= VAR_DUMMY;
 
   /* the second-level cache in front of it, at the largest size this
-   * chip revision's ROM sets up (the memory is slow at this bus speed, so
-   * every line kept saves microseconds; asked for 512 KiB, the memory test
+   * chip revision's ROM sets up (a line fetched from the memory costs about a
+   * microsecond, so every line kept counts; asked for 512 KiB, the memory test
    * reads back wrong words from 32 KiB on), then the map: page n of the memory at PSRAM_BASE + n * 64 KiB */
   rom_cache_disable_l2();
   rom_cache_set_l2_mode(CACHE_SIZE_256K, 8, CACHE_LINE_64B);
