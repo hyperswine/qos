@@ -58,8 +58,9 @@ size the host build serves. Heap after start: 30.6 MiB (Logbook), 30.1 MiB
 at 360 MHz): 1.8 s to write, 1.1 s to read at 20 MHz; 0.40 s and 0.45 s
 at 200 MHz; no wrong word at either.
 
-The first row is this tree (Logbook measured again after the changes were
-brought onto main; Inventory on the branch they came from). What made the
+The first row is this tree (both pages measured again after the changes
+were brought onto main: Inventory first byte 0.47-0.48 s, whole 0.57-0.58 s,
+the same bytes). What made the
 difference, in the order of its size: the PSRAM bus speed (the page is
 built in PSRAM), the send buffer (below), and the descriptor watcher, which
 took about 5 ms off the first byte. 48 fetches, 8 at a time, all returned
@@ -224,3 +225,11 @@ sample on each run agreed with the host to the displayed second. Resets
 used the serial adapter's reset line with power connected. Write
 interruptions were simulated on the host at 44 I/O boundaries. No
 physical power-cut, endurance or removable-card tests were performed.
+
+With the PSRAM at 200 MHz (later the same day, same board): the image built
+from this tree was written to the same slot and verified, and three hardware
+resets each ran the strobe tuning from flash (22 delay settings read right,
+the middle one taken, as when loaded over the UART), passed the ADC check,
+joined and served; the persisted boot count went 4, 5, 6 and the clock
+agreed with the host to the second. The table and selector already in flash
+were the same bytes and were not rewritten.
