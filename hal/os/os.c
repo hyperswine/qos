@@ -15,9 +15,13 @@
  *   Connections are whatever implements hal/os/osnet.h on the board.
  *
  * What a board without these has no way to do answers an Err that says so
- * (Os.run, Os.exec, Os.connect, the interrupt-driven watcher): nothing
- * here pretends to succeed. std/poller falls back to asking Os.poll on a
- * timer when Os.watchOpen fails, which is how readiness works here.
+ * (Os.run, Os.exec, Os.connect): nothing here pretends to succeed.
+ *
+ * Readiness: a board built with OS_WATCHER has the descriptor watcher
+ * (below, at Os.watch*), so an actor waiting for a connection or a request
+ * sleeps in its mailbox and is woken the moment the stack has something.
+ * Without it Os.watchOpen answers an Err and std/poller asks Os.poll on a
+ * timer, which costs up to 5 ms a wait.
  *
  * Descriptors are small numbers from one table, reused lowest first as on
  * POSIX. 0, 1 and 2 are never given out. One hart: no locking. */
@@ -466,8 +470,194 @@ static V h_poll(V fdsv) {
 }
 FPR_FN(fpr_g_Os_x2epoll, h_poll, 1);
 
-/* No interrupt announces a ready descriptor here: std/poller, told so,
- * asks Os.poll on a timer instead. */
+/* ---- Os.watch*: waiting on descriptors without a timer ---------------------
+ *   Os.watchOpen       : Unit -> Result Int String   a watcher; its interrupt source
+ *   Os.watchArm        : Int -> List Int -> Unit     wait until one of these is readable (Nil: on none)
+ *   Os.watchTake       : Int -> List Int             what was ready, and forget it
+ *   Os.watchArmEvents  : Int -> List (Int, Int) -> Int -> Result Unit String
+ *                        wait on (descriptor, mask) pairs, mask 1 readable,
+ *                        2 writable, 3 either, for at most that many
+ *                        microseconds (-1: no limit)
+ *   Os.watchTakeEvents : Int -> List (Int, Int)      what was ready and how; Nil after a time limit
+ *   Os.watchClose      : Int -> Bool                 True once closed
+ *
+ * The hosted machine's contract (machine/posix/os_watch.c in the FP-RISC
+ * tree): one-shot, so after a raise the watcher waits on nothing until it
+ * is armed again; level-triggered underneath, so what arrived while it was
+ * disarmed is found by the next arm; a bad descriptor counts as ready in
+ * both directions; arming by events drops readiness not yet taken, so a
+ * replaced set leaves nothing behind. Os.watchArm is the events form with
+ * every mask 1 and no limit, except that, as there, it keeps what is not
+ * yet taken.
+ *
+ * There a host thread blocks in poll(2) and raises an interrupt. Here
+ * nothing blocks and nothing interrupts: the scheduler asks for a pending
+ * interrupt on every pass (hal_irq_claim), the board passes the question on
+ * to os_watch_claim, and that looks at the armed descriptors and the
+ * clock. The stack itself is moved along by the board's osnet_poll, which
+ * the scheduler's idle wait calls, so with every actor waiting the loop is:
+ * poll the link, look at the descriptors, deliver. A watcher's source is
+ * claimed once and stays masked until the bound actor acknowledges it
+ * (Sys.irqAck), as a device's would.
+ *
+ * Sources count from 1 and a closed one is given out again. One hart: no
+ * locking. */
+#ifdef OS_WATCHER
+typedef struct { sw fd; uint8_t mask; } event_t;
+typedef struct {
+  uint8_t open, armed, masked;
+  event_t *want, *ready;
+  uint32_t nwant, cap_want, nready, cap_ready;
+  uint64_t deadline; /* on hal_mtime's clock; 0: none */
+} watch_t;
+static watch_t *watches; /* source s is watches[s - 1] */
+static uint32_t watch_cap;
+enum { MTIME_PER_US = 10 }; /* the runtime's timebase is 10 MHz */
+
+static watch_t *watch_of(V irqv, const char *who) {
+  if (!ISINT(irqv)) fpr_cpanic(who);
+  sw s = UNTAG(irqv);
+  if (s < 1 || (uw)s > watch_cap || !watches[s - 1].open) fpr_cpanic(who);
+  return &watches[s - 1];
+}
+static int watch_room(event_t **list, uint32_t *cap, uint32_t need) {
+  if (need <= *cap) return 1;
+  uint32_t c = *cap ? *cap : 16;
+  while (c < need) c *= 2;
+  event_t *grown = *list ? buddy_realloc(*list, c * sizeof **list) : buddy_alloc(c * sizeof **list);
+  if (!grown) return 0;
+  *list = grown;
+  *cap = c;
+  return 1;
+}
+static int is_cons(V c) { return ISPTR(c) && TID(c) == T_LIST && ((hdr_t *)c)->var == 1; }
+#define FIELD(c, i) (((V *)((char *)(c) + 8))[i])
+
+static V h_watch_open(V u) {
+  (void)u;
+  uint32_t i = 0;
+  while (i < watch_cap && watches[i].open) i++;
+  if (i >= watch_cap) {
+    uint32_t cap = watch_cap ? watch_cap * 2 : 4;
+    watch_t *grown = watches ? buddy_realloc(watches, cap * sizeof *grown) : buddy_alloc(cap * sizeof *grown);
+    if (!grown) return err("out of memory");
+    for (uint32_t k = watch_cap; k < cap; k++) grown[k] = (watch_t){0};
+    watches = grown;
+    watch_cap = cap;
+  }
+  watches[i] = (watch_t){.open = 1};
+  return ok(TAG((sw)i + 1));
+}
+FPR_FN(fpr_g_Os_x2ewatchOpen, h_watch_open, 1);
+
+static V h_watch_arm(V irqv, V fdsv) {
+  watch_t *w = watch_of(irqv, "Os.watchArm: no such watcher");
+  w->nwant = 0;
+  for (V c = fdsv; is_cons(c); c = FIELD(c, 1)) {
+    V f = FIELD(c, 0);
+    if (!ISINT(f)) fpr_cpanic("Os.watchArm: a descriptor is not an Int");
+    if (!watch_room(&w->want, &w->cap_want, w->nwant + 1)) fpr_cpanic("Os.watchArm: out of memory");
+    w->want[w->nwant++] = (event_t){UNTAG(f), 1};
+  }
+  w->deadline = 0;
+  w->armed = w->nwant > 0;
+  return V_UNIT;
+}
+FPR_FN(fpr_g_Os_x2ewatchArm, h_watch_arm, 2);
+
+static V h_watch_arm_events(V irqv, V eventsv, V usv) {
+  if (!ISINT(usv) || UNTAG(usv) < -1) return err("invalid watcher timeout");
+  uint32_t n = 0;
+  for (V c = eventsv; is_cons(c); c = FIELD(c, 1)) {
+    V pair = FIELD(c, 0);
+    if (!ISPTR(pair) || TID(pair) != T_TUP2) return err("watch event must be (fd, mask)");
+    V fd = FIELD(pair, 0), mask = FIELD(pair, 1);
+    if (!ISINT(fd) || UNTAG(fd) < 0) return err("invalid watch descriptor");
+    if (!ISINT(mask) || UNTAG(mask) < 1 || UNTAG(mask) > 3) return err("invalid watch direction");
+    n++;
+  }
+  watch_t *w = watch_of(irqv, "Os.watchArmEvents: no such watcher");
+  w->nready = 0; /* a new set must not inherit the old one's readiness */
+  w->nwant = 0;
+  w->deadline = 0;
+  w->armed = 0;
+  /* without room it fails disarmed: the old set is not left watching */
+  if (!watch_room(&w->want, &w->cap_want, n)) return err("out of memory");
+  for (V c = eventsv; is_cons(c); c = FIELD(c, 1)) {
+    V pair = FIELD(c, 0);
+    w->want[w->nwant++] = (event_t){UNTAG(FIELD(pair, 0)), (uint8_t)UNTAG(FIELD(pair, 1))};
+  }
+  if (UNTAG(usv) >= 0) w->deadline = hal_mtime() + (uint64_t)UNTAG(usv) * MTIME_PER_US + 1; /* never the 0 that means none */
+  w->armed = n > 0 || w->deadline;
+  return ok(V_UNIT);
+}
+FPR_FN(fpr_g_Os_x2ewatchArmEvents, h_watch_arm_events, 3);
+
+/* The list is built from a buffer the watcher no longer holds: building it
+ * allocates, and an allocation may let another actor run. */
+static V watch_take(V irqv, int events, const char *who) {
+  watch_t *w = watch_of(irqv, who);
+  event_t *got = w->ready;
+  uint32_t n = w->nready;
+  w->ready = 0;
+  w->nready = w->cap_ready = 0;
+  V list = V_NIL;
+  while (n) {
+    event_t e = got[--n];
+    V item = TAG(e.fd);
+    if (events) {
+      V pair[2] = {item, TAG((sw)e.mask)};
+      item = cell(T_TUP2, 0, 2, pair);
+    }
+    list = cons(item, list);
+  }
+  if (got) buddy_free(got);
+  return list;
+}
+static V h_watch_take(V irqv) { return watch_take(irqv, 0, "Os.watchTake: no such watcher"); }
+FPR_FN(fpr_g_Os_x2ewatchTake, h_watch_take, 1);
+static V h_watch_take_events(V irqv) { return watch_take(irqv, 1, "Os.watchTakeEvents: no such watcher"); }
+FPR_FN(fpr_g_Os_x2ewatchTakeEvents, h_watch_take_events, 1);
+
+static V h_watch_close(V irqv) {
+  watch_t *w = watch_of(irqv, "Os.watchClose: no such watcher");
+  if (w->want) buddy_free(w->want);
+  if (w->ready) buddy_free(w->ready);
+  *w = (watch_t){0};
+  return V_TRUE;
+}
+FPR_FN(fpr_g_Os_x2ewatchClose, h_watch_close, 1);
+
+/* The source of a watcher with something ready or its time limit passed,
+ * now disarmed and masked, or 0. Called on every pass of the scheduler: it
+ * allocates only when a ready list grows, and touches no device (the clock
+ * is read only for a watcher that has a limit). */
+sw os_watch_claim(void) {
+  for (uint32_t i = 0; i < watch_cap; i++) {
+    watch_t *w = &watches[i];
+    if (!w->open || !w->armed || w->masked) continue;
+    uint32_t before = w->nready;
+    for (uint32_t k = 0; k < w->nwant; k++) {
+      sw n = w->want[k].fd;
+      const fd_t *f = n >= FIRST_FD && (uw)n < fd_cap && fds[n].kind ? &fds[n] : 0;
+      uint8_t mask = !f ? 3 : (uint8_t)(w->want[k].mask & ((fd_readable(f) ? 1 : 0) | (f->kind != CONN || osnet_writable(f->id) ? 2 : 0)));
+      if (!mask) continue;
+      if (!watch_room(&w->ready, &w->cap_ready, w->nready + 1)) fpr_cpanic("Os.watch: out of memory");
+      w->ready[w->nready++] = (event_t){n, mask};
+    }
+    if (w->nready == before && !(w->deadline && hal_mtime() >= w->deadline)) continue;
+    w->armed = 0;
+    w->deadline = 0;
+    w->masked = 1;
+    return (sw)i + 1;
+  }
+  return 0;
+}
+void os_watch_ack(uw source) {
+  if (source >= 1 && source <= watch_cap) watches[source - 1].masked = 0;
+}
+#else
+/* No watcher on this board: std/poller, told so, asks Os.poll on a timer. */
 static V h_watch_open(V u) { MARK('W'); (void)u; return err("no descriptor watcher on this board"); }
 FPR_FN(fpr_g_Os_x2ewatchOpen, h_watch_open, 1);
 static V h_watch_arm(V irq, V fdsv) { (void)irq; (void)fdsv; fpr_cpanic("Os.watchArm: no watcher was opened (Os.watchOpen fails on this board)"); return V_UNIT; }
@@ -476,6 +666,11 @@ static V h_watch_take(V irq) { (void)irq; fpr_cpanic("Os.watchTake: no watcher w
 FPR_FN(fpr_g_Os_x2ewatchTake, h_watch_take, 1);
 static V h_watch_close(V irq) { (void)irq; return V_TRUE; }
 FPR_FN(fpr_g_Os_x2ewatchClose, h_watch_close, 1);
+static V h_watch_arm_events(V irq, V events, V us) { (void)irq; (void)events; (void)us; fpr_cpanic("Os.watchArmEvents: no watcher was opened (Os.watchOpen fails on this board)"); return V_UNIT; }
+FPR_FN(fpr_g_Os_x2ewatchArmEvents, h_watch_arm_events, 3);
+static V h_watch_take_events(V irq) { (void)irq; fpr_cpanic("Os.watchTakeEvents: no watcher was opened (Os.watchOpen fails on this board)"); return V_NIL; }
+FPR_FN(fpr_g_Os_x2ewatchTakeEvents, h_watch_take_events, 1);
+#endif
 
 /* ---- listeners ----------------------------------------------------------- */
 static V h_listen(V addrv, V portv) { MARK('L');
@@ -527,6 +722,12 @@ FPR_FN(fpr_g_Os_x2etzOffset, h_tz_offset, 1);
 /* ---- the rest of a hosted machine ---------------------------------------- */
 static V h_run(V argv, V in, V cwd, V env, V ms) { (void)argv; (void)in; (void)cwd; (void)env; (void)ms; return err("no other programs to run on this board"); }
 FPR_FN(fpr_g_Os_x2erun, h_run, 5);
+/* Native.attach : String -> Result String String. std/reloadgate (behind
+ * std/live's reload of a rebuilt program) asks the machine to load compiled
+ * code from a file. Nothing is loaded into this kernel: its one program is
+ * linked in. */
+static V h_native_attach(V path) { (void)path; return err("no code is loaded into a running program on this board"); }
+FPR_FN(fpr_g_Native_x2eattach, h_native_attach, 1);
 static V h_exec(V argv) { (void)argv; return err("no other programs to run on this board"); }
 FPR_FN(fpr_g_Os_x2eexec, h_exec, 1);
 

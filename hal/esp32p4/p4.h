@@ -29,6 +29,14 @@ void p4_clock_init(void);
 uint64_t p4_now_us(void);
 void p4_delay_us(uint32_t us);
 
+/* The chip's revision from its fuses, major * 100 + minor. */
+uint32_t p4_revision(void);
+/* 1 on the revisions this code's ROM addresses, PLL codes and cache layout
+ * are for (0.1 up to, not including, 3.0; run on 1.x). 0 after saying which
+ * revision this is: callers stop there, so no ROM address is jumped to on
+ * a chip it may not belong to. */
+int p4_revision_known(void);
+
 /* clock.c. The analog control bus: `select` is the block's master-select
  * bit in ANA_CONF2. 1, or 0 when the bus stayed busy. */
 int p4_ana_read(uint8_t block, uint32_t select, uint8_t reg, uint8_t *value);

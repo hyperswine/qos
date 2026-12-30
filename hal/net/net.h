@@ -17,8 +17,11 @@
  *
  * Bounds: connections and listeners are limited by the host's allocator
  * alone. Each connection holds NET_RX_WINDOW bytes the program has not
- * read and NET_TX_BUFFER bytes the peer has not acknowledged; a SYN that
- * cannot get that memory is not answered, and the peer tries again.
+ * read and NET_TX_BUFFER bytes the peer has not acknowledged, taken when
+ * the peer completes the handshake (a connection still half open holds its
+ * header only). A SYN with no memory for the header is not answered, and
+ * the peer tries again; a handshake with no memory for the buffers is
+ * reset.
  */
 #ifndef QOS_NET_H
 #define QOS_NET_H

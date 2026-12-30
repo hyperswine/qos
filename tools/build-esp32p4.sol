@@ -9,6 +9,14 @@
 #               (everything after the first = is the value). The network's
 #               name and passphrase end up in NEW_OUTPUT/wifi_secret.h and
 #               inside kernel.bin: keep NEW_OUTPUT out of any repository.
+#   P4_NET_TX_BUFFER bytes each open connection keeps for what its peer has
+#               not acknowledged (default 131072). A program that writes a
+#               page larger than this is sent a bufferful a round trip,
+#               and a round trip over the Wi-Fi is 4 ms or more: the
+#               Logbook page (92 kB) took 0.13-0.15 s to send with the
+#               stack's own 5,840 bytes and 0.06 s with 32 KiB or more;
+#               Inventory's (148 kB) 0.13 s with 32 KiB and 0.10 s with
+#               this. The cost is this much heap per open connection.
 #   ENTRY.fpr, ARGUMENTS, SEED_DIR as for build-spectre-spu.sol.
 # Makes NEW_OUTPUT/loader.bin (for the ROM downloader: esptool load_ram) and
 # NEW_OUTPUT/kernel.bin (which the loader takes over the UART). Nothing here
@@ -59,7 +67,7 @@ kernel root fpr p4 work entry arguments =
   # One program, no loaded processes: the small-memory sizes of the 8 MiB
   # board (spectre-build.sol smallMemory) leave the most heap here too.
   flags = S.flagsAt "0" march + S.smallMemory + S.words (B.setting "SERVER_CFLAGS" "") +
-    ["-DFPR_MSG_PACK=0","-DOS_ARGS=\"{arguments}\"","-I.","-I{p4}","-I{root}/hal/os","-I{root}/hal/net"];
+    ["-DNET_TX_BUFFER={B.setting "P4_NET_TX_BUFFER" "131072"}u","-DOS_WATCHER","-DFPR_MSG_PACK=0","-DOS_ARGS=\"{arguments}\"","-I.","-I{p4}","-I{root}/hal/os","-I{root}/hal/net"];
   _ = B.inDirectory work [] (List.concat [[S.cc],flags,unused,["-c","src/machine/virt/hal.c","-o","hal.o"]]);
   inputs = List.concat [["{p4}/start.S","{p4}/trap.c","{p4}/board.c","{p4}/hosted.c","{p4}/wifi.c","{p4}/clock.c","{p4}/entropy.c","{p4}/kernel.c","{root}/hal/net/net.c",
     "{root}/hal/os/os.c","{root}/hal/os/ramfs.c","{root}/hal/os/csprng.c","seed.S","{root}/hal/core/lifecycle.c","system/app.s"],S.units work "system",

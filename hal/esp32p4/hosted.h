@@ -33,6 +33,8 @@ int hosted_send(uint8_t if_type, int more, const uint8_t *payload, uint32_t n);
 /* The next frame from the C6: 1 with *payload pointing at n bytes that stay
  * valid until the next call, 0 nothing waiting, -1 the link failed. */
 int hosted_receive(uint8_t *if_type, uint8_t *flags, const uint8_t **payload, uint32_t *n);
+/* Clear the buffers frames pass through, after one that held a secret. */
+void hosted_forget(void);
 /* counters for a report */
 typedef struct { uint32_t frames_in, frames_out, bytes_in, bytes_out, no_credit, resyncs; } hosted_stats_t;
 extern hosted_stats_t hosted_stats;

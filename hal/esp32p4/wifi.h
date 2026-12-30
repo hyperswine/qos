@@ -6,8 +6,9 @@
  * configure it, with no ESP-IDF and no protobuf library.
  *
  * Owns: the RPC exchange and the station's state. The network's name and
- * passphrase are the caller's: they go to the C6 once, into its RAM only
- * (storage is set to RAM before the configuration), and are never printed.
+ * passphrase are the caller's: they go to the C6 into its RAM only
+ * (storage is set to RAM before the configuration), are never printed,
+ * and the copies made here on the way are cleared once sent.
  */
 #ifndef QOS_WIFI_H
 #define QOS_WIFI_H

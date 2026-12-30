@@ -7,7 +7,9 @@
  *
  * Nothing interrupts: the scheduler's idle wait (hal_wfi) and every Os.*
  * socket call service the Wi-Fi link by polling it, so the timer and
- * wake hooks the runtime arms do nothing here.
+ * wake hooks the runtime arms do nothing here. An actor waiting on a
+ * descriptor is woken through the runtime's interrupt path all the same:
+ * see hal_irq_claim below.
  *
  * ADC1 supplies startup entropy. Wall time is optional unicast SNTP.
  */
@@ -21,6 +23,9 @@
 #include "wifi_secret.h"
 
 extern char _heap_start[], _heap_end[], _memory_bytes[];
+/* the descriptor watcher of hal/os/os.c (built with OS_WATCHER) */
+sw os_watch_claim(void);
+void os_watch_ack(uw source);
 
 static void say(const char *text) { while (*text) hal_putc(*text++); }
 static void dotted(uint32_t a) {
@@ -29,7 +34,12 @@ static void dotted(uint32_t a) {
 
 /* ---- the network ----------------------------------------------------------- */
 static int net_started, announced;
-static uint64_t retry_at;
+static uint64_t retry_at, joining_since;
+/* The C6 reports a join that failed (wrong passphrase, no such network)
+ * within its own scan and handshake timeouts, a few seconds; a join here
+ * took 4.9 s. A minute with no word either way is a C6 that will not say:
+ * the link is started again. */
+enum { JOIN_SILENCE_US = 60000000 };
 
 static void frame(const uint8_t *p, uint32_t n) {
   csprng_stir((uint32_t)hal_mtime() + n);
@@ -55,6 +65,7 @@ static void join(void) {
     return;
   }
   retry_at = 0;
+  joining_since = p4_now_us();
   if (!net_started) {
     net_start(wifi_mac());
     net_started = 1;
@@ -76,7 +87,13 @@ void osnet_poll(void) {
     retry_at = p4_now_us() + 10000000;
     return;
   }
-  if (wifi_state() != WIFI_UP) return;
+  if (wifi_state() != WIFI_UP) {
+    if (p4_now_us() - joining_since > JOIN_SILENCE_US) {
+      say("P4 network: the C6 has not said in a minute whether it joined; starting the link again\n");
+      retry_at = p4_now_us();
+    }
+    return;
+  }
   net_tick();
   static int synced;
   uint64_t utc = net_epoch_ms();
@@ -140,7 +157,9 @@ void hal_ipi_send(uw hart) { (void)hart; }
 void hal_ipi_clear(uw hart) { (void)hart; }
 void hal_wfi_enable(void) {}
 void hal_wfi(void) { osnet_poll(); }
-/* no device raises an interrupt here */
+/* No device raises an interrupt here. The one source of "interrupts" is
+ * the descriptor watcher of hal/os/os.c: the scheduler asks on every pass,
+ * and a watcher with a ready descriptor answers as a device would. */
 void hal_irq_open(uw source) { (void)source; }
-sw hal_irq_claim(void) { return 0; }
-void hal_irq_ack(uw source) { (void)source; }
+sw hal_irq_claim(void) { return os_watch_claim(); }
+void hal_irq_ack(uw source) { os_watch_ack(source); }
