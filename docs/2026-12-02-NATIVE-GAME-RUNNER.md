@@ -20,7 +20,8 @@ Dungeon's source is unchanged. It names `mods/gamerun`; the native build puts
   thread, with no actors: waiting inputs through `subs`' decoders, the tick
   subscription paid for elapsed time (at most 5 periods a frame), one step of
   pending `Latest` jobs, `view` drawn, the frame budget slept out. Commands
-  are performed once, in order. `Capture` writes `/tmp/<name>-<n>.ppm`, as
+  are performed once, in order (since 31 December without copying the game's
+  state: [record](2026-12-31-NATIVE-RUNNER-EFFECTS.md)). `Capture` writes `/tmp/<name>-<n>.ppm`, as
   the QOS graphics service does. Closing the window ends the run.
 - **`native/gamehost.c` + `native/gamehost.fpr`**: FP-RISC entry points over
   the host tiers qosp already uses, linked straight into the executable:
@@ -39,6 +40,7 @@ Dungeon's source is unchanged. It names `mods/gamerun`; the native build puts
 |---|---|
 | Dungeon built natively, keys through an `FPR_EVDEV` FIFO (Enter, moves, P, Q) | board, UI text and input work; two snapshots written; "dungeon over", exit 0 |
 | Dungeon idle for 10 s | resident memory flat (about 90 MiB) |
+| `native/tests/effects.fpr` (31 December) | output equals `effects.expected`: the order of effects, tasks answered at once, a long chain of answers, a timer, jobs, captures, a quit from an answer |
 | `native/tests/storage.fpr` | output equals `storage.expected`: two appends, latest, replay, a missing name, ten ticks, quit |
 | Linked libraries | GLFW (Homebrew), OpenGL, AudioToolbox, CoreFoundation, libSystem |
 
