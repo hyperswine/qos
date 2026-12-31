@@ -1,0 +1,64 @@
+# Intent: the native runner performs a transition's effects in order, whatever
+# mix of tasks, answers and quits they are (`perform`, native/mods/gamerun.fpr).
+# Catches: a task's answer performed after the effects that followed the task
+# (it belongs in front of them), effects lost after an answer that asks for
+# none, a chain of answers cut short where the rounds go over to Sys.loop
+# (`plainRounds`), a timer, job or capture lost between two effects, and
+# effects performed after a quit, its own transition's or an answer's.
+#
+# native/tests/effects.fpr -- the order of effects in the native runner.
+#   fpr sol tools/native-game.sol native/tests/effects.fpr --out /tmp/effects-check
+#   FPR_GAME_DATA=$(mktemp -d) /tmp/effects-check
+# prints the lines in effects.expected (and writes /tmp/effectscheck-2.ppm, the
+# capture it asks for).
+profile extbase.
+
+Game = use "std/game".
+Mvu = use "std/mvu".
+Run = use "mods/gamerun".
+
+Msg = Type (Tick | Quiet r | Asked r | Nested r | Chain n r | Later | Worked | Counted n r | Leave r).
+show (Ok text) = "[{text}]".
+show (Err why) = "refused [{why}]".
+
+note text = Game.append "effects/log" text.
+newest = Game.readLatest "effects/log".
+# a computation of n steps, for the runner's jobs
+countTo n = Game.job (fn _ -> 0) (fn i -> if i == n then Game.done i else Game.more (i + 1)).
+
+init flags = ({ ticks = 0, quiet = 0, later = 0, worked = 0, counted = 0 }, Game.log "start").
+
+# one case a tick; tick 5 waits for what tick 4 set going
+update Tick m =
+  n = m.ticks + 1;
+  arrived = m.later == 1 and m.worked == 1 and m.counted == 3;
+  if n == 5 and not arrived then (m, Game.none) else ({ m | ticks = n }, onTick n m).
+# an answer with nothing to ask for: the effects after the task go on
+update (Quiet r) m = ({ m | quiet = m.quiet + 1 }, Game.none).
+# an answer that asks for more, one of them a task with an answer of its own
+update (Asked r) m = (m, Game.batch [Game.log "2 answer {show r}", Game.attempt newest Nested, Game.log "2 rest of the answer"]).
+update (Nested r) m = (m, Game.log "2 answer to the answer {show r}").
+update (Chain 0 r) m = (m, Game.log "3 the chain ends {show r}").
+update (Chain n r) m = (m, Game.batch [Game.log "3 chain {n}", Game.attempt newest (Chain (n - 1))]).
+update Later m = ({ m | later = m.later + 1 }, Game.none).
+update Worked m = ({ m | worked = m.worked + 1 }, Game.none).
+update (Counted n r) m = ({ m | counted = m.counted + n * r }, Game.none).
+update (Leave r) m = (m, Game.batch [Game.log "6 leaving {show r}", Game.quit, Game.log "FAIL: after the quit"]).
+
+onTick 1 m = Game.batch [Game.log "1 before", Game.attempt (note "a") Quiet, Game.attempt (note "b") Quiet, Game.log "1 after"].
+onTick 2 m = Game.batch [Game.log "2 before, {m.quiet} quiet answers", Game.attempt (note "c") Asked, Game.sound "blip" 3, Game.log "2 after"].
+onTick 3 m = Game.batch [Game.attempt newest (Chain 12), Game.log "3 after the chain"].
+# the job "kept" adds 1 * 3; "dropped" is cancelled in the same transition and would add 2 * 4
+onTick 4 m = Game.batch [Game.capture, Mvu.After 1 Later, Game.latest "kept" 1 (countTo 3) (fn rev r -> Counted 1 r),
+                         Game.latest "dropped" 1 (countTo 4) (fn rev r -> Counted 2 r), Game.capture, Mvu.Run (fn _ -> Worked),
+                         Game.cancel "dropped", Game.log "4 set going"].
+onTick 5 m = Game.log "5 arrived: later {m.later}, worked {m.worked}, counted {m.counted}".
+onTick 6 m = Game.batch [Game.log "6 before", Game.attempt (note "d") Leave, Game.log "FAIL: after an answer that quit"].
+onTick n m = Game.log "FAIL: tick {n} after the quit".
+
+subs m = [Game.tick 20 Tick].
+view m = Game.layers (Nil, Nil, Nil, 1000) (Nil, 0).
+
+main = Run.run { name = "effectscheck", width = 320, height = 200, meshes = Nil, frame = 160000, flags = 0,
+                 sound = (fn name v -> _ = print "sound {name} {v}"; 0), storage = True }
+               (Game.app init update subs view).
