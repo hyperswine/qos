@@ -83,16 +83,25 @@ texts b =
 textsWrong : Int .
 textsWrong = Sys.loop (0, 0) (fn (b, wrong) ->
   if b >= 256 then (False, (b, wrong)) else (True, (b + 1, if texts b then wrong else wrong + 1))) |> second.
+# n copies of piece, by doubling. Until 31 December 2026 this was C.concat over a list of n
+# pieces, and building the two texts of 20,000 pieces took most of the test's time (36 of 47
+# seconds on QEMU): concat goes round a Sys.loop whose state is the whole list. The test ran
+# within seconds of the runner's 90 second limit in CI and once past it.
+# fuel: n halves each step, so n + 1 steps are always enough.
 times : Int -> String -> String .
-times n piece = C.concat (pieces n piece Nil).
-pieces : (n : Int | measure n) -> String -> List String -> List String .
-pieces n piece acc | n <= 0 = acc.
-pieces n piece acc = pieces (n - 1) piece (piece :: acc).
+times n piece = timesGo (n + 1) n piece.
+timesGo : (fuel : Int | measure fuel) -> Int -> String -> String .
+timesGo fuel n piece | fuel <= 0 = "".
+timesGo fuel n piece = if n <= 0 then "" else
+  half = timesGo (fuel - 1) (n / 2) piece;
+  both = half + half;
+  if n % 2 == 1 then both + piece else both.
 edges : Bool .
 edges = split "" and split "\n" and split "\n\n\n" and split "no newline" and split "ends\n"
   and split (times 5000 "x") and split (times 5000 "x" + "\n" + times 5000 "y")
   and C.listLen (C.lines (times 20000 "x\n")) == 20000 and C.listLen (C.lines (times 20000 "\n")) == 0
-  and split (times 2000 "/home/bench/file-name\n").
+  and split (times 2000 "/home/bench/file-name\n")
+  and String.len (times 20000 "x\n") == 40000 and times 5 "ab" == "ababababab" and times 0 "ab" == "".
 
 main =
   # every byte value is one byte of a string, or the pairs above test less than they say
