@@ -87,7 +87,16 @@ word sizes, and CI runs it in all three places. It failed for each of three
 wrong versions tried: a `strEq` that looks at the first byte only, a `lines`
 that keeps empty lines, and one that splits on the wrong byte.
 
+31 December: the test built its long texts with `C.concat` over a list of up to 20,000
+pieces, and that took most of its time on QOS Native: 36 of 47 seconds under QEMU. In CI
+it ran 52 to 88 seconds against the runner's limit of 90, and twice went past it. It now
+builds them by doubling: about 7 seconds under QEMU on rv64, the same questions asked.
+
 ## What is left
+
+- `concat` in `coreutil` is slow for many pieces: each pass goes round a `Sys.loop` whose
+  state is the whole list, which the loop copies. 20,000 two-byte pieces take about 18
+  seconds on QOS Native under QEMU. `joinWith` uses it.
 
 - `ep.fpr`'s own `strEq` is still the loop. Callers outside a start use it
   through `EP.strEq` (`files`, `sysep`, `blockep`, `graphics`, `sysabi`,
