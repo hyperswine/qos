@@ -1,6 +1,7 @@
 #include "p4.h"
 #include "psram.h"
 #include "store.h"
+#include "unpack.h"
 #include <stdint.h>
 
 /* The existing ROM and second-stage bootloader set up SPI flash and caches.
@@ -79,10 +80,14 @@ void p4_main(void) {
     p4_puts("QOS flash boot\n");
     if (!layout_ok()) { p4_puts("QOS partition mismatch\n"); return; }
     p4_cpu_fast();
-    uint32_t bytes = psram_start(), n = payload_end - payload;
-    if (!n || n > bytes) return;
+    /* The kernel is stored packed (tools/p4-layout.c) and expanded into the
+     * PSRAM it runs from. IMAGE_BYTES and IMAGE_CRC are the kernel's own. */
+    uint32_t bytes = psram_start(), n = IMAGE_BYTES;
     volatile uint8_t *dest = (void *)PSRAM_BASE;
-    for (unsigned i=0; i<n; i++) dest[i] = payload[i];
+    if (!n || n > bytes || unpack(dest, bytes, payload, payload_end - payload) != n) {
+        p4_puts("QOS flash image does not expand\n");
+        return;
+    }
     psram_code_written();
     uint32_t crc = ~0u;
     for (unsigned i=0; i<n; i++) {

@@ -11,7 +11,9 @@
  * descriptor is woken through the runtime's interrupt path all the same:
  * see hal_irq_claim below.
  *
- * ADC1 supplies startup entropy. Wall time is optional unicast SNTP.
+ * ADC1 supplies startup entropy. Wall time is optional unicast SNTP. With
+ * P4_MDNS_NAME the board answers to NAME.local and advertises the
+ * program's HTTP port (P4_MDNS_PORT) to the local network.
  */
 #include "fpr.h"
 #include "../net/net.h"
@@ -73,6 +75,11 @@ static void join(void) {
 }
 
 void osnet_poll(void) {
+#ifdef P4_PERSIST
+  /* files changed and never synced reach the flash from here */
+  static int told;
+  if (p4_writeback(now_ms()) && !told) { told = 1; say("P4 files: a save to flash failed; changes since the last save are in memory only\n"); }
+#endif
   if (retry_at) {
     if (p4_now_us() < retry_at) return;
     join();
@@ -133,6 +140,11 @@ void p4_main(uint32_t memory_bytes, p4_io service) {
 #endif
   static const net_host_t host = {send, now_ms, take, give, dice};
   net_init(&host);
+#ifdef P4_MDNS_NAME
+  /* NAME.local and an HTTP service of that name (hal/net/mdns.inc) */
+  if (!net_mdns(P4_MDNS_NAME, P4_MDNS_PORT)) { say("P4 STOP: P4_MDNS_NAME must be one DNS label of 1 to 63 bytes\n"); return; }
+  say("P4 mDNS: " P4_MDNS_NAME ".local, _http._tcp port "); p4_dec(P4_MDNS_PORT); say("\n");
+#endif
   join();
   fpr_rt_init();
   fpr_hart_main(0);

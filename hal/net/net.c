@@ -38,6 +38,8 @@ static int eth_send(const uint8_t *to, uint16_t type, uint32_t payload) {
   return r > 0;
 }
 
+static uint8_t ip_ttl = 64; /* mdns.inc sends with 255 and 1 */
+
 /* an IPv4 packet whose payload is already at out + ETH + IPH */
 static int ip_send(const uint8_t *to_mac, uint32_t from, uint32_t to, uint8_t protocol, uint32_t payload) {
   static uint16_t id;
@@ -46,7 +48,7 @@ static int ip_send(const uint8_t *to_mac, uint32_t from, uint32_t to, uint8_t pr
   wr16(h + 2, IPH + payload);
   wr16(h + 4, ++id);
   wr16(h + 6, 0x4000); /* do not fragment */
-  h[8] = 64; h[9] = protocol;
+  h[8] = ip_ttl; h[9] = protocol;
   wr16(h + 10, 0);
   wr32(h + 12, from);
   wr32(h + 16, to);
@@ -55,6 +57,7 @@ static int ip_send(const uint8_t *to_mac, uint32_t from, uint32_t to, uint8_t pr
 }
 
 #include "sntp.inc"
+#include "mdns.inc"
 
 /* ---- DHCP ------------------------------------------------------------------ */
 /* RENEWING asks the server that gave the lease, from half its life;
@@ -537,6 +540,13 @@ void net_input(const uint8_t *f, uint32_t n) {
     if (ulen >= UDPH && ulen <= len) dhcp_input(f, p + UDPH, ulen - UDPH);
     return;
   }
+  /* the local link's group traffic: name questions and a router's
+   * membership queries (the latter go to 224.0.0.1 or the group) */
+  if (ip && h[9] == 17 && len >= UDPH && rd16(p + 2) == MDNS_PORT && (to == MDNS_GROUP || to == ip)) {
+    mdns_input(f, from, p, len);
+    return;
+  }
+  if (ip && h[9] == 2 && (to == MDNS_GROUP || to == 0xe0000001u)) { igmp_input(p, len); return; }
   if (!ip || to != ip) { net_stats.not_for_us++; return; }
   if (h[9] == 17) { time_input(from,p,len); return; }
   if (h[9] == 1 && len >= 8 && p[0] == 8) {
@@ -558,6 +568,7 @@ void net_input(const uint8_t *f, uint32_t n) {
 void net_tick(void) {
   dhcp_tick();
   time_tick();
+  mdns_tick();
   tcp_tick();
 }
 
@@ -566,6 +577,7 @@ void net_init(const net_host_t *h) { host = *h; }
 void net_start(const uint8_t m[6]) {
   copy(mac, m, 6);
   nt.state = TIME_IDLE;
+  md.said_for = 0;
   ip = mask = gateway = 0;
   zero((uint8_t *)&dhcp, sizeof dhcp);
   zero((uint8_t *)&net_stats, sizeof net_stats);
@@ -576,6 +588,7 @@ uint32_t net_gateway(void) { return gateway; }
 
 void net_link_down(void) {
   nt.state = TIME_IDLE;
+  md.said_for = 0;
   ip = mask = gateway = 0;
   dhcp.state = D_INIT;
   tcp_reset_all();

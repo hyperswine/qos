@@ -13,7 +13,8 @@
  *
  * Not here: IPv6, fragments (dropped and counted), IP options beyond
  * skipping them, TCP options beyond MSS, out-of-order reassembly (the
- * sender resends), outgoing connections, DNS.
+ * sender resends), outgoing connections, DNS lookups (mdns.inc answers for
+ * this host's own name; it asks nothing).
  *
  * Bounds: connections and listeners are limited by the host's allocator
  * alone. Each connection holds NET_RX_WINDOW bytes the program has not
@@ -46,7 +47,8 @@ typedef struct {
 
 typedef struct {
   uint32_t frames_in, frames_out, send_busy, bad_checksum, fragments, not_for_us,
-           arp_in, pings, dhcp_in, dhcp_out, tcp_in, tcp_out, resent, resets_out, refused_memory, accepted;
+           arp_in, pings, dhcp_in, dhcp_out, tcp_in, tcp_out, resent, resets_out, refused_memory, accepted,
+           mdns_in, mdns_out;
 } net_stats_t;
 extern net_stats_t net_stats;
 
@@ -57,6 +59,12 @@ void net_tick(void);
 /* The address DHCP bound, host byte order; 0 until then. */
 uint32_t net_address(void);
 uint32_t net_gateway(void);
+/* Be NAME.local on the link and advertise an HTTP service called NAME on
+ * `port` (mdns.inc says which records and what is left out). NAME is one
+ * DNS label, 1 to 63 bytes with no dot, and must stay valid: the pointer
+ * is kept. 0 turns it off. Returns 0, changing nothing, for a name that
+ * is not one label. */
+int net_mdns(const char *name, uint16_t port);
 /* The link went away: forget the address and reset every connection. */
 void net_link_down(void);
 #endif
