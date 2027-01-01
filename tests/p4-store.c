@@ -67,6 +67,45 @@ int main(void) {
   assert(p4_save()==RF_ENOSPC && reboot()==1);
   assert(!rf_remove("d/b") && !rf_remove("d") && !p4_save());
   assert(reboot()==1 && !node_n);
+  /* Writeback: an append to a file held open, never synced or closed (how
+   * std/store writes under Logbook). A regression here is an entry that
+   * is gone after a reset however long the board ran: the change must
+   * reach the flash once it has waited P4_WRITEBACK_MS, not before, and
+   * a clock that wraps must not hold it back. */
+  /* (the emulated reset needs every handle closed first; rf_close alone
+   * saves nothing, only Os.close above it does) */
+  { uint32_t t = 0xffffff00u; /* about to wrap */
+    int fd = rf_open("log","a");
+    assert(fd>=0 && !p4_save());
+    assert(!p4_writeback(t) && !p4_writeback(t+60000));       /* nothing changed: nothing due */
+    assert(rf_write(fd,"entry",5)==5);
+    assert(!p4_writeback(t) && !p4_writeback(t+P4_WRITEBACK_MS-1));
+    assert(!rf_close(fd) && reboot()==1);
+    check("log","",0);                                        /* a reset inside the wait loses it */
+    fd = rf_open("log","a");
+    assert(fd>=0 && rf_write(fd,"entry",5)==5);
+    assert(!p4_writeback(t) && !p4_writeback(t+P4_WRITEBACK_MS));  /* t + 5000 is past the wrap */
+    assert(!rf_close(fd) && reboot()==1);
+    check("log","entry",5);
+    /* a second change starts its own wait */
+    fd = rf_open("log","a");
+    assert(fd>=0 && rf_write(fd,"+more",5)==5);
+    assert(!p4_writeback(100) && !p4_writeback(100+P4_WRITEBACK_MS-1));
+    assert(!rf_close(fd) && reboot()==1);
+    check("log","entry",5);
+    fd = rf_open("log","a");
+    assert(fd>=0 && rf_write(fd,"+more",5)==5);
+    assert(!p4_writeback(100) && !p4_writeback(100+P4_WRITEBACK_MS));
+    assert(!rf_close(fd) && reboot()==1);
+    check("log","entry+more",10);
+    /* a save that fails is reported, and so is every later one */
+    fd = rf_open("log","a");
+    assert(fd>=0 && rf_write(fd,"!",1)==1 && !p4_writeback(7));
+    budget = 0;
+    assert(p4_writeback(7+P4_WRITEBACK_MS)==RF_EIO);
+    budget = -1;
+    assert(!p4_writeback(9) && p4_writeback(9+P4_WRITEBACK_MS)==RF_EIO);
+    assert(!rf_close(fd) && reboot()==1 && !rf_remove("log") && !p4_save()); }
   disk[4]^=1; disk[BANK+4]^=1;
   assert(reboot()==RF_EIO);
   printf("P4 snapshots passed, %d simulated interruptions\n",cut);

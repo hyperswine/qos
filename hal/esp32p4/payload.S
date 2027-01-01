@@ -1,7 +1,7 @@
     .section .payload,"ax"
     .global payload, payload_end
 payload:
-    .incbin "kernel.bin"
+    .incbin "kernel.lz4"
 payload_end:
     .balign 4
 

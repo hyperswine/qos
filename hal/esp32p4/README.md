@@ -12,6 +12,8 @@ program such as Logbook or Inventory from the 32 MiB PSRAM.
 | `hosted.c/.h` | SDMMC controller, SDIO card set-up, ESP-Hosted frames both ways |
 | `wifi.c/.h` | ESP-Hosted RPC (protobuf written by hand): station join |
 | `../net/net.c/.h` | ARP, ping, DHCP client, TCP server behind `hal/os/osnet.h` |
+| `../net/mdns.inc` | the board's name on the local network: `NAME.local` and an `_http._tcp` service (mDNS, DNS-SD) |
+| `unpack.h` | the LZ4 block reader the flash loader expands the kernel with |
 | `clock.c` | the analog control bus, the core supply and the 360 MHz CPU clock |
 | `psram.c/.h` | the in-package 32 MiB PSRAM: supply, clock, mode registers, cache, mapping at 0x48000000 |
 | `loader.c` | first stage: starts the clock and the PSRAM, takes a kernel over the console, checks it, jumps |
@@ -137,13 +139,80 @@ the whole page.
 ## Not done
 
 - Removable SD storage and four-line SDIO writes.
-- IPv6, outgoing connections, DNS, out-of-order reassembly.
+- IPv6, outgoing connections, DNS lookups, out-of-order reassembly.
+
+## Logbook from flash, found by name (1 January 2027)
+
+The board boots QOS from its flash, starts Logbook and answers to
+`logbook.local`. Nothing has to be loaded over the UART and nobody has to
+read the address off the console.
+
+```sh
+umask 077
+P4_MDNS_NAME=logbook P4_MDNS_PORT=6700 \
+SERVER_CFLAGS="-DP4_PERSIST -DP4_SNTP_SERVER=0xa29fc801u" \
+  fpr sol tools/build-esp32p4.sol "$OUT" /path/to/logbook/src/logbook.fpr \
+    "--port=6700 --address=0.0.0.0 --store=data/logbook.kvlog"
+fpr sol tools/p4-flash.sol "$OUT" "$BACKUP/original.bin"
+esp --after no_reset write_flash 0xd10000 "$OUT/flash.bin" &&
+esp verify_flash 0xd10000 "$OUT/flash.bin"
+```
+
+This is the application slot alone; the table and the selector are the
+ones "Standalone server" below installs, and must be in place first (read
+0x8000 and 0xee0000 back and compare them with `qos-table.bin` and
+`selector.bin`). From another machine on the network:
+
+```sh
+dns-sd -B _http._tcp local        # macOS; avahi-browse -r _http._tcp on Linux
+open http://logbook.local:6700/
+```
+
+What was added for it:
+
+- **The name** (`../net/mdns.inc`, `P4_MDNS_NAME`, `P4_MDNS_PORT`). The
+  board announces itself twice when DHCP binds, joins the mDNS group
+  (IGMPv2) and answers questions for its address, its service and the
+  list of service types, by multicast or to the asker alone as asked. It
+  does not probe for a name already in use, so pick one nothing else has.
+  The file's header lists the rest of what is left out.
+- **A packed kernel.** Logbook's kernel is 2,076,080 bytes and the slot
+  holds 1,900,544 with the loader. `tools/p4-layout.c` packs the kernel
+  as one LZ4 block (786,174 bytes), expands it again with the loader's
+  own `unpack.h` and compares before saving; `flash.c` expands it into
+  the PSRAM and checks the size and the CRC of the result as before. The
+  image is 851,792 bytes.
+- **Writeback** (`P4_WRITEBACK_MS`, default 5 s, `../os/ramfs.c`).
+  Logbook's entries are appended to files `std/store` keeps open and
+  never syncs. Those reached the flash only on a sync or a close, so an
+  entry added from a browser was gone after a reset. A change nobody
+  synced is now saved once it has waited that long. A reset inside the
+  wait still loses it.
+
+Measured on the board (Function EV, revision 1.3, same network as a Mac):
+
+| | |
+|---|---|
+| Reset to "ready 6700" | 3.05 s |
+| Reset to an address, SNTP and the first announcement | 6.1 s, three resets |
+| `dns-sd -B _http._tcp` | lists `logbook` |
+| `dns-sd -L logbook _http._tcp` | `logbook.local.:6700`, `path=/` |
+| `logbook.local` looked up by `curl` | 5 ms |
+| First page by name (91,857 bytes), three fetches | 0.32-0.33 s |
+| Entry added in a browser, two resets 8 s later | there after both |
+
+Not tried: a second machine with the same name, a Linux or Windows
+resolver, a network that filters multicast, a lease renewal with the name
+in use, a power cut (the resets used the serial adapter's line), and the
+writeback's failure message. Entries show UTC: the board has no time
+zone. The store is the 512 KiB snapshot described under "Persistence
+semantics", written whole on every save.
 
 ## Standalone server on the Function EV, P4 revision 1.3
 
 The optional flash build uses the existing second-stage bootloader. The
-loader in internal SRAM checks the partition map, initializes PSRAM, copies
-the mapped kernel and checks its CRC before jumping. The kernel runs from
+loader in internal SRAM checks the partition map, initializes PSRAM, expands
+the mapped, packed kernel into it and checks its size and CRC before jumping. The kernel runs from
 PSRAM. SPI operations switch to an internal stack and use a 256-byte SRAM
 buffer while external caches are suspended. ROM entry points and the
 application descriptor follow FP-RISC's ESP32-P4 bare-metal flash bench.
@@ -195,7 +264,9 @@ also removes them and discards any changes made since the backup.
 The 1 MiB partition at 0xf00000 holds two 512 KiB snapshots, including
 paths and metadata. Successful whole-file writes, append, rename,
 mkdir, remove, and sync or close of a changed writable file checkpoint
-the whole tree, including other open files. First mount uses seed files
+the whole tree, including other open files. A change that none of these
+covers (bytes written to a file that stays open) is checkpointed once it
+has waited `P4_WRITEBACK_MS` (5 s). First mount uses seed files
 only when there is no committed snapshot. Each save erases the necessary
 sectors of the alternate bank and verifies the bytes before publishing
 a marker. Mount picks the newest CRC-valid generation. A failed save

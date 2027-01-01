@@ -5,7 +5,8 @@
  * (discover, request, bind), ARP, ping, a TCP connection end to end (open,
  * data both ways across several segments, a lost segment resent, the
  * program closing first, the peer closing first), a segment for nobody
- * (RST), a full receive window, and memory running out on a SYN.
+ * (RST), a full receive window, memory running out on a SYN, and the
+ * mDNS responder (announcements, each kind of question, malformed names).
  */
 #include "net.h"
 #include "osnet.h"
@@ -103,6 +104,76 @@ static void dhcp_reply(int type, uint32_t xid) {
   static const uint8_t all[6] = {255, 255, 255, 255, 255, 255};
   ip_in(PEER_IP, 0xffffffff, 17, u, sizeof u, all);
 }
+
+/* ---- mDNS: the peer's own reader and question writer ------------------------ */
+static const uint8_t group_mac[6] = {1, 0, 0x5e, 0, 0, 0xfb};
+#define GROUP_IP 0xe00000fbu
+/* a dotted name as labels, ending in the root */
+static uint32_t put_name(uint8_t *w, const char *dotted) {
+  uint32_t n = 0;
+  while (*dotted) {
+    uint32_t k = 0;
+    while (dotted[k] && dotted[k] != '.') k++;
+    w[n++] = (uint8_t)k; memcpy(w + n, dotted, k); n += k;
+    dotted += k; if (*dotted == '.') dotted++;
+  }
+  w[n++] = 0;
+  return n;
+}
+/* a UDP datagram to port 5353 carrying `body` (a whole DNS message) */
+static void mdns_in(uint32_t to, const uint8_t *dst_mac, uint16_t sport, const uint8_t *body, uint32_t n) {
+  uint8_t u[600];
+  be16(u, sport); be16(u + 2, 5353); be16(u + 4, 8 + n); be16(u + 6, 0);
+  memcpy(u + 8, body, n);
+  ip_in(PEER_IP, to, 17, u, 8 + n, dst_mac);
+}
+static void ask(uint32_t to, const uint8_t *dst_mac, uint16_t sport, uint16_t id, const char *name, uint16_t type, uint16_t class) {
+  uint8_t m[300] = {0};
+  be16(m, id); be16(m + 4, 1);
+  uint32_t n = 12 + put_name(m + 12, name);
+  be16(m + n, type); be16(m + n + 2, class);
+  mdns_in(to, dst_mac, sport, m, n + 4);
+}
+/* What one sent frame holds, read the way a resolver would: which record
+ * types are in the answer and the additional sections, and the values
+ * that matter. The names are written out plainly by the stack, so a name
+ * is skipped label by label. */
+typedef struct { int udp, ttl_ip, ok; uint32_t to, id, qd, an, ar, answer_types, extra_types, a, port, ttl_a; uint16_t dport; char owner_a[80], target[80]; } reply_t;
+static uint32_t skip_name(const uint8_t *m, uint32_t at, char *into) {
+  uint32_t k = 0;
+  while (m[at]) { if (into) { memcpy(into + k, m + at + 1, m[at]); k += m[at]; into[k++] = '.'; } at += 1 + m[at]; }
+  if (into) into[k ? k - 1 : 0] = 0;
+  return at + 1;
+}
+static uint32_t type_bit(uint32_t type) { return type == 1 ? 1u : type == 12 ? 2u : type == 16 ? 4u : type == 33 ? 8u : type == 47 ? 16u : 32u; }
+static reply_t reply_at(uint32_t i) {
+  reply_t r = {0};
+  const uint8_t *f = sent[i], *h = f + 14, *u = h + 20, *m = u + 8;
+  r.udp = h[9] == 17 && g16(u) == 5353;
+  if (!r.udp) return r;
+  r.ttl_ip = h[8]; r.to = g32(h + 16); r.dport = (uint16_t)g16(u + 2);
+  uint8_t pseudo[12];
+  memcpy(pseudo, h + 12, 8); pseudo[8] = 0; pseudo[9] = 17; be16(pseudo + 10, g16(u + 4));
+  uint32_t acc = 0;
+  for (int k = 0; k < 12; k += 2) acc += g16(pseudo + k);
+  r.ok = csum(u, g16(u + 4), acc) == 0 && csum(h, 20, 0) == 0 && sent_n[i] == 14 + g16(h + 2) && (g16(m + 2) & 0x8400) == 0x8400;
+  r.id = g16(m); r.qd = g16(m + 4); r.an = g16(m + 6); r.ar = g16(m + 10);
+  uint32_t at = 12;
+  for (uint32_t q = 0; q < r.qd; q++) at = skip_name(m, at, 0) + 4;
+  for (uint32_t k = 0; k < r.an + r.ar; k++) {
+    char owner[80];
+    at = skip_name(m, at, owner);
+    uint32_t type = g16(m + at), ttl = g32(m + at + 4), len = g16(m + at + 8);
+    const uint8_t *d = m + at + 10;
+    if (k < r.an) r.answer_types |= type_bit(type); else r.extra_types |= type_bit(type);
+    if (type == 1 && len == 4) { r.a = g32(d); r.ttl_a = ttl; strcpy(r.owner_a, owner); }
+    if (type == 33) { r.port = g16(d + 4); skip_name(d, 6, r.target); }
+    at += 10 + len;
+  }
+  if (at != g16(u + 4) - 8) r.ok = 0;
+  return r;
+}
+enum { T_A = 1, T_PTR = 2, T_TXT = 4, T_SRV = 8, T_NSEC = 16 };
 
 int main(void) {
   net_host_t h = {send_frame, clock_ms, take, give, dice};
@@ -323,6 +394,98 @@ int main(void) {
   osnet_close(id4);
   osnet_unlisten(80);
   CHECK(live == 2);
+
+  /* mDNS and DNS-SD. A regression here is a board nobody can find by name:
+   * no announcement, an answer a resolver rejects (checksum, TTL 255,
+   * counts), a question about someone else answered, or a crafted name
+   * that sends the reader outside the message. */
+  CHECK(net_mdns("two.labels", 80) == 0 && net_mdns("", 80) == 0);
+  CHECK(net_mdns("0123456789012345678901234567890123456789012345678901234567890123", 80) == 0);
+  clear();
+  now += 5000; net_tick();
+  CHECK(sent_count == 0); /* nothing is said before a name is given */
+  CHECK(net_mdns("Logbook", 6700) == 1);
+  net_tick();
+  CHECK(sent_count == 2);
+  { /* the membership report, then the announcement */
+    const uint8_t *h = sent[0] + 14;
+    CHECK(!memcmp(sent[0], group_mac, 6) && h[9] == 2 && h[8] == 1 && g32(h + 16) == GROUP_IP && h[20] == 0x16 && g32(h + 24) == GROUP_IP && csum(h + 20, 8, 0) == 0);
+    reply_t r = reply_at(1);
+    CHECK(r.ok && !memcmp(sent[1], group_mac, 6) && r.to == GROUP_IP && r.dport == 5353 && r.ttl_ip == 255 && r.id == 0 && r.qd == 0);
+    CHECK(r.an == 6 && r.ar == 0 && r.answer_types == (T_A | T_PTR | T_TXT | T_SRV | T_NSEC));
+    CHECK(r.a == MY_IP && r.ttl_a == 120 && r.port == 6700 && !strcmp(r.owner_a, "Logbook.local") && !strcmp(r.target, "Logbook.local"));
+  }
+  clear(); now += 500; net_tick();
+  CHECK(sent_count == 0);
+  now += 500; net_tick();
+  CHECK(sent_count == 2 && reply_at(1).an == 6); /* the second announcement, a second later */
+  clear(); now += 5000; net_tick();
+  CHECK(sent_count == 0); /* and no third */
+  /* the address, asked of the group in another case */
+  ask(GROUP_IP, group_mac, 5353, 0, "logbook.LOCAL", 1, 1);
+  { reply_t r = reply_at(0);
+    CHECK(sent_count == 1 && r.ok && r.to == GROUP_IP && r.ttl_ip == 255 && r.an == 1 && r.answer_types == T_A && r.extra_types == T_NSEC && r.a == MY_IP); }
+  clear();
+  /* "answer me alone" (the class's top bit) */
+  ask(GROUP_IP, group_mac, 5353, 0, "logbook.local", 1, 0x8001);
+  { reply_t r = reply_at(0);
+    CHECK(sent_count == 1 && r.ok && r.to == PEER_IP && !memcmp(sent[0], peer_mac, 6) && r.dport == 5353 && r.a == MY_IP); }
+  clear();
+  /* an IPv6 address: the name is here and has none */
+  ask(GROUP_IP, group_mac, 5353, 0, "logbook.local", 28, 1);
+  { reply_t r = reply_at(0); CHECK(sent_count == 1 && r.ok && r.an == 1 && r.answer_types == T_NSEC && r.ar == 0); }
+  clear();
+  /* browsing: the service type, then the list of types */
+  ask(GROUP_IP, group_mac, 5353, 0, "_http._tcp.local", 12, 1);
+  { reply_t r = reply_at(0);
+    CHECK(sent_count == 1 && r.ok && r.an == 1 && r.answer_types == T_PTR && r.ar == 4 && r.extra_types == (T_SRV | T_TXT | T_A | T_NSEC) && r.port == 6700); }
+  clear();
+  ask(GROUP_IP, group_mac, 5353, 0, "_services._dns-sd._udp.local", 12, 1);
+  { reply_t r = reply_at(0); CHECK(sent_count == 1 && r.ok && r.an == 1 && r.answer_types == T_PTR && r.ar == 0); }
+  clear();
+  ask(GROUP_IP, group_mac, 5353, 0, "logbook._http._tcp.local", 255, 1);
+  { reply_t r = reply_at(0); CHECK(sent_count == 1 && r.ok && r.an == 2 && r.answer_types == (T_SRV | T_TXT) && r.extra_types == (T_A | T_NSEC)); }
+  clear();
+  /* not ours: another host, a longer name that starts like ours, another
+   * service, another class, and a response that repeats our name */
+  ask(GROUP_IP, group_mac, 5353, 0, "inventory.local", 1, 1);
+  ask(GROUP_IP, group_mac, 5353, 0, "logbook.local.lan", 1, 1);
+  ask(GROUP_IP, group_mac, 5353, 0, "logbook", 1, 1);
+  ask(GROUP_IP, group_mac, 5353, 0, "_ipp._tcp.local", 12, 1);
+  ask(GROUP_IP, group_mac, 5353, 0, "logbook.local", 1, 3);
+  { uint8_t m[64] = {0}; m[2] = 0x84; be16(m + 4, 1); uint32_t n = 12 + put_name(m + 12, "logbook.local"); be16(m + n, 1); be16(m + n + 2, 1);
+    mdns_in(GROUP_IP, group_mac, 5353, m, n + 4); }
+  CHECK(sent_count == 0);
+  /* an ordinary resolver, from its own port to our address: its id and
+   * question come back, and nothing lives longer than ten seconds */
+  ask(MY_IP, my_mac, 40000, 0x1234, "logbook.local", 1, 1);
+  { reply_t r = reply_at(0);
+    CHECK(sent_count == 1 && r.ok && r.to == PEER_IP && r.dport == 40000 && r.id == 0x1234 && r.qd == 1 && r.a == MY_IP && r.ttl_a == 10); }
+  clear();
+  /* two questions, the second's name ending in a pointer to the first */
+  { uint8_t m[100] = {0}; be16(m + 4, 2);
+    uint32_t n = 12 + put_name(m + 12, "_http._tcp.local"); be16(m + n, 12); be16(m + n + 2, 1); n += 4;
+    m[n++] = 7; memcpy(m + n, "logbook", 7); n += 7; m[n++] = 0xc0; m[n++] = 12; be16(m + n, 33); be16(m + n + 2, 1); n += 4;
+    mdns_in(GROUP_IP, group_mac, 5353, m, n);
+    reply_t r = reply_at(0);
+    CHECK(sent_count == 1 && r.ok && r.an == 2 && r.answer_types == (T_PTR | T_SRV)); }
+  clear();
+  /* names that must not be followed: a pointer to itself, one pointing
+   * forwards, a label running past the end, a message cut in the question */
+  { uint8_t m[40] = {0}; be16(m + 4, 1); m[12] = 0xc0; m[13] = 12; m[15] = 1; m[17] = 1; mdns_in(GROUP_IP, group_mac, 5353, m, 18); }
+  { uint8_t m[40] = {0}; be16(m + 4, 1); m[12] = 0xc0; m[13] = 20; m[15] = 1; m[17] = 1; mdns_in(GROUP_IP, group_mac, 5353, m, 24); }
+  { uint8_t m[40] = {0}; be16(m + 4, 1); m[12] = 63; memcpy(m + 13, "logbook", 7); mdns_in(GROUP_IP, group_mac, 5353, m, 22); }
+  { uint8_t m[40] = {0}; be16(m + 4, 1); uint32_t n = 12 + put_name(m + 12, "logbook.local"); mdns_in(GROUP_IP, group_mac, 5353, m, n + 2); }
+  { uint8_t m[40] = {0}; be16(m + 4, 9); mdns_in(GROUP_IP, group_mac, 5353, m, 12); }
+  CHECK(sent_count == 0);
+  /* a router asks who is in which group */
+  { uint8_t q[8] = {0x11, 100}; be16(q + 2, csum(q, 8, 0)); ip_in(PEER_IP, 0xe0000001u, 2, q, 8, group_mac);
+    CHECK(sent_count == 1 && sent[0][14 + 9] == 2 && sent[0][14 + 20] == 0x16); }
+  clear();
+  /* off again */
+  CHECK(net_mdns(0, 0) == 1);
+  ask(GROUP_IP, group_mac, 5353, 0, "logbook.local", 1, 1);
+  CHECK(sent_count == 0);
 
   printf(fails ? "net: %d FAILED\n" : "net: PASS\n", fails);
   return fails != 0;

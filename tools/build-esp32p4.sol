@@ -17,6 +17,12 @@
 #               stack's own 5,840 bytes and 0.06 s with 32 KiB or more;
 #               Inventory's (148 kB) 0.13 s with 32 KiB and 0.10 s with
 #               this. The cost is this much heap per open connection.
+#   P4_MDNS_NAME one DNS label (letters, digits, hyphens; 1 to 63 bytes).
+#               When set the board answers to NAME.local and advertises an
+#               HTTP service called NAME on P4_MDNS_PORT (hal/net/mdns.inc),
+#               so a machine on the same network finds it without knowing
+#               its address. Unset: no mDNS. P4_MDNS_PORT is required with
+#               it and is the port the program listens on.
 #   ENTRY.fpr, ARGUMENTS, SEED_DIR as for build-spectre-spu.sol.
 # Makes NEW_OUTPUT/loader.bin (for the ROM downloader: esptool load_ram) and
 # NEW_OUTPUT/kernel.bin (which the loader takes over the UART). Nothing here
@@ -49,6 +55,16 @@ secretHeader path =
 openBrace = String.fromCode 123.
 closeBrace = String.fromCode 125.
 
+# The name is checked here so a bad one stops the build, not the board.
+mdnsFlags =
+  name = B.setting "P4_MDNS_NAME" "";
+  port = B.setting "P4_MDNS_PORT" "";
+  plain c = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 45;
+  if name == "" then [] else (
+    _ = K.check "P4_MDNS_NAME must be 1 to 63 letters, digits or hyphens: it is one DNS label" (String.len name <= 63 and List.all plain (String.codes name));
+    _ = K.check "P4_MDNS_PORT must be the program's port, 1 to 65535, when P4_MDNS_NAME is set" (case Try.parseInt port of Ok n -> n >= 1 and n <= 65535 | Err _ -> False);
+    ["-DP4_MDNS_NAME=\"{name}\"","-DP4_MDNS_PORT={port}"]).
+
 loader p4 work =
   _ = B.inDirectory work [] [S.cc,"-march=rv32imc_zicsr","-mabi=ilp32","-Os","-ffreestanding","-nostdlib","-mno-relax","-msmall-data-limit=0",
     "-ffunction-sections","-fdata-sections","-Wall","-Wextra","-I{p4}","-T","{p4}/ram.ld","-Wl,--gc-sections",
@@ -66,7 +82,7 @@ kernel root fpr p4 work entry arguments =
     "--prelude={fpr}/core/prelude.fpr",entry,"app.s"];
   # One program, no loaded processes: the small-memory sizes of the 8 MiB
   # board (spectre-build.sol smallMemory) leave the most heap here too.
-  flags = S.flagsAt "0" march + S.smallMemory + S.words (B.setting "SERVER_CFLAGS" "") +
+  flags = S.flagsAt "0" march + S.smallMemory + S.words (B.setting "SERVER_CFLAGS" "") + mdnsFlags +
     ["-DNET_TX_BUFFER={B.setting "P4_NET_TX_BUFFER" "131072"}u","-DOS_WATCHER","-DFPR_MSG_PACK=0","-DOS_ARGS=\"{arguments}\"","-I.","-I{p4}","-I{root}/hal/os","-I{root}/hal/net"];
   _ = B.inDirectory work [] (List.concat [[S.cc],flags,unused,["-c","src/machine/virt/hal.c","-o","hal.o"]]);
   inputs = List.concat [["{p4}/start.S","{p4}/trap.c","{p4}/board.c","{p4}/hosted.c","{p4}/wifi.c","{p4}/clock.c","{p4}/entropy.c","{p4}/kernel.c","{root}/hal/net/net.c",

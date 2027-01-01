@@ -374,4 +374,30 @@ int rf_checkpoint(int h) {
   handle *f = held(h);
   return !f ? RF_EBADF : f->writes && pending ? p4_save() : 0;
 }
+/* Writeback. A program that appends to a file it keeps open and never
+ * syncs (std/store's shards under Logbook) would otherwise have its data
+ * in RAM only, for as long as the board runs: here there is no operating
+ * system underneath to write it out later. So the board's polling loop
+ * calls this, and a change that has waited P4_WRITEBACK_MS is saved with
+ * everything else. A reset inside that time loses the change, as a power
+ * cut loses unsynced data anywhere; a program that must know calls sync.
+ *
+ * The time is a trade against the flash, which has no wear levelling: a
+ * program writing without pause causes one save per interval, alternating
+ * between the two banks, so with sectors good for 100,000 erases the
+ * default 5 s gives about 11 days of continuous writing. Logbook writes
+ * when someone adds or edits an entry.
+ * Returns 0 when nothing was due or the save worked, else p4_save's error. */
+#ifndef P4_WRITEBACK_MS
+#define P4_WRITEBACK_MS 5000u
+#endif
+int p4_writeback(uint32_t now_ms) {
+  static int waiting;
+  static uint32_t since;
+  if (!pending) { waiting = 0; return 0; }
+  if (!waiting) { waiting = 1; since = now_ms; return 0; }
+  if ((uint32_t)(now_ms - since) < P4_WRITEBACK_MS) return 0;
+  waiting = 0;
+  return p4_save();
+}
 #endif
