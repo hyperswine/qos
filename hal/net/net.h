@@ -46,7 +46,7 @@ typedef struct {
 } net_host_t;
 
 typedef struct {
-  uint32_t frames_in, frames_out, send_busy, bad_checksum, fragments, not_for_us,
+  uint32_t syn_in, syn_repeat, frames_in, frames_out, send_busy, bad_checksum, fragments, not_for_us,
            arp_in, pings, dhcp_in, dhcp_out, tcp_in, tcp_out, resent, resets_out, refused_memory, accepted,
            mdns_in, mdns_out;
 } net_stats_t;

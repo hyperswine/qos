@@ -392,6 +392,27 @@ int main(void) {
   for (int i = 0; i < 400 && osnet_write(id4, big, 0) == 0; i++) { now += 1000; net_tick(); }
   CHECK(osnet_write(id4, big, 1) == -1);
   osnet_close(id4);
+#if NET_ACCEPT_LIMIT == 1
+  /* Two handshake completions, one application slot. Repeat the first
+   * SYN to distinguish duplicates from the stack's own retransmits. */
+  unsigned before = net_stats.syn_in, repeats = net_stats.syn_repeat;
+  clear();
+  for (int k = 0; k < 2; k++) {
+    tcp_in(40100+k, 80, 500, 0, 2, 65535, 0, 0, 1);
+    if (!k) tcp_in(40100+k, 80, 500, 0, 2, 65535, 0, 0, 1);
+    tcp_in(40100+k, 80, 501, last_seg().seq+1, 0x10, 65535, 0, 0, 0);
+  }
+  CHECK(net_stats.syn_in == before+3 && net_stats.syn_repeat == repeats+1);
+  int first = osnet_accept(80, who, sizeof who);
+  CHECK(first >= 0 && !osnet_waiting(80) && osnet_accept(80, who, sizeof who) < 0);
+  osnet_close(first);
+  CHECK(osnet_waiting(80));
+  int second = osnet_accept(80, who, sizeof who);
+  CHECK(second >= 0 && first != second);
+  osnet_close(second);
+  tcp_in(40100, 80, 501, 0, 4, 65535, 0, 0, 0);
+  tcp_in(40101, 80, 501, 0, 4, 65535, 0, 0, 0);
+#endif
   osnet_unlisten(80);
   CHECK(live == 2);
 

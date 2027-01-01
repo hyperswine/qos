@@ -9,6 +9,11 @@
 #               (everything after the first = is the value). The network's
 #               name and passphrase end up in NEW_OUTPUT/wifi_secret.h and
 #               inside kernel.bin: keep NEW_OUTPUT out of any repository.
+#   P4_MANAGER off (default), monitor or selftest. Requires worker.
+#   P4_NETWORK single (default) or worker (RAM only, revision 1.3).
+#   P4_ACCEPT_LIMIT maximum connections open in the app per listener,
+#               e.g. 3 for the page benchmarks. Default: no extra limit.
+#   SERVER_CFLAGS=-DP4_STATS prints TCP counters after quiet intervals.
 #   P4_NET_TX_BUFFER bytes each open connection keeps for what its peer has
 #               not acknowledged (default 131072). A program that writes a
 #               page larger than this is sent a bufferful a round trip,
@@ -30,6 +35,7 @@
 B = use "sol/lib/build".
 K = use "sdk/sdk".
 S = use "../hal/spectre/actors/spectre-build".
+LP = use "../hal/esp32p4/lp/build".
 V = use "../hal/os/server-build".
 
 # The HP core is rv32imafc; the runtime keeps no float state, so the
@@ -71,6 +77,22 @@ loader p4 work =
     "{p4}/start.S","{p4}/trap.c","{p4}/board.c","{p4}/clock.c","{p4}/psram.c","{p4}/loader.c","-lgcc","-o","loader.elf"];
   B.inDirectory work [] ["/usr/bin/env","esptool.py","--chip","esp32p4","elf2image","--flash_size","32MB","-o","loader.bin","loader.elf"].
 
+networkMode = case B.setting "P4_NETWORK" "single" of
+    "single" -> []
+  | "worker" -> ["-DP4_NET_CORE"]
+  | _ -> error "P4_NETWORK must be single or worker".
+admission = case B.setting "P4_ACCEPT_LIMIT" "" of
+    "" -> []
+  | value -> case Try.parseInt value of
+      Ok n -> if n > 0 then ["-DNET_ACCEPT_LIMIT={n}"] else error "P4_ACCEPT_LIMIT must be positive"
+    | Err _ -> error "P4_ACCEPT_LIMIT must be a positive integer".
+
+managerFlags = case B.setting "P4_MANAGER" "off" of
+    "off" -> []
+  | "monitor" -> ["-DP4_MANAGER"]
+  | "selftest" -> ["-DP4_MANAGER","-DP4_MANAGER_TEST"]
+  | _ -> error "P4_MANAGER must be off, monitor or selftest".
+
 kernel root fpr p4 work entry arguments =
   K.mkdirs "{work}/system";
   K.mkdirs "{work}/src/machine";
@@ -82,13 +104,13 @@ kernel root fpr p4 work entry arguments =
     "--prelude={fpr}/core/prelude.fpr",entry,"app.s"];
   # One program, no loaded processes: the small-memory sizes of the 8 MiB
   # board (spectre-build.sol smallMemory) leave the most heap here too.
-  flags = S.flagsAt "0" march + S.smallMemory + S.words (B.setting "SERVER_CFLAGS" "") + mdnsFlags +
+  flags = S.flagsAt "0" march + S.smallMemory + S.words (B.setting "SERVER_CFLAGS" "") + networkMode + managerFlags + admission + mdnsFlags +
     ["-DNET_TX_BUFFER={B.setting "P4_NET_TX_BUFFER" "131072"}u","-DOS_WATCHER","-DFPR_MSG_PACK=0","-DOS_ARGS=\"{arguments}\"","-I.","-I{p4}","-I{root}/hal/os","-I{root}/hal/net"];
   _ = B.inDirectory work [] (List.concat [[S.cc],flags,unused,["-c","src/machine/virt/hal.c","-o","hal.o"]]);
   inputs = List.concat [["{p4}/start.S","{p4}/trap.c","{p4}/board.c","{p4}/hosted.c","{p4}/wifi.c","{p4}/clock.c","{p4}/entropy.c","{p4}/kernel.c","{root}/hal/net/net.c",
-    "{root}/hal/os/os.c","{root}/hal/os/ramfs.c","{root}/hal/os/csprng.c","seed.S","{root}/hal/core/lifecycle.c","system/app.s"],S.units work "system",
+    "{root}/hal/os/os.c","{root}/hal/os/ramfs.c","{root}/hal/os/csprng.c","seed.S","{root}/hal/core/lifecycle.c","system/app.s"],S.units work "system",if managerFlags == [] then [] else ["{p4}/lp/image.S"],
     ["src/machine/virt/ctx.S","src/machine/virt/ctx_fab.c","src/machine/virt/memshim.c"],
-    List.map (fn name -> "src/runtime/{name}.c") S.withMod,["hal.o","atomic.c"]];
+    List.map (fn name -> "src/runtime/{name}.c") S.withMod,["hal.o"],if networkMode == [] then ["atomic.c"] else []];
   _ = B.inDirectory work [] (List.concat [[S.cc],flags,["-nostdlib","-Wl,--gc-sections","-T","{p4}/kernel.ld"],inputs,["-lgcc","-o","kernel.elf"]]);
   B.inDirectory work [] [S.objcopy,"-O","binary","kernel.elf","kernel.bin"].
 
@@ -104,6 +126,7 @@ kernel root fpr p4 work entry arguments =
   K.check "set P4_WIFI_ENV to a file with WIFI_SSID= and WIFI_PASSWORD= lines: the kernel joins that network" (wifi != "");
   K.check "expected a new build directory" (not (K.pathExists output));
   K.check "an argument holds a double quote or a backslash, which the build cannot pass on" (not (String.contains "\"" arguments) and not (String.contains "\\" arguments));
+  K.check "P4_MANAGER requires P4_NETWORK=worker" (managerFlags == [] or networkMode != []);
   K.mkdirs output;
   work = K.realpath output;
   K.writeText "{work}/wifi_secret.h" "";
@@ -111,6 +134,7 @@ kernel root fpr p4 work entry arguments =
   K.writeText "{work}/wifi_secret.h" (secretHeader wifi);
   K.writeText "{work}/seed.S" (V.seedTable seed);
   loader p4 work >>
+  (if managerFlags == [] then Unit else LP.build fpr p4 work False) >>
   kernel root fpr p4 work entry arguments >>
   B.command ["riscv64-unknown-elf-size","{work}/loader.elf","{work}/kernel.elf"] >>
   print "Kernel SHA256 {K.sha256 "{work}/kernel.bin"}".

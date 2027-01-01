@@ -1,0 +1,38 @@
+profile builtin.
+
+Monitor.wait : Unit -> Unit .
+Monitor.read : Int -> Int .
+Monitor.write : Int -> Int -> Unit .
+
+# Slots 0/1 are scheduler and network progress. Zero means unarmed.
+# Version 4 protects tick 5, two groups (last, age, trips, peak)
+# starting at 6 and 10, and the RX/TX echoes 19/20 from words 17/18.
+# Each HP core publishes its own heartbeat. Saturate the age so a long
+# stall cannot wrap, and count only transitions into the alarm state.
+age previous current missed =
+  if current == 0 or previous != current then 0 else if missed < 300 then missed + 1 else 300.
+
+update base current =
+  previous = Monitor.read base;
+  missed = Monitor.read (base + 1);
+  next = age previous current missed;
+  _ = Monitor.write base current;
+  _ = Monitor.write (base + 1) next;
+  _ = (if next == 300 and missed < 300 then
+         Monitor.write (base + 2) ((Monitor.read (base + 2) + 1) % 1000000)
+       else Unit);
+  peak = Monitor.read (base + 3);
+  if next > peak then Monitor.write (base + 3) next else Unit.
+
+loop ticks =
+  _ = Monitor.wait Unit;
+  _ = Monitor.write 4 (ticks * 2 + 1);
+  _ = update 6 (Monitor.read 0);
+  _ = update 10 (Monitor.read 1);
+  _ = Monitor.write 5 ticks;
+  _ = Monitor.write 19 (Monitor.read 17);
+  _ = Monitor.write 20 (Monitor.read 18);
+  _ = Monitor.write 4 (ticks * 2);
+  loop (if ticks == 999999 then 1 else ticks + 1).
+
+main = loop 1.

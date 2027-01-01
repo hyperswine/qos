@@ -23,3 +23,22 @@ _start:
 .Lpark:
     wfi
     j .Lpark
+
+#ifdef P4_NET_CORE
+    /* ROM jumps here after hart 0 has initialized the shared image. */
+    .balign 16
+    .global p4_secondary
+p4_secondary:
+    csrci mstatus, 8
+    la sp, p4_worker_stack_top
+    la t0, p4_trap
+    ori t0, t0, 3
+    csrw mtvec, t0
+    csrr a0, mhartid
+    call p4_worker_entry
+    j .Lpark
+    .section .bss,"aw",@nobits
+    .balign 16
+    .space 32768
+p4_worker_stack_top:
+#endif

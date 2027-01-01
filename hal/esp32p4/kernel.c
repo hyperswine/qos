@@ -5,8 +5,8 @@
  * the console is UART0, time is SYSTIMER, and connections come over the
  * C6's Wi-Fi through hal/net/net.c instead of over a UART link.
  *
- * Nothing interrupts: the scheduler's idle wait (hal_wfi) and every Os.*
- * socket call service the Wi-Fi link by polling it, so the timer and
+ * By default hal_wfi and Os.poll service the link. With P4_NET_CORE the
+ * second CPU polls it and handles socket requests. In both cases timer and
  * wake hooks the runtime arms do nothing here. An actor waiting on a
  * descriptor is woken through the runtime's interrupt path all the same:
  * see hal_irq_claim below.
@@ -49,8 +49,12 @@ static void frame(const uint8_t *p, uint32_t n) {
 }
 static int send(const uint8_t *p, uint32_t n) { return wifi_send(p, n); }
 static uint32_t now_ms(void) { return (uint32_t)(p4_now_us() / 1000); }
+#ifdef P4_NET_CORE
+#include "net-pool.h"
+#else
 static void *take(uint32_t n) { return buddy_alloc(n); }
 static void give(void *p) { buddy_free(p); }
+#endif
 static uint32_t dice(void) {
   uint32_t v = 0;
   /* before a seed there is nothing better than the clock; net.c asks only
@@ -74,17 +78,47 @@ static void join(void) {
   }
 }
 
-void osnet_poll(void) {
+/* This may erase flash. Never call from the link worker or an interrupt. */
+static void service_storage(void) {
 #ifdef P4_PERSIST
   /* files changed and never synced reach the flash from here */
   static int told;
   if (p4_writeback(now_ms()) && !told) { told = 1; say("P4 files: a save to flash failed; changes since the last save are in memory only\n"); }
 #endif
-  if (retry_at) {
-    if (p4_now_us() < retry_at) return;
-    join();
-    if (retry_at) return;
-  }
+}
+
+/* Reconnecting involves synchronous RPCs. Keep it outside receive turns. */
+static void service_reconnect(void) {
+  if (retry_at && p4_now_us() >= retry_at) join();
+}
+
+#ifdef P4_STATS
+#include "hosted.h"
+/* One snapshot after a quiet interval. Do not log in the packet path. */
+static void report_gap(void) {
+  static uint32_t last, gap, seen, changed, printed;
+  uint32_t now = (uint32_t)p4_now_us();
+  if (last && now - last > gap) gap = now - last;
+  last = now;
+  if (seen != net_stats.tcp_in) { seen = net_stats.tcp_in; changed = now; }
+  if (seen == printed || now - changed < 750000) return;
+  printed = seen;
+#define FIELD(key, v) do { say(" " key "="); p4_dec(v); } while (0)
+  say("P4 stats");
+  FIELD("gap_us", gap); FIELD("syn", net_stats.syn_in); FIELD("dup", net_stats.syn_repeat);
+  FIELD("open", net_stats.accepted); FIELD("resend", net_stats.resent);
+  FIELD("oom", net_stats.refused_memory); FIELD("busy", net_stats.send_busy);
+  FIELD("resync", hosted_stats.resyncs); say("\n");
+#undef FIELD
+  gap = last = 0;
+}
+#endif
+
+static void service_link(void) {
+  if (retry_at) return;
+#ifdef P4_STATS
+  report_gap();
+#endif
   if (wifi_poll(frame) < 0 || wifi_state() == WIFI_DOWN) {
     say("P4 network: the Wi-Fi link is gone (reason ");
     p4_dec(wifi_reason());
@@ -112,9 +146,24 @@ void osnet_poll(void) {
     say("P4 network: address "); dotted(net_address()); say(" gateway "); dotted(net_gateway()); say("\n");
   }
 }
+void osnet_poll(void) {
+  service_storage();
+#ifndef P4_NET_CORE
+  service_reconnect();
+  service_link();
+#endif
+}
 uint64_t osnet_epoch_ms(void) { return net_epoch_ms(); }
 int osnet_random(uint8_t *out, uint32_t n) { return csprng_read(out, n); }
 int osnet_trace(void) { return wifi_state(); }
+
+#ifdef P4_NET_CORE
+#ifdef P4_MANAGER
+#include "lp/service.inc"
+#endif
+#include "core1.inc"
+#include "network-worker.inc"
+#endif
 
 /* ---- what the runtime asks of a board --------------------------------------- */
 void p4_main(uint32_t memory_bytes, p4_io service) {
@@ -145,7 +194,21 @@ void p4_main(uint32_t memory_bytes, p4_io service) {
   if (!net_mdns(P4_MDNS_NAME, P4_MDNS_PORT)) { say("P4 STOP: P4_MDNS_NAME must be one DNS label of 1 to 63 bytes\n"); return; }
   say("P4 mDNS: " P4_MDNS_NAME ".local, _http._tcp port "); p4_dec(P4_MDNS_PORT); say("\n");
 #endif
+#ifdef P4_NET_CORE
+#ifdef P4_MANAGER
+  if (!monitor_start()) { say("P4 STOP: LP startup failed\n"); return; }
+  say("P4 LP timer ticks per sample "); p4_dec(LP_BOX[2]); say("\n");
+#endif
+  if (!launch_worker()) {
+    say("P4 STOP: worker did not qualify\n");
+    return;
+  }
+#ifdef P4_MANAGER_TEST
+  if (!lp_selftest()) { say("P4 STOP: LP test failed\n"); return; }
+#endif
+#else
   join();
+#endif
   fpr_rt_init();
   fpr_hart_main(0);
   hal_poweroff(0);
@@ -168,10 +231,16 @@ void hal_timer_park(uw hart) { (void)hart; }
 void hal_ipi_send(uw hart) { (void)hart; }
 void hal_ipi_clear(uw hart) { (void)hart; }
 void hal_wfi_enable(void) {}
-void hal_wfi(void) { osnet_poll(); }
+static void scheduler_progress(void) {
+#ifdef P4_MANAGER
+  lp_beat(0);
+  lp_report();
+#endif
+}
+void hal_wfi(void) { scheduler_progress(); osnet_poll(); }
 /* No device raises an interrupt here. The one source of "interrupts" is
  * the descriptor watcher of hal/os/os.c: the scheduler asks on every pass,
  * and a watcher with a ready descriptor answers as a device would. */
 void hal_irq_open(uw source) { (void)source; }
-sw hal_irq_claim(void) { return os_watch_claim(); }
+sw hal_irq_claim(void) { scheduler_progress(); return os_watch_claim(); }
 void hal_irq_ack(uw source) { os_watch_ack(source); }

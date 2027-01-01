@@ -34,6 +34,9 @@ static int checkpoint(int r) { return r < 0 ? r : p4_save(); }
 static int checkpoint(int r) { return r; }
 #endif
 #include "osnet.h"
+#ifdef P4_NET_CORE
+#include "../esp32p4/socket-client.h"
+#endif
 
 void *buddy_alloc(uw bytes);
 void *buddy_realloc(void *p, uw bytes);

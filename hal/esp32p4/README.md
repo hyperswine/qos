@@ -304,3 +304,75 @@ the middle one taken, as when loaded over the UART), passed the ADC check,
 joined and served; the persisted boot count went 4, 5, 6 and the clock
 agreed with the host to the second. The table and selector already in flash
 were the same bytes and were not rewritten.
+
+## Experimental dedicated network core (RAM only)
+
+The default remains one core. On Function EV chip revision 1.3, set
+`P4_NETWORK=worker` to run Wi-Fi and TCP on physical core 1. Core 0 still
+runs all actors, the watcher and the filesystem. This is one FP-RISC hart.
+The second core uses a 32 KiB PSRAM stack and a private pool of 20 full
+TCP buffers and 64 small allocations. At the default TX size this costs
+about 2.66 MiB of application heap. The build rejects P4_PERSIST with
+this mode. Do not package the experiment for flash.
+
+From the repo root with FPRISC_ROOT and P4_WIFI_ENV set, choose a new
+private OUT directory per build. Use the RAM loader above and keep the
+serial monitor open during measurements. For Inventory use the last
+command line argument shown below so a fresh RAM filesystem needs no
+pre-existing data directory.
+
+```sh
+umask 077
+export P4_NETWORK=worker P4_ACCEPT_LIMIT=3 SERVER_CFLAGS=-DP4_STATS
+fpr sol tools/build-esp32p4.sol "$OUT" ../inventory/src/inventory.fpr \
+    "--port=6700 --address=0.0.0.0 --store=inventory.log"
+# After qhost p4load reports the board address, in a second terminal
+fpr sol tools/p4-bench.sol "http://$IP:6700/" 148349
+```
+
+For Logbook use ../logbook/src/logbook.fpr, omit --store and expect
+91857 bytes with the tested revision and empty store. Match the byte
+count to a known-good page if changing the app. Repeat with
+`P4_NETWORK=single` to isolate worker cost. P4_ACCEPT_LIMIT applies per
+listener to accepted connections until application close. It is optional
+and can delay a new client behind long-lived sessions. It does not cap
+all half-open or established TCP connections.
+
+The benchmark requires curl with parallel transfers. Columns are HTTP
+status, body bytes, connect, first byte and total seconds. The counters
+on UART are cumulative since net_start except gap_us, the largest interval
+between service calls since the previous report. Reports follow a quiet
+interval and need not align exactly with client bursts. See the
+[proposal and measurements](../../docs/2027-01-01-ESP32-P4-TWO-CORES-PROPOSAL.md).
+
+## LP management processor
+
+For the RAM-only worker build above, set `P4_MANAGER=monitor` for
+normal supervision or `P4_MANAGER=selftest` for a boot that deliberately
+stalls each HP core in turn before Wi-Fi join. The default is `off`.
+The self-test requires both trips and both recoveries before continuing.
+The image includes a separate RV32 Builtin ELF converted to a binary and
+embedded in the HP kernel. Use a new private build directory per mode.
+Do not flash these images.
+
+```sh
+umask 077
+P4_MANAGER=monitor P4_NETWORK=worker P4_ACCEPT_LIMIT=3 \
+  fpr sol tools/build-esp32p4.sol "$OUT" ../logbook/src/logbook.fpr \
+  "--port=6700 --address=0.0.0.0"
+qhost p4load "$PORT" "$OUT/loader.bin" "$OUT/kernel.bin" --seconds 120
+```
+
+The UART reports `tick`, `scheduler=age/peak/trips`,
+`network=age/peak/trips`, and the sampled cumulative RX and TX frame
+counts. Age and peak are in approximately 10 ms samples, capped at 300.
+A trip is a diagnostic event. There is no automatic reset. The self-test
+leaves both peaks at 300 and both trip counts at one. Use monitor mode
+for clean peak measurements.
+
+With FPRISC_ROOT set, the regression needs the RISC-V compiler and
+qemu-system-riscv32. It needs neither the board nor Wi-Fi credentials.
+
+```sh
+fpr sol tools/p4-lp-test.sol NEW_TEST_DIRECTORY
+```

@@ -346,6 +346,7 @@ static void tcp_input(const uint8_t *frame, uint32_t from, const uint8_t *t, uin
   uint16_t sport = rd16(t), dport = rd16(t + 2);
   uint32_t seq = rd32(t + 4), ack = rd32(t + 8), window = rd16(t + 14);
   uint8_t flags = t[13];
+  if ((flags & (F_SYN | F_ACK)) == F_SYN) net_stats.syn_in++;
   const uint8_t *data = t + header;
   uint32_t len = n - header;
 
@@ -394,7 +395,7 @@ static void tcp_input(const uint8_t *frame, uint32_t from, const uint8_t *t, uin
     return;
   }
   if (c->state == SYN_RCVD) {
-    if ((flags & F_SYN) && !(flags & F_ACK)) { c->timer_on = 0; tcp_output(c); return; } /* its SYN again: ours again */
+    if ((flags & F_SYN) && !(flags & F_ACK)) { net_stats.syn_repeat++; c->timer_on = 0; tcp_output(c); return; } /* its SYN again: ours again */
     if (!(flags & F_ACK) || ack != c->iss + 1) return;
     conn_t *full = conn_open(at);
     if (!full) {
@@ -623,7 +624,19 @@ void osnet_unlisten(uint16_t port) {
     if (conns[i] && !conns[i]->accepted && conns[i]->local == port) { conn_reset(conns[i], 1); settle(i); }
 }
 
+/* Optional admission control for render-heavy servers. TCP can finish
+ * handshakes and buffer requests while the application drains its batch.
+ * Both readiness and accept must apply the same per-listener limit. */
 static int next_waiting(uint16_t port) {
+#ifdef NET_ACCEPT_LIMIT
+  _Static_assert(NET_ACCEPT_LIMIT > 0, "positive NET_ACCEPT_LIMIT required");
+  unsigned active = 0;
+  for (uint32_t i = 0; i < conn_cap; i++) {
+    conn_t *c = conns[i];
+    if (c && c->local == port && c->accepted && !c->app_closed &&
+        ++active >= NET_ACCEPT_LIMIT) return -1;
+  }
+#endif
   int best = -1;
   for (uint32_t i = 0; i < conn_cap; i++) {
     conn_t *c = conns[i];
