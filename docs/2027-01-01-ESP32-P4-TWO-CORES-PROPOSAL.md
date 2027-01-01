@@ -1,17 +1,17 @@
-# ESP32-P4: run the QOS server kernel on both fast cores
+# ESP32-P4 server cores and LP management processor
 
-Kind: proposal, 1 January 2027, read against qos `12022eeb` and FP-RISC
-`05678455`. Nothing proposed here is built. "Measured" marks what was run
-on the Function EV board (revision 1.3) that day; "from memory" marks
-facts about the chip that were not checked against a reference and must be
-before any code relies on them.
+First proposed on 1 January 2027 against QOS `12022eeb` and FP-RISC
+`05678455`. Updated 2 January after testing M0–M3 on the Function EV board
+(chip revision 1.3). Sections 1–4 describe the starting point. Section 7
+records the RAM experiments. Section 8 covers the dedicated LP supervisor.
+M4–M6 remain proposals.
 
 Intent: decide whether and in what order to use the ESP32-P4's second
 high-performance core for the server kernel of `hal/esp32p4`, what has to
 change for that to be correct, and what is cheaper if the aim is only
 that several browsers are answered promptly.
 
-## 1. What is wrong today
+## 1. The original symptom
 
 Measured, Logbook booted from flash, one entry in its store, fetched by
 name from a Mac on the same Wi-Fi:
@@ -22,35 +22,35 @@ name from a Mac on the same Wi-Fi:
 | The first page (91,857 bytes), five fetches one after another | first byte 0.36 s, whole 0.44 s |
 | Eight fetches at once | one in 0.45 s, the other seven in 3.47-3.60 s each |
 
-One person is served well. Several at once are not, and not in the way
-a queue would explain: eight pages rendered one after another would
-finish at 0.45 s, 0.9 s, ... 3.6 s, but seven finished together at
-3.5 s. That shape fits opening packets that were never answered and
-were sent again by the client after 1 s and 3 s. It was not confirmed on
-the board (section 6, step 0).
+Seven completions clustered near 3.5 s. Opening packets delayed or
+retransmitted by the client are one hypothesis. Serial work can also
+cluster completions if actors render several pages before the scheduler
+services ACKs and transmits queued data. Completion times alone cannot
+distinguish these. The original flash experiment had no packet trace.
 
-The cause is in how the kernel runs:
+Two possible contributors are visible in the source.
 
 - **One core.** `tools/build-esp32p4.sol` builds the runtime with
   `-DFPR_NHARTS=1` (`hal/spectre/actors/spectre-build.sol`, `flagsAt`),
   and `hal/esp32p4/start.S` parks every hart but 0.
 - **Nothing interrupts.** `kernel.c` services the Wi-Fi link from the
-  scheduler's idle hook (`hal_wfi` calls `osnet_poll`) and from socket
-  calls. While an actor renders a page, which takes about 0.3 s, nobody
+  scheduler's idle hook (`hal_wfi` calls `osnet_poll`) and from
+  explicit Os.poll calls. Individual socket operations can drive TCP output
+  but do not drain the C6. While an actor renders, nobody
   reads frames from the C6.
 
 ## 2. What the chip has
 
-- Two high-performance cores, rv32imafc. The board runs them at 360 MHz
+- Two high-performance cores, rv32imafc. The configured HP clock is 360 MHz
   (`clock.c`).
-- One low-power core, rv32imac, a few tens of MHz, in its own power
-  domain with its own small memory. It is not a third worker and this
-  proposal does not use it.
+- One low-power core with 32 KiB of dedicated SRAM. The management
+  program targets RV32IMC with Zicsr. It measures its timer against the
+  HP timebase at boot. This does not measure CPU frequency.
 - Both fast cores share the 32 MiB PSRAM through one bus at 200 MHz, a
   256 KiB second-level cache (the size this board works at, README) and
   one path to the C6.
 
-## 3. What is already there
+## 3. Existing runtime support
 
 - **The runtime schedules actors over several cores.** `FPR_NHARTS`
   sizes per-hart queues, `machine/virt/crt0.S` starts secondaries that
@@ -64,9 +64,9 @@ The cause is in how the kernel runs:
 - **The chip has the A extension**, and the kernel is built
   `rv32imac`, so the compiler can emit real atomic instructions.
 
-## 4. What is single-core by construction
+## 4. Single-core assumptions at the baseline
 
-Each of these is correct today only because one core runs.
+These paths require explicit ownership or synchronization before SMP.
 
 | Where | What assumes one core |
 |---|---|
@@ -89,135 +89,256 @@ seconds (128 sector erases).
 
 ## 5. Design
 
-### 5.1 Start the second core
+### 5.1 Separate link service from application execution
 
-The ROM leaves core 1 stopped. Starting it means enabling its clock,
-releasing its reset and giving it an address to begin at. From memory of
-ESP-IDF's `cpu_start.c`: a clock-enable bit and a reset bit in
-`HP_SYS_CLKRST`, and the ROM call `ets_set_appcpu_boot_addr`. The
-register names, the ROM address for this chip revision and whether the
-core needs a stall released as well must be read from a reference before
-writing code. There is no copy of ESP-IDF on the build machine; the
-owner approved a sparse reference clone once (30 December 2026) and
-asked to be asked again before another download.
+Keep the FP-RISC runtime at one logical hart on physical core 0. This preserves
+the current boot ABI, descriptor ownership and watcher. Give physical core 1
+the network work. Compare identical RAM workloads with and without the
+second core. A dedicated worker can improve link latency even if rendering
+remains serial. It may also cost CPU time in handoffs and PSRAM contention.
 
-Core 1 then needs what core 0 gets in `start.S` and `clock.c`: a stack
-in internal RAM for its scheduler loop, its own trap vector, its
-first-level caches in the same state as core 0's, and `tp` set by
-`fpr_hart_secondary`. The kernel's entry becomes `crt0.S`'s shape: hart 0
-initialises and releases `fpr_smp_go`, hart 1 waits for it.
+Do not call osnet_poll in a timer interrupt. It reaches p4_writeback, Wi-Fi
+rejoin, and net_input → conn_open → buddy_alloc. An interrupt could reenter
+the interrupted allocator. Guarding Os.* alone cannot prevent that. If a
+timer becomes necessary, let it signal work only. Bound receive work per
+turn and run retries and writes separately. Preserve partial Wi-Fi messages.
 
-First check, before any runtime: core 1 prints one line and increments a
-counter core 0 reads.
+Use a single owner for the C6, TCP tables and random generator, with a
+bounded handoff for socket operations. Keep actor buffers alive until
+completion. Never let a second core call the one-hart runtime allocator.
+Avoid a recursive lock around Os.poll → osnet_poll → p4_writeback.
+Account for SYSTIMER's shared snapshot register and console ownership.
 
-### 5.2 Atomics
+### 5.2 Qualify the second core before trusting it
 
-Stop linking `atomic.c` in the P4 build and let the compiler use the
-chip's own instructions. Whether anything then still calls a
-`__atomic_*` routine (one- or two-byte operations do on RISC-V) is read
-from the link map; any that remain get a version built on a word-sized
-compare-and-swap, not on masking interrupts.
+Verify start registers, stall state and ROM entry for this revision. Give
+core 1 its own stack and trap setup without clearing the live BSS. Check
+cold and repeated RAM starts, hart IDs, cross-core visibility, contended
+word atomics and timeouts on the memory actually used. Inspect disassembly.
+ISA support alone cannot qualify the PSRAM path. Never continue single-core
+after a timeout with a potentially live second owner.
 
-### 5.3 The hosted layer: one lock, one network core
+### 5.3 Later SMP and persistence
 
-Two rules keep this small.
+M4 must explicitly select IRQ ownership. actors_chan.inc assigns the last
+live hart and actors_sched.inc gates irq_drain on that selection. Simply
+setting FPR_NHARTS=2 moves the watcher to hart 1. Remove the single-hart
+atomic shim for SMP, audit compiler helpers, and specify lock order and
+ownership for every item in section 4. Test actors migrating across cores.
 
-1. **One lock around the hosted layer.** Every `Os.*` primitive in
-   `os.c`, `osnet_poll`, the watcher's claim and acknowledge, and
-   `p4_writeback` take one spin lock. `ramfs.c`, `net.c`, the Wi-Fi
-   driver and the generator are only reached through those, so they stay
-   as they are. The primitives are short: the longest ordinary one copies
-   a write into a connection's buffer. Finer locks are not proposed until
-   a measurement shows this one contended.
-2. **Only core 0 services the link.** `hal_wfi` on core 1 does not call
-   `osnet_poll`. Core 0's idle loop does, as now. Then an actor rendering
-   on core 1 no longer stops frames being read, which is the point.
+M5 routes all flash operations through core 0, including sync and close
+(rf_checkpoint) as well as delayed writeback. The loader has one shared
+flash stack. Park the peer with a generation-tagged handshake, dedicated
+internal code, data and stack, and safe interrupt state on both cores.
+Abort before cache suspension on timeout. Resume only after caches are
+restored. Test failed saves, repeated parks and recovery after reset.
+See [Espressif flash concurrency](https://docs.espressif.com/projects/esp-idf/en/stable/esp32p4/api-reference/peripherals/spi_flash/spi_flash_concurrency.html).
+Keep dual-core builds RAM-only until this is qualified.
 
-Rule 2 only helps if rendering is not on core 0. The runtime places
-actors itself and may move them. Two ways to get the effect, to be
-chosen by measurement: leave placement alone and accept that a render on
-core 0 still blocks the link for its length (half the time, at worst),
-or add a timer interrupt on core 0 that services the link (5.5). The
-second is the reliable one and is useful on one core too.
+## 6. Milestones and gates
 
-### 5.4 Flash saves
-
-While a flash operation runs, core 1 must not touch PSRAM. Proposed:
-before `flash_worker` suspends the caches, core 0 sets a flag and waits
-for core 1 to acknowledge from a loop whose code and stack are in
-internal RAM; core 1 checks the flag where it takes the hosted lock and
-in its idle loop, and is also sent an interrupt so a long computation is
-stopped too. After the operation core 0 clears the flag.
-
-That interrupt is the first thing in this design that needs a working
-interrupt path on the board (trap entry that saves and restores an
-actor's registers, the CLIC configured for one source). Until it exists,
-saves would be limited to moments when core 1 is known idle, which the
-kernel cannot promise. So: **persistent builds stay on one core until
-this is built**, and the first two-core kernel is the RAM-loaded or
-non-persistent one.
-
-### 5.5 The cheaper alternative: interrupts on one core
-
-If the aim is only "several browsers are answered promptly", a timer
-interrupt every few milliseconds that calls `osnet_poll` on the one core
-does it: SYNs are answered and acknowledgements sent while a page is
-being rendered. It needs the same trap path as 5.4 and a guard so the
-interrupt does not enter the hosted layer while an `Os.*` primitive is
-inside it (a flag, not a lock: on one core the interrupt simply skips
-that tick). It needs no second core, no atomics change and no flash
-coordination. It does not make eight renders finish sooner than eight
-renders take.
-
-## 6. Order of work
-
-| Step | What | Done when |
+| Step | Work | Evidence |
 |---|---|---|
-| 0 | Confirm the cause: print `net_stats` and a count of frames the C6 had waiting, after eight fetches at once | the dropped or late SYNs are seen, or another cause is |
-| 1 | Trap path and a timer interrupt on core 0 that services the link (5.5) | eight at once: the last finishes near 8 x 0.45 s and none waits 3 s; single fetch no slower |
-| 2 | Core 1 starts, prints, parks (5.1) | three resets, each with the line from core 1 |
-| 3 | Atomics from the chip (5.2); the hosted lock (5.3); runtime at `FPR_NHARTS=2`, non-persistent build | Logbook and Inventory serve; 48 fetches, 8 at a time, all whole; ten minutes of load with no trap |
-| 4 | Core 1 stopped for flash operations (5.4); persistent build on two cores | the add-then-reset check of 1 January passes ten times under load |
+| M0 | Instrument single-core service | Separate TCP connect, first byte and completion. Compare poll gaps, SYNs, retransmits and allocation failures. Do not infer lost SYNs from total duration. |
+| M1 | Bound receive turns, separate retry and writeback | Regression checks for backlog, idle, errors and delayed saves |
+| M2 | Start and qualify core 1 | Three successful starts, shared-memory checks and bounded failure paths |
+| M3 | Dedicated network worker | Compare both apps with matching single-core settings. Check whole responses, transport latency during rendering and regressions. |
+| M4 | Full actor SMP | Correctness under migration and demonstrable parallel work |
+| M5 | Coordinated persistent storage | Ten save and reboot cycles under load plus failed parking and recovery |
+| M6 | Reliability and tuning | Sustained load, power and memory across all modes |
 
-Step 1 is worth doing whatever is decided about the rest, and steps 2 to
-4 lean on its trap path.
+M0–M3 are the current scope. Use 1, 2, 4, 8 and 16 clients, synchronized
+starts and identical empty stores. Separate fresh connections and reuse
+where supported. Record status, bytes, failures, wall throughput and tail
+latency. A 3.6 s last completion alone already matches the baseline and
+cannot demonstrate an improvement. Use a packet trace or correlated
+server events for claims about packet loss. Separate time to first byte
+from actual render time. Report limitations and keep the default unchanged
+unless performance and correctness justify promotion.
 
-## 7. What it should buy, and what it will not
+## 7. Hardware results, 2 January
 
-- **Several requests at once:** up to twice the throughput, less in
-  practice. Both cores fetch from one PSRAM bus, and a page is built in
-  PSRAM (raising that bus from 20 to 200 MHz took a third off a page's
-  time, README). The number has to be measured; no estimate is offered.
-- **One request:** no faster. A page is one actor's work.
-- **Power:** two cores spinning in polling loops instead of one. The
-  kernel already never sleeps.
-- **Memory:** a second scheduler stack in internal RAM, per-hart queues,
-  and the runtime's per-hart slabs in PSRAM.
+The server still has one application hart. Keep the worker experimental.
+It gives the network time to respond during long computations. Applications
+that need persistent storage must continue using the single-core kernel.
+There is no evidence yet for a twofold increase in application throughput.
 
-## 8. Risks
+### What ran
 
-- **The start sequence is unknown here** until a reference is read. A
-  wrong guess leaves core 1 stopped, which is safe, or running from a
-  wrong address, which the trap report should show.
-- **The hosted lock held across a flash save** blocks core 1's `Os.*`
-  calls for the save's length. With 5.4 core 1 is stopped then anyway.
-- **Cache state is per core for the first level.** `psram_code_written`
-  invalidates through the ROM on the core that calls it. The kernel is
-  written before core 1 starts, so core 1 begins with nothing stale; any
-  later write of code (none today) would need both cores.
-- **The runtime on two rv32 cores has run under QEMU, not on silicon**
-  with this memory system. The ten-minute load in step 3 is the check.
-- **The SDIO link already has an unexplained fault** (four-line writes
-  fail their CRC). Nothing here changes how it is driven, but a second
-  core changes timing around it.
+- Function EV, 360 MHz, 32 MiB PSRAM at 200 MHz, one-bit SDIO, Wi-Fi.
+  Booted via qhost p4load without touching the flash image. Logbook
+  `63c4d97`, Inventory `2164e4a`, empty RAM stores, 131072-byte TX
+  buffers. Inventory used --store=inventory.log because data/ does not
+  exist on a fresh RAM disk. The January 1 flash measurements use
+  different data and are not this experiment's control.
+- M0/M1 measured fresh connections from a Mac to the board IP. The host
+  started threads at a barrier and timed connect, first response byte
+  and complete body with a monotonic clock. One burst per size, 1.2 s
+  between bursts. Validate HTTP 200, response framing and body length.
+  A warm connection probe found the server closed the connection after
+  the first page. No reuse times are claimed. The single-core control
+  includes instrumentation and the same eight-frame receive budget.
+- M2 used the locally installed Espressif Arduino P4 ES 3.3.7 hw_ver1
+  register headers, cpu_utility_ll.h and esp32p4.rom.ld. Three consecutive
+  UART reloads passed the hart-ID, challenge/response and 2 × 50,000
+  shared PSRAM increments. Disassembly showed amoadd.w and amoswap.w.aq.
+  These are warm starts and a test of this memory path only. The ROM
+  enters the kernel from hardware reset with a separate 32 KiB PSRAM
+  stack for core 1. No flash-safe internal stack is claimed.
+- M3 uses a single outstanding synchronous mailbox with release/acquire
+  ordering. Core 0 can render without waiting for Wi-Fi. Socket calls
+  still wait for a worker turn, including during reconnect. On a worker
+  timeout it stops instead of returning a buffer still borrowed by the
+  worker. The worker has a dedicated pool for 20 full sockets and 64
+  small allocations. Including stack, the worker costs about 2721 KiB
+  of heap. The receive budget bounds frame count, not elapsed time.
 
-## 9. Questions for the owner
+### Admission control
 
-1. Is step 1 alone (interrupts on one core) enough for what the board is
-   for, or is the second core wanted for its own sake?
-2. May a sparse ESP-IDF reference clone be downloaded again for the
-   core-start registers and the interrupt controller?
-3. Should the first two-core kernel be allowed to ship without
-   persistence (step 3), or wait for step 4?
-4. Is the low-power core wanted for anything (a watchdog that resets a
-   stuck kernel would fit it)? It is outside this proposal.
+With no limit on accepted sockets, Logbook returned 31/31 whole pages.
+Inventory returned 1/1, 2/2, 4/4, 6/8 and 10/16. Its UART logged actor
+heap exhaustion while the network allocator reported zero refusals.
+The missing requests timed out. A limit of three open application
+connections per listener let both applications finish all five bursts.
+This is a separate option from the network worker. A long-lived client
+can occupy one of these slots indefinitely.
+
+### Timed bursts
+
+Maximum individual completion time in milliseconds, with three application
+slots per listener. Each column covers a separate burst. Both modes served
+all 31 requests for each app, with HTTP 200 and the expected body length.
+
+| Application | Mode | 1 | 2 | 4 | 8 | 16 |
+|---|---|---:|---:|---:|---:|---:|
+| Logbook | single | 332 | 632 | 1251 | 2562 | 6549 |
+| Logbook | worker | 331 | 637 | 1250 | 2509 | 5016 |
+| Inventory | single | 606 | 1129 | 2418 | 4913 | 9309 |
+| Inventory | worker | 606 | 1185 | 2301 | 4609 | 9262 |
+
+With eight simultaneous starts, the slowest connect was about 86 ms.
+Maximum time to first byte was 2114 versus 2451 ms for Logbook and
+4279 versus 4504 ms for Inventory (single versus worker). Faster link service did
+not guarantee earlier first bytes. Both applications still render on
+one core. Logbook bodies were 91,857 bytes and Inventory 148,349 bytes.
+
+Across the five bursts, the largest observed service gap fell from
+2103 to 41 ms for Logbook and from 1468 to 49 ms for Inventory. TCP
+retransmission counters went from 38 to 0 and from 32 to 6 respectively.
+In each case the stack saw 31 SYNs, 31 opens, no duplicate SYNs in
+SYN_RCVD and no network allocation failures. The evidence favors delayed
+network service after connection establishment in these runs. It cannot
+rule out losses upstream of the C6 or explain every original flash fetch.
+
+### Connection arriving during a page request
+
+Open a fresh connection, send GET /, wait 80 ms, time a second TCP
+connect, close the probe and drain the page. Five sequential trials per
+configuration. The table reports milliseconds.
+
+| App | Mode | Five connect times | Median |
+|---|---|---|---:|
+| Logbook | single | 177.2, 167.8, 167.9, 175.6, 169.8 | 169.8 |
+| Logbook | worker | 13.1, 5.5, 4.8, 5.7, 4.5 | 5.5 |
+| Inventory | single | 398.2, 391.6, 395.1, 388.5, 394.1 | 394.1 |
+| Inventory | worker | 30.4, 24.2, 9.4, 4.9, 10.9 | 10.9 |
+
+These short LAN runs are exploratory. Client scheduling, Wi-Fi and TCP
+backoff vary. No packet capture, cold power-cycle qualification, sustained
+load, flash concurrency or power measurement was performed. These are
+client timings, not measurements of the render function. The benchmark
+in tools/p4-bench.sol repeats the fresh transfer check with parallel curl.
+Both worker builds also passed all 31 curl transfers each. A second
+single-core Inventory sweep with curl passed 31/31. The 16-client times
+were 9.18 s single and 9.29 s worker for Inventory, reversing the small
+difference in the first run. Treat its saturated throughput as similar.
+The final reset returned to flash Logbook, HTTP 200 and the original
+123294-byte page. This is a smoke check, not a persistence test.
+
+The host tests cover bounded receive and split fragments, mailbox buffer
+visibility and pool exhaustion, admission, retransmissions, timers, entropy
+and 44 simulated interrupted snapshots. See hal/esp32p4/README.md to rerun.
+
+## 8. Dedicated LP management processor
+
+Use the third processor for health monitoring even when the two application
+processors are busy. Keep the manager independent of the FP-RISC actor
+scheduler, allocator, PSRAM, network and flash. The server remains a
+single-hart runtime on HP0 with a network worker on HP1. Management is
+opt-in on the revision 1.3 RAM build. This is separate from the M4 SMP work.
+
+### Contract
+
+- HP0 publishes progress when the scheduler checks a watcher or enters
+  its idle hook. HP1 publishes progress on network worker turns and mirrors
+  the stack's RX and TX frame totals. Neither heartbeat is timer-driven.
+  Zero means that the producer has not yet armed. A core that fails before
+  the first beat is outside this watchdog's coverage.
+- [manager.fpr](../hal/esp32p4/lp/manager.fpr) runs as a separate
+  bare-metal Builtin program. Every nominal 10 ms it compares the two
+  progress words to their previous samples. It tracks each age, peak and
+  stall count. At 300 consecutive unchanged samples the age saturates and
+  the count advances once. A new heartbeat clears the live alarm and
+  rearms detection. Trips wrap at a million. Long legitimate work can
+  also cross the threshold. This watchdog reports loss of progress and
+  does not reset the machine or interrupt flash.
+- The [LP bridge](../hal/esp32p4/lp/bridge.c) supplies the LP timer and
+  word access. HP measures 100 ms of LP timer ticks before releasing the
+  sampling loop. Unsigned elapsed time handles rollover. The initial
+  cycle-counter probe did not advance. The manager busy-waits, so no
+  energy saving is claimed.
+- The LP uses 0x50108000 through 0x5010f7ff for image, private heap,
+  runtime and stack. The tested link has 11,068 bytes of code, 9,724
+  bytes of BSS and 9,928 bytes remaining before alignment for the stack.
+  The linker enforces at least 4 KiB. A 21-word mailbox at 0x5010f800
+  ends before the ROM area at 0x5010fa80. There are no shared pointers.
+  The LP publishes with an odd/even version and fences. A sample reflects
+  separate observations of the HP producers, not a simultaneous latch.
+- HP0 reports snapshots on UART about every five seconds and detects
+  a stale LP tick. If HP0 itself stops, LP recording continues but
+  UART reporting waits for HP0 recovery. Power loss discards the history.
+
+### Board qualification
+
+Loading through the LP ROM let the supervisor run but broke C6 traffic.
+In a small A/B probe the first hosted start passed before LP launch and
+both following attempts failed at step 18 with RAW 0x8024 and DMA 0x102.
+Directing the LP reset vector to the SRAM entry instead gave three
+successful starts in the same sequence. The exact ROM side effect remains
+unknown. The HP kernel loads this vector only after initializing the image.
+
+The direct-boot self-test stopped HP0 for 3.4 s while HP1 ran, then
+paused HP1 for 3.4 s while HP0 ran. Both alarms reached age 300, cleared
+on progress and retained one trip each. The server then joined Wi-Fi
+and completed all 31 fresh Logbook GETs. The LP sampled 1,993 times
+between reports roughly 20 s apart. The final sample of that interval
+showed 982 received and 2,148 sent frames.
+
+In normal monitor mode, two fresh-connection sweeps completed 62/62
+Logbook GETs (HTTP 200, 91,857 bytes each) at concurrency 1, 2, 4, 8 and 16.
+Through tick 4,187 neither watchdog tripped. Peak ages were seven samples
+for the scheduler and four for networking (about 70 and 40 ms). The last
+report counted 1,906 received and 4,592 sent frames. A separate HTTP
+connection-reuse probe failed when the warm connection closed or failed.
+These results cover short runs with fresh connections only. After the RAM
+trial, the original flash installation served Logbook again (HTTP 200,
+123,294 bytes).
+
+The RV32 QEMU fixture runs the same FP-RISC policy for 20,000 samples
+with simulated inputs. It checks unarmed startup, threshold boundaries,
+saturation, repeat trips after recovery, separate network and scheduler
+stalls, heartbeat rollover, versioning and telemetry. The real board
+qualifies the timer, memory mapping and handoff. See the
+[run instructions](../hal/esp32p4/README.md#lp-management-processor).
+
+Next consider an independent notification channel and a reset policy only
+after defining recovery budgets for long renders, reconnects and saves.
+Require a reset-loop limit, a retained reason and a verified safe fallback
+before enabling autonomous recovery.
+
+## 9. Open questions
+
+Does connection latency justify dedicating a core? Can application work
+overlap enough to justify M4? What memory budget should socket buffers
+have? Retest the existing SDIO four-line write CRC problem separately.
+Retain the one-core persistent build until flash coordination is qualified.

@@ -21,7 +21,8 @@ enum { WIFI_DOWN = 0, WIFI_JOINING = 1, WIFI_UP = 2 };
  * finishes later: poll wifi_state. */
 int wifi_start(const uint8_t *ssid, uint32_t ssid_len, const uint8_t *passphrase, uint32_t passphrase_len);
 /* Take what the C6 has to say: events, and Ethernet frames, which go to
- * `frame`. Call it often. Negative when the link has failed. */
+ * `frame`. Call it often. One for a spent eight-frame budget,
+ * zero on idle, negative on link failure. */
 int wifi_poll(void (*frame)(const uint8_t *bytes, uint32_t n));
 int wifi_state(void);
 /* the last disconnect reason the C6 gave (an 802.11 or Espressif code), 0 if none */

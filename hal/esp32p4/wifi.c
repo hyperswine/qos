@@ -117,7 +117,9 @@ static void message(const uint8_t *m, uint32_t n) {
 }
 
 int wifi_poll(void (*frame)(const uint8_t *bytes, uint32_t n)) {
-  for (;;) {
+  /* Limit one receive turn even if the peer never stops sending.
+   * whole_n survives across turns, including partial RPC replies. */
+  for (unsigned budget = 8; budget; --budget) {
     uint8_t type, flags;
     const uint8_t *p;
     uint32_t n;
@@ -132,6 +134,7 @@ int wifi_poll(void (*frame)(const uint8_t *bytes, uint32_t n)) {
     message(whole, whole_n);
     whole_n = 0;
   }
+  return 1; /* budget spent */
 }
 
 /* Send request `id` with `body` and wait for its answer: the `resp` code
