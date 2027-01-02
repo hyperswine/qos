@@ -27,7 +27,7 @@ enum {
   RESP = SD + 48, RAW = SD + 68, STATUS = SD + 0x48, FIFOTH = SD + 0x4c,
   BMOD = SD + 0x80, POLL = SD + 0x84, DESC = SD + 0x88, IDSTS = SD + 0x8c, IDINTEN = SD + 0x90,
   SLOT1 = BIT(16), SHORT_RESPONSE = BIT(6), CHECK_CRC = BIT(8), DATA_EXPECTED = BIT(9), WRITE_DATA = BIT(10),
-  WAIT_DATA = BIT(13), INIT_CLOCKS = BIT(15), CLOCK_ONLY = BIT(21),
+  WAIT_DATA = BIT(13), INIT_CLOCKS = BIT(15), CLOCK_ONLY = BIT(21), USE_HOLD = BIT(29),
   COMMAND_DONE = BIT(2), TRANSFER_OVER = BIT(3),
   RESPONSE_ERRORS = BIT(1) | BIT(6) | BIT(8) | BIT(12),
   DATA_ERRORS = BIT(7) | BIT(9) | BIT(10) | BIT(11) | BIT(12) | BIT(13) | BIT(15),
@@ -104,7 +104,12 @@ static int init_host(void) {
 static int command(unsigned index, uint32_t arg, uint32_t flags, uint32_t *response) {
   REG(RAW) = UINT32_MAX;
   REG(ARG) = arg;
-  REG(CMD) = START | SLOT1 | flags | index;
+  /* USE_HOLD: bits leave through the controller's hold register, so they
+   * change after the clock edge the C6 samples on, not with it. Without
+   * it one data line still worked (every bit slipped the same way) but
+   * four lines slipped apart and the C6 refused each written block's CRC,
+   * at any clock speed. */
+  REG(CMD) = START | SLOT1 | USE_HOLD | flags | index;
   uint64_t end = p4_now_us() + 100000;
   for (;;) {
     uint32_t status = REG(RAW);

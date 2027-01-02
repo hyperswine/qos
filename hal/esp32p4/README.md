@@ -70,8 +70,13 @@ the whole page.
 
 ## Settings and limits
 
-- The SDIO link runs one data line at 20 MHz. Four lines read correctly
-  but every write fails its CRC status, at 400 kHz too. Not understood yet.
+- The SDIO link runs one data line at 20 MHz. Four lines work with
+  `SERVER_CFLAGS=-DHOSTED_LINES=4`: every four-line write used to fail
+  its CRC status because commands did not set the controller's hold
+  register (CMD bit 29), so outgoing bits changed on the edge the C6
+  samples. On 2 January 2027 a four-line build joined and served 124
+  Logbook pages, with page times no different from one line (the link is
+  not what limits a page), so one line remains the default.
 - `REQ_GET_MAC` takes the interface (0 = station), not the Wi-Fi mode.
   Asking with 1 returns the access point's address, and a network drops
   every frame sent from it: the join works and nothing else does.
@@ -138,7 +143,7 @@ the whole page.
 
 ## Not done
 
-- Removable SD storage and four-line SDIO writes.
+- Removable SD storage.
 - IPv6, outgoing connections, DNS lookups, out-of-order reassembly.
 
 ## Logbook from flash, found by name (1 January 2027)

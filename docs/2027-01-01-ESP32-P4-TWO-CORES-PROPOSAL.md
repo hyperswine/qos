@@ -320,6 +320,9 @@ Through tick 4,187 neither watchdog tripped. Peak ages were seven samples
 for the scheduler and four for networking (about 70 and 40 ms). The last
 report counted 1,906 received and 4,592 sent frames. A separate HTTP
 connection-reuse probe failed when the warm connection closed or failed.
+That is the server's design, not a transport fault: std/live answers
+every page with `connection: close` and ends the connection, so a client
+that expects to reuse it finds it closed (checked 2 January 2027).
 These results cover short runs with fresh connections only. After the RAM
 trial, the original flash installation served Logbook again (HTTP 200,
 123,294 bytes).
@@ -331,6 +334,28 @@ stalls, heartbeat rollover, versioning and telemetry. The real board
 qualifies the timer, memory mapping and handoff. See the
 [run instructions](../hal/esp32p4/README.md#lp-management-processor).
 
+### 2 January 2027: after the review fixes
+
+Same board, Logbook, 91,857 bytes, accept limit 3, two sweeps each.
+Worst first byte / worst whole page in milliseconds.
+
+| Clients | Single core | Worker with LP monitor |
+|---|---|---|
+| 1 | 258-263 / 313-320 | 263-278 / 324-350 |
+| 2 | 529-531 / 634-637 | 546-583 / 629-648 |
+| 4 | 1044-1056 / 1243-1249 | 1188-1216 / 1246-1274 |
+| 8 | 2108-2132 / 2535-7057 | 2443-2472 / 2505-2546 |
+| 16 | 6237-6299 / 6536-6566 | 4938-4976 / 5003-5040 |
+
+Single core resent 68 segments over a run and the worker none. The
+worker is still later to the first byte up to 8 clients and ahead at 16.
+No watchdog trip or stop in either worker run; the first join no longer
+registers on the network heartbeat (peak 3-4 samples). The self-test
+build still reports both stalls and both recoveries. A repeat of the
+single-core sweep later the same day had slow outliers at 4, 8 and 16
+clients, so differences of a few hundred milliseconds are within noise.
+Not run: a Wi-Fi outage during service.
+
 Next consider an independent notification channel and a reset policy only
 after defining recovery budgets for long renders, reconnects and saves.
 Require a reset-loop limit, a retained reason and a verified safe fallback
@@ -340,5 +365,5 @@ before enabling autonomous recovery.
 
 Does connection latency justify dedicating a core? Can application work
 overlap enough to justify M4? What memory budget should socket buffers
-have? Retest the existing SDIO four-line write CRC problem separately.
+have? The SDIO four-line write fault is found (hal/esp32p4/README.md).
 Retain the one-core persistent build until flash coordination is qualified.

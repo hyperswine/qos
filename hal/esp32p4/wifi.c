@@ -197,9 +197,10 @@ int wifi_start(const uint8_t *ssid, uint32_t ssid_len, const uint8_t *passphrase
 #endif
 #ifndef HOSTED_SLOW
   /* 20 MHz on one data line: within default-speed SDIO timing, so no
-   * high-speed switch on either side. Four lines read correctly but every
-   * write fails its CRC status, at 400 kHz too (30 December 2026), so one
-   * line it is until that is understood. On failure the link stays slow. */
+   * high-speed switch on either side. Four lines work since hosted.c sets
+   * the controller's hold register (2 January 2027; -DHOSTED_LINES=4), but
+   * page times did not change, so one line stays the default until a
+   * longer run says otherwise. On failure the link stays slow. */
   if (hosted_speed(HOSTED_DIVIDER, HOSTED_LINES == 4)) p4_puts("wifi: the fast bus setting failed; staying at 400 kHz\n");
 #endif
   uint8_t body[200];
