@@ -8,6 +8,14 @@ and CI, and the FP-RISC pin and the GUI shell submodule (`1ef4a086`) did not
 move. Nothing proposed here is built. Effort and risk are rough judgements,
 not measurements.
 
+Amended later on 3 January 2027, at Jack's direction that "the ESP32 P4
+should also have something like it": the ESP32-P4 server kernel is in scope.
+The changes are the two ESP32-P4 rows of the §2 table, "Kernels without a
+namespace" in §2, the ESP32-P4 rows of §3, all of §4.7, steps P1 to P4 of
+§5, the first non-goal, and questions 1, 8 and 9. The ESP32-P4 text was read
+from `main` `f636b9e4` (`hal/esp32p4/kernel.c`, `hal/os/os.c`,
+`hal/esp32p4/README.md`); nothing in it was measured for this page.
+
 Jack's direction, 3 January 2027: "For everything on top of the HAL it should
 just use actors, so the sound and everything else should use the exact same
 symmetric actor system, meaning to benefit from WCET analysis as well and
@@ -79,7 +87,8 @@ HAL or the host, not of the actor system:
 | Host compile worker | `qos/portable/compile.c:245` | Talks to the host compiler daemon |
 | Shutdown watcher | `qos/portable/host.c:637` | Enforces the shutdown deadline even when every hart is busy |
 | Hart threads | `qos/portable/host.c:689` | The scheduler's own harts |
-| ESP32-P4 second-core worker | `hal/esp32p4/network-worker.inc` | Experimental network worker with a synchronous mailbox (30 s stall stop, `:11`) |
+| ESP32-P4 second-core worker (`P4_NETWORK=worker` only) | `hal/esp32p4/network-worker.inc` | Experimental network worker with a synchronous mailbox (30 s stall stop, `:11`). RAM only. In `P4_NETWORK=smp` there is no such worker: both fast cores are ordinary harts of the runtime (§4.7) |
+| ESP32-P4 link, flash and LP core drivers | `hal/esp32p4/hosted.c`, `wifi.c`, `flash.c`, `core1.inc`, `lp/` | The SDIO link to the C6, flash operations with the other hart stalled, and the LP core's own program. The network stack and file layer above them are *not* in this row: see §4.7 |
 | Runtime memory actor | FP-RISC runtime | Runtime internal; admitted ahead of the backlog (`prio`) |
 
 **Boundary contract.**
@@ -97,6 +106,15 @@ HAL or the host, not of the actor system:
 - Where a host facility has no interrupt (Portable has no PLIC for the UART,
   `uart.fpr:32`), the owner may poll inside its own turns, but the clients
   above it still only send messages.
+
+**Kernels without a namespace.** The rule does not depend on URLs. A
+kernel that has no namespace (the ESP32-P4 server kernel, whose program is
+one hosted server) still has owners: an owner is then an actor started at
+boot and handed to its clients by the kernel's start-up code, as a typed
+handle, and "claims `/services/x`" reads "is the one actor that holds x".
+Everything else in §1 and in this contract holds unchanged. If such a
+kernel later gains the namespace, its owners claim their URLs and the
+handles are found by name.
 
 ## 3. Current status
 
@@ -119,6 +137,17 @@ Where it is not yet symmetric:
 | Priorities | `prio` and `weight` exist in the runtime; nothing above it can set them | §4.3 |
 | Supervision | `Sys.alive` checks and watcher actors; no restarts | §4.5 |
 | Handle casts | Five unchecked casts gathered in `std/casts.fpr`, trusted and marked "to review" | `core/trusted-modules.txt` |
+| ESP32-P4: sockets and files | Any actor of the program calls the `Os.*` primitives, which are C calls straight into the descriptor table, the network stack and the file layer; with two harts every such call takes one kernel lock | `hal/os/os.c:27-48`, `hal/net/net.c`, `hal/os/ramfs.c`, `hal/esp32p4/kernel.c:224-300` |
+| ESP32-P4: the link | Polled: from the idle hook, and with two harts also from the scheduler between actors at most once a millisecond; no device interrupts | `hal/esp32p4/kernel.c:346-366` |
+| ESP32-P4: saves to flash | Started from the link poll (`p4_writeback`), inside whichever hart got there, the other hart stalled for each operation | `hal/esp32p4/kernel.c:140-146`, `hal/os/ramfs.c`, `hal/esp32p4/core1.inc` |
+| ESP32-P4: LP core | Its reports (heartbeats, seconds, button presses) go to the UART; the program cannot read them | `hal/esp32p4/lp/`, README "Reset, seconds, a light and a button" |
+
+What is already symmetric on the ESP32-P4: the program itself. Logbook's
+sessions are actors of the same FP-RISC runtime as everywhere else, in
+`P4_NETWORK=smp` both fast cores are that runtime's harts, and a ready
+descriptor reaches the waiting actor through the runtime's interrupt path
+(`hal_irq_claim` answers from the descriptor watcher,
+`kernel.c:352-370`), which is the UART's pattern in §2.
 
 ## 4. Design
 
@@ -267,6 +296,76 @@ Prerequisites, all in FP-RISC:
 This page does not design WCET analysis. It only records that the actor rule
 is what makes handler WCET possible later.
 
+### 4.7 ESP32-P4 server kernel
+
+The server kernel (`hal/esp32p4`, `tools/build-esp32p4.sol`) runs one
+program written for a hosted machine, over `hal/os` and `hal/net`. There
+is no System.qa, no namespace and no loader. The program is already all
+actors (§3). What this section moves is the layer the program calls.
+
+**Where the HAL line falls.** The drivers are below it: the SDIO link and
+Wi-Fi control (`hosted.c`, `wifi.c`), flash operations and the stalling of
+the other hart (`flash.c`, `core1.inc`), the clock, the UART, the LP core's
+program. The network stack (`hal/net`), the descriptor table and watcher
+(`hal/os/os.c`) and the file layer with its snapshots (`hal/os/ramfs.c`,
+`store.inc`) are above it in what they do, though they live under `hal/`
+and are written in C. They are the part that is not an actor today.
+
+**Owners.**
+
+| Owner | Holds | Clients send | Today |
+|---|---|---|---|
+| Network | the stack, its connection tables, the link; the only caller of `osnet_poll` | listen, accept, read, write, close, each with its `Reply`; readiness comes back as a message | any actor enters the stack through `Os.*` under the kernel lock; the scheduler polls the link |
+| Files | the file tree, the dirty flag, the two flash banks; the only caller of `p4_save` | open, read, append, sync, close | any actor enters `ramfs.c`; a save starts from the link poll |
+| Time | the wall clock and SNTP state | now; SNTP answers arrive from the network owner | a primitive reads it; SNTP runs inside the stack's tick |
+| Board monitor | the mailbox the LP core shares with the fast cores | subscribe to presses, alarms and resets; status | UART lines only |
+
+The C stays. An owner is an FP-RISC actor whose turns call the same C
+functions that exist now; what changes is that only the owner calls them.
+
+**Hosted programs do not change.** Logbook and Inventory use the hosted
+socket and file calls. Those names stay, as a small client library: each
+call sends to the owner and waits for its reply. The program is built
+against the library in place of the primitives. This is the same move as
+`sfx.play` sending to the audio session in §4.1.
+
+**What it buys.**
+
+- *The kernel lock shrinks, then may go.* Today the lock is what makes
+  one-hart C safe on two harts (`OS_KERNEL_LOCK`). An owner's mailbox does
+  the same job: one actor runs the stack at a time, on whichever hart it is
+  scheduled. The lock would be needed only where an owner and the
+  scheduler's watcher claim touch the same tables, and not at all if the
+  claim also becomes a message from the network owner.
+- *Saves stop riding on the link poll.* The files owner saves in its own
+  turn, after its own deadline receive. A long save then delays file
+  clients and nothing else that is not stalled by the flash itself.
+- *Priorities mean something here* (§4.3). The network owner is the one
+  actor that must run while pages render. A class for it replaces the
+  "between actors, at most once a millisecond" poll in the scheduler.
+- *The link can wake its owner.* The poll exists because nothing
+  interrupts. With a trap path for one source (the SDIO controller, or a
+  timer to begin with), the HAL sends the owner a message, as the UART does
+  (§2). Until then the owner polls inside its own deadline receive, which
+  the boundary contract already allows.
+- *The LP core becomes visible to the program.* A page can show "reset by
+  the monitor 3 minutes ago", and a button can do something.
+
+**What it may cost, and is not known.** Every socket call becomes a send
+and a reply. A Logbook page is 92 to 125 kB written in pieces to a
+connection with a 128 KiB buffer (README). The round trip between two actors
+has been measured on other targets
+([actor round trip](2026-11-09-ACTOR-ROUND-TRIP.md)) but not on this board,
+and not across its two harts through PSRAM. Step P1 measures before
+anything is moved. If the hop is too dear for bulk writes, the write path
+can hand the owner a whole frozen buffer per call, which is one message a
+page piece, not one a packet.
+
+**Not proposed for this board.** The namespace, the loader, `.qa`
+packages, a GUI. The network worker mode (`P4_NETWORK=worker`) stays below
+the HAL as an experiment; if the network owner with a priority class does
+its job, the worker mode can be retired, and that is question 9.
+
 ## 5. Rollout
 
 | Step | Work | Acceptance | Effort (judgement) | Risk (judgement) |
@@ -279,12 +378,24 @@ is what makes handler WCET possible later.
 | 6 | Supervision | The chosen services restart within budget and re-claim their URLs; clients recover or get a clear error | Medium | Medium |
 | 7 | Handler WCET | Only after the §4.6 prerequisites are met in FP-RISC | Large, mostly FP-RISC | High |
 
-Steps 2 and 3 can proceed independently of 4. Step 5 depends on what each
+ESP32-P4 steps, in their own order (§4.7):
+
+| Step | Work | Acceptance | Effort (judgement) | Risk (judgement) |
+|---|---|---|---|---|
+| P1 | Measure a typed request and reply between two actors on the board, same hart and across harts, and a page written through a stand-in owner that forwards to today's primitives | Numbers recorded beside the README's page times; a decision on per-call or per-buffer messages | Small | Low |
+| P2 | Files owner: the only caller of the file layer and of saves; hosted file calls become the client library | Logbook unchanged in source; the add-then-reset check of 1 January passes on one and on two harts; no `p4_writeback` outside the owner; a save no longer runs from the link poll | Medium | Medium (flash) |
+| P3 | Network owner: the only caller of the stack and `osnet_poll`; readiness as messages; time and SNTP behind it | Page times within an agreed margin of the README's at 1 to 16 clients; no TCP resends added; `hal_irq_claim` no longer polls the link; the kernel lock taken only where P3 records it is still needed | Large | Medium to high |
+| P4 | Board monitor owner; a priority class for the network owner once step 4 exists | A page shows the LP core's press count and last reset reason; with the class, 16 clients no worse than with the scheduler's poll | Small to medium | Low |
+
+Steps 2 and 3 can proceed independently of 4. P1 to P3 depend on none of
+steps 2 to 6; P4's priority half waits for step 4. Step 5 depends on what each
 host can deliver as an event.
 
 ## 6. Non-goals
 
-- Changing the HAL's own threads or the ESP32-P4 worker design.
+- Changing the HAL's own threads, or the drivers below the line drawn in
+  §4.7 (the SDIO link, flash operations, the LP core's program). The
+  ESP32-P4's network stack and file layer are in scope (amended).
 - Implementing WCET analysis or type-level changes.
 - Turning pure functions or local helpers into actors.
 - Changing process isolation for cooperative plugins in the GUI shell.
@@ -292,8 +403,10 @@ host can deliver as an event.
 
 ## 7. Open questions for Jack
 
-1. Is the boundary in §2 right? In particular, are the ESP32-P4 second-core
-   worker and the runtime memory actor accepted as below the HAL?
+1. Is the boundary in §2 right? In particular, is the runtime memory actor
+   accepted as below the HAL, and is the ESP32-P4 line in §4.7 right: drivers
+   below, the network stack and file layer above although they are C under
+   `hal/`?
 2. For priorities: should services get `prio` (admitted ahead of others),
    `weight` (a larger share), or named classes? Who may grant a class, and
    how is starvation of ordinary actors prevented?
@@ -306,3 +419,9 @@ host can deliver as an event.
 6. Should the remaining builtin spellings (`spawn`, `send`, `receive`,
    `kill`) be moved to the typed wrappers as part of this work, or left alone?
 7. Is the rollout order right, with sound first?
+8. On the ESP32-P4, should hosted programs keep their socket and file calls
+   (a client library over the owners, §4.7), or be rewritten to talk to the
+   owners directly? Recommended: keep the calls; the same Logbook source
+   runs on the Mac and the board.
+9. Should `P4_NETWORK=worker` be retired once a network owner with a
+   priority class exists, or kept as a separate experiment?
