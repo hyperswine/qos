@@ -18,8 +18,9 @@
 #               light (driven high to light) and button (to ground). The
 #               board's own wiring decides which are free.
 #   P4_NETWORK single (default), worker (the second core runs the network)
-#               or smp (both cores run the program's actors). The last two
-#               are RAM only, chip revision 1.3.
+#               or smp (both cores run the program's actors). Both need
+#               chip revision 1.3. worker is RAM only; smp also runs from
+#               flash (SERVER_CFLAGS=-DP4_PERSIST, tools/p4-flash.sol).
 #   P4_ACCEPT_LIMIT maximum connections open in the app per listener,
 #               e.g. 3 for the page benchmarks. Default: no extra limit.
 #   P4_ACCEPT_RESERVE_KIB with less than this much heap free, a new
