@@ -24,6 +24,37 @@ static V write_word(V slot, V value) {
     __asm__ volatile("fence iorw, iorw" ::: "memory");
     return V_UNIT;
 }
+/* The HP side chose the pads and set them up (monitor.h); slots 22 and 23
+ * hold the pad's number plus one. LP_GPIO: set 0x0c, clear 0x10, in 0x30. */
+#define LP_GPIO(offset) (*(volatile uint32_t *)(0x5012a000u + (offset)))
+static V light(V level) {
+    if (BOX[22]) LP_GPIO(UNTAG(level) ? 0x0c : 0x10) = 1u << (BOX[22] - 1);
+    return V_UNIT;
+}
+/* wired to ground through the button, pulled up otherwise */
+static V button(V unit) {
+    (void)unit;
+    return TAG(BOX[23] && !((LP_GPIO(0x30) >> (BOX[23] - 1)) & 1u));
+}
+/* LP_STORE0 outlives the reset: the mark, how many LP resets in a row
+ * (the HP side clears the word once a boot has lasted), and why. Then
+ * LP_SYS SYS_CTRL's software reset of the whole system. */
+static V reset(V reason) {
+    volatile uint32_t *store = (volatile uint32_t *)0x5011002cu;
+    uint32_t before = *store, row = (before >> 16) == 0x5105u ? (before >> 8) & 255u : 0;
+    if (row < 255) row++;
+    *store = 0x51050000u | row << 8 | ((uint32_t)UNTAG(reason) & 255u);
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+    *(volatile uint32_t *)0x50110008u |= 2u;
+    /* The LP core is not reset with the rest and would go on sampling (on
+     * the board it asked again every 10 ms). Its work is done: the next
+     * kernel to boot loads it afresh. */
+    for (;;) {}
+    return V_UNIT;
+}
+FPR_FN(fpr_g_Monitor_x2elight, light, 1);
+FPR_FN(fpr_g_Monitor_x2ebutton, button, 1);
+FPR_FN(fpr_g_Monitor_x2ereset, reset, 1);
 FPR_FN(fpr_g_Monitor_x2ewait, sample_wait, 1);
 FPR_FN(fpr_g_Monitor_x2eread, read_word, 1);
 FPR_FN(fpr_g_Monitor_x2ewrite, write_word, 2);

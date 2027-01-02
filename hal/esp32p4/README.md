@@ -409,6 +409,32 @@ reports progress from inside a reconnect, so an outage alone is not a trip. The 
 leaves both peaks at 300 and both trip counts at one. Use monitor mode
 for clean peak measurements.
 
+### Reset, seconds, a light and a button
+
+The same LP program does three more things when the build asks, all on
+its own clock, so they go on when both HP cores have stopped:
+
+- `P4_LP_RESET_SECONDS=N` (4 or more): a hart with no progress for N
+  seconds gets the whole board reset. The reason is left in LP_STORE0
+  for the next boot to print; after three LP resets in a row with no boot
+  lasting a minute between, the next boot is watched but not reset.
+- It counts seconds since it started (`up=` in the UART report).
+- `P4_LP_LIGHT_PIN=P` drives pad P: on for half of each second while all
+  is well, five flashes a second while a hart is in alarm.
+  `P4_LP_BUTTON_PIN=P` reads a button from pad P to ground: a press (30 ms
+  to 3 s) is counted (`presses=`), a 3 s hold resets the board, once a hold.
+  Pads 0 to 15 are the LP core's; which are free is the board's wiring.
+
+`P4_LP_TRY=1` or `2` is the on-board check with nothing wired (the HP side
+counts the light's changes and works the button's pull): 1 presses, then
+holds; 2 stops hart 0. On 2 January 2027, pads 4 and 5, reset after 5 s:
+the light changed 10 times in 5 s, the press was counted, the hold reset
+the board once and so did the stopped hart (`rst:0x3 (SW_SYS_RESET)`).
+After a RAM load the reset ends in the ROM's download mode, because that
+is how the board was started; what LP_STORE0 holds after a reset has not
+been read back yet, and nothing here has run from flash. The program has
+no way to read the press count yet: it is on the UART only.
+
 With FPRISC_ROOT set, the regression needs the RISC-V compiler and
 qemu-system-riscv32. It needs neither the board nor Wi-Fi credentials.
 
