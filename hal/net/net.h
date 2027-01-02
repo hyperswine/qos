@@ -33,6 +33,10 @@ uint64_t net_epoch_ms(void); /* zero until first accepted SNTP reply */
 #ifndef NET_RX_WINDOW
 #define NET_RX_WINDOW 4380u /* three full segments */
 #endif
+/* The most a connection holds beside its two buffers. A board that gives
+ * connections fixed blocks (hal/esp32p4/net-pool.h) sizes them from this;
+ * net.c refuses to compile if its connection record outgrows it. */
+#define NET_CONN_HEADER 512u
 #ifndef NET_TX_BUFFER
 #define NET_TX_BUFFER 5840u /* four full segments */
 #endif

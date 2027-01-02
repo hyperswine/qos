@@ -63,9 +63,22 @@ static uint32_t dice(void) {
   return v;
 }
 
+#ifdef P4_NET_CORE
+/* Set by the worker for as long as it is inside wifi_start, whose requests
+ * to the C6 each wait up to 10 s. The scheduler core's p4_call reads it:
+ * a worker that is reconnecting is slow, not stalled. */
+static unsigned reconnecting;
+#endif
 static void join(void) {
   static const uint8_t ssid[] = WIFI_SSID_BYTES, pass[] = WIFI_PASSWORD_BYTES;
-  if (wifi_start(ssid, sizeof ssid, pass, sizeof pass)) {
+#ifdef P4_NET_CORE
+  __atomic_store_n(&reconnecting, 1, __ATOMIC_RELEASE);
+#endif
+  int failed = wifi_start(ssid, sizeof ssid, pass, sizeof pass);
+#ifdef P4_NET_CORE
+  __atomic_store_n(&reconnecting, 0, __ATOMIC_RELEASE);
+#endif
+  if (failed) {
     say("P4 network: the Wi-Fi did not start; trying again in 10 s\n");
     retry_at = p4_now_us() + 10000000;
     return;

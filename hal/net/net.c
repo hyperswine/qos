@@ -187,6 +187,8 @@ typedef struct {
   uint32_t tx_start, tx_len;        /* tx_len bytes from sequence snd_una, starting at tx[tx_start] */
   uint8_t rx[NET_RX_WINDOW], tx[NET_TX_BUFFER];
 } conn_t;
+_Static_assert(sizeof(conn_t) <= NET_TX_BUFFER + NET_RX_WINDOW + NET_CONN_HEADER,
+               "a connection's own fields outgrew NET_CONN_HEADER (net.h)");
 
 static conn_t **conns;
 static uint32_t conn_cap, arrivals;

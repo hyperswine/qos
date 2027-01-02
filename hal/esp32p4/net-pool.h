@@ -8,7 +8,7 @@
 #include "../net/net.h"
 enum { P4_SMALL = 64, P4_LARGE = 20 };
 static _Alignas(16) uint8_t small[P4_SMALL][512];
-static _Alignas(16) uint8_t large[P4_LARGE][(NET_TX_BUFFER + NET_RX_WINDOW + 527u) & ~15u];
+static _Alignas(16) uint8_t large[P4_LARGE][(NET_TX_BUFFER + NET_RX_WINDOW + NET_CONN_HEADER + 15u) & ~15u];
 static uint8_t small_used[P4_SMALL], large_used[P4_LARGE];
 
 static void *take(uint32_t n) {
