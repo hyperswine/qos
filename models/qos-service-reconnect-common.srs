@@ -1,0 +1,18 @@
+# resourcesession.fpr and tests/resourcesessions.fpr: a rebind changes
+# future opens. A held session stays on owner A until it fails or closes.
+# Mount, owner A, session, pending reply, delivered value.
+init = first alive first idle none.
+first L S Q V --> second L S Q V. [rebind]
+M alive S Q V --> M dead S Q V. [ownerDies]
+M alive first idle none --> M alive first old none. [readFirst]
+M dead first idle none --> M dead first idle failed. [deadRead]
+second L first Q V --> second L second Q none. [reopen]
+second L second idle none --> second L second idle fresh. [readReplacement]
+M L first old none --> M L first idle original. [deliverOriginal]
+M L S Q none mismatch = false.
+M L S Q failed mismatch = false.
+M L first Q original mismatch = false.
+M L second Q original mismatch = true.
+M L second Q fresh mismatch = false.
+M L first Q fresh mismatch = true.
+check always not mismatch. [replyMatchesSession]
