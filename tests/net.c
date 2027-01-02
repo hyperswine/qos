@@ -5,8 +5,9 @@
  * (discover, request, bind), ARP, ping, a TCP connection end to end (open,
  * data both ways across several segments, a lost segment resent, the
  * program closing first, the peer closing first), a segment for nobody
- * (RST), a full receive window, memory running out on a SYN, and the
- * mDNS responder (announcements, each kind of question, malformed names).
+ * (RST), a full receive window, memory running out on a SYN, a host that
+ * refuses connections in its own words, and the mDNS responder
+ * (announcements, each kind of question, malformed names).
  */
 #include "net.h"
 #include "osnet.h"
@@ -31,6 +32,14 @@ static uint32_t clock_ms(void) { return now; }
 static void *take(uint32_t n) { if (!allocs_left) return 0; allocs_left--; live++; return malloc(n); }
 static void give(void *p) { live--; free(p); }
 static uint32_t dice(void) { static uint32_t x = 0x1234567; x = x * 1664525 + 1013904223; return x; }
+static int full; /* the host has no room for another connection */
+static const char sorry[] = "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 5\r\n\r\nfull\n";
+static uint8_t lengthy[600]; /* full == 2: a reply longer than a small peer's segment */
+static const uint8_t *refuse(uint32_t *n) {
+  if (full == 2) { *n = sizeof lengthy; return lengthy; }
+  *n = sizeof sorry - 1;
+  return full ? (const uint8_t *)sorry : 0;
+}
 void osnet_poll(void) {}
 uint64_t osnet_epoch_ms(void) { return 0; }
 int osnet_random(uint8_t *o, uint32_t n) { (void)o; (void)n; return 0; }
@@ -176,7 +185,7 @@ static reply_t reply_at(uint32_t i) {
 enum { T_A = 1, T_PTR = 2, T_TXT = 4, T_SRV = 8, T_NSEC = 16 };
 
 int main(void) {
-  net_host_t h = {send_frame, clock_ms, take, give, dice};
+  net_host_t h = {send_frame, clock_ms, take, give, dice, refuse};
   net_init(&h);
   const char *why = "";
   CHECK(osnet_listen(80, &why) == 0);
@@ -392,6 +401,55 @@ int main(void) {
   for (int i = 0; i < 400 && osnet_write(id4, big, 0) == 0; i++) { now += 1000; net_tick(); }
   CHECK(osnet_write(id4, big, 1) == -1);
   osnet_close(id4);
+  /* A host with no room for another connection: the peer is told so in the
+   * host's words and the connection is closed, with no buffers taken and
+   * nothing for the program. A regression here is a visitor left waiting
+   * on a board that is full, or a refused connection that is never freed. */
+  CHECK(live == 2);
+  full = 1;
+  tcp_in(40200, 80, 700, 0, 2, 65535, 0, 0, 1);
+  uint32_t iss7 = last_seg().seq;
+  clear();
+  tcp_in(40200, 80, 701, iss7 + 1, 0x10, 65535, 0, 0, 0);
+  s = last_seg();
+  CHECK(sent_count == 1 && s.ok && s.flags == 0x19 && s.seq == iss7 + 1 && s.len == sizeof sorry - 1 && !memcmp(s.data, sorry, s.len));
+  CHECK(net_stats.refused_full == 1 && live == 3 && !osnet_waiting(80) && osnet_accept(80, who, sizeof who) == -1);
+  /* its request is acknowledged and read by nobody */
+  clear();
+  tcp_in(40200, 80, 701, iss7 + 1, 0x18, 65535, (const uint8_t *)"GET / HTTP/1.1\r\n\r\n", 18, 0);
+  CHECK(sent_count == 1 && last_seg().flags == 0x10 && last_seg().ack == 719);
+  /* the reply was lost: it goes again when the timer runs out */
+  clear();
+  now += 1000; net_tick();
+  CHECK(sent_count == 1 && last_seg().flags == 0x19 && last_seg().seq == iss7 + 1 && last_seg().len == sizeof sorry - 1);
+  /* the peer has it and closes: nothing is kept */
+  clear();
+  tcp_in(40200, 80, 719, iss7 + 1 + sizeof sorry, 0x11, 65535, 0, 0, 0);
+  CHECK(sent_count == 1 && last_seg().flags == 0x10 && last_seg().ack == 720 && live == 2);
+  /* a peer that never closes its side is dropped after the linger */
+  tcp_in(40201, 80, 700, 0, 2, 65535, 0, 0, 1);
+  tcp_in(40201, 80, 701, last_seg().seq + 1, 0x10, 65535, 0, 0, 0);
+  tcp_in(40201, 80, 701, last_seg().seq + last_seg().len + 1, 0x10, 65535, 0, 0, 0);
+  CHECK(live == 3);
+  now += 31000; net_tick();
+  CHECK(live == 2);
+  /* a reply longer than the peer's segments (it named no MSS: 536) cannot
+   * go in one: the connection is reset, and nothing is kept */
+  full = 2;
+  tcp_in(40203, 80, 700, 0, 2, 65535, 0, 0, 0);
+  uint32_t iss9 = last_seg().seq;
+  clear();
+  tcp_in(40203, 80, 701, iss9 + 1, 0x10, 65535, 0, 0, 0);
+  CHECK(sent_count == 1 && (last_seg().flags & 4) && live == 2 && net_stats.refused_full == 3);
+  /* room again: connections are the program's as before */
+  full = 0;
+  tcp_in(40202, 80, 700, 0, 2, 65535, 0, 0, 1);
+  tcp_in(40202, 80, 701, last_seg().seq + 1, 0x10, 65535, 0, 0, 0);
+  int id8 = osnet_accept(80, who, sizeof who);
+  CHECK(id8 >= 0 && net_stats.refused_full == 3);
+  osnet_close(id8);
+  tcp_in(40202, 80, 701, 0, 4, 65535, 0, 0, 0);
+  CHECK(live == 2);
 #if NET_ACCEPT_LIMIT == 1
   /* Two handshake completions, one application slot. Repeat the first
    * SYN to distinguish duplicates from the stack's own retransmits. */

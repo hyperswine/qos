@@ -172,7 +172,11 @@ static void dhcp_tick(void) {
 }
 
 /* ---- TCP ------------------------------------------------------------------- */
-enum { SYN_RCVD = 1, OPEN = 2 };
+/* REFUSING: the handshake finished while the host had no room for another
+ * connection (net_host_t refuse). It holds its header alone, sends the
+ * host's reply and a FIN in one segment, and takes and discards whatever
+ * the peer sends until the peer has closed too. The program never sees it. */
+enum { SYN_RCVD = 1, OPEN = 2, REFUSING = 3 };
 enum { F_FIN = 1, F_SYN = 2, F_RST = 4, F_PSH = 8, F_ACK = 16 };
 typedef struct {
   uint8_t state, accepted, app_closed, peer_fin, reset, fin_sent, fin_acked, want_ack;
@@ -234,6 +238,11 @@ static int tcp_segment(conn_t *c, uint32_t seq, uint8_t flags, const uint8_t *da
 
 static void arm(conn_t *c) { c->timer_on = 1; c->timer_at = host.now_ms(); }
 
+/* what a refused connection is sent: the host's words, asked for when the
+ * handshake completes and the same for every connection (net_host_t refuse) */
+static const uint8_t *refusal;
+static uint32_t refusal_n;
+
 /* Send what may be sent now. Nothing is counted as sent unless the link
  * took it: a refused segment is offered again at the next tick (tcp_tick
  * calls this for every connection), not left to the resend timer. */
@@ -241,6 +250,18 @@ static void tcp_output(conn_t *c) {
   if (c->reset) return;
   if (c->state == SYN_RCVD) {
     if (!c->timer_on && tcp_segment(c, c->iss, F_SYN | F_ACK, 0, 0)) arm(c);
+    return;
+  }
+  if (c->state == REFUSING) {
+    /* the whole reply and the FIN, again each time the timer has run out
+     * (tcp_tick sets snd_nxt back); nothing here reads a buffer */
+    if (!c->fin_acked && c->snd_nxt == c->snd_una) {
+      if (tcp_segment(c, c->snd_una, F_ACK | F_PSH | F_FIN, refusal, refusal_n)) {
+        c->snd_nxt = c->snd_max = c->snd_una + refusal_n + 1;
+        c->fin_sent = 1;
+        arm(c);
+      }
+    } else if (c->want_ack) tcp_segment(c, c->snd_nxt, F_ACK, 0, 0);
     return;
   }
   for (;;) {
@@ -399,6 +420,49 @@ static void tcp_input(const uint8_t *frame, uint32_t from, const uint8_t *t, uin
   if (c->state == SYN_RCVD) {
     if ((flags & F_SYN) && !(flags & F_ACK)) { net_stats.syn_repeat++; c->timer_on = 0; tcp_output(c); return; } /* its SYN again: ours again */
     if (!(flags & F_ACK) || ack != c->iss + 1) return;
+    uint32_t words = 0;
+    const uint8_t *said = host.refuse ? host.refuse(&words) : 0;
+    if (said && words && words <= c->mss) {
+      /* no room for its work: told so in the host's words, with no buffers
+       * taken. A reply longer than a segment would need one: reset below. */
+      refusal = said; refusal_n = words;
+      c->state = REFUSING;
+      c->accepted = c->app_closed = 1; /* never the program's */
+      c->snd_una = c->snd_nxt = c->snd_max = c->iss + 1;
+      c->timer_on = 0;
+      c->retries = 0;
+      net_stats.refused_full++;
+    } else if (said) {
+      net_stats.refused_full++;
+      conn_reset(c, 1);
+      settle(at);
+      return;
+    }
+  }
+  if (c->state == REFUSING) {
+    if ((flags & F_ACK) && seq_lt(c->snd_una, ack) && seq_le(ack, c->snd_max)) {
+      c->snd_una = ack;
+      c->retries = 0;
+      c->timer_on = 0;
+      if (ack == c->snd_max && c->fin_sent) { c->fin_acked = 1; c->linger_at = host.now_ms(); }
+      else arm(c);
+    }
+    if (len || (flags & F_FIN)) {
+      /* its request, read by nobody: acknowledged so that it stops sending */
+      c->want_ack = 1;
+      uint32_t skip = 0;
+      int in_order = seq == c->rcv_nxt;
+      if (!in_order && seq_lt(seq, c->rcv_nxt) && c->rcv_nxt - seq <= len) { skip = c->rcv_nxt - seq; in_order = 1; }
+      if (in_order && !c->peer_fin) {
+        c->rcv_nxt += len - skip;
+        if (flags & F_FIN) { c->rcv_nxt++; c->peer_fin = 1; }
+      }
+    }
+    tcp_output(c);
+    settle(at);
+    return;
+  }
+  if (c->state == SYN_RCVD) {
     conn_t *full = conn_open(at);
     if (!full) {
       /* said outright, so the peer does not wait on a connection that cannot be served */

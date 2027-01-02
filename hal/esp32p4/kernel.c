@@ -77,6 +77,39 @@ static uint32_t dice(void) {
   return v;
 }
 
+#ifdef P4_ACCEPT_RESERVE_KIB
+/* Intent: say no before the heap runs out. A program's session costs far
+ * more than the stack's connection (an open Logbook page held about 3 MiB
+ * of the 30 MiB heap here), and a page drawn with no memory left ends the
+ * actor that was drawing it. So with less than the reserve free, a new
+ * connection is answered here, in HTTP because what this board serves is
+ * pages, and closed (hal/net/net.h, refuse). The pages already open keep
+ * what is left. The reserve is the builder's to measure for the program:
+ * the least free memory seen with the wanted pages open and all of them
+ * changing at once (SERVER_CFLAGS=-DP4_STATS prints it as low_kib). */
+_Static_assert(P4_ACCEPT_RESERVE_KIB > 0, "positive P4_ACCEPT_RESERVE_KIB required");
+static const uint8_t *refuse(uint32_t *n) {
+  static const char reply[] =
+    "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nConnection: close\r\n"
+    "Content-Type: text/plain; charset=utf-8\r\nContent-Length: 88\r\n\r\n"
+    "This board has no memory free for another page. Close a page, or try again in a moment.\n";
+  _Static_assert(sizeof reply - 1 == 132 + 88, "Content-Length must be the body's length");
+  if (buddy_free_bytes() >> 10 >= (uintptr_t)P4_ACCEPT_RESERVE_KIB) return 0;
+  *n = sizeof reply - 1;
+  return (const uint8_t *)reply;
+}
+/* said here and not where it happens: nothing logs in the packet path */
+static void report_refused(void) {
+  static uint32_t told, at;
+  if (net_stats.refused_full == told || (at && now_ms() - at < 10000)) return;
+  say("P4 network: "); p4_dec(net_stats.refused_full - told);
+  say(" connections refused with under " ); p4_dec(P4_ACCEPT_RESERVE_KIB); say(" KiB free (P4_ACCEPT_RESERVE_KIB); ");
+  p4_dec((uint32_t)(buddy_free_bytes() >> 10)); say(" KiB free now\n");
+  told = net_stats.refused_full;
+  at = now_ms() | 1;
+}
+#endif
+
 static void join(void) {
   static const uint8_t ssid[] = WIFI_SSID_BYTES, pass[] = WIFI_PASSWORD_BYTES;
 #ifdef P4_NET_CORE
@@ -117,8 +150,11 @@ static void service_reconnect(void) {
 #include "hosted.h"
 /* One snapshot after a quiet interval. Do not log in the packet path. */
 static void report_gap(void) {
-  static uint32_t last, gap, seen, changed, printed;
+  static uint32_t last, gap, seen, changed, printed, low = ~0u;
   uint32_t now = (uint32_t)p4_now_us();
+  /* the least free heap since the last line: what a burst of pages took */
+  uint32_t free_kib = (uint32_t)(buddy_free_bytes() >> 10);
+  if (free_kib < low) low = free_kib;
   if (last && now - last > gap) gap = now - last;
   last = now;
   if (seen != net_stats.tcp_in) { seen = net_stats.tcp_in; changed = now; }
@@ -129,7 +165,9 @@ static void report_gap(void) {
   FIELD("gap_us", gap); FIELD("syn", net_stats.syn_in); FIELD("dup", net_stats.syn_repeat);
   FIELD("open", net_stats.accepted); FIELD("resend", net_stats.resent);
   FIELD("oom", net_stats.refused_memory); FIELD("busy", net_stats.send_busy);
-  FIELD("resync", hosted_stats.resyncs); say("\n");
+  FIELD("resync", hosted_stats.resyncs); FIELD("full", net_stats.refused_full);
+  FIELD("free_kib", free_kib); FIELD("low_kib", low); say("\n");
+  low = ~0u;
 #undef FIELD
   gap = last = 0;
 }
@@ -157,6 +195,9 @@ static void service_link(void) {
     return;
   }
   net_tick();
+#ifdef P4_ACCEPT_RESERVE_KIB
+  report_refused();
+#endif
   static int synced;
   uint64_t utc = net_epoch_ms();
   if (utc && !synced) {
@@ -249,7 +290,11 @@ void p4_main(uint32_t memory_bytes, p4_io service) {
 #ifdef P4_SNTP_SERVER
   net_time_server(P4_SNTP_SERVER);
 #endif
+#ifdef P4_ACCEPT_RESERVE_KIB
+  static const net_host_t host = {send, now_ms, take, give, dice, refuse};
+#else
   static const net_host_t host = {send, now_ms, take, give, dice};
+#endif
   net_init(&host);
 #ifdef P4_MDNS_NAME
   /* NAME.local and an HTTP service of that name (hal/net/mdns.inc) */

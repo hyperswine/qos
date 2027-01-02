@@ -348,6 +348,41 @@ listener to accepted connections until application close. It is optional
 and can delay a new client behind long-lived sessions. It does not cap
 all half-open or established TCP connections.
 
+### Refusing pages before memory runs out
+
+A live page costs the program far more memory than its connection costs
+the stack: an open Logbook page held 3 to 4.5 MiB of the 30 MiB heap, more
+as the log grew, and drawing a change for every open page at once took
+about another MiB a page for a moment. With eight pages open the heap ran
+out, the actors that were drawing ended (`actor failed: heap exhausted` on
+the serial port) and their pages stopped changing.
+
+`P4_ACCEPT_RESERVE_KIB=N` makes the board say no first. While less than N
+KiB of heap is free, a new connection is answered
+
+```
+HTTP/1.1 503 Service Unavailable
+This board has no memory free for another page. Close a page, or try again in a moment.
+```
+
+and closed, from a connection that takes no buffers and that the program
+never sees (hal/net/net.h, `refuse`). Pages already open go on. The serial
+port says how many were refused, at most once in ten seconds. It is not
+for `P4_NETWORK=worker`.
+
+The number is yours to measure, for the program and the data it will hold.
+Build with `SERVER_CFLAGS=-DP4_STATS`, open the pages you want served and
+change them all at once; each stats line ends with `free_kib` (now) and
+`low_kib` (the least since the line before). `low_kib` is read between
+actor turns, so the true low is lower. On 2 January 2027, with Logbook on
+two cores: 11264 let five pages in and all five stayed right while the log
+was short, but not after it had grown; 16384 let in three to seven and
+three sessions still ended once. Leave room.
+
+A session that does end for want of memory no longer leaves a dead page:
+the program's live server closes its socket and the page connects again
+(FP-RISC `std/live`, from the version that has `_attended`).
+
 The benchmark requires curl with parallel transfers. Columns are HTTP
 status, body bytes, connect, first byte and total seconds. The counters
 on UART are cumulative since net_start except gap_us, the largest interval
