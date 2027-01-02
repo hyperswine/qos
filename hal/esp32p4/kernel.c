@@ -78,6 +78,10 @@ static uint32_t dice(void) {
 }
 
 #ifdef P4_ACCEPT_RESERVE_KIB
+#include "admission.h"
+#ifndef P4_RENDER_KIB
+#define P4_RENDER_KIB 0
+#endif
 /* Intent: say no before the heap runs out. A program's session costs far
  * more than the stack's connection (an open Logbook page held about 3 MiB
  * of the 30 MiB heap here), and a page drawn with no memory left ends the
@@ -94,7 +98,8 @@ static const uint8_t *refuse(uint32_t *n) {
     "Content-Type: text/plain; charset=utf-8\r\nContent-Length: 88\r\n\r\n"
     "This board has no memory free for another page. Close a page, or try again in a moment.\n";
   _Static_assert(sizeof reply - 1 == 132 + 88, "Content-Length must be the body's length");
-  if (buddy_free_bytes() >> 10 >= (uintptr_t)P4_ACCEPT_RESERVE_KIB) return 0;
+  if (p4_can_render(buddy_free_bytes() >> 10, P4_ACCEPT_RESERVE_KIB,
+                    P4_RENDER_KIB, P4_RENDER_KIB ? net_outstanding() : 0)) return 0;
   *n = sizeof reply - 1;
   return (const uint8_t *)reply;
 }
@@ -103,7 +108,7 @@ static void report_refused(void) {
   static uint32_t told, at;
   if (net_stats.refused_full == told || (at && now_ms() - at < 10000)) return;
   say("P4 network: "); p4_dec(net_stats.refused_full - told);
-  say(" connections refused with under " ); p4_dec(P4_ACCEPT_RESERVE_KIB); say(" KiB free (P4_ACCEPT_RESERVE_KIB); ");
+  say(" connections refused, floor " ); p4_dec(P4_ACCEPT_RESERVE_KIB); say(" KiB, per render "); p4_dec(P4_RENDER_KIB); say(" KiB; ");
   p4_dec((uint32_t)(buddy_free_bytes() >> 10)); say(" KiB free now\n");
   told = net_stats.refused_full;
   at = now_ms() | 1;
@@ -225,31 +230,12 @@ void osnet_poll(void) {
  * scheduler never runs inside that hart's own kernel call; if it finds
  * itself the owner, an actor died inside one (a panic in a primitive), and
  * the scheduler takes the lock over rather than stop the board. */
-static unsigned kernel_owner;
 static unsigned kernel_me(void) {
   uint32_t hart;
   __asm__ volatile("csrr %0, mhartid" : "=r"(hart));
   return hart + 1;
 }
-static void scheduler_progress(void);
-void os_kernel_enter(void) {
-  unsigned me = kernel_me(), free = 0;
-  /* A hart that is running actors back to back passes no scheduler hook
-   * the board sees, but its actors call in here: that is its progress. */
-  scheduler_progress();
-  while (!__atomic_compare_exchange_n(&kernel_owner, &free, me, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) free = 0;
-}
-void os_kernel_leave(void) { __atomic_store_n(&kernel_owner, 0, __ATOMIC_RELEASE); }
-/* for a scheduler: never waits, so an idle hart does not queue behind a
- * long kernel call on the other */
-static int kernel_try(void) {
-  unsigned me = kernel_me(), free = 0;
-  if (__atomic_load_n(&kernel_owner, __ATOMIC_RELAXED) == me) {
-    say("P4: a kernel call ended in a panic; its lock is taken over\n");
-    return 1;
-  }
-  return __atomic_compare_exchange_n(&kernel_owner, &free, me, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
-}
+#include "kernel-lock.inc"
 #else
 static int kernel_try(void) { return 1; }
 static void os_kernel_leave(void) {}
@@ -382,4 +368,6 @@ sw hal_irq_claim(void) {
   os_kernel_leave();
   return source;
 }
+#ifndef P4_SMP
 void hal_irq_ack(uw source) { os_watch_ack(source); }
+#endif

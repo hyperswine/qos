@@ -43,6 +43,8 @@ jobs:
           /tmp/server-limited
           cc -pthread -DNET_TX_BUFFER=131072 tests/p4-worker.c -o /tmp/p4-worker
           /tmp/p4-worker
+          cc -pthread tests/p4-smp.c -o /tmp/p4-smp
+          /tmp/p4-smp
           cc -ffunction-sections -fdata-sections -Wl,--gc-sections tests/p4-poll.c -o /tmp/p4-poll
           /tmp/p4-poll
           for test in store time entropy; do

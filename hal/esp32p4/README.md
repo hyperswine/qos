@@ -370,7 +370,18 @@ never sees (hal/net/net.h, `refuse`). Pages already open go on. The serial
 port says how many were refused, at most once in ten seconds. It is not
 for `P4_NETWORK=worker`.
 
-The number is yours to measure, for the program and the data it will hold.
+With the optional `P4_RENDER_KIB=R`, the handshake must also leave room
+for outstanding renders. For example, `P4_ACCEPT_RESERVE_KIB=10240` and
+`P4_RENDER_KIB=3072` require 19 MiB free to admit a third connection.
+The check counts every established connection across listeners until
+local close or reset, including requests still waiting for accept. This
+keeps back-to-back handshakes from relying on the same headroom. Half-open
+and refused connections do not reserve a render. The check uses division
+to avoid overflow on RV32. Omitting R keeps the original fixed floor.
+
+This is a conservative estimate. An idle WebSocket counts too, and a
+large page may consume more than the budget. Measure both settings for
+the program and the data it will hold.
 Build with `SERVER_CFLAGS=-DP4_STATS`, open the pages you want served and
 change them all at once; each stats line ends with `free_kib` (now) and
 `low_kib` (the least since the line before). `low_kib` is read between
@@ -418,6 +429,45 @@ No TCP resends in any two-core sweep (68 on one core). One two-core sweep
 had a 4.2 s page at 8 clients, as one-core sweeps also do now and then.
 Not run: a Wi-Fi outage, a long soak, Inventory.
 
+### SMP regression and stress run (3 January 2027)
+
+The descriptor watcher uses the same kernel lock for IRQ acknowledgement,
+claim and array growth. `tests/p4-smp.c` exercises that locking path with a
+moving test array, scripts both PMU timeout paths and checks the render
+budget boundaries. `tests/net.c` checks that a partial ACK of a 503 leaves
+only the unacknowledged suffix for retransmission. An ACK covering the body alone
+leaves only the original FIN. The host tests inject faults. The board runs
+below used normal PMU handshakes.
+
+ESP32-P4 Function EV revision 1.3, 32 MiB PSRAM, pinned FP-RISC
+`05678455`, Logbook `63c4d97`, Inventory `2164e4a`. Both apps used
+`P4_NETWORK=smp P4_MANAGER=monitor P4_ACCEPT_LIMIT=6`, port 6700,
+`-DP4_STATS` and the default TX buffer. Each RAM run used three sweeps
+of 1, 2, 4, 8, 16 simultaneous fresh GETs. Each flash run added
+`-DP4_PERSIST` and used one forward and one reverse sweep. The initial
+stores had no entries or items. Inventory had a disposable test member
+and device in the flash run.
+
+| App | Boot | Floor / render KiB | GETs | Full HTTP 200 | HTTP 503 | Slowest 200 |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Logbook | RAM | 12288 / 4096 | 93 | 36 | 57 | 0.66 s |
+| Inventory | RAM | 12288 / 4096 | 93 | 35 | 58 | 1.64 s |
+| Logbook | Flash | 10240 / 3072 | 62 | 34 | 28 | 0.99 s |
+| Inventory | Flash | 10240 / 3072 | 62 | 30 | 32 | 1.56 s |
+
+In a separate phase on flash, keep two live WebSocket sessions open.
+Start eight concurrent fresh GETs with each of five writes, wait until
+both sessions show the new record, then repeat. Reboot and check all
+five record names from a fresh session. Logbook served 10 more pages
+and returned 30 refusals. Inventory served 4 and returned 36 refusals.
+Both sessions saw every update and both apps recovered 5/5 records.
+No timeouts, watchdog trips, actor failures or storage errors appeared.
+Minimum sampled free heap across the two flash phases was 16,576 KiB
+for Logbook and 5,768 KiB for Inventory. The admission floor applies at
+handshake time only. The 503s protect existing sessions at a substantial
+cost to new clients. These short tests do not establish a safe limit for
+larger stores or explain every earlier timeout.
+
 ### Two cores from flash (2 January 2027)
 
 `P4_NETWORK=smp` builds with `-DP4_PERSIST` and goes into the application
@@ -440,8 +490,11 @@ esp verify_flash 0xd10000 "$OUT/flash.bin"
 Two things had to change for it.
 
 - **The flash, with two cores** (`core1.inc`, `flash_alone`). The
-  loader's flash service suspends the second-level cache for each
-  operation, and the kernel runs behind that cache. The hart that asked is
+  stall and release each have bounded waits. Missing stall confirmation
+  cancels the operation and clears the request. Failure to resume returns
+  an I/O error and blocks further flash operations until reboot. A write
+  may already have completed in this case. The loader's flash service
+  suspends the second-level cache for each operation, and the kernel runs behind that cache. The hart that asked is
   on the loader's stack in internal memory; the other is stalled by the
   PMU for that one operation (a sector erased, or 256 bytes) and runs
   between operations. Every caller already holds the kernel lock, so the
