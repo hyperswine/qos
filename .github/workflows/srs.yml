@@ -1,0 +1,47 @@
+name: SRS
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FP-RISC and the Spot adapter
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl g++ bzip2 libgit2-1.9 libarchive13t64 libcurl4t64 libegl1 libgl1 libnuma1
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/hyperswine/fprisc/releases/download/v0.24.0/fprisc-0.24.0-linux-x86_64.tar.gz -o fpr.tar.gz
+          curl -fsSL --retry 3 https://micro.mamba.pm/api/micromamba/linux-64/2.3.3 -o mamba.tar.bz2
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/hyperswine/fprisc/c1c23b39ce2094b54c1d2a19a09606710249efe7/tools/srs/spot.cc -o spot.cc
+          sha256sum -c <<'SUMS'
+          2b402de516bd55ba3295fab28a74753be8445979e89644c856c2baa148b9cb2d  fpr.tar.gz
+          e7274528ceb9c20d048a428d6c22d7e02e268f8ffb762c4c365422347c8b8ba2  mamba.tar.bz2
+          9319666fb90e42fd9316ed304ea9b742a96347651d7063df540662776d77cac1  spot.cc
+          SUMS
+          tar xzf fpr.tar.gz
+          tar xjf mamba.tar.bz2 bin/micromamba
+          bin/micromamba create -y -p "$PWD/spot-env" -c conda-forge spot=2.17.3 python=3.12
+          g++ -std=c++20 -Ispot-env/include spot.cc -Lspot-env/lib -Wl,-rpath,"$PWD/spot-env/lib" -lspot -lbddx -o srs-spot
+          echo "$PWD/fprisc-0.24.0-linux-x86_64/bin" >> "$GITHUB_PATH"
+          echo "SRS_SPOT=$PWD/srs-spot" >> "$GITHUB_ENV"
+      - name: Verify qos-service-reconnect and require its counterexample
+        run: |
+          set -euo pipefail
+          fpr srs check models/qos-service-reconnect.srs | tee "$RUNNER_TEMP/verified"
+          grep -Fx 'VERIFIED replyMatchesSession' "$RUNNER_TEMP/verified"
+          status=0
+          fpr srs check models/qos-service-reconnect-broken.srs > "$RUNNER_TEMP/broken" || status=$?
+          cat "$RUNNER_TEMP/broken"
+          test "$status" = 1
+          grep -Fx 'VIOLATED replyMatchesSession' "$RUNNER_TEMP/broken"
