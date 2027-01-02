@@ -355,9 +355,37 @@ between service calls since the previous report. Reports follow a quiet
 interval and need not align exactly with client bursts. See the
 [proposal and measurements](../../docs/2027-01-01-ESP32-P4-TWO-CORES-PROPOSAL.md).
 
+## Both cores run the program (RAM only)
+
+`P4_NETWORK=smp` makes the second HP core the runtime's hart 1: actors
+run on both, so two pages render at once. The kernel under the program
+(hal/os/os.c, the network stack, the Wi-Fi link) was written for one hart
+and stays that way behind one lock: each `Os.*` call takes it, and so does
+a scheduler that services the link or the descriptor watcher. The hart
+that takes interrupts also services the link between actors, at most once
+a millisecond, since with two harts both can be busy for a whole render.
+Same limits as the worker: chip revision 1.3, RAM only, no P4_PERSIST.
+`P4_MANAGER=monitor` works with it (one heartbeat a hart); `selftest`
+does not.
+
+On 2 January 2027 (Logbook, 91,857 bytes, accept limit 3, four sweeps;
+worst first byte / worst whole page in ms, slow outliers aside):
+
+| Clients | One core | Both cores |
+|---|---|---|
+| 1 | 258-263 / 313-320 | 257-337 / 319-605 |
+| 2 | 529-531 / 634-637 | 323-391 / 424-588 |
+| 4 | 1044-1056 / 1243-1249 | 681-736 / 754-800 |
+| 8 | 2108-2132 / 2535 | 1422-1479 / 1484-1758 |
+| 16 | 6237-6299 / 6536-6566 | 2843-3059 / 2974-3172 |
+
+No TCP resends in any two-core sweep (68 on one core). One two-core sweep
+had a 4.2 s page at 8 clients, as one-core sweeps also do now and then.
+Not run: a Wi-Fi outage, a long soak, Inventory, anything from flash.
+
 ## LP management processor
 
-For the RAM-only worker build above, set `P4_MANAGER=monitor` for
+For a RAM-only worker or smp build above, set `P4_MANAGER=monitor` for
 normal supervision or `P4_MANAGER=selftest` for a boot that deliberately
 stalls each HP core in turn before Wi-Fi join. The default is `off`.
 The self-test requires both trips and both recoveries before continuing.

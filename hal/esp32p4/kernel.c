@@ -6,7 +6,8 @@
  * C6's Wi-Fi through hal/net/net.c instead of over a UART link.
  *
  * By default hal_wfi and Os.poll service the link. With P4_NET_CORE the
- * second CPU polls it and handles socket requests. In both cases timer and
+ * second CPU polls it and handles socket requests; with P4_SMP it is the
+ * runtime's second hart and everything below is behind one kernel lock. In both cases timer and
  * wake hooks the runtime arms do nothing here. An actor waiting on a
  * descriptor is woken through the runtime's interrupt path all the same:
  * see hal_irq_claim below.
@@ -173,16 +174,57 @@ void osnet_poll(void) {
   service_link();
 #endif
 }
+
+#ifdef P4_SMP
+/* ---- one kernel, two harts --------------------------------------------------
+ * hal/os/os.c, hal/net/net.c and the Wi-Fi link were written for one hart.
+ * With two, whoever is in them holds this lock: a program's Os.* call
+ * (os.c wraps each), or a scheduler servicing the link or the watcher.
+ * The owner is the hart's number plus one. No interrupts here, so a hart's
+ * scheduler never runs inside that hart's own kernel call; if it finds
+ * itself the owner, an actor died inside one (a panic in a primitive), and
+ * the scheduler takes the lock over rather than stop the board. */
+static unsigned kernel_owner;
+static unsigned kernel_me(void) {
+  uint32_t hart;
+  __asm__ volatile("csrr %0, mhartid" : "=r"(hart));
+  return hart + 1;
+}
+static void scheduler_progress(void);
+void os_kernel_enter(void) {
+  unsigned me = kernel_me(), free = 0;
+  /* A hart that is running actors back to back passes no scheduler hook
+   * the board sees, but its actors call in here: that is its progress. */
+  scheduler_progress();
+  while (!__atomic_compare_exchange_n(&kernel_owner, &free, me, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) free = 0;
+}
+void os_kernel_leave(void) { __atomic_store_n(&kernel_owner, 0, __ATOMIC_RELEASE); }
+/* for a scheduler: never waits, so an idle hart does not queue behind a
+ * long kernel call on the other */
+static int kernel_try(void) {
+  unsigned me = kernel_me(), free = 0;
+  if (__atomic_load_n(&kernel_owner, __ATOMIC_RELAXED) == me) {
+    say("P4: a kernel call ended in a panic; its lock is taken over\n");
+    return 1;
+  }
+  return __atomic_compare_exchange_n(&kernel_owner, &free, me, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
+}
+#else
+static int kernel_try(void) { return 1; }
+static void os_kernel_leave(void) {}
+#endif
 uint64_t osnet_epoch_ms(void) { return net_epoch_ms(); }
 int osnet_random(uint8_t *out, uint32_t n) { return csprng_read(out, n); }
 int osnet_trace(void) { return wifi_state(); }
 
-#ifdef P4_NET_CORE
+#ifdef P4_TWO_CORES
 #ifdef P4_MANAGER
 #include "lp/service.inc"
 #endif
 #include "core1.inc"
+#ifdef P4_NET_CORE
 #include "network-worker.inc"
+#endif
 #endif
 
 /* ---- what the runtime asks of a board --------------------------------------- */
@@ -214,7 +256,10 @@ void p4_main(uint32_t memory_bytes, p4_io service) {
   if (!net_mdns(P4_MDNS_NAME, P4_MDNS_PORT)) { say("P4 STOP: P4_MDNS_NAME must be one DNS label of 1 to 63 bytes\n"); return; }
   say("P4 mDNS: " P4_MDNS_NAME ".local, _http._tcp port "); p4_dec(P4_MDNS_PORT); say("\n");
 #endif
-#ifdef P4_NET_CORE
+#ifdef P4_SMP
+  join();
+#endif
+#ifdef P4_TWO_CORES
 #ifdef P4_MANAGER
   if (!monitor_start()) { say("P4 STOP: LP startup failed\n"); return; }
   say("P4 LP timer ticks per sample "); p4_dec(LP_BOX[2]); say("\n");
@@ -253,14 +298,38 @@ void hal_ipi_clear(uw hart) { (void)hart; }
 void hal_wfi_enable(void) {}
 static void scheduler_progress(void) {
 #ifdef P4_MANAGER
+#ifdef P4_SMP
+  lp_beat(kernel_me() - 1); /* each hart's scheduler is one heartbeat */
+  if (kernel_me() == 1) lp_report();
+#else
   lp_beat(0);
   lp_report();
 #endif
+#endif
 }
-void hal_wfi(void) { scheduler_progress(); osnet_poll(); }
+void hal_wfi(void) {
+  scheduler_progress();
+  if (!kernel_try()) return;
+  osnet_poll();
+  os_kernel_leave();
+}
 /* No device raises an interrupt here. The one source of "interrupts" is
  * the descriptor watcher of hal/os/os.c: the scheduler asks on every pass,
  * and a watcher with a ready descriptor answers as a device would. */
 void hal_irq_open(uw source) { (void)source; }
-sw hal_irq_claim(void) { scheduler_progress(); return os_watch_claim(); }
+sw hal_irq_claim(void) {
+  scheduler_progress();
+  if (!kernel_try()) return 0; /* the other hart is in the kernel: ask again next pass */
+#ifdef P4_SMP
+  /* With two harts both can be busy for a whole render, and then nobody
+   * is idle to move the link. The hart that takes interrupts also serves
+   * it between actors, at most once a millisecond. */
+  static uint64_t served;
+  uint64_t now = p4_now_us();
+  if (now - served >= 1000) { served = now; osnet_poll(); }
+#endif
+  sw source = os_watch_claim();
+  os_kernel_leave();
+  return source;
+}
 void hal_irq_ack(uw source) { os_watch_ack(source); }

@@ -356,6 +356,11 @@ single-core sweep later the same day had slow outliers at 4, 8 and 16
 clients, so differences of a few hundred milliseconds are within noise.
 Not run: a Wi-Fi outage during service.
 
+The same day M4 was started: `P4_NETWORK=smp` runs the runtime on both
+HP cores behind one kernel lock. Pages at 2 to 16 clients took about half
+the one-core time (16 clients: 3.0 s against 6.5 s), with no resends. The
+table and the limits are in hal/esp32p4/README.md.
+
 Next consider an independent notification channel and a reset policy only
 after defining recovery budgets for long renders, reconnects and saves.
 Require a reset-loop limit, a retained reason and a verified safe fallback

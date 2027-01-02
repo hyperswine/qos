@@ -3,7 +3,7 @@
 
 enum { UART0 = 0x500ca000, UART_STATUS = UART0 + 0x1c, FIFO_CAPACITY = 128 };
 
-#ifdef P4_NET_CORE
+#ifdef P4_TWO_CORES
 static unsigned uart, seized;
 void p4_console_seize(void) { __atomic_store_n(&seized, 1, __ATOMIC_RELEASE); }
 #else
@@ -12,7 +12,7 @@ void p4_console_seize(void) {}
 __attribute__((weak)) void p4_waiting(void) {}
 
 void p4_putc(char c) {
-#ifdef P4_NET_CORE
+#ifdef P4_TWO_CORES
   /* Serialize FIFO check + write. Lines from different cores may interleave.
    * After a trap nobody waits: the trapped core may be the holder, and its
    * message matters more than a clean line. */
@@ -21,7 +21,7 @@ void p4_putc(char c) {
   /* TX FIFO count is STATUS[23:16] */
   while (((REG(UART_STATUS) >> 16) & 0xffu) >= FIFO_CAPACITY) {}
   REG(UART0) = (uint8_t)c;
-#ifdef P4_NET_CORE
+#ifdef P4_TWO_CORES
   __atomic_store_n(&uart, 0, __ATOMIC_RELEASE);
 #endif
 }
@@ -108,7 +108,7 @@ void p4_clock_init(void) {
 }
 
 uint64_t p4_now_us(void) {
-#ifdef P4_NET_CORE
+#ifdef P4_TWO_CORES
   /* UPDATE and the latched high/low pair form one transaction. */
   static unsigned snapshot;
   while (__atomic_exchange_n(&snapshot, 1, __ATOMIC_ACQUIRE)) {}
@@ -117,7 +117,7 @@ uint64_t p4_now_us(void) {
   while (!(TIMER(UNIT0_OP) & VALUE_VALID)) {}
   uint64_t high = TIMER(UNIT0_HI) & 0xfffffu;
   uint32_t low = TIMER(UNIT0_LO);
-#ifdef P4_NET_CORE
+#ifdef P4_TWO_CORES
   __atomic_store_n(&snapshot, 0, __ATOMIC_RELEASE);
 #endif
   return ((high << 32) | low) / TICKS_PER_US;

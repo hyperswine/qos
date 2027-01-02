@@ -1,8 +1,8 @@
 /* Physical progress, not timers. One writer per heartbeat. Slot zero
  * value means unarmed. Frame counters are mirrored by their owner. */
 #include "monitor.h"
-#if !defined(P4_NET_CORE) || defined(P4_PERSIST)
-#error LP supervision requires a RAM network worker
+#if !defined(P4_TWO_CORES) || defined(P4_PERSIST)
+#error LP supervision requires a RAM build with both HP cores
 #endif
 
 static void lp_beat(unsigned core) {

@@ -1,12 +1,28 @@
-/* RAM only. Register definitions from esp32p4 hw_ver1 hp_sys_clkrst_reg.h,
+/* Starts the second HP core, for the network worker or as a runtime hart
+ * (P4_SMP). RAM only. Register definitions from esp32p4 hw_ver1 hp_sys_clkrst_reg.h,
  * pmu_reg.h, cpu_utility_ll.h and esp32p4.rom.ld (Arduino P4 ES 3.3.7).
  * The loader already writes back PSRAM and invalidates both I-caches.
- * This core never enters FP-RISC and has no runtime hart or allocator. */
-#if defined(P4_PERSIST) || FPR_NHARTS != 1
-#error The network worker needs a RAM kernel and one runtime hart
+ * As the network worker this core never enters FP-RISC and has no runtime
+ * hart or allocator. */
+#if defined(P4_PERSIST)
+#error The second core needs a RAM kernel
+#endif
+#if defined(P4_SMP) ? FPR_NHARTS != 2 : FPR_NHARTS != 1
+#error P4_SMP runs two runtime harts; the network worker runs one
 #endif
 extern void p4_secondary(void);
+#ifdef P4_SMP
+/* The second core is the runtime's hart 1: it waits for hart 0's
+ * fpr_rt_init, as a secondary does on any board (machine/virt/crt0.S). */
+extern volatile uint32_t fpr_smp_go;
+void fpr_hart_secondary(int id);
+static void worker_loop(void) {
+  while (!__atomic_load_n(&fpr_smp_go, __ATOMIC_ACQUIRE)) {}
+  fpr_hart_secondary(1);
+}
+#else
 static void worker_loop(void);
+#endif
 static unsigned phase, shared_sum, challenge, response;
 enum { TEST_ROUNDS = 50000 };
 

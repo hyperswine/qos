@@ -9,8 +9,11 @@
 #               (everything after the first = is the value). The network's
 #               name and passphrase end up in NEW_OUTPUT/wifi_secret.h and
 #               inside kernel.bin: keep NEW_OUTPUT out of any repository.
-#   P4_MANAGER off (default), monitor or selftest. Requires worker.
-#   P4_NETWORK single (default) or worker (RAM only, revision 1.3).
+#   P4_MANAGER off (default), monitor or selftest. monitor needs worker or
+#               smp; selftest needs worker.
+#   P4_NETWORK single (default), worker (the second core runs the network)
+#               or smp (both cores run the program's actors). The last two
+#               are RAM only, chip revision 1.3.
 #   P4_ACCEPT_LIMIT maximum connections open in the app per listener,
 #               e.g. 3 for the page benchmarks. Default: no extra limit.
 #   SERVER_CFLAGS=-DP4_STATS prints TCP counters after quiet intervals.
@@ -79,8 +82,9 @@ loader p4 work =
 
 networkMode = case B.setting "P4_NETWORK" "single" of
     "single" -> []
-  | "worker" -> ["-DP4_NET_CORE"]
-  | _ -> error "P4_NETWORK must be single or worker".
+  | "worker" -> ["-DP4_NET_CORE","-DP4_TWO_CORES"]
+  | "smp" -> ["-DP4_SMP","-DP4_TWO_CORES","-DOS_KERNEL_LOCK","-UFPR_NHARTS","-DFPR_NHARTS=2"]
+  | _ -> error "P4_NETWORK must be single, worker or smp".
 admission = case B.setting "P4_ACCEPT_LIMIT" "" of
     "" -> []
   | value -> case Try.parseInt value of
@@ -126,7 +130,8 @@ kernel root fpr p4 work entry arguments =
   K.check "set P4_WIFI_ENV to a file with WIFI_SSID= and WIFI_PASSWORD= lines: the kernel joins that network" (wifi != "");
   K.check "expected a new build directory" (not (K.pathExists output));
   K.check "an argument holds a double quote or a backslash, which the build cannot pass on" (not (String.contains "\"" arguments) and not (String.contains "\\" arguments));
-  K.check "P4_MANAGER requires P4_NETWORK=worker" (managerFlags == [] or networkMode != []);
+  K.check "P4_MANAGER requires P4_NETWORK=worker or smp" (managerFlags == [] or networkMode != []);
+  K.check "P4_MANAGER=selftest requires P4_NETWORK=worker" (B.setting "P4_MANAGER" "off" != "selftest" or B.setting "P4_NETWORK" "single" == "worker");
   K.mkdirs output;
   work = K.realpath output;
   K.writeText "{work}/wifi_secret.h" "";
