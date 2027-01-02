@@ -390,7 +390,7 @@ between service calls since the previous report. Reports follow a quiet
 interval and need not align exactly with client bursts. See the
 [proposal and measurements](../../docs/2027-01-01-ESP32-P4-TWO-CORES-PROPOSAL.md).
 
-## Both cores run the program (RAM only)
+## Both cores run the program
 
 `P4_NETWORK=smp` makes the second HP core the runtime's hart 1: actors
 run on both, so two pages render at once. The kernel under the program
@@ -399,7 +399,7 @@ and stays that way behind one lock: each `Os.*` call takes it, and so does
 a scheduler that services the link or the descriptor watcher. The hart
 that takes interrupts also services the link between actors, at most once
 a millisecond, since with two harts both can be busy for a whole render.
-Same limits as the worker: chip revision 1.3, RAM only, no P4_PERSIST.
+Chip revision 1.3, from RAM or from flash (below).
 `P4_MANAGER=monitor` works with it (one heartbeat a hart); `selftest`
 does not.
 
@@ -416,11 +416,72 @@ worst first byte / worst whole page in ms, slow outliers aside):
 
 No TCP resends in any two-core sweep (68 on one core). One two-core sweep
 had a 4.2 s page at 8 clients, as one-core sweeps also do now and then.
-Not run: a Wi-Fi outage, a long soak, Inventory, anything from flash.
+Not run: a Wi-Fi outage, a long soak, Inventory.
+
+### Two cores from flash (2 January 2027)
+
+`P4_NETWORK=smp` builds with `-DP4_PERSIST` and goes into the application
+slot as the one-core build does ("Logbook from flash" above). The network
+worker stays RAM only.
+
+```sh
+umask 077
+P4_NETWORK=smp P4_MANAGER=monitor P4_LP_RESET_SECONDS=10 \
+P4_ACCEPT_RESERVE_KIB=18432 P4_ACCEPT_LIMIT=8 \
+P4_MDNS_NAME=logbook P4_MDNS_PORT=6700 \
+SERVER_CFLAGS="-DP4_PERSIST -DP4_SNTP_SERVER=0xa29fc801u" \
+  fpr sol tools/build-esp32p4.sol "$OUT" /path/to/logbook/src/logbook.fpr \
+    "--port=6700 --address=0.0.0.0 --store=data/logbook.kvlog"
+fpr sol tools/p4-flash.sol "$OUT" "$BACKUP/original.bin"
+esp --after no_reset write_flash 0xd10000 "$OUT/flash.bin" &&
+esp verify_flash 0xd10000 "$OUT/flash.bin"
+```
+
+Two things had to change for it.
+
+- **The flash, with two cores** (`core1.inc`, `flash_alone`). The
+  loader's flash service suspends the second-level cache for each
+  operation, and the kernel runs behind that cache. The hart that asked is
+  on the loader's stack in internal memory; the other is stalled by the
+  PMU for that one operation (a sector erased, or 256 bytes) and runs
+  between operations. Every caller already holds the kernel lock, so the
+  two harts never stall each other. With the monitor both heartbeats are
+  beaten after each operation: a long save is progress.
+- **The second core after a software reset** (`launch_worker`). After
+  power-on the core is held in reset and is started from there. After the
+  monitor's reset it is not: the reset restarts the chip and leaves that
+  bit as the last life set it, and the kernel stopped at "worker did not
+  qualify". It is now stalled and put back in reset first.
+
+Measured on the board with that image, fprisc's `std/live` from the
+branch that draws a session's first page in its loop:
+
+| | |
+|---|---|
+| Reset to "ready 6700", both harts started | within 4 s |
+| Logbook page, 124,542 bytes, 1 / 2 / 4 clients at once | 0.61 / 0.57 / 0.52-1.12 s |
+| 8 clients at once | 1.0-2.5 s, 6 runs |
+| 16 clients at once | 0.5-8.6 s, 6 runs of 7 complete |
+| 39 entries deleted from a browser one by one, each a save | all saved; 2 left after a reset |
+| 8 pages opened and adding an entry at once | 7 let in, 1 told "no memory", the 7 agree |
+| Hart 0 stopped on purpose (`P4_LP_TRY=2`, reset after 5 s) | reset, booted from flash, served again; three times, then watched only |
+
+The seventh 16-client run, the first after a flash write, had 7 fetches
+of 16 time out at 25 s with nothing on the serial port; four runs after a
+reset and two others did not. Not explained. In the 8-page run the heap
+did run out for a moment (five `actor failed: send: no block for the
+message slab`): those sessions ended, their pages connected again, and all
+seven showed the same page 9 s later. The reserve is too small for seven
+pages of this size to redraw at once, and 18432 is as measured for a page
+of two entries: at forty entries (420 kB) it let four pages in.
+
+Not run: a power cut during a save, a save longer than the monitor's
+limit with the beats taken out (to see the beats are what saves it), hart
+1 as the one that saves (nothing picks the hart), a soak.
 
 ## LP management processor
 
-For a RAM-only worker or smp build above, set `P4_MANAGER=monitor` for
+For a worker build (RAM only) or an smp build above, set `P4_MANAGER=monitor` for
 normal supervision or `P4_MANAGER=selftest` for a boot that deliberately
 stalls each HP core in turn before Wi-Fi join. The default is `off`.
 The self-test requires both trips and both recoveries before continuing.
@@ -466,9 +527,10 @@ holds; 2 stops hart 0. On 2 January 2027, pads 4 and 5, reset after 5 s:
 the light changed 10 times in 5 s, the press was counted, the hold reset
 the board once and so did the stopped hart (`rst:0x3 (SW_SYS_RESET)`).
 After a RAM load the reset ends in the ROM's download mode, because that
-is how the board was started; what LP_STORE0 holds after a reset has not
-been read back yet, and nothing here has run from flash. The program has
-no way to read the press count yet: it is on the UART only.
+is how the board was started. From flash the board boots again and the
+next boot prints the reason ("the last reset was the LP's: hart 0 made no
+progress, 1 in a row"); see "Two cores from flash". The program has no way
+to read the press count yet: it is on the UART only.
 
 With FPRISC_ROOT set, the regression needs the RISC-V compiler and
 qemu-system-riscv32. It needs neither the board nor Wi-Fi credentials.

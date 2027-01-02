@@ -275,7 +275,12 @@ void p4_main(uint32_t memory_bytes, p4_io service) {
     say("P4 STOP: persistent kernel requires flash boot\n");
     return;
   }
+#ifdef P4_SMP
+  flash_service = service;
+  p4_bind(flash_alone); /* core1.inc: the other hart is held for each operation */
+#else
   p4_bind(service);
+#endif
 #else
   (void)service;
 #endif
