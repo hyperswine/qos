@@ -6,6 +6,7 @@ __attribute__((aligned(64), interrupt("machine"))) void p4_trap(void) {
   __asm__ volatile("csrr %0, mcause" : "=r"(cause));
   __asm__ volatile("csrr %0, mepc" : "=r"(pc));
   __asm__ volatile("csrr %0, mtval" : "=r"(value));
+  p4_console_seize();
   p4_puts("P4 trap cause ");
   p4_hex(cause);
   p4_puts(" pc ");

@@ -9,11 +9,27 @@
 #               (everything after the first = is the value). The network's
 #               name and passphrase end up in NEW_OUTPUT/wifi_secret.h and
 #               inside kernel.bin: keep NEW_OUTPUT out of any repository.
-#   P4_MANAGER off (default), monitor or selftest. Requires worker.
-#   P4_NETWORK single (default) or worker (RAM only, revision 1.3).
+#   P4_MANAGER off (default), monitor or selftest. monitor needs worker or
+#               smp; selftest needs worker.
+#   P4_LP_RESET_SECONDS with P4_MANAGER=monitor: the LP core resets the
+#               board when a hart has made no progress for this long (4 or
+#               more; the alarm alone is at 3). Unset: it never resets.
+#   P4_LP_LIGHT_PIN, P4_LP_BUTTON_PIN pads 0 to 15 for the LP core's status
+#               light (driven high to light) and button (to ground). The
+#               board's own wiring decides which are free.
+#   P4_NETWORK single (default), worker (the second core runs the network)
+#               or smp (both cores run the program's actors). The last two
+#               are RAM only, chip revision 1.3.
 #   P4_ACCEPT_LIMIT maximum connections open in the app per listener,
 #               e.g. 3 for the page benchmarks. Default: no extra limit.
-#   SERVER_CFLAGS=-DP4_STATS prints TCP counters after quiet intervals.
+#   P4_ACCEPT_RESERVE_KIB with less than this much heap free, a new
+#               connection is answered "503, no memory for another page"
+#               and closed, and the log says so. Measure it for the
+#               program (hal/esp32p4/README.md). Default: never refuses.
+#               Not with P4_NETWORK=worker, whose network core may not
+#               ask the allocator.
+#   SERVER_CFLAGS=-DP4_STATS prints TCP counters and free memory after
+#               quiet intervals.
 #   P4_NET_TX_BUFFER bytes each open connection keeps for what its peer has
 #               not acknowledged (default 131072). A program that writes a
 #               page larger than this is sent a bufferful a round trip,
@@ -79,13 +95,25 @@ loader p4 work =
 
 networkMode = case B.setting "P4_NETWORK" "single" of
     "single" -> []
-  | "worker" -> ["-DP4_NET_CORE"]
-  | _ -> error "P4_NETWORK must be single or worker".
+  | "worker" -> ["-DP4_NET_CORE","-DP4_TWO_CORES"]
+  | "smp" -> ["-DP4_SMP","-DP4_TWO_CORES","-DOS_KERNEL_LOCK","-UFPR_NHARTS","-DFPR_NHARTS=2"]
+  | _ -> error "P4_NETWORK must be single, worker or smp".
 admission = case B.setting "P4_ACCEPT_LIMIT" "" of
     "" -> []
   | value -> case Try.parseInt value of
       Ok n -> if n > 0 then ["-DNET_ACCEPT_LIMIT={n}"] else error "P4_ACCEPT_LIMIT must be positive"
     | Err _ -> error "P4_ACCEPT_LIMIT must be a positive integer".
+
+# A whole number in a setting, as a -D, or nothing when the setting is unset.
+numbered name low high = case B.setting name "" of
+    "" -> []
+  | value -> case Try.parseInt value of
+      Ok n -> if n >= low and n <= high then ["-D{name}={n}"] else error "{name} must be {low} to {high}"
+    | Err _ -> error "{name} must be a whole number".
+# The alarm is at 3 s, so a reset figure starts above it; a day is the most
+# the age counter is asked to hold. Pads 0 to 15 are the LP core's.
+reserveFlags = numbered "P4_ACCEPT_RESERVE_KIB" 1 4194303.
+lpFlags = numbered "P4_LP_RESET_SECONDS" 4 86400 + numbered "P4_LP_LIGHT_PIN" 0 15 + numbered "P4_LP_BUTTON_PIN" 0 15 + numbered "P4_LP_TRY" 1 2.
 
 managerFlags = case B.setting "P4_MANAGER" "off" of
     "off" -> []
@@ -104,7 +132,7 @@ kernel root fpr p4 work entry arguments =
     "--prelude={fpr}/core/prelude.fpr",entry,"app.s"];
   # One program, no loaded processes: the small-memory sizes of the 8 MiB
   # board (spectre-build.sol smallMemory) leave the most heap here too.
-  flags = S.flagsAt "0" march + S.smallMemory + S.words (B.setting "SERVER_CFLAGS" "") + networkMode + managerFlags + admission + mdnsFlags +
+  flags = S.flagsAt "0" march + S.smallMemory + S.words (B.setting "SERVER_CFLAGS" "") + networkMode + managerFlags + lpFlags + admission + reserveFlags + mdnsFlags +
     ["-DNET_TX_BUFFER={B.setting "P4_NET_TX_BUFFER" "131072"}u","-DOS_WATCHER","-DFPR_MSG_PACK=0","-DOS_ARGS=\"{arguments}\"","-I.","-I{p4}","-I{root}/hal/os","-I{root}/hal/net"];
   _ = B.inDirectory work [] (List.concat [[S.cc],flags,unused,["-c","src/machine/virt/hal.c","-o","hal.o"]]);
   inputs = List.concat [["{p4}/start.S","{p4}/trap.c","{p4}/board.c","{p4}/hosted.c","{p4}/wifi.c","{p4}/clock.c","{p4}/entropy.c","{p4}/kernel.c","{root}/hal/net/net.c",
@@ -126,7 +154,10 @@ kernel root fpr p4 work entry arguments =
   K.check "set P4_WIFI_ENV to a file with WIFI_SSID= and WIFI_PASSWORD= lines: the kernel joins that network" (wifi != "");
   K.check "expected a new build directory" (not (K.pathExists output));
   K.check "an argument holds a double quote or a backslash, which the build cannot pass on" (not (String.contains "\"" arguments) and not (String.contains "\\" arguments));
-  K.check "P4_MANAGER requires P4_NETWORK=worker" (managerFlags == [] or networkMode != []);
+  K.check "P4_MANAGER requires P4_NETWORK=worker or smp" (managerFlags == [] or networkMode != []);
+  K.check "P4_ACCEPT_RESERVE_KIB cannot be used with P4_NETWORK=worker" (reserveFlags == [] or B.setting "P4_NETWORK" "single" != "worker");
+  K.check "P4_LP_RESET_SECONDS, P4_LP_LIGHT_PIN, P4_LP_BUTTON_PIN and P4_LP_TRY need P4_MANAGER=monitor" (lpFlags == [] or B.setting "P4_MANAGER" "off" == "monitor");
+  K.check "P4_MANAGER=selftest requires P4_NETWORK=worker" (B.setting "P4_MANAGER" "off" != "selftest" or B.setting "P4_NETWORK" "single" == "worker");
   K.mkdirs output;
   work = K.realpath output;
   K.writeText "{work}/wifi_secret.h" "";

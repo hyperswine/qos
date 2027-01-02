@@ -23,6 +23,13 @@
  * header only). A SYN with no memory for the header is not answered, and
  * the peer tries again; a handshake with no memory for the buffers is
  * reset.
+ *
+ * A host may also refuse connections before memory runs out (net_host_t
+ * refuse): it is asked when a handshake completes, and what it answers is
+ * sent to the peer in one segment with the closing FIN, from a connection
+ * that takes no buffers and that the program never sees. This is for a
+ * board whose program needs far more memory for a connection than the
+ * stack does: the stack cannot know that, the board can.
  */
 #ifndef QOS_NET_H
 #define QOS_NET_H
@@ -33,6 +40,10 @@ uint64_t net_epoch_ms(void); /* zero until first accepted SNTP reply */
 #ifndef NET_RX_WINDOW
 #define NET_RX_WINDOW 4380u /* three full segments */
 #endif
+/* The most a connection holds beside its two buffers. A board that gives
+ * connections fixed blocks (hal/esp32p4/net-pool.h) sizes them from this;
+ * net.c refuses to compile if its connection record outgrows it. */
+#define NET_CONN_HEADER 512u
 #ifndef NET_TX_BUFFER
 #define NET_TX_BUFFER 5840u /* four full segments */
 #endif
@@ -43,12 +54,17 @@ typedef struct {
   void *(*alloc)(uint32_t n);                    /* 0 when there is no memory */
   void (*free)(void *p);
   uint32_t (*entropy)(void);                     /* 32 bits a peer cannot guess, as far as the board can */
+  /* Optional (0: never refuses). No room for another connection now: the
+   * bytes to send the peer before closing, and how many; 0 when there is
+   * room. The bytes must stay where they are and be the same each time. A
+   * peer whose segments are smaller than the reply is reset instead. */
+  const uint8_t *(*refuse)(uint32_t *n);
 } net_host_t;
 
 typedef struct {
   uint32_t syn_in, syn_repeat, frames_in, frames_out, send_busy, bad_checksum, fragments, not_for_us,
            arp_in, pings, dhcp_in, dhcp_out, tcp_in, tcp_out, resent, resets_out, refused_memory, accepted,
-           mdns_in, mdns_out;
+           mdns_in, mdns_out, refused_full;
 } net_stats_t;
 extern net_stats_t net_stats;
 

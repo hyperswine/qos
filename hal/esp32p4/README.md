@@ -70,8 +70,13 @@ the whole page.
 
 ## Settings and limits
 
-- The SDIO link runs one data line at 20 MHz. Four lines read correctly
-  but every write fails its CRC status, at 400 kHz too. Not understood yet.
+- The SDIO link runs one data line at 20 MHz. Four lines work with
+  `SERVER_CFLAGS=-DHOSTED_LINES=4`: every four-line write used to fail
+  its CRC status because commands did not set the controller's hold
+  register (CMD bit 29), so outgoing bits changed on the edge the C6
+  samples. On 2 January 2027 a four-line build joined and served 124
+  Logbook pages, with page times no different from one line (the link is
+  not what limits a page), so one line remains the default.
 - `REQ_GET_MAC` takes the interface (0 = station), not the Wi-Fi mode.
   Asking with 1 returns the access point's address, and a network drops
   every frame sent from it: the join works and nothing else does.
@@ -138,7 +143,7 @@ the whole page.
 
 ## Not done
 
-- Removable SD storage and four-line SDIO writes.
+- Removable SD storage.
 - IPv6, outgoing connections, DNS lookups, out-of-order reassembly.
 
 ## Logbook from flash, found by name (1 January 2027)
@@ -315,6 +320,11 @@ TCP buffers and 64 small allocations. At the default TX size this costs
 about 2.66 MiB of application heap. The build rejects P4_PERSIST with
 this mode. Do not package the experiment for flash.
 
+While the worker joins the network again after an outage it keeps
+answering core 0 from inside its waits on the C6, so actors keep running;
+frames are refused as busy until the link is back and TCP sends them
+again. This path has been built but not yet run on the board.
+
 From the repo root with FPRISC_ROOT and P4_WIFI_ENV set, choose a new
 private OUT directory per build. Use the RAM loader above and keep the
 serial monitor open during measurements. For Inventory use the last
@@ -338,6 +348,41 @@ listener to accepted connections until application close. It is optional
 and can delay a new client behind long-lived sessions. It does not cap
 all half-open or established TCP connections.
 
+### Refusing pages before memory runs out
+
+A live page costs the program far more memory than its connection costs
+the stack: an open Logbook page held 3 to 4.5 MiB of the 30 MiB heap, more
+as the log grew, and drawing a change for every open page at once took
+about another MiB a page for a moment. With eight pages open the heap ran
+out, the actors that were drawing ended (`actor failed: heap exhausted` on
+the serial port) and their pages stopped changing.
+
+`P4_ACCEPT_RESERVE_KIB=N` makes the board say no first. While less than N
+KiB of heap is free, a new connection is answered
+
+```
+HTTP/1.1 503 Service Unavailable
+This board has no memory free for another page. Close a page, or try again in a moment.
+```
+
+and closed, from a connection that takes no buffers and that the program
+never sees (hal/net/net.h, `refuse`). Pages already open go on. The serial
+port says how many were refused, at most once in ten seconds. It is not
+for `P4_NETWORK=worker`.
+
+The number is yours to measure, for the program and the data it will hold.
+Build with `SERVER_CFLAGS=-DP4_STATS`, open the pages you want served and
+change them all at once; each stats line ends with `free_kib` (now) and
+`low_kib` (the least since the line before). `low_kib` is read between
+actor turns, so the true low is lower. On 2 January 2027, with Logbook on
+two cores: 11264 let five pages in and all five stayed right while the log
+was short, but not after it had grown; 16384 let in three to seven and
+three sessions still ended once. Leave room.
+
+A session that does end for want of memory no longer leaves a dead page:
+the program's live server closes its socket and the page connects again
+(FP-RISC `std/live`, from the version that has `_attended`).
+
 The benchmark requires curl with parallel transfers. Columns are HTTP
 status, body bytes, connect, first byte and total seconds. The counters
 on UART are cumulative since net_start except gap_us, the largest interval
@@ -345,9 +390,37 @@ between service calls since the previous report. Reports follow a quiet
 interval and need not align exactly with client bursts. See the
 [proposal and measurements](../../docs/2027-01-01-ESP32-P4-TWO-CORES-PROPOSAL.md).
 
+## Both cores run the program (RAM only)
+
+`P4_NETWORK=smp` makes the second HP core the runtime's hart 1: actors
+run on both, so two pages render at once. The kernel under the program
+(hal/os/os.c, the network stack, the Wi-Fi link) was written for one hart
+and stays that way behind one lock: each `Os.*` call takes it, and so does
+a scheduler that services the link or the descriptor watcher. The hart
+that takes interrupts also services the link between actors, at most once
+a millisecond, since with two harts both can be busy for a whole render.
+Same limits as the worker: chip revision 1.3, RAM only, no P4_PERSIST.
+`P4_MANAGER=monitor` works with it (one heartbeat a hart); `selftest`
+does not.
+
+On 2 January 2027 (Logbook, 91,857 bytes, accept limit 3, four sweeps;
+worst first byte / worst whole page in ms, slow outliers aside):
+
+| Clients | One core | Both cores |
+|---|---|---|
+| 1 | 258-263 / 313-320 | 257-337 / 319-605 |
+| 2 | 529-531 / 634-637 | 323-391 / 424-588 |
+| 4 | 1044-1056 / 1243-1249 | 681-736 / 754-800 |
+| 8 | 2108-2132 / 2535 | 1422-1479 / 1484-1758 |
+| 16 | 6237-6299 / 6536-6566 | 2843-3059 / 2974-3172 |
+
+No TCP resends in any two-core sweep (68 on one core). One two-core sweep
+had a 4.2 s page at 8 clients, as one-core sweeps also do now and then.
+Not run: a Wi-Fi outage, a long soak, Inventory, anything from flash.
+
 ## LP management processor
 
-For the RAM-only worker build above, set `P4_MANAGER=monitor` for
+For a RAM-only worker or smp build above, set `P4_MANAGER=monitor` for
 normal supervision or `P4_MANAGER=selftest` for a boot that deliberately
 stalls each HP core in turn before Wi-Fi join. The default is `off`.
 The self-test requires both trips and both recoveries before continuing.
@@ -366,9 +439,36 @@ qhost p4load "$PORT" "$OUT/loader.bin" "$OUT/kernel.bin" --seconds 120
 The UART reports `tick`, `scheduler=age/peak/trips`,
 `network=age/peak/trips`, and the sampled cumulative RX and TX frame
 counts. Age and peak are in approximately 10 ms samples, capped at 300.
-A trip is a diagnostic event. There is no automatic reset. The self-test
+A trip is a diagnostic event. There is no automatic reset. The worker
+reports progress from inside a reconnect, so an outage alone is not a trip. The self-test
 leaves both peaks at 300 and both trip counts at one. Use monitor mode
 for clean peak measurements.
+
+### Reset, seconds, a light and a button
+
+The same LP program does three more things when the build asks, all on
+its own clock, so they go on when both HP cores have stopped:
+
+- `P4_LP_RESET_SECONDS=N` (4 or more): a hart with no progress for N
+  seconds gets the whole board reset. The reason is left in LP_STORE0
+  for the next boot to print; after three LP resets in a row with no boot
+  lasting a minute between, the next boot is watched but not reset.
+- It counts seconds since it started (`up=` in the UART report).
+- `P4_LP_LIGHT_PIN=P` drives pad P: on for half of each second while all
+  is well, five flashes a second while a hart is in alarm.
+  `P4_LP_BUTTON_PIN=P` reads a button from pad P to ground: a press (30 ms
+  to 3 s) is counted (`presses=`), a 3 s hold resets the board, once a hold.
+  Pads 0 to 15 are the LP core's; which are free is the board's wiring.
+
+`P4_LP_TRY=1` or `2` is the on-board check with nothing wired (the HP side
+counts the light's changes and works the button's pull): 1 presses, then
+holds; 2 stops hart 0. On 2 January 2027, pads 4 and 5, reset after 5 s:
+the light changed 10 times in 5 s, the press was counted, the hold reset
+the board once and so did the stopped hart (`rst:0x3 (SW_SYS_RESET)`).
+After a RAM load the reset ends in the ROM's download mode, because that
+is how the board was started; what LP_STORE0 holds after a reset has not
+been read back yet, and nothing here has run from flash. The program has
+no way to read the press count yet: it is on the UART only.
 
 With FPRISC_ROOT set, the regression needs the RISC-V compiler and
 qemu-system-riscv32. It needs neither the board nor Wi-Fi credentials.

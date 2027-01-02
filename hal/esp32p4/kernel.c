@@ -6,7 +6,8 @@
  * C6's Wi-Fi through hal/net/net.c instead of over a UART link.
  *
  * By default hal_wfi and Os.poll service the link. With P4_NET_CORE the
- * second CPU polls it and handles socket requests. In both cases timer and
+ * second CPU polls it and handles socket requests; with P4_SMP it is the
+ * runtime's second hart and everything below is behind one kernel lock. In both cases timer and
  * wake hooks the runtime arms do nothing here. An actor waiting on a
  * descriptor is woken through the runtime's interrupt path all the same:
  * see hal_irq_claim below.
@@ -47,7 +48,20 @@ static void frame(const uint8_t *p, uint32_t n) {
   csprng_stir((uint32_t)hal_mtime() + n);
   net_input(p, n);
 }
+#ifdef P4_NET_CORE
+/* Set by the worker for as long as it is inside wifi_start, whose requests
+ * to the C6 each wait up to 10 s. The scheduler core's p4_call reads it:
+ * a worker that is reconnecting is slow, not stalled. The worker answers
+ * socket calls from inside those waits (p4_waiting, network-worker.inc),
+ * so nothing may reach the bus meanwhile: a frame is refused as busy and
+ * TCP sends it again once the link is back. */
+static unsigned reconnecting;
+static int send(const uint8_t *p, uint32_t n) {
+  return __atomic_load_n(&reconnecting, __ATOMIC_RELAXED) ? 0 : wifi_send(p, n);
+}
+#else
 static int send(const uint8_t *p, uint32_t n) { return wifi_send(p, n); }
+#endif
 static uint32_t now_ms(void) { return (uint32_t)(p4_now_us() / 1000); }
 #ifdef P4_NET_CORE
 #include "net-pool.h"
@@ -63,9 +77,49 @@ static uint32_t dice(void) {
   return v;
 }
 
+#ifdef P4_ACCEPT_RESERVE_KIB
+/* Intent: say no before the heap runs out. A program's session costs far
+ * more than the stack's connection (an open Logbook page held about 3 MiB
+ * of the 30 MiB heap here), and a page drawn with no memory left ends the
+ * actor that was drawing it. So with less than the reserve free, a new
+ * connection is answered here, in HTTP because what this board serves is
+ * pages, and closed (hal/net/net.h, refuse). The pages already open keep
+ * what is left. The reserve is the builder's to measure for the program:
+ * the least free memory seen with the wanted pages open and all of them
+ * changing at once (SERVER_CFLAGS=-DP4_STATS prints it as low_kib). */
+_Static_assert(P4_ACCEPT_RESERVE_KIB > 0, "positive P4_ACCEPT_RESERVE_KIB required");
+static const uint8_t *refuse(uint32_t *n) {
+  static const char reply[] =
+    "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nConnection: close\r\n"
+    "Content-Type: text/plain; charset=utf-8\r\nContent-Length: 88\r\n\r\n"
+    "This board has no memory free for another page. Close a page, or try again in a moment.\n";
+  _Static_assert(sizeof reply - 1 == 132 + 88, "Content-Length must be the body's length");
+  if (buddy_free_bytes() >> 10 >= (uintptr_t)P4_ACCEPT_RESERVE_KIB) return 0;
+  *n = sizeof reply - 1;
+  return (const uint8_t *)reply;
+}
+/* said here and not where it happens: nothing logs in the packet path */
+static void report_refused(void) {
+  static uint32_t told, at;
+  if (net_stats.refused_full == told || (at && now_ms() - at < 10000)) return;
+  say("P4 network: "); p4_dec(net_stats.refused_full - told);
+  say(" connections refused with under " ); p4_dec(P4_ACCEPT_RESERVE_KIB); say(" KiB free (P4_ACCEPT_RESERVE_KIB); ");
+  p4_dec((uint32_t)(buddy_free_bytes() >> 10)); say(" KiB free now\n");
+  told = net_stats.refused_full;
+  at = now_ms() | 1;
+}
+#endif
+
 static void join(void) {
   static const uint8_t ssid[] = WIFI_SSID_BYTES, pass[] = WIFI_PASSWORD_BYTES;
-  if (wifi_start(ssid, sizeof ssid, pass, sizeof pass)) {
+#ifdef P4_NET_CORE
+  __atomic_store_n(&reconnecting, 1, __ATOMIC_RELEASE);
+#endif
+  int failed = wifi_start(ssid, sizeof ssid, pass, sizeof pass);
+#ifdef P4_NET_CORE
+  __atomic_store_n(&reconnecting, 0, __ATOMIC_RELEASE);
+#endif
+  if (failed) {
     say("P4 network: the Wi-Fi did not start; trying again in 10 s\n");
     retry_at = p4_now_us() + 10000000;
     return;
@@ -96,8 +150,11 @@ static void service_reconnect(void) {
 #include "hosted.h"
 /* One snapshot after a quiet interval. Do not log in the packet path. */
 static void report_gap(void) {
-  static uint32_t last, gap, seen, changed, printed;
+  static uint32_t last, gap, seen, changed, printed, low = ~0u;
   uint32_t now = (uint32_t)p4_now_us();
+  /* the least free heap since the last line: what a burst of pages took */
+  uint32_t free_kib = (uint32_t)(buddy_free_bytes() >> 10);
+  if (free_kib < low) low = free_kib;
   if (last && now - last > gap) gap = now - last;
   last = now;
   if (seen != net_stats.tcp_in) { seen = net_stats.tcp_in; changed = now; }
@@ -108,7 +165,9 @@ static void report_gap(void) {
   FIELD("gap_us", gap); FIELD("syn", net_stats.syn_in); FIELD("dup", net_stats.syn_repeat);
   FIELD("open", net_stats.accepted); FIELD("resend", net_stats.resent);
   FIELD("oom", net_stats.refused_memory); FIELD("busy", net_stats.send_busy);
-  FIELD("resync", hosted_stats.resyncs); say("\n");
+  FIELD("resync", hosted_stats.resyncs); FIELD("full", net_stats.refused_full);
+  FIELD("free_kib", free_kib); FIELD("low_kib", low); say("\n");
+  low = ~0u;
 #undef FIELD
   gap = last = 0;
 }
@@ -136,6 +195,9 @@ static void service_link(void) {
     return;
   }
   net_tick();
+#ifdef P4_ACCEPT_RESERVE_KIB
+  report_refused();
+#endif
   static int synced;
   uint64_t utc = net_epoch_ms();
   if (utc && !synced) {
@@ -153,16 +215,57 @@ void osnet_poll(void) {
   service_link();
 #endif
 }
+
+#ifdef P4_SMP
+/* ---- one kernel, two harts --------------------------------------------------
+ * hal/os/os.c, hal/net/net.c and the Wi-Fi link were written for one hart.
+ * With two, whoever is in them holds this lock: a program's Os.* call
+ * (os.c wraps each), or a scheduler servicing the link or the watcher.
+ * The owner is the hart's number plus one. No interrupts here, so a hart's
+ * scheduler never runs inside that hart's own kernel call; if it finds
+ * itself the owner, an actor died inside one (a panic in a primitive), and
+ * the scheduler takes the lock over rather than stop the board. */
+static unsigned kernel_owner;
+static unsigned kernel_me(void) {
+  uint32_t hart;
+  __asm__ volatile("csrr %0, mhartid" : "=r"(hart));
+  return hart + 1;
+}
+static void scheduler_progress(void);
+void os_kernel_enter(void) {
+  unsigned me = kernel_me(), free = 0;
+  /* A hart that is running actors back to back passes no scheduler hook
+   * the board sees, but its actors call in here: that is its progress. */
+  scheduler_progress();
+  while (!__atomic_compare_exchange_n(&kernel_owner, &free, me, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) free = 0;
+}
+void os_kernel_leave(void) { __atomic_store_n(&kernel_owner, 0, __ATOMIC_RELEASE); }
+/* for a scheduler: never waits, so an idle hart does not queue behind a
+ * long kernel call on the other */
+static int kernel_try(void) {
+  unsigned me = kernel_me(), free = 0;
+  if (__atomic_load_n(&kernel_owner, __ATOMIC_RELAXED) == me) {
+    say("P4: a kernel call ended in a panic; its lock is taken over\n");
+    return 1;
+  }
+  return __atomic_compare_exchange_n(&kernel_owner, &free, me, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
+}
+#else
+static int kernel_try(void) { return 1; }
+static void os_kernel_leave(void) {}
+#endif
 uint64_t osnet_epoch_ms(void) { return net_epoch_ms(); }
 int osnet_random(uint8_t *out, uint32_t n) { return csprng_read(out, n); }
 int osnet_trace(void) { return wifi_state(); }
 
-#ifdef P4_NET_CORE
+#ifdef P4_TWO_CORES
 #ifdef P4_MANAGER
 #include "lp/service.inc"
 #endif
 #include "core1.inc"
+#ifdef P4_NET_CORE
 #include "network-worker.inc"
+#endif
 #endif
 
 /* ---- what the runtime asks of a board --------------------------------------- */
@@ -187,14 +290,21 @@ void p4_main(uint32_t memory_bytes, p4_io service) {
 #ifdef P4_SNTP_SERVER
   net_time_server(P4_SNTP_SERVER);
 #endif
+#ifdef P4_ACCEPT_RESERVE_KIB
+  static const net_host_t host = {send, now_ms, take, give, dice, refuse};
+#else
   static const net_host_t host = {send, now_ms, take, give, dice};
+#endif
   net_init(&host);
 #ifdef P4_MDNS_NAME
   /* NAME.local and an HTTP service of that name (hal/net/mdns.inc) */
   if (!net_mdns(P4_MDNS_NAME, P4_MDNS_PORT)) { say("P4 STOP: P4_MDNS_NAME must be one DNS label of 1 to 63 bytes\n"); return; }
   say("P4 mDNS: " P4_MDNS_NAME ".local, _http._tcp port "); p4_dec(P4_MDNS_PORT); say("\n");
 #endif
-#ifdef P4_NET_CORE
+#ifdef P4_SMP
+  join();
+#endif
+#ifdef P4_TWO_CORES
 #ifdef P4_MANAGER
   if (!monitor_start()) { say("P4 STOP: LP startup failed\n"); return; }
   say("P4 LP timer ticks per sample "); p4_dec(LP_BOX[2]); say("\n");
@@ -233,14 +343,38 @@ void hal_ipi_clear(uw hart) { (void)hart; }
 void hal_wfi_enable(void) {}
 static void scheduler_progress(void) {
 #ifdef P4_MANAGER
+#ifdef P4_SMP
+  lp_beat(kernel_me() - 1); /* each hart's scheduler is one heartbeat */
+  if (kernel_me() == 1) lp_report();
+#else
   lp_beat(0);
   lp_report();
 #endif
+#endif
 }
-void hal_wfi(void) { scheduler_progress(); osnet_poll(); }
+void hal_wfi(void) {
+  scheduler_progress();
+  if (!kernel_try()) return;
+  osnet_poll();
+  os_kernel_leave();
+}
 /* No device raises an interrupt here. The one source of "interrupts" is
  * the descriptor watcher of hal/os/os.c: the scheduler asks on every pass,
  * and a watcher with a ready descriptor answers as a device would. */
 void hal_irq_open(uw source) { (void)source; }
-sw hal_irq_claim(void) { scheduler_progress(); return os_watch_claim(); }
+sw hal_irq_claim(void) {
+  scheduler_progress();
+  if (!kernel_try()) return 0; /* the other hart is in the kernel: ask again next pass */
+#ifdef P4_SMP
+  /* With two harts both can be busy for a whole render, and then nobody
+   * is idle to move the link. The hart that takes interrupts also serves
+   * it between actors, at most once a millisecond. */
+  static uint64_t served;
+  uint64_t now = p4_now_us();
+  if (now - served >= 1000) { served = now; osnet_poll(); }
+#endif
+  sw source = os_watch_claim();
+  os_kernel_leave();
+  return source;
+}
 void hal_irq_ack(uw source) { os_watch_ack(source); }

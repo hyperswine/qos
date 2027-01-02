@@ -27,6 +27,26 @@
  * POSIX. 0, 1 and 2 are never given out. One hart: no locking. */
 #include "fpr.h"
 #include "ramfs.h"
+#ifdef OS_KERNEL_LOCK
+/* More than one hart runs the program (hal/esp32p4, P4_NETWORK=smp), and
+ * nothing below was written for that: descriptors, files, the watcher and
+ * the network stack under them are one state. So every primitive here is
+ * entered through the board's one kernel lock. FPR_FN is the runtime's own
+ * (fpr.h) with the call wrapped; a primitive bound under two names gets a
+ * wrapper for each. */
+void os_kernel_enter(void);
+void os_kernel_leave(void);
+#define OS_LOCKED_1(w, f) static V w(V a) { os_kernel_enter(); V r = f(a); os_kernel_leave(); return r; }
+#define OS_LOCKED_2(w, f) static V w(V a, V b) { os_kernel_enter(); V r = f(a, b); os_kernel_leave(); return r; }
+#define OS_LOCKED_3(w, f) static V w(V a, V b, V c) { os_kernel_enter(); V r = f(a, b, c); os_kernel_leave(); return r; }
+#define OS_LOCKED_4(w, f) static V w(V a, V b, V c, V d) { os_kernel_enter(); V r = f(a, b, c, d); os_kernel_leave(); return r; }
+#define OS_LOCKED_5(w, f) static V w(V a, V b, V c, V d, V e) { os_kernel_enter(); V r = f(a, b, c, d, e); os_kernel_leave(); return r; }
+#undef FPR_FN
+#define FPR_FN(sym, cfn, ar) \
+  OS_LOCKED_##ar(sym##_locked, cfn) \
+  const pap0_t sym = {T_PAP, 0, (uw)(uintptr_t)(sym##_locked), (ar), 0}; \
+  FPR_FN_CALL_##ar(sym, sym##_locked)
+#endif
 #ifdef P4_PERSIST
 #include "../esp32p4/store.h"
 static int checkpoint(int r) { return r < 0 ? r : p4_save(); }

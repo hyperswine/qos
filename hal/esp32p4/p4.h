@@ -28,6 +28,13 @@ int p4_seed(void);
 void p4_clock_init(void);
 uint64_t p4_now_us(void);
 void p4_delay_us(uint32_t us);
+/* Called while this code waits on hardware: in every p4_delay_us of a
+ * millisecond or more, and while wifi.c waits for the C6 to answer. Does
+ * nothing unless a kernel supplies one (kernel.c, for the network core). */
+void p4_waiting(void);
+/* A trap is about to print and stop: p4_putc no longer waits for the other
+ * core's turn on the UART, which the trapped core itself may hold. */
+void p4_console_seize(void);
 
 /* The chip's revision from its fuses, major * 100 + minor. */
 uint32_t p4_revision(void);

@@ -24,7 +24,7 @@ _start:
     wfi
     j .Lpark
 
-#ifdef P4_NET_CORE
+#ifdef P4_TWO_CORES
     /* ROM jumps here after hart 0 has initialized the shared image. */
     .balign 16
     .global p4_secondary
@@ -39,6 +39,6 @@ p4_secondary:
     j .Lpark
     .section .bss,"aw",@nobits
     .balign 16
-    .space 32768
+    .space 65536  /* as hart 0 has (kernel.ld): with P4_SMP this is a scheduler stack */
 p4_worker_stack_top:
 #endif
