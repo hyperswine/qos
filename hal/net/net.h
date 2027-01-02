@@ -83,4 +83,7 @@ uint32_t net_gateway(void);
 int net_mdns(const char *name, uint16_t port);
 /* The link went away: forget the address and reset every connection. */
 void net_link_down(void);
+
+/* Established, queued or accepted, until local close or reset. */
+uint32_t net_outstanding(void);
 #endif

@@ -196,6 +196,15 @@ _Static_assert(sizeof(conn_t) <= NET_TX_BUFFER + NET_RX_WINDOW + NET_CONN_HEADER
 
 static conn_t **conns;
 static uint32_t conn_cap, arrivals;
+
+uint32_t net_outstanding(void) {
+  uint32_t count = 0;
+  for (uint32_t i = 0; i < conn_cap; ++i) {
+    const conn_t *c = conns[i];
+    if (c && c->state == OPEN && !c->app_closed && !c->reset) ++count;
+  }
+  return count;
+}
 static uint16_t *ports;
 static uint32_t port_n, port_cap;
 
@@ -253,11 +262,13 @@ static void tcp_output(conn_t *c) {
     return;
   }
   if (c->state == REFUSING) {
-    /* the whole reply and the FIN, again each time the timer has run out
-     * (tcp_tick sets snd_nxt back); nothing here reads a buffer */
+    /* snd_una may point into the response, or at just the FIN.
+     * Sequence subtraction is modulo 2^32 even when the ISS wraps. */
     if (!c->fin_acked && c->snd_nxt == c->snd_una) {
-      if (tcp_segment(c, c->snd_una, F_ACK | F_PSH | F_FIN, refusal, refusal_n)) {
-        c->snd_nxt = c->snd_max = c->snd_una + refusal_n + 1;
+      uint32_t done = c->snd_una - (c->iss + 1);
+      uint32_t left = refusal_n - done;
+      if (tcp_segment(c, c->snd_una, F_ACK | F_FIN | (left ? F_PSH : 0), refusal + done, left)) {
+        c->snd_nxt = c->snd_max = c->snd_una + left + 1;
         c->fin_sent = 1;
         arm(c);
       }

@@ -74,27 +74,13 @@ enum { STALL = 0x50115200, STALLED = 0x500e5064, CLOCK = 0x500e6014, RESET = 0x5
  * time with no scheduler pass of its own. */
 static p4_io flash_service;
 static int second_running;
+static void stall_fence(void) { __asm__ volatile("fence iorw,iorw" ::: "memory"); }
+#include "flash-guard.h"
 static int flash_alone(unsigned op, uint32_t at, void *buf, uint32_t n) {
   if (!second_running) return flash_service(op, at, buf, n); /* boot: the second core is still in reset */
   uint32_t hart;
   __asm__ volatile("csrr %0, mhartid" : "=r"(hart));
-  unsigned shift = hart ? 24 : 16; /* the other core's stall code: core 1 in bits 16-23, core 0 in 24-31 */
-  uint32_t stalled = hart ? BIT(0) : BIT(1);
-  REG(STALL) = (REG(STALL) & ~(0xffu << shift)) | (0x86u << shift);
-  __asm__ volatile("fence iorw,iorw" ::: "memory");
-  /* The status bit follows within a few cycles. It is not waited for
-   * without end: the chip does not set it for a core that was waiting for
-   * an interrupt (cpu_utility_ll.h), which no hart here does, but a wait
-   * that can never end is not worth a hang on the day one does. */
-  for (unsigned i = 0; i < 100000 && !(REG(STALLED) & stalled); i++) {}
-  int rc = flash_service(op, at, buf, n);
-#ifdef P4_MANAGER
-  lp_beat(0);
-  lp_beat(1);
-#endif
-  REG(STALL) |= 0xffu << shift;
-  while (REG(STALLED) & stalled) {}
-  return rc;
+  return guarded_io(hart, flash_service, op, at, buf, n);
 }
 #endif
 static int launch_worker(void) {

@@ -422,6 +422,20 @@ int main(void) {
   clear();
   now += 1000; net_tick();
   CHECK(sent_count == 1 && last_seg().flags == 0x19 && last_seg().seq == iss7 + 1 && last_seg().len == sizeof sorry - 1);
+  /* A partial ACK leaves only the suffix. Once the body is acknowledged
+   * a lost FIN must be sent at the original end without another body. */
+  CHECK(net_outstanding() == 0);
+  tcp_in(40200, 80, 719, iss7 + 11, 0x10, 65535, 0, 0, 0);
+  clear();
+  now += 5000; net_tick();
+  s = last_seg();
+  CHECK(sent_count == 1 && s.seq == iss7 + 11 && s.flags == 0x19 &&
+        s.len == sizeof sorry - 11 && !memcmp(s.data, sorry + 10, s.len));
+  tcp_in(40200, 80, 719, iss7 + sizeof sorry, 0x10, 65535, 0, 0, 0);
+  clear();
+  now += 10000; net_tick();
+  s = last_seg();
+  CHECK(sent_count == 1 && s.seq == iss7 + sizeof sorry && s.len == 0 && s.flags == 0x11);
   /* the peer has it and closes: nothing is kept */
   clear();
   tcp_in(40200, 80, 719, iss7 + 1 + sizeof sorry, 0x11, 65535, 0, 0, 0);
@@ -461,13 +475,17 @@ int main(void) {
     tcp_in(40100+k, 80, 501, last_seg().seq+1, 0x10, 65535, 0, 0, 0);
   }
   CHECK(net_stats.syn_in == before+3 && net_stats.syn_repeat == repeats+1);
+  CHECK(net_outstanding() == 2);
   int first = osnet_accept(80, who, sizeof who);
   CHECK(first >= 0 && !osnet_waiting(80) && osnet_accept(80, who, sizeof who) < 0);
+  CHECK(net_outstanding() == 2);
   osnet_close(first);
+  CHECK(net_outstanding() == 1);
   CHECK(osnet_waiting(80));
   int second = osnet_accept(80, who, sizeof who);
   CHECK(second >= 0 && first != second);
   osnet_close(second);
+  CHECK(net_outstanding() == 0);
   tcp_in(40100, 80, 501, 0, 4, 65535, 0, 0, 0);
   tcp_in(40101, 80, 501, 0, 4, 65535, 0, 0, 0);
 #endif

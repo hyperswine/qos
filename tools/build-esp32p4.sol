@@ -29,6 +29,8 @@
 #               program (hal/esp32p4/README.md). Default: never refuses.
 #               Not with P4_NETWORK=worker, whose network core may not
 #               ask the allocator.
+#   P4_RENDER_KIB extra heap headroom per queued or active connection,
+#               including the candidate. Requires P4_ACCEPT_RESERVE_KIB.
 #   SERVER_CFLAGS=-DP4_STATS prints TCP counters and free memory after
 #               quiet intervals.
 #   P4_NET_TX_BUFFER bytes each open connection keeps for what its peer has
@@ -111,9 +113,14 @@ numbered name low high = case B.setting name "" of
   | value -> case Try.parseInt value of
       Ok n -> if n >= low and n <= high then ["-D{name}={n}"] else error "{name} must be {low} to {high}"
     | Err _ -> error "{name} must be a whole number".
+# Optional extra KiB per outstanding connection including the candidate.
+reserveFlags =
+  floorFlags = numbered "P4_ACCEPT_RESERVE_KIB" 1 4194303;
+  renderFlags = numbered "P4_RENDER_KIB" 1 4194303;
+  _ = K.check "P4_RENDER_KIB requires P4_ACCEPT_RESERVE_KIB" (renderFlags == [] or floorFlags != []);
+  floorFlags + renderFlags.
 # The alarm is at 3 s, so a reset figure starts above it; a day is the most
 # the age counter is asked to hold. Pads 0 to 15 are the LP core's.
-reserveFlags = numbered "P4_ACCEPT_RESERVE_KIB" 1 4194303.
 lpFlags = numbered "P4_LP_RESET_SECONDS" 4 86400 + numbered "P4_LP_LIGHT_PIN" 0 15 + numbered "P4_LP_BUTTON_PIN" 0 15 + numbered "P4_LP_TRY" 1 2.
 
 managerFlags = case B.setting "P4_MANAGER" "off" of
