@@ -24,6 +24,8 @@ update base current =
   peak = Monitor.read (base + 3);
   if next > peak then Monitor.write (base + 3) next else Unit.
 
+# Never returns: the LP samples for as long as it has power.
+loop : unsafe Int -> Unit .
 loop ticks =
   _ = Monitor.wait Unit;
   _ = Monitor.write 4 (ticks * 2 + 1);

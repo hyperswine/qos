@@ -163,6 +163,7 @@ static int request(uint32_t id, const uint8_t *body, uint32_t body_n, uint32_t r
       sent = hosted_send(HOSTED_SERIAL, 0, out, n);
       if (sent < 0) { p4_puts("wifi: the link failed sending "); p4_puts(what); p4_puts("\n"); break; }
     }
+    p4_waiting();
     if (wifi_poll(0) < 0) { p4_puts("wifi: the link failed waiting for "); p4_puts(what); p4_puts("\n"); break; }
     if (p4_now_us() > end) { p4_puts("wifi: no answer to "); p4_puts(what); p4_puts("\n"); break; }
   }

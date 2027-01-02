@@ -39,6 +39,38 @@ static uint64_t serve_request(struct p4_request r) {
   return -1;
 }
 
+/* Bound both sides so neither a busy watcher nor input can starve its
+ * peer: at most 8 requests a turn. The client sends its next request
+ * only after it has read this reply, so after a reply wait a little
+ * for it (FOLLOW_ON looks, well under a link turn); without the wait
+ * the loop saw the mailbox empty every time and a watcher pass of N
+ * descriptors cost N link turns. Not measured on the board. */
+static void serve_pending(void) {
+  enum { BATCH = 8, FOLLOW_ON = 256 };
+  for (unsigned served = 0; served < BATCH; served++) {
+    for (unsigned look = served ? FOLLOW_ON : 1; look && !p4_pending(&mailbox); look--) {}
+    if (!p4_pending(&mailbox)) break;
+    p4_reply(&mailbox, serve_request(mailbox.req));
+  }
+}
+
+/* A reconnect waits on the C6 for seconds at a time (board.c and wifi.c
+ * call this from those waits). The worker is alive through them, so it
+ * says so to the LP monitor, and once the stack has been started it keeps
+ * answering the scheduler core: without this every actor stopped for the
+ * length of a Wi-Fi outage, whether or not it used the network. Only the
+ * worker, and only inside join(): other waits on either core are not its
+ * business, and the monitor's self-test stalls this core with one. */
+void p4_waiting(void) {
+  uint32_t hart;
+  __asm__ volatile("csrr %0, mhartid" : "=r"(hart));
+  if (hart != 1 || !__atomic_load_n(&reconnecting, __ATOMIC_RELAXED)) return;
+#ifdef P4_MANAGER
+  lp_beat(1);
+#endif
+  if (net_started) serve_pending();
+}
+
 static void worker_loop(void) {
 #ifdef P4_MANAGER_TEST
   lp_peer_test();
@@ -48,18 +80,7 @@ static void worker_loop(void) {
 #ifdef P4_MANAGER
     lp_beat(1);
 #endif
-    /* Bound both sides so neither a busy watcher nor input can starve its
-     * peer: at most 8 requests a turn. The client sends its next request
-     * only after it has read this reply, so after a reply wait a little
-     * for it (FOLLOW_ON looks, well under a link turn); without the wait
-     * the loop saw the mailbox empty every time and a watcher pass of N
-     * descriptors cost N link turns. Not measured on the board. */
-    enum { BATCH = 8, FOLLOW_ON = 256 };
-    for (unsigned served = 0; served < BATCH; served++) {
-      for (unsigned look = served ? FOLLOW_ON : 1; look && !p4_pending(&mailbox); look--) {}
-      if (!p4_pending(&mailbox)) break;
-      p4_reply(&mailbox, serve_request(mailbox.req));
-    }
+    serve_pending();
     service_reconnect();
     service_link();
   }

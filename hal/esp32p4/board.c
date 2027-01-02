@@ -3,11 +3,20 @@
 
 enum { UART0 = 0x500ca000, UART_STATUS = UART0 + 0x1c, FIFO_CAPACITY = 128 };
 
+#ifdef P4_NET_CORE
+static unsigned uart, seized;
+void p4_console_seize(void) { __atomic_store_n(&seized, 1, __ATOMIC_RELEASE); }
+#else
+void p4_console_seize(void) {}
+#endif
+__attribute__((weak)) void p4_waiting(void) {}
+
 void p4_putc(char c) {
 #ifdef P4_NET_CORE
-  /* Serialize FIFO check + write. Lines from different cores may interleave. */
-  static unsigned uart;
-  while (__atomic_exchange_n(&uart, 1, __ATOMIC_ACQUIRE)) {}
+  /* Serialize FIFO check + write. Lines from different cores may interleave.
+   * After a trap nobody waits: the trapped core may be the holder, and its
+   * message matters more than a clean line. */
+  while (__atomic_exchange_n(&uart, 1, __ATOMIC_ACQUIRE) && !__atomic_load_n(&seized, __ATOMIC_ACQUIRE)) {}
 #endif
   /* TX FIFO count is STATUS[23:16] */
   while (((REG(UART_STATUS) >> 16) & 0xffu) >= FIFO_CAPACITY) {}
@@ -116,7 +125,8 @@ uint64_t p4_now_us(void) {
 
 void p4_delay_us(uint32_t us) {
   uint64_t end = p4_now_us() + us;
-  while (p4_now_us() < end) {}
+  /* short waits are timings; only the long ones leave room for other work */
+  while (p4_now_us() < end) if (us >= 1000) p4_waiting();
 }
 
 /* The compiler may call these for a structure copy or a cleared array.

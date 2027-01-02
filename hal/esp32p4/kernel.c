@@ -47,7 +47,20 @@ static void frame(const uint8_t *p, uint32_t n) {
   csprng_stir((uint32_t)hal_mtime() + n);
   net_input(p, n);
 }
+#ifdef P4_NET_CORE
+/* Set by the worker for as long as it is inside wifi_start, whose requests
+ * to the C6 each wait up to 10 s. The scheduler core's p4_call reads it:
+ * a worker that is reconnecting is slow, not stalled. The worker answers
+ * socket calls from inside those waits (p4_waiting, network-worker.inc),
+ * so nothing may reach the bus meanwhile: a frame is refused as busy and
+ * TCP sends it again once the link is back. */
+static unsigned reconnecting;
+static int send(const uint8_t *p, uint32_t n) {
+  return __atomic_load_n(&reconnecting, __ATOMIC_RELAXED) ? 0 : wifi_send(p, n);
+}
+#else
 static int send(const uint8_t *p, uint32_t n) { return wifi_send(p, n); }
+#endif
 static uint32_t now_ms(void) { return (uint32_t)(p4_now_us() / 1000); }
 #ifdef P4_NET_CORE
 #include "net-pool.h"
@@ -63,12 +76,6 @@ static uint32_t dice(void) {
   return v;
 }
 
-#ifdef P4_NET_CORE
-/* Set by the worker for as long as it is inside wifi_start, whose requests
- * to the C6 each wait up to 10 s. The scheduler core's p4_call reads it:
- * a worker that is reconnecting is slow, not stalled. */
-static unsigned reconnecting;
-#endif
 static void join(void) {
   static const uint8_t ssid[] = WIFI_SSID_BYTES, pass[] = WIFI_PASSWORD_BYTES;
 #ifdef P4_NET_CORE

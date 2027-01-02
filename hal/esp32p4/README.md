@@ -315,6 +315,11 @@ TCP buffers and 64 small allocations. At the default TX size this costs
 about 2.66 MiB of application heap. The build rejects P4_PERSIST with
 this mode. Do not package the experiment for flash.
 
+While the worker joins the network again after an outage it keeps
+answering core 0 from inside its waits on the C6, so actors keep running;
+frames are refused as busy until the link is back and TCP sends them
+again. This path has been built but not yet run on the board.
+
 From the repo root with FPRISC_ROOT and P4_WIFI_ENV set, choose a new
 private OUT directory per build. Use the RAM loader above and keep the
 serial monitor open during measurements. For Inventory use the last
@@ -366,7 +371,8 @@ qhost p4load "$PORT" "$OUT/loader.bin" "$OUT/kernel.bin" --seconds 120
 The UART reports `tick`, `scheduler=age/peak/trips`,
 `network=age/peak/trips`, and the sampled cumulative RX and TX frame
 counts. Age and peak are in approximately 10 ms samples, capped at 300.
-A trip is a diagnostic event. There is no automatic reset. The self-test
+A trip is a diagnostic event. There is no automatic reset. The worker
+reports progress from inside a reconnect, so an outage alone is not a trip. The self-test
 leaves both peaks at 300 and both trip counts at one. Use monitor mode
 for clean peak measurements.
 
