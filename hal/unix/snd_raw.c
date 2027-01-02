@@ -1,9 +1,10 @@
 /* Intent: Procedural 24-voice synthesizer and looping MP3 music mixer
  * implementing hal/unix/snd_raw.h over ALSA, macOS AudioQueue, or a wall-clock
  * paced WAV dump ($FPR_SND_DUMP).
- * Invariant: mixer thread and audio device start lazily via pthread_once
- * outside the voice mutex so AudioQueue buffer priming cannot deadlock; apps
- * that never play sound never touch audio hardware. */
+ * Invariant: the mixer thread starts lazily via pthread_once and opens the
+ * audio device itself, outside the voice mutex (AudioQueue buffer priming
+ * enters mix()), so no caller ever waits for the device; apps that never
+ * play sound never touch audio hardware. */
 
 /* snd_raw.c -- see snd_raw.h.  One mixer thread, started lazily by the
  * first play; the device (or the dump, or nothing) is opened there,
@@ -82,9 +83,11 @@ void qos_snd_set_assets(const char *qa_path) {
 }
 
 int qos_snd_play(int64_t wave, int64_t f0, int64_t f1, int64_t ms, int64_t vol, int64_t delay) {
-  /* AudioQueue primes its buffers synchronously in start(); its callback
-   * enters mix() and takes lock, so initialization must happen outside the
-   * voice mutex.  pthread_once also keeps concurrent first calls serialized. */
+  /* start() only creates the mixer thread, which opens the device itself:
+   * the first tone of a session must not wait for the device (AudioQueue
+   * took 107 to 300 ms to start on an M4), because apps call this from
+   * their frame loop.  The tone waits in its voice until the device runs.
+   * pthread_once keeps concurrent first calls serialized. */
   pthread_once(&start_once, start);
   pthread_mutex_lock(&lock);
   int slot = -1;
@@ -319,9 +322,25 @@ static int aq_open(void) {
 }
 #endif
 
+/* Runs on the mixer thread, never on a caller's.  AudioQueue primes its
+ * buffers synchronously and its callback enters mix(), which takes lock, so
+ * this must also run outside the voice mutex.  have_dev belongs to this thread. */
+static void open_device(void) {
+#ifdef QOSP_SND_ALSA
+  have_dev = alsa_open();
+  qos_hostlog("[snd] %s", have_dev ? "ALSA default device, 44.1 kHz mono" : "no ALSA device (silent)");
+#elif defined(QOSP_SND_AQ)
+  have_dev = aq_open();
+  qos_hostlog("[snd] %s", have_dev ? "AudioQueue output, 44.1 kHz mono" : "AudioQueue unavailable (silent)");
+#else
+  qos_hostlog("[snd] no audio backend in this build (silent)");
+#endif
+}
+
 static void *mixer(void *ud) {
   (void)ud;
   int16_t buf[CHUNK];
+  open_device();
   for (;;) {
 #ifdef QOSP_SND_AQ
     if (have_dev) { /* the queue's callback does the work */
@@ -350,15 +369,7 @@ static void start(void) {
     if (dump) { wav_header(dump, 0); atexit(dump_close); qos_hostlog("[snd] dumping the mix to %s", dp); }
     else qos_hostlog("[snd] FPR_SND_DUMP %s: cannot open", dp);
   }
-#ifdef QOSP_SND_ALSA
-  have_dev = alsa_open();
-  qos_hostlog("[snd] %s", have_dev ? "ALSA default device, 44.1 kHz mono" : "no ALSA device (silent)");
-#elif defined(QOSP_SND_AQ)
-  have_dev = aq_open();
-  qos_hostlog("[snd] %s", have_dev ? "AudioQueue output, 44.1 kHz mono" : "AudioQueue unavailable (silent)");
-#else
-  qos_hostlog("[snd] no audio backend in this build (silent)");
-#endif
+  /* The device is opened by the mixer thread (open_device). */
   pthread_t th;
   pthread_create(&th, 0, mixer, 0);
   pthread_detach(th);
